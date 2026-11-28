@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { ArmedWake, UsageCard } from '../types'
+import type { ArmedWake, PauseArm, UsageCard } from '../types'
 import { parseSavedArm, quietResumePrompt, quietResumeText } from './arms'
 import { armPath, dropIfDisarmedByAll, followSession, readMark, restoreArm, setArm, writeMark } from './armstore'
 import { switchCardText } from './account'
@@ -242,7 +242,7 @@ function scheduleOwedCompaction($: EngineInterface): void {
   if (run) $.clock.after(COMPACT_DELAY_MS, () => void run().catch(() => undefined))
 }
 
-async function resume($: EngineInterface, resetsAt: string, isArmed = false, isWorkArmed = false): Promise<void> {
+async function resume($: EngineInterface, resetsAt: string, isArmed = false, workArm?: PauseArm): Promise<void> {
   // Read first: an arm for this reset counts even if its own timer clears it while this one runs.
   const held = await read($, armedWake)
   const pause = await readPause($)
@@ -263,14 +263,14 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false, isW
   // would rebuild the same hand-off and work the same tasks beside it, with nobody watching either.
   // The pause arm's own record of work counts too: a wrap-up that stopped before its claim left none.
   const claimed = await hadWork($, pause)
-  const work = isWorkArmed || claimed
+  const work = (await ownsArmWork($, pause, workArm)) || claimed
   const text = `${opening}: resuming the saved work.`
   const reason = isArmedHere ? held?.reason : undefined
   if (work === true) return resumeWork($, text, reason)
   if (isArmedHere) return resumeArmed($, armedFor, text, held?.armedIn, reason)
   if (work === null) return notice($, UNCONFIRMED_NOTICE)
-  // Worded as what is on record, not what happened: a wrap-up whose own claim failed before a hot
-  // reload, or one before a /clear, saved work that left no claim under this session's id.
+  // Worded as what is on record, not what happened: work saved under another session id, with no arm
+  // carried here, left no record this session can read.
   return notice($, `${opening}. ${NO_WORK_REST}`)
 }
 
@@ -283,6 +283,14 @@ async function resumeArmed($: EngineInterface, armedFor: string, text: string, a
   if (reason || isPending) return resumeWork($, text, reason)
   await notice($, quietResumeText(armedFor))
   void $.prompt.submit({ text: quietResumePrompt(armedFor) }).catch(() => undefined)
+}
+
+// An arm that recorded work resumes it here. One carried over a /clear also takes the old session's resume
+// claim, so its saved work is offered nowhere else; lost to a session that took it over, it is not ours.
+async function ownsArmWork($: EngineInterface, pause: Pause, arm: PauseArm | undefined): Promise<boolean> {
+  if (!arm?.hasWork) return false
+  if (!arm.session || arm.session === (await $.session.id())) return true
+  return (await tryClaim($, `resume-${resetKey(pause)}-${arm.session}`)) !== false
 }
 
 // A wrap-up with work leaves a claim (this instance remembers it as handled, another finds it taken).
@@ -312,7 +320,7 @@ async function armPause($: EngineInterface, pause: Pause): Promise<void> {
   const savedAt = `${await dataDir($)}/claims/work-${resetKey(pause)}-${me}/${SAVED_FILE}`
   const isSaved = async () => parseSaved(String(await $.fs.read(savedAt).catch(() => ''))) !== undefined
   const hasWork = live.workSession === me || (await isSaved())
-  await armForPause($, pause, hasWork, (resetsAt, isWorkArmed) => resume($, resetsAt, false, isWorkArmed))
+  await armForPause($, pause, hasWork, (resetsAt, arm) => resume($, resetsAt, false, arm))
 }
 
 async function scheduleArm($: EngineInterface, arm: ArmedWake): Promise<void> {
@@ -519,7 +527,8 @@ async function holdForLift($: EngineInterface, held: ArmedWake, pause: Pause): P
 // A wake brought forward (an early reset, a switch) resumes this session now, if the pause still holds its resume. An
 // arm due or moved onto this pause stands down with it (resume() counts it); one still ahead keeps its own time.
 async function resumeEarly($: EngineInterface, pause: Pause, now: number): Promise<void> {
-  if (!(await takePauseArm($, pause))) return
+  const taken = await takePauseArm($, pause)
+  if (!taken) return
   const held = await read($, armedWake)
   const isMoved = held?.override?.by === 'pause'
   // After a switch an arm set by hand keeps its own time; one moved onto the pause (even extended since) stands down.
@@ -527,7 +536,7 @@ async function resumeEarly($: EngineInterface, pause: Pause, now: number): Promi
   const isStandingDown = held && (held.wakeAt <= now || isMoved || held.resetsAt === pause.resetsAt)
   const moved = isStandingDown && movedOntoPause(held, pause)
   if (moved) await setArm($, moved).then(() => scheduleArm($, moved))
-  return resume($, pause.resetsAt)
+  return resume($, pause.resetsAt, false, taken)
 }
 
 async function check($: EngineInterface): Promise<void> {

@@ -57,7 +57,7 @@ export async function armForPause(
   $: EngineInterface,
   pause: Pause,
   hasWork: boolean,
-  onWake: (resetsAt: string, hasWork: boolean) => Promise<void>,
+  onWake: (resetsAt: string, arm: PauseArm) => Promise<void>,
 ): Promise<void> {
   const key = resetKey(pause)
   const now = await $.clock.now()
@@ -88,27 +88,27 @@ async function keepDeclined($: EngineInterface, arm: PauseArm, held: PauseArm | 
 }
 
 // At the wake this timer was set for: unless a disarm of every session came after it, the pause resumes this session.
-// It hands on whether the arm recorded work, which outlives a wrap-up that never filed its own claim.
+// It hands on the arm, whose record of work outlives a wrap-up that never filed its own claim.
 async function wakeFromPause(
   $: EngineInterface,
   arm: PauseArm,
-  onWake: (resetsAt: string, hasWork: boolean) => Promise<void>,
+  onWake: (resetsAt: string, arm: PauseArm) => Promise<void>,
 ) {
   const current = await read($, pauseArm)
   if (current?.key !== arm.key || current.wakeAt !== arm.wakeAt || current.isDeclined) return
   if (isDisarmedByAll(current, await readMark($, 'disarm'))) return declinePauseArm($)
   await update($, pauseArm, () => null)
-  await onWake(arm.resetsAt, Boolean(current.hasWork))
+  await onWake(arm.resetsAt, current)
 }
 
-/** Ends this session's resume now that the pause's wake came early: true when it held one to end. */
-export async function takePauseArm($: EngineInterface, pause: Pause): Promise<boolean> {
+/** Ends this session's resume now that the pause's wake came early: the arm it ended, or undefined. */
+export async function takePauseArm($: EngineInterface, pause: Pause): Promise<PauseArm | undefined> {
   const current = await read($, pauseArm)
-  if (current?.key !== resetKey(pause) || current.isDeclined) return false
+  if (current?.key !== resetKey(pause) || current.isDeclined) return undefined
   live.wakeTimer?.cancel()
   live.wakeTimer = undefined
   await update($, pauseArm, () => null)
-  return true
+  return current
 }
 
 /** Cancels this session's resume at the pause's wake; the arm it declines, or undefined when none stood. */
