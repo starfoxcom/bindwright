@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { AdoptOffer, SavedOffer, SavedWork } from '../types'
 import { ADOPT_GRACE_MS, adoptReason, offerText, parseSavedArm, pickOffer } from './arms'
 import { readMark } from './armstore'
-import { isPauseResumeDeclined } from './pausearm'
+import { isOpenToTake } from './pausearm'
 import { drawCards } from './cards'
 import type { Pause } from './plan'
 import { armClaim, armFor, CLAIM, resumePrompt } from './plan'
@@ -51,7 +51,7 @@ async function savedRecords($: EngineInterface, isOwn: boolean) {
   for (const { name, owner } of workClaims([...names])) {
     if ((owner === me) !== isOwn) continue
     const record = parseSaved(String(await $.fs.read(`${dir}/${name}/${SAVED_FILE}`).catch(() => '')))
-    if (!record || (!isOwn && (await isPauseResumeDeclined($, record.key, record.session)))) continue
+    if (!record || (!isOwn && !(await isOpenToTake($, record)))) continue
     records.push(record)
   }
   return { records, names }

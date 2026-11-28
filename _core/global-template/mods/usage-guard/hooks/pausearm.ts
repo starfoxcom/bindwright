@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { PauseArm } from '../types'
+import type { PauseArm, SavedWork } from '../types'
 import { readMark } from './armstore'
 import { dataDir } from './files'
 import { live } from './live'
@@ -37,12 +37,22 @@ export async function isPauseResumeDeclined($: EngineInterface, key: string, ses
   return Boolean((await readSavedPauseArm($, key, session))?.isDeclined)
 }
 
+/** Whether another session's saved work may be taken: it is on record, and its session did not cancel its resume.
+ * Every path that takes such work asks this, so a cancel holds on each of them. */
+export async function isOpenToTake($: EngineInterface, record: SavedWork | undefined): Promise<boolean> {
+  return record !== undefined && !(await isPauseResumeDeclined($, record.key, record.session))
+}
+
 async function savePauseArm($: EngineInterface, arm: PauseArm): Promise<void> {
   await update($, pauseArm, () => arm)
   // Under this session's id, for a restart, and under the one it was first filed under, where the offer of its saved
   // work looks. A claim folder the helper could not make leaves the arm in state alone, as before saved arms existed.
-  const paths = new Set([await pauseArmPath($, arm.key), await pauseArmPath($, arm.key, arm.session)])
-  for (const path of paths) await $.fs.write(path, JSON.stringify(arm, null, 2)).catch(() => undefined)
+  const me = await $.session.id()
+  for (const session of new Set([me, arm.session ?? me])) {
+    // A cancel saved there stands: no later save, from either session, undoes it.
+    if (!arm.isDeclined && (await isPauseResumeDeclined($, arm.key, session))) continue
+    await $.fs.write(await pauseArmPath($, arm.key, session), JSON.stringify(arm, null, 2)).catch(() => undefined)
+  }
 }
 
 export async function readPauseArm($: EngineInterface): Promise<PauseArm | null> {

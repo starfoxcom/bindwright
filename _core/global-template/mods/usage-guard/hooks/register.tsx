@@ -13,7 +13,7 @@ import { measured, outcomeMark, outcomeOf, outcomeText, PAUSE_INSTRUCTIONS, shou
 import { closeCommand, limitName, type Pause } from './plan'
 import { armFor, bringForward, CLAIM, countOpenTasks, covers, EMPTY_ARM_NOTE, hotLimits, isResetEarly } from './plan'
 import { fenceAfter, fenceWith, joinPause, unfenced } from './plan'
-import { armForPause, declinePauseArm, readPauseArm, takePauseArm } from './pausearm'
+import { armForPause, declinePauseArm, isOpenToTake, readPauseArm, takePauseArm } from './pausearm'
 import { planPause, projectOf, reasonText, resetKey, resumePrompt, WRAP_UP_ARGS } from './plan'
 import { stopCommandsFor } from './rules'
 import { dataDir, pausePath, readFence, readJson, readPause, writeFence, writePause } from './files'
@@ -284,12 +284,12 @@ async function resumeArmed($: EngineInterface, armedFor: string, text: string, a
   void $.prompt.submit({ text: quietResumePrompt(armedFor) }).catch(() => undefined)
 }
 
-// The arm's work resumes here; one carried over a /clear takes the old session's claim while its record stands.
+// The arm's work resumes here; one carried over a /clear takes the old session's claim while that work is open.
 async function ownsArmWork($: EngineInterface, pause: Pause, arm: PauseArm | undefined): Promise<boolean> {
   if (!arm?.hasWork) return false
   if (!arm.session || arm.session === (await $.session.id())) return true
   const savedAt = `${await dataDir($)}/claims/work-${resetKey(pause)}-${arm.session}/${SAVED_FILE}`
-  if (parseSaved(String(await $.fs.read(savedAt).catch(() => ''))) === undefined) return false
+  if (!(await isOpenToTake($, parseSaved(String(await $.fs.read(savedAt).catch(() => '')))))) return false
   return (await tryClaim($, `resume-${resetKey(pause)}-${arm.session}`)) === true
 }
 

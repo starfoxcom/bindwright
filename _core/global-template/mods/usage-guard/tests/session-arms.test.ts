@@ -100,9 +100,10 @@ test('an arm carried over a /clear resumes here and takes its saved work off eve
   expect(seen.claims.has(`resume-${KEY}-sess-old`)).toBe(true)
 })
 
-for (const [name, dropped, failed] of [
-  ['work dropped on the adopt card', true, false],
-  ['a claim the helper could not make', false, true],
+for (const [name, dropped, failed, declined] of [
+  ['work dropped on the adopt card', true, false, false],
+  ['a claim the helper could not make', false, true, false],
+  ['a resume its own session cancelled', false, false, true],
 ] as const) {
   test(`an arm carried over a /clear does not resume ${name}`, LONG, async ($, on) => {
     const seen = world(on)
@@ -114,6 +115,8 @@ for (const [name, dropped, failed] of [
     seen.files.set(PAUSE_ARM_FILE, JSON.stringify(arm))
     seen.files.set(`${CLAIMS_DIR}/work-${KEY}-sess-old/saved.json`, dropped ? 'null' : JSON.stringify(saved))
     if (failed) seen.failClaims = new Set([`resume-${KEY}-sess-old`])
+    // The old session, reopened before the wake, pressed "Cancel resume (this session)".
+    if (declined) seen.files.set(`${CLAIMS_DIR}/${KEY}-sess-old/arm.json`, JSON.stringify({ ...arm, isDeclined: true }))
     seen.claims.add(`${KEY}-sess-a`)
     await start($)
     await seen.clock.advance(WAKE - NOW)
