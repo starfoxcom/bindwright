@@ -133,7 +133,8 @@ jobs:
   # after it. The job that runs the model holds no statuses: write, so
   # nothing a review leaves running can reach a token that sets what the
   # merge counts. This job also fixes the PR's head and base commits for
-  # the whole run, so the hold, the review and the verdict see the same ones.
+  # the run, so the hold, the review and the verdict see the same ones; a
+  # re-run of failed jobs, which reuses this job's outputs, looks them up again.
   hold:
     name: Hold the Review gate for the deep review
     needs: authorize
@@ -150,6 +151,7 @@ jobs:
       base_sha: ${{ steps.pr-head.outputs.base_sha }}
       base_ref: ${{ steps.pr-head.outputs.base_ref }}
       stamp: ${{ steps.pr-head.outputs.stamp }}
+      attempt: ${{ github.run_attempt }}
       gate_sha: ${{ steps.gate.outputs.gate_sha }}
       checks: ${{ steps.gate.outputs.checks }}
     steps:
@@ -182,13 +184,9 @@ jobs:
           echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
           echo "base_sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
           echo "base_ref=$BASE_REF" >> "$GITHUB_OUTPUT"
-          # The order stamp for this run's gate writes: the moment this job
-          # started, in nanoseconds, not the run id. Each approved request's
-          # review job joins the review group and cancels the run in flight,
-          # so the run that started last is the one whose verdict counts, even
-          # when it is an older run re-run by hand or the queue let requests
-          # in out of run order. The runs it cancelled carry older stamps, so
-          # their last writes are ignored.
+          # The order stamp for the hold, in nanoseconds. The verdict's stamp
+          # is taken by the review job after it joins the review group, so it
+          # outranks every hold written before that join.
           echo "stamp=$(date +%s%N)" >> "$GITHUB_OUTPUT"
           echo "::notice::PR #$PR_NUMBER HEAD SHA = $HEAD_SHA, base = $BASE_SHA"
 
@@ -207,18 +205,37 @@ jobs:
           set -eo pipefail
           dir="$RUNNER_TEMP/gate"
           mkdir -p "$dir"
+          # Returns 2 when the file is not at that commit, 1 on any other
+          # failure, so only a missing file reads as "not there".
           fetch() {
-            gh api "repos/$REPO/contents/$1?ref=$2" --jq .content | base64 -d > "$3"
+            local err
+            if ! err=$(gh api "repos/$REPO/contents/$1?ref=$2" --jq .content 2>&1 > "$3.b64"); then
+              case "$err" in *"HTTP 404"*) return 2 ;; esac
+              echo "::error::Could not read $1 at $2: $err"
+              return 1
+            fi
+            base64 -d "$3.b64" > "$3" || return 1
+            rm -f "$3.b64"
           }
           GATE_SHA="$BASE_SHA"
-          if ! fetch .github/scripts/review_gate.py "$GATE_SHA" "$dir/review_gate.py"; then
+          rc=0
+          fetch .github/scripts/review_gate.py "$GATE_SHA" "$dir/review_gate.py" || rc=$?
+          if [ "$rc" = 2 ]; then
             GATE_SHA=$(gh api "repos/$REPO/commits/$DEFAULT_BRANCH" --jq .sha)
             echo "::notice::The base commit has no review gate; using the gate from the default branch ($GATE_SHA)."
             fetch .github/scripts/review_gate.py "$GATE_SHA" "$dir/review_gate.py"
+          elif [ "$rc" != 0 ]; then
+            exit 1
           fi
           echo "script=$dir/review_gate.py" >> "$GITHUB_OUTPUT"
           echo "gate_sha=$GATE_SHA" >> "$GITHUB_OUTPUT"
-          fetch .github/review-gate.yml "$GATE_SHA" "$dir/review-gate.yml" || rm -f "$dir/review-gate.yml"
+          rc=0
+          fetch .github/review-gate.yml "$GATE_SHA" "$dir/review-gate.yml" || rc=$?
+          if [ "$rc" = 2 ]; then
+            rm -f "$dir/review-gate.yml"
+          elif [ "$rc" != 0 ]; then
+            exit 1
+          fi
           if ! out=$(python3 -I "$dir/review_gate.py" settings --file "$dir/review-gate.yml"); then
             echo "::error::Bad review gate settings: $out"
             exit 1
@@ -266,6 +283,8 @@ jobs:
     # What "Evaluate the deep verdict" reads: the review's start, the model
     # whose review was posted, and how each attempt ended.
     outputs:
+      head_sha: ${{ steps.pr-head.outputs.head_sha }}
+      stamp: ${{ steps.pr-head.outputs.stamp }}
       floor: ${{ steps.floor.outputs.at }}
       checks: ${{ steps.gate.outputs.checks }}
       reviewer: ${{ steps.post.outcome != 'success' && 'none' || steps.claude_credits.outcome == 'success' && format('{0} {1} (API credits)', steps.gate.outputs.deep_model, steps.gate.outputs.deep_effort) || steps.posted-1.outputs.posted == 'yes' && format('{0} {1}{2}', steps.gate.outputs.deep_model, steps.gate.outputs.deep_effort, steps.payer.outputs.main_on_key == 'yes' && ' (API credits)' || (steps.main-account.outputs.index || steps.payer.outputs.first_index) != '' && (steps.main-account.outputs.index || steps.payer.outputs.first_index) != '1' && format(' (account {0})', (steps.main-account.outputs.index || steps.payer.outputs.first_index)) || '') || steps.posted-2.outputs.posted == 'yes' && format('{0} {1} (retry{2})', steps.gate.outputs.deep_model, steps.gate.outputs.deep_effort, steps.payer.outputs.main_on_key == 'yes' && ', API credits' || (steps.main-account.outputs.index || steps.payer.outputs.first_index) != '' && (steps.main-account.outputs.index || steps.payer.outputs.first_index) != '1' && format(', account {0}', (steps.main-account.outputs.index || steps.payer.outputs.first_index)) || '') || steps.posted-3.outputs.posted == 'yes' && format('{0} {1} (fallback{2}{3})', steps.gate.outputs.deep_fallback_model, steps.gate.outputs.deep_fallback_effort, (steps.account.outputs.index || steps.main-account.outputs.index || steps.payer.outputs.first_index) != '' && (steps.account.outputs.index || steps.main-account.outputs.index || steps.payer.outputs.first_index) != '1' && format(', account {0}', (steps.account.outputs.index || steps.main-account.outputs.index || steps.payer.outputs.first_index)) || '', steps.payer.outputs.key_only == 'yes' && ', API credits' || '') || 'none' }}
@@ -352,22 +371,42 @@ jobs:
           printf '%s\n' '* !diff -text !eol !working-tree-encoding !filter !ident' > .git/info/attributes
           git rm -rq --cached --ignore-unmatch . && git reset -q --hard
 
-      # The PR's commits and the order stamp as "Hold the Review gate for the
-      # deep review" fixed them, so the review and the verdict use the same
-      # ones as the hold.
+      # The PR's commits as "Hold the Review gate for the deep review" fixed
+      # them, so the review and the verdict use the same ones as the hold. A
+      # re-run of failed jobs reuses the hold's outputs from the first
+      # attempt, so it looks the commits up again instead, as a fresh request
+      # would. The verdict's order stamp is taken here, after this job joined
+      # the review group: the run that joined last outranks every run it
+      # cancelled and every hold written before it joined.
       - name: Resolve PR HEAD SHA
         id: pr-head
         env:
+          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.hold.outputs.pr_number }}
           HEAD_SHA: ${{ needs.hold.outputs.head_sha }}
           BASE_SHA: ${{ needs.hold.outputs.base_sha }}
           BASE_REF: ${{ needs.hold.outputs.base_ref }}
-          STAMP: ${{ needs.hold.outputs.stamp }}
+          HOLD_ATTEMPT: ${{ needs.hold.outputs.attempt }}
         run: |
+          STAMP=$(date +%s%N)
           if [ -z "$HEAD_SHA" ]; then
             echo "::notice::Not on a PR — skipping HEAD SHA resolution"
             echo "head_sha=" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          if [ "$HOLD_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
+            for attempt in 1 2 3; do
+              read -r HEAD_SHA BASE_SHA BASE_REF < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '"\(.head.sha) \(.base.sha) \(.base.ref)"') || true
+              if [[ $HEAD_SHA =~ ^[0-9a-f]{40}$ && $BASE_SHA =~ ^[0-9a-f]{40}$ && -n $BASE_REF ]]; then
+                break
+              fi
+              HEAD_SHA="" BASE_SHA="" BASE_REF=""
+              [ "$attempt" = 3 ] || sleep 10
+            done
+            if [ -z "$HEAD_SHA" ]; then
+              echo "::error::Could not resolve the head and base commits of PR $PR_NUMBER"
+              exit 1
+            fi
           fi
           {
             echo "pr_number=$PR_NUMBER"
@@ -1654,7 +1693,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.hold.outputs.pr_number }}
-          HEAD_SHA: ${{ needs.hold.outputs.head_sha }}
+          # The review job's commit and stamp; the hold's when that job did
+          # not get as far, whose stamp a later join always outranks.
+          HEAD_SHA: ${{ needs.claude.outputs.head_sha || needs.hold.outputs.head_sha }}
+          STAMP: ${{ needs.claude.outputs.stamp || needs.hold.outputs.stamp }}
           GATE: ${{ steps.gate.outputs.script }}
           REPO_NAME: ${{ github.repository }}
           CHECKS: ${{ needs.claude.outputs.checks || needs.hold.outputs.checks }}
@@ -1704,7 +1746,7 @@ jobs:
             echo "::error::The gate script could not be read from the PR's base commit, so the Review gate was not updated"
             STATUS=1
           else
-            ORDER="${{ needs.hold.outputs.stamp }}.${{ github.run_attempt }}.1"
+            ORDER="$STAMP.${{ github.run_attempt }}.1"
             if OUT=$(python3 -I "$GATE" upsert --repo "$REPO" --sha "$HEAD_SHA" --escalated --deep "$DEEP" \
                 --order "$ORDER" --note "Deep reviewer: $REVIEWER."); then
               # Read the gate as it stands now, not this write's own result
