@@ -104,7 +104,7 @@ export function takeOverReason(record: SavedWork, wakeText: string): string {
   return (
     `An earlier session in this project saved its work at ${limitOf(record)}wrap-up and was closed before ` +
     `the reset at ${wakeText} resumed it; the person chose to take that work over here. Its task list is ` +
-    `mods-data/tasks/${record.session}.json, and its hand-off is the one it saved at that wrap-up.`
+    `mods-data/tasks/${record.session}.json; rebuild the rest from git.`
   )
 }
 

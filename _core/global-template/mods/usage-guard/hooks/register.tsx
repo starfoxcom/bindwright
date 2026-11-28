@@ -10,11 +10,11 @@ import { armClaim, armWaitedFor, endedBy, isArmFor, isSwitchedAway, movedOntoPau
 import { raiseSwitchCard, seeLogin } from './switch'
 import type { CompactOutcome, Fill } from './compact'
 import { measured, outcomeMark, outcomeOf, outcomeText, PAUSE_INSTRUCTIONS, shouldCompactAtPause } from './compact'
-import { closeCommand, limitName, type Pause } from './plan'
+import { limitName, noteRequest, type Pause } from './plan'
 import { armFor, bringForward, countOpenTasks, covers, EMPTY_ARM_NOTE, hotLimits, isResetEarly } from './plan'
 import { fenceAfter, fenceWith, joinPause, unfenced } from './plan'
 import { armForPause, declinePauseArm, ownsArmWork, pauseArmFor, readPauseArm, takePauseArm } from './pausearm'
-import { planPause, projectOf, reasonText, resetKey, resumePrompt, WRAP_UP_ARGS } from './plan'
+import { planPause, projectOf, reasonText, resetKey, resumePrompt } from './plan'
 import { stopCommandsFor } from './rules'
 import { dataDir, pausePath, readFence, readJson, readPause, writeFence, writePause } from './files'
 import { drawArmLine, drawCards } from './cards'
@@ -143,17 +143,10 @@ async function runPendingWrapUp($: EngineInterface): Promise<void> {
   await startWrapUp($, pause)
 }
 
+// The note turn's end runs the compaction this sets, so the wake starts from the summary.
 async function startWrapUp($: EngineInterface, pause: Pause): Promise<void> {
-  const resumeAt = localTime(pause.wakeAt)
   live.compactAfterTurn = pause
-  const close = closeCommand(await $.command.list().catch(() => []))
-  if (close) {
-    void $.command.run({ command: close, args: WRAP_UP_ARGS }).catch(() => undefined)
-  } else {
-    void $.prompt
-      .submit({ text: `[usage-guard] ${WRAP_UP_ARGS} Work resumes automatically at ${resumeAt}.` })
-      .catch(() => undefined)
-  }
+  void $.prompt.submit({ text: noteRequest(pause, localTime(pause.wakeAt)) }).catch(() => undefined)
 }
 
 // Measured against the compaction window, as the context meter is; the model's whole window stands in
@@ -244,7 +237,7 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false, wor
   // win it too, and find the work claim this one's question made.
   if (won === null) return notice($, UNCONFIRMED_NOTICE)
   // Only a session that saved work, or one armed, goes on by itself. Another session in the project
-  // would rebuild the same hand-off and work the same tasks beside it, with nobody watching either.
+  // would rebuild the same work and the same tasks beside it, with nobody watching either.
   const claimed = await hadWork($, pause)
   const work = (await ownsArmWork($, pause, workArm ?? (await pauseArmFor($, pause)))) || claimed
   const text = `${opening}: resuming the saved work.`
@@ -258,7 +251,7 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false, wor
 }
 
 // An armed session goes on with its work, or, with nothing pending, only says so: the person asked for
-// the wake-up, and a full resume would rebuild a hand-off for no work. A reason is work of its own. A
+// the wake-up, and a full resume would rebuild work that is not there. A reason is work of its own. A
 // /clear starts an empty task list, so the list of the session the arm was set in counts too. Callers
 // pass both: the arm may be gone.
 async function resumeArmed($: EngineInterface, armedFor: string, text: string, armedIn?: string, reason?: string) {

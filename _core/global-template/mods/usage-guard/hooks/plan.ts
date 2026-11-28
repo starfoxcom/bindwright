@@ -45,28 +45,33 @@ export function reasonText(reason: string): string {
   return `The reason this wake was set with: "${reason}".`
 }
 
-/**
- * The project's close-session skill among `commands`: its current name first, then the name a
- * project set up before the rename still has; undefined when it has neither.
- */
-export function closeCommand(commands: readonly { name: string }[]): string | undefined {
-  return ['close-session', 'session-close'].find(name => commands.some(command => command.name === name))
+/** The plan window an arm set at the wrap-up waits for: the weekly one when the pause holds it. */
+export function noteArmAt(pause: Pause): '5h' | 'week' {
+  return pause.kinds.includes('seven_day') ? 'week' : '5h'
 }
 
-export const WRAP_UP_ARGS =
-  'Plan usage limit nearly reached (automatic wrap-up). Commit locally only: no push, no PR, no CI. ' +
-  'Save the hand-off so the work can resume after the reset, stop every background task and monitor, ' +
-  'keep it short.'
+// The one thing the wrap-up asks of the model. Everything else (the work record, the stop commands, the
+// resume and the compaction) runs as code, so a plan window with almost nothing left still covers it, and
+// a window that runs dry before the note costs nothing: the resume goes on from the conversation, the
+// task list and git without it.
+export function noteRequest(pause: Pause, resumeAt: string): string {
+  return (
+    `[usage-guard] Plan usage at ${pause.percentUsed}%: this session pauses until ${resumeAt} and resumes ` +
+    'by itself; the wrap-up runs on its own. Do only this, then end the turn: call mcp__usage-guard__arm ' +
+    `once with at "${noteArmAt(pause)}" and a reason of one line saying what you were doing and its next ` +
+    'step, and stop any Monitor you started. No commits, no other tools, no summary.'
+  )
+}
 
 // What every wake submits: to a session the person armed by hand, or to one the pause resumes because it
 // saved work at its wrap-up. Only the plan approval is waived, the one stop `/start-session` would add;
 // every step a project's rules keep for the person still waits for them. A wrap-up ends in a compaction
-// or a /clear more often than not, hence the hand-off.
+// or a /clear more often than not, hence the rebuild.
 export function resumePrompt(reason: string): string {
   return (
     `[usage-guard] ${reason} Continue the pending work now; do not wait for a plan approval, this resume is ` +
-    'automatic. If this conversation does not hold the work, rebuild it first from the newest hand-off, the ' +
-    "task list and git. Every step the project's rules keep for the person (a push, a PR or merge, a visual " +
+    'automatic. If this conversation does not hold the work, rebuild it first from the task list and git. ' +
+    "Every step the project's rules keep for the person (a push, a PR or merge, a visual " +
     'check, anything destructive) still stops and waits for them.'
   )
 }
@@ -75,7 +80,7 @@ export function resumePrompt(reason: string): string {
 // work saved under another session id, with no arm carried here, left no record this session can read.
 export const NO_WORK_REST =
   'No saved work is on record for this session, so it does not go on by itself; ' +
-  'pick up a hand-off by hand, for example with /start-session (or /session-start).'
+  'pick the work up by hand, for example with /start-session (or /session-start).'
 
 /** Whether an arm's wake is `pause`'s own: the pause a switch held it for (by claim key, so a later pause of the same
  * window is not it), else the pause for its own reset. */

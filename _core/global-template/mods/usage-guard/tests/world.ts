@@ -232,6 +232,11 @@ export function quietWakes(seen: World): string[] {
   return seen.prompts.filter(text => text.startsWith('[usage-guard] ') && text.includes('wait for the person'))
 }
 
+// The wrap-ups this session asked the model for: the one-line note, never a skill.
+export function wrapUps(seen: World): string[] {
+  return seen.prompts.filter(text => text.startsWith('[usage-guard] ') && text.includes('call mcp__usage-guard__arm'))
+}
+
 export function resumes(seen: World): string[] {
   return seen.prompts.filter(text => text.startsWith('[usage-guard] ') && text.includes('Continue the pending work'))
 }
