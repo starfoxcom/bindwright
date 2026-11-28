@@ -14,8 +14,8 @@ import { limitName, noteRequest, type Pause, REASON_MAX } from './plan'
 import { armFor, bringForward, countOpenTasks, covers, EMPTY_ARM_NOTE, hotLimits, isResetEarly } from './plan'
 import { fenceAfter, fenceWith, joinPause, unfenced } from './plan'
 import { armForPause, declinePauseArm, ownsArmWork, pauseArmFor, readPauseArm, takePauseArm } from './pausearm'
-import { notePauseArm } from './pausearm'
-import { planPause, projectOf, reasonText, resetKey, resumePrompt } from './plan'
+import { notePauseArm, savedNote } from './pausearm'
+import { noteText, planPause, projectOf, reasonText, resetKey, resumePrompt } from './plan'
 import { stopCommandsFor } from './rules'
 import { dataDir, pausePath, readFence, readJson, readPause, writeFence, writePause } from './files'
 import { drawArmLine, drawCards } from './cards'
@@ -244,22 +244,33 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false, wor
   const ownArm = workArm ?? (await pauseArmFor($, pause))
   const work = (await ownsArmWork($, pause, ownArm)) || claimed
   const text = `${opening}: resuming the saved work.`
-  const reason = (isArmedHere ? held?.reason : undefined) ?? ownArm?.note
-  if (work === true) return resumeWork($, text, reason)
-  if (isArmedHere) return resumeArmed($, armedFor, text, held?.armedIn, reason)
+  // Read from disk when a lift or a switch already ended the resume in state.
+  const note = ownArm?.note ?? (await savedNote($, resetKey(pause)))
+  const handed = { reason: isArmedHere ? held?.reason : undefined, note }
+  if (work === true) return resumeWork($, text, handed)
+  if (isArmedHere) return resumeArmed($, armedFor, text, held?.armedIn, handed)
   if (work === null) return notice($, UNCONFIRMED_NOTICE)
   // Worded as what is on record, not what happened: work saved under another session id, with no arm
   // carried here, left no record this session can read.
   return notice($, `${opening}. ${NO_WORK_REST}`)
 }
 
+/** What a resume hands back beside its opening line: the person's reason for an arm, and the wrap-up's note. */
+type Handed = { reason?: string; note?: string }
+
 // An armed session goes on with its work, or, with nothing pending, only says so: the person asked for
-// the wake-up, and a full resume would rebuild work that is not there. A reason is work of its own. A
-// /clear starts an empty task list, so the list of the session the arm was set in counts too. Callers
-// pass both: the arm may be gone.
-async function resumeArmed($: EngineInterface, armedFor: string, text: string, armedIn?: string, reason?: string) {
+// the wake-up, and a full resume would rebuild work that is not there. A reason or a note is work of its
+// own. A /clear starts an empty task list, so the list of the session the arm was set in counts too.
+// Callers pass both: the arm may be gone.
+async function resumeArmed(
+  $: EngineInterface,
+  armedFor: string,
+  text: string,
+  armedIn: string | undefined,
+  handed: Handed,
+): Promise<void> {
   const isPending = (await openTasks($)) !== 0 || (armedIn !== undefined && (await openTasks($, armedIn)) !== 0)
-  if (reason || isPending) return resumeWork($, text, reason)
+  if (handed.reason || handed.note || isPending) return resumeWork($, text, handed)
   await notice($, quietResumeText(armedFor))
   void $.prompt.submit({ text: quietResumePrompt(armedFor) }).catch(() => undefined)
 }
@@ -278,8 +289,9 @@ async function hadWork($: EngineInterface, pause: Pause): Promise<boolean | null
 // Never the project's /start-session: a ritual that proposes a plan and waits for an OK would wake the
 // session only to stop it again. The engine runs a plugin's prompt once the session is idle, so a
 // person typing meanwhile is never cut off.
-async function resumeWork($: EngineInterface, text: string, reason?: string): Promise<void> {
-  const said = reason ? `${text} ${reasonText(reason)}` : text
+async function resumeWork($: EngineInterface, text: string, handed: Handed = {}): Promise<void> {
+  const lines = [text, handed.reason && reasonText(handed.reason), handed.note && noteText(handed.note)]
+  const said = lines.filter(Boolean).join(' ')
   await notice($, said)
   void $.prompt.submit({ text: resumePrompt(said) }).catch(() => undefined)
 }
@@ -343,7 +355,7 @@ async function wakeArmed($: EngineInterface, arm: ArmedWake): Promise<void> {
   else {
     const waitedFor = armWaitedFor(current)
     const text = `The wake you armed, ${waitedFor}, has come: resuming the saved work.`
-    await resumeArmed($, waitedFor, text, current.armedIn, current.reason)
+    await resumeArmed($, waitedFor, text, current.armedIn, { reason: current.reason })
   }
   // Cleared only if still this arm: the person may have set another while the resume ran.
   const now = await read($, armedWake)
@@ -753,10 +765,10 @@ export const register: Register = (on, options) => {
     return { text: await runCommand($, e.args) }
   })
 
-  // The same arm for Claude, asked for a wake-up. A pattern, as the generated tool names list only the
-  // tools already live on the machine that wrote them.
   answerNote(on)
 
+  // The same arm for Claude, asked for a wake-up. A pattern, as the generated tool names list only the
+  // tools already live on the machine that wrote them.
   on('tool.call', { tool: ARM_TOOL_NAME }, async ($, e) => {
     await startTimers($).catch(() => undefined)
     const input = e as { at?: unknown; reason?: unknown; compact?: unknown }

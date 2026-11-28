@@ -182,6 +182,28 @@ test('an arm set by hand waits after a switch, with a card that lifts it', LONG,
   expect(resumes(seen)[0]).toContain('check CI')
 })
 
+test("the wrap-up's note comes back when an arm set by hand is lifted after a switch", LONG, async ($, on) => {
+  const seen = world(on)
+  signIn(seen, 'acct-ultra')
+  await start($)
+  await endTurn($)
+  await $.command.run({ command: 'usage-guard', args: 'arm 5h "check CI"' } as never)
+  await doWork($)
+  seen.limits = HOT
+  await endTurn($)
+  await $.tool.call({ tool: 'mcp__usage-guard__note', note: 'finish the parser fix' } as never)
+  signIn(seen, 'acct-max', 'Max')
+  seen.limits = ROOMY
+  await endTurn($)
+  await seen.clock.advance(1_000)
+  await (await mountCard($)).press({ key: 'usage-lift-here' })
+  await seen.clock.advance(1_000)
+
+  expect(resumes(seen)).toHaveLength(1)
+  expect(resumes(seen)[0]).toContain('check CI')
+  expect(resumes(seen)[0]).toContain('finish the parser fix')
+})
+
 // 10:05 in the world's zone, five minutes from now: the arm comes due while the pause holds, and moves onto its wake.
 async function armDueInPause($: Engine, seen: World, hot = HOT): Promise<void> {
   signIn(seen, 'acct-ultra')

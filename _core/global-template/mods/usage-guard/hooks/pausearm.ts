@@ -34,6 +34,13 @@ async function readSavedPauseArm($: EngineInterface, key: string, session?: stri
   }
 }
 
+/** The note a session wrote at the wrap-up for this reset, read from its saved resume, which a lift or a
+ * switch that ended the resume in state leaves on disk. Undefined when it wrote none or cancelled the resume. */
+export async function savedNote($: EngineInterface, key: string, session?: string): Promise<string | undefined> {
+  const arm = await readSavedPauseArm($, key, session)
+  return arm && !arm.isDeclined && arm.note ? arm.note : undefined
+}
+
 /** Whether a session cancelled its resume at this pause's wake: its saved work is then offered to no other session. */
 export async function isPauseResumeDeclined($: EngineInterface, key: string, session: string): Promise<boolean> {
   return Boolean((await readSavedPauseArm($, key, session))?.isDeclined)

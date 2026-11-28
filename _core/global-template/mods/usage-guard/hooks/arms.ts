@@ -56,7 +56,7 @@ export function missedArmText(armedFor: string, wakeText: string, catchUpMinutes
   )
 }
 
-// An armed wake with nothing pending: one line, no hand-off rebuilt and no work started.
+// An armed wake with nothing pending: one line, no work rebuilt and none started.
 export function quietResumeText(armedFor: string): string {
   return (
     `The wake this session was armed for, ${armedFor}, has come. Nothing is pending here (no open task ` +

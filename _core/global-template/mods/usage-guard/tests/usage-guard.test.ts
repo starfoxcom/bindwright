@@ -68,6 +68,24 @@ test("the wrap-up's one-line note comes back with the resume, once", LONG, async
   expect(resumes(seen)[0]).toContain('fix the parser test, then push')
 })
 
+test("an arm's reason and the wrap-up's note both come back at the same reset's wake", LONG, async ($, on) => {
+  const seen = world(on)
+  await start($)
+  await endTurn($)
+  await $.command.run({ command: 'usage-guard', args: 'arm 5h "read the trial results"' } as never)
+  await doWork($)
+  seen.limits = [{ kind: 'five_hour', percentUsed: 96, resetsAt: RESET }]
+  await endTurn($)
+  await seen.clock.settle()
+  await $.tool.call({ tool: 'mcp__usage-guard__note', note: 'fix the parser test, then push' } as never)
+  await endTurn($)
+  for (let left = WAKE - NOW; left > 0; left -= 10 * 60_000) await seen.clock.advance(Math.min(10 * 60_000, left))
+
+  expect(resumes(seen)).toHaveLength(1)
+  expect(resumes(seen)[0]).toContain('read the trial results')
+  expect(resumes(seen)[0]).toContain('fix the parser test, then push')
+})
+
 test("the wrap-up's note leaves an arm the person set as it was", LONG, async ($, on) => {
   const seen = world(on)
   await start($)

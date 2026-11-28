@@ -45,6 +45,11 @@ export function reasonText(reason: string): string {
   return `The reason this wake was set with: "${reason}".`
 }
 
+/** The line that hands the wrap-up's note to the session that resumes the work. */
+export function noteText(note: string): string {
+  return `The note written at the wrap-up: "${note}".`
+}
+
 // The one thing the wrap-up asks of the model. Everything else (the work record, the stop commands, the
 // resume and the compaction) runs as code, so a plan window with almost nothing left still covers it, and
 // a window that runs dry before the note costs nothing: the resume goes on from the conversation, the
