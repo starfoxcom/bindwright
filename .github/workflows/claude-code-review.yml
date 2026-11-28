@@ -2682,8 +2682,12 @@ jobs:
           # on this commit, still counts beside the failed check, so it fails
           # too. With none found, or no answer from the lookup, the status is
           # left alone, since one set here could never be cleared by a re-run
-          # where the gate script writes none; the failed check blocks alone
-          # then. Each lookup reads every page and is tried three times.
+          # where the gate script writes none. The failed check then blocks
+          # alone, except on a second run on one commit (a reopened PR, or a
+          # new PR on a commit already reviewed) whose gate check got no
+          # pending status: that check can sit in a check suite the merge no
+          # longer counts, beside an earlier passing status. Each lookup reads
+          # every page and is tried three times.
           lookup() {
             for delay in 0 2 4; do
               sleep "$delay"
