@@ -14,7 +14,8 @@ export const EDIT_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit'])
 const GIT_OPTS = String.raw`(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?|-(?!-|[Cc](?:\s|$))[\w-]+(?:=\S+)?))*`
 const COMMIT = new RegExp(String.raw`(?:^|[\s;&|({])git(?:\.exe)?${GIT_OPTS}\s+commit(?![\w-])`)
 // `--amend` among that commit's own words: it replaces the commit the list was last changed for.
-const AMEND = new RegExp(String.raw`${COMMIT.source}[^;&|\n]*\s--amend(?![\w-])`)
+const AMEND = new RegExp(String.raw`${COMMIT.source}[^;&|\n]*\s--amend(?![\w-])`, 'g')
+const COMMITS = new RegExp(COMMIT.source, 'g')
 // The characters of a task's description shown when a commit waits; the rest is one TaskGet away.
 const SHOWN = 160
 // How long a hold stands before a commit asks for it again, since what it waits on may have happened.
@@ -26,9 +27,11 @@ export function isCommit(command: string, isPowerShell = false): boolean {
   return COMMIT.test(maskCommand(command, isPowerShell))
 }
 
-/** Whether the command amends the last commit, which needs no new change to the list. */
+/** Whether every commit the command runs amends the last one, which needs no new change to the list. */
 export function isAmend(command: string, isPowerShell = false): boolean {
-  return AMEND.test(maskCommand(command, isPowerShell))
+  const masked = maskCommand(command, isPowerShell)
+  const amends = [...masked.matchAll(AMEND)].length
+  return amends > 0 && amends === [...masked.matchAll(COMMITS)].length
 }
 
 /** A task call changed the list: the next commit may go, and the next edit is noted again. */

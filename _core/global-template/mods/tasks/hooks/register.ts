@@ -526,12 +526,13 @@ function registerTools(on: On): void {
       return (await answerTaskCall($, tool, e as unknown as TaskArgs, tool !== e.tool)) as never
     }
     const isCommitCall = !e.agentId && isCommit(shellCommand(e), e.tool === 'PowerShell')
-    const refusal = isCommitCall ? await commitHold($, isAmend(shellCommand(e), e.tool === 'PowerShell')) : undefined
+    const isAmending = isCommitCall && isAmend(shellCommand(e), e.tool === 'PowerShell')
+    const refusal = isCommitCall ? await commitHold($, isAmending) : undefined
     if (refusal) return { deny: refusal } as never
     const answered = await next(e)
     if (e.agentId) return answered
     const isDone = !('deny' in answered) && !(answered as { isError?: boolean }).isError
-    if (isDone && isCommitCall) noteCommitted()
+    if (isDone && isCommitCall && !isAmending) noteCommitted()
     const result = isDone && EDIT_TOOLS.has(e.tool) ? withContext(answered, editNote(await mirrorOf($))) : answered
     if (!TASK_TOOLS.has(tool)) {
       if (UNCOUNTED_TOOLS.has(e.tool)) return result

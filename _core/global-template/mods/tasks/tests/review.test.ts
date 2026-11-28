@@ -189,5 +189,14 @@ test('only a commit that lands uses up the list change, and an amend of it needs
   expect((await call($, { tool: 'PowerShell', command: 'git commit --amend --no-edit' })).deny).toBe(undefined)
   const quoted = await call($, { tool: 'Bash', command: 'git commit -m "fix: b --amend"' })
   expect(quoted.deny).toContain('before this commit')
+  // A plain commit chained with an amend, either way round, still waits.
+  for (const command of ['git commit -m b && git commit --amend', 'git commit --amend; git commit -m b']) {
+    const deny = (await call($, { tool: 'Bash', command })).deny ?? ''
+    expect([command, deny.includes('before this commit')]).toEqual([command, true])
+  }
+  // An amend made after the list changed leaves that change for the next commit.
+  await call($, { tool: 'TaskUpdate', taskId: '1', description: 'fix b next' })
+  expect((await call($, { tool: 'Bash', command: 'git commit --amend --no-edit' })).deny).toBe(undefined)
+  expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: b"' })).deny).toBe(undefined)
   expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: b"' })).deny).toContain('before this commit')
 })
