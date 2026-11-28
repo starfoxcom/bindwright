@@ -2685,11 +2685,13 @@ jobs:
           echo "::error::The review gate's own files could not be checked out, so the routine verdict cannot be read or written: failing closed. Re-run the workflow."
           # A commit status of the gate's name, once the gate script has set one
           # on this commit, still counts beside the failed check, so it fails
-          # too. With none there it is left alone, since a status set here
-          # could never be cleared where the gate script writes none. Each
-          # lookup reads every page and is tried three times; a status lookup
-          # that never answers may have missed a status (after a reopen the
-          # merge counts the status alone), so the status is set then too.
+          # too. With none found, or no answer from the lookup, the status is
+          # left alone, since one set here could never be cleared by a re-run
+          # where the gate script writes none. The failed check then blocks
+          # alone, except on a second run on one commit (a reopened PR, say)
+          # that set no pending status: its check can sit in a check suite the
+          # merge no longer counts, beside an earlier passing status. Each
+          # lookup reads every page and is tried three times.
           lookup() {
             for delay in 0 2 4; do
               sleep "$delay"
@@ -2700,10 +2702,12 @@ jobs:
             done
             return 1
           }
-          count=
+          count=0
           if found=$(lookup "repos/$REPO/commits/$HEAD_SHA/statuses?per_page=100" \
             '.[] | select(.context == "Review gate") | .state'); then
             count=$(printf '%s' "$found" | grep -c . || true)
+          else
+            echo "::warning::Could not read the commit's statuses, so the Review gate status is left as it is"
           fi
           if [ "$count" != 0 ] && ! gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" -f state=failure \
             -f context="Review gate" -f "description=The review gate's files could not be checked out" > /dev/null; then
