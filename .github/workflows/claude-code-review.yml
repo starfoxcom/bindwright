@@ -735,6 +735,16 @@ jobs:
       checks: read
       statuses: read
     steps:
+      # GitHub sets runner.environment to self-hosted on any self-hosted
+      # runner, whatever its labels. Such a machine keeps files and processes
+      # between jobs, and this job holds the account tokens, so it is safe only
+      # on a fresh VM or container that is removed after the job; GitHub shows
+      # nothing that tells one apart, so this warns rather than fails.
+      - name: Warn on a self-hosted runner
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: echo "::warning title=Self-hosted review runner::The routine review ran on a self-hosted runner. It holds the review account tokens, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
+
       # Files of the job's own: npm refuses /dev/null as both its user and
       # its global config, a path under /dev/null is a real folder path in
       # Git Bash on Windows, and job-level env cannot name the temp folder.
