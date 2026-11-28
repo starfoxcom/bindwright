@@ -1645,12 +1645,14 @@ jobs:
         run: git remote set-url origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
 
   # The deep verdict's writes to the Review gate, in a job of its own (see
-  # the hold job). It runs whatever happened to the review job, so a review
-  # that never finished still fails the gate closed.
+  # the hold job). It runs when the review job failed or was skipped, so a
+  # review that never finished fails the gate closed. A cancelled review job
+  # writes nothing: a newer run cancelled it and owns the result, and after a
+  # cancel by hand this run's hold stays pending, which blocks the merge too.
   verdict:
     name: Evaluate the deep verdict
     needs: [authorize, hold, claude]
-    if: always() && needs.hold.outputs.head_sha != ''
+    if: always() && needs.hold.outputs.head_sha != '' && needs.claude.result != 'cancelled'
     runs-on: ${{ fromJSON(needs.authorize.outputs.runner_labels || '["ubuntu-latest"]') }}
     permissions:
       contents: read
