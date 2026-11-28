@@ -70,6 +70,20 @@ test('a session that met the pause under an earlier version is armed knowing it 
   expect(pauseArmOf(seen)).toEqual(expect.objectContaining({ wakeAt: WAKE, hasWork: true }))
 })
 
+test('a pause arm that recorded work resumes though the wrap-up filed no work claim', LONG, async ($, on) => {
+  const seen = world(on)
+  const window = { kinds: ['five_hour'], resetsAt: RESET, wakeAt: WAKE }
+  const pause = { ...window, status: 'active', percentUsed: 99, triggeredBy: 'sess-a' }
+  const arm = { key: KEY, resetsAt: RESET, wakeAt: WAKE, setAt: NOW, hasWork: true, session: 'sess-a' }
+  seen.files.set(PAUSE_FILE, JSON.stringify(pause))
+  seen.files.set(PAUSE_ARM_FILE, JSON.stringify(arm))
+  seen.claims.add(`${KEY}-sess-a`)
+  await start($)
+  await seen.clock.advance(WAKE - NOW)
+
+  expect(resumes(seen)).toHaveLength(1)
+})
+
 test('the pause card cancels the resume of the session it shows in, or of all', LONG, async ($, on) => {
   const seen = world(on)
   await pauseWithWork($, seen)

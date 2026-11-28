@@ -242,7 +242,7 @@ function scheduleOwedCompaction($: EngineInterface): void {
   if (run) $.clock.after(COMPACT_DELAY_MS, () => void run().catch(() => undefined))
 }
 
-async function resume($: EngineInterface, resetsAt: string, isArmed = false): Promise<void> {
+async function resume($: EngineInterface, resetsAt: string, isArmed = false, isWorkArmed = false): Promise<void> {
   // Read first: an arm for this reset counts even if its own timer clears it while this one runs.
   const held = await read($, armedWake)
   const pause = await readPause($)
@@ -261,7 +261,9 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false): Pr
   if (won === null) return notice($, UNCONFIRMED_NOTICE)
   // Only a session that saved work, or one armed, goes on by itself. Another session in the project
   // would rebuild the same hand-off and work the same tasks beside it, with nobody watching either.
-  const work = await hadWork($, pause)
+  // The pause arm's own record of work counts too: a wrap-up that stopped before its claim left none.
+  const claimed = await hadWork($, pause)
+  const work = isWorkArmed || claimed
   const text = `${opening}: resuming the saved work.`
   const reason = isArmedHere ? held?.reason : undefined
   if (work === true) return resumeWork($, text, reason)
@@ -310,7 +312,7 @@ async function armPause($: EngineInterface, pause: Pause): Promise<void> {
   const savedAt = `${await dataDir($)}/claims/work-${resetKey(pause)}-${me}/${SAVED_FILE}`
   const isSaved = async () => parseSaved(String(await $.fs.read(savedAt).catch(() => ''))) !== undefined
   const hasWork = live.workSession === me || (await isSaved())
-  await armForPause($, pause, hasWork, resetsAt => resume($, resetsAt))
+  await armForPause($, pause, hasWork, (resetsAt, isWorkArmed) => resume($, resetsAt, false, isWorkArmed))
 }
 
 async function scheduleArm($: EngineInterface, arm: ArmedWake): Promise<void> {
