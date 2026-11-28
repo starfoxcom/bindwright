@@ -5,6 +5,7 @@ import { bringForward, type Fence, fenceAfter, fenceWith, isResetEarly, NO_WORK_
 import { unfenced } from '../hooks/plan'
 import { stopCommandsFor } from '../hooks/rules'
 import {
+  ARM_FILE,
   cardOf,
   CLAIMS_DIR,
   doWork,
@@ -38,7 +39,7 @@ test('below the line nothing happens', async ($, on) => {
   expect(wrapUps(seen)).toEqual([])
 })
 
-test('the wrap-up runs no skill and asks the model only for a one-line note on the arm', async ($, on) => {
+test('the wrap-up runs no skill and asks the model only for a one-line note', async ($, on) => {
   const seen = world(on)
   await start($)
   await doWork($)
@@ -48,7 +49,6 @@ test('the wrap-up runs no skill and asks the model only for a one-line note on t
 
   expect(seen.commands.length).toBe(0)
   expect(wrapUps(seen)).toHaveLength(1)
-  expect(wrapUps(seen)[0]).toContain('at "week"')
   expect(wrapUps(seen)[0]).toContain('No commits, no other tools')
 })
 
@@ -60,12 +60,27 @@ test("the wrap-up's one-line note comes back with the resume, once", LONG, async
   await endTurn($)
   await seen.clock.settle()
   // The note turn: the one call the request asks the model for.
-  await $.tool.call({ tool: 'mcp__usage-guard__arm', at: '5h', reason: 'fix the parser test, then push' } as never)
+  await $.tool.call({ tool: 'mcp__usage-guard__note', note: 'fix the parser test, then push' } as never)
   await endTurn($)
   for (let left = WAKE - NOW; left > 0; left -= 10 * 60_000) await seen.clock.advance(Math.min(10 * 60_000, left))
 
   expect(resumes(seen)).toHaveLength(1)
   expect(resumes(seen)[0]).toContain('fix the parser test, then push')
+})
+
+test("the wrap-up's note leaves an arm the person set as it was", LONG, async ($, on) => {
+  const seen = world(on)
+  await start($)
+  await doWork($)
+  await $.tool.call({ tool: 'mcp__usage-guard__arm', at: '23:30', reason: 'read the trial results' } as never)
+  const before = seen.files.get(ARM_FILE)
+  seen.limits = [{ kind: 'five_hour', percentUsed: 96, resetsAt: RESET }]
+  await endTurn($)
+  await seen.clock.settle()
+  await $.tool.call({ tool: 'mcp__usage-guard__note', note: 'fix the parser test, then push' } as never)
+
+  expect(before).toContain('read the trial results')
+  expect(seen.files.get(ARM_FILE)).toBe(before)
 })
 
 test('crossing the line wraps up, stops background work and resumes after the reset', LONG, async ($, on) => {

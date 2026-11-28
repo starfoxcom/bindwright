@@ -140,3 +140,20 @@ export const ARM_TOOL = {
     required: ['at'],
   },
 }
+
+// The wrap-up's note, listed as mcp__usage-guard__note: it rides on the pause's own resume, so an arm the
+// person set is never touched.
+export const NOTE_TOOL_NAME = /^mcp__usage-guard__note$/
+export const NOTE_TOOL = {
+  name: 'note',
+  description:
+    "Only when a usage-guard pause asks for it: one line of what this session was doing and its next step. The " +
+    "pause's own resume hands it back at the wake. It sets no wake; use arm for a wake-up the person asks for.",
+  inputSchema: {
+    type: 'object',
+    properties: { note: { type: 'string', description: `The line, up to ${REASON_MAX} characters.` } },
+    required: ['note'],
+  },
+}
+export const NOTE_KEPT = "Noted: the pause's resume hands this line back at the wake. End the turn now."
+export const NOTE_UNKEPT = 'Nothing was noted: no usage pause holds this session, or the line was empty.'

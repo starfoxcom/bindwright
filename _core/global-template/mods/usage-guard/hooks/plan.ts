@@ -45,11 +45,6 @@ export function reasonText(reason: string): string {
   return `The reason this wake was set with: "${reason}".`
 }
 
-/** The plan window an arm set at the wrap-up waits for: the weekly one when the pause holds it. */
-export function noteArmAt(pause: Pause): '5h' | 'week' {
-  return pause.kinds.includes('seven_day') ? 'week' : '5h'
-}
-
 // The one thing the wrap-up asks of the model. Everything else (the work record, the stop commands, the
 // resume and the compaction) runs as code, so a plan window with almost nothing left still covers it, and
 // a window that runs dry before the note costs nothing: the resume goes on from the conversation, the
@@ -57,9 +52,9 @@ export function noteArmAt(pause: Pause): '5h' | 'week' {
 export function noteRequest(pause: Pause, resumeAt: string): string {
   return (
     `[usage-guard] Plan usage at ${pause.percentUsed}%: this session pauses until ${resumeAt} and resumes ` +
-    'by itself; the wrap-up runs on its own. Do only this, then end the turn: call mcp__usage-guard__arm ' +
-    `once with at "${noteArmAt(pause)}" and a reason of one line saying what you were doing and its next ` +
-    'step, and stop any Monitor you started. No commits, no other tools, no summary.'
+    'by itself; the wrap-up runs on its own. Do only this, then end the turn: call mcp__usage-guard__note ' +
+    'once with one line saying what you were doing and its next step, and stop any Monitor you started. ' +
+    'No commits, no other tools, no summary.'
   )
 }
 

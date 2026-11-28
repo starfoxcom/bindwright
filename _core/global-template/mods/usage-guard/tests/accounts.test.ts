@@ -41,6 +41,8 @@ test('a switch to an account with room ends the pause and resumes the saved work
   seen.limits = HOT
   await endTurn($)
   expect(pauseOf(seen)?.account).toBe('acct-ultra')
+  // The wrap-up's note turn, as the model answers it.
+  await $.tool.call({ tool: 'mcp__usage-guard__note', note: 'finish the parser fix' } as never)
 
   signIn(seen, 'acct-max', 'Max')
   seen.limits = ROOMY
@@ -49,6 +51,7 @@ test('a switch to an account with room ends the pause and resumes the saved work
 
   expect(pauseOf(seen)?.isAccountLift).toBe(true)
   expect(resumes(seen)).toHaveLength(1)
+  expect(resumes(seen)[0]).toContain('finish the parser fix')
   // No window reset: the resume says what ended the pause.
   expect(resumes(seen)[0]).toContain('Signed in with an account that has room')
   const card = JSON.parse(seen.files.get(CARD_FILE) ?? '{}')

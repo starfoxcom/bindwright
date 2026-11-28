@@ -73,6 +73,8 @@ export type PauseArm = {
   hasWork?: boolean
   /** The ids of the sessions that recorded their own work under this arm: after a /clear, the work done here. */
   workedIn?: string[]
+  /** The line this session's model wrote at the wrap-up: what it was doing and its next step. */
+  note?: string
   /** The person cancelled this session's resume: the pause never arms it again. */
   isDeclined?: boolean
   /** The session id it was first filed under, which its saved work is filed under too: a /clear does not change it. */

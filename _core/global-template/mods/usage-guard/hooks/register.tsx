@@ -10,10 +10,11 @@ import { armClaim, armWaitedFor, endedBy, isArmFor, isSwitchedAway, movedOntoPau
 import { raiseSwitchCard, seeLogin } from './switch'
 import type { CompactOutcome, Fill } from './compact'
 import { measured, outcomeMark, outcomeOf, outcomeText, PAUSE_INSTRUCTIONS, shouldCompactAtPause } from './compact'
-import { limitName, noteRequest, type Pause } from './plan'
+import { limitName, noteRequest, type Pause, REASON_MAX } from './plan'
 import { armFor, bringForward, countOpenTasks, covers, EMPTY_ARM_NOTE, hotLimits, isResetEarly } from './plan'
 import { fenceAfter, fenceWith, joinPause, unfenced } from './plan'
 import { armForPause, declinePauseArm, ownsArmWork, pauseArmFor, readPauseArm, takePauseArm } from './pausearm'
+import { notePauseArm } from './pausearm'
 import { planPause, projectOf, reasonText, resetKey, resumePrompt } from './plan'
 import { stopCommandsFor } from './rules'
 import { dataDir, pausePath, readFence, readJson, readPause, writeFence, writePause } from './files'
@@ -29,6 +30,7 @@ import { armedText, joinedPauseText, pausedText, questionText, statusText } from
 import { finishStepText, nothingToSaveText, savingText, UNCONFIRMED_NOTICE } from './texts'
 import { parseSaved, SAVED_FILE, savedRecord } from './saved'
 import { ARM_TOOL, ARM_TOOL_NAME, type ArmRequest, parseArmArgs, planWake, toolRequest, untilText } from './wake'
+import { NOTE_KEPT, NOTE_TOOL, NOTE_TOOL_NAME, NOTE_UNKEPT } from './wake'
 import { tryClaim } from './claims'
 
 const CHECK_EVERY_MS = 60_000
@@ -239,9 +241,10 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false, wor
   // Only a session that saved work, or one armed, goes on by itself. Another session in the project
   // would rebuild the same work and the same tasks beside it, with nobody watching either.
   const claimed = await hadWork($, pause)
-  const work = (await ownsArmWork($, pause, workArm ?? (await pauseArmFor($, pause)))) || claimed
+  const ownArm = workArm ?? (await pauseArmFor($, pause))
+  const work = (await ownsArmWork($, pause, ownArm)) || claimed
   const text = `${opening}: resuming the saved work.`
-  const reason = isArmedHere ? held?.reason : undefined
+  const reason = (isArmedHere ? held?.reason : undefined) ?? ownArm?.note
   if (work === true) return resumeWork($, text, reason)
   if (isArmedHere) return resumeArmed($, armedFor, text, held?.armedIn, reason)
   if (work === null) return notice($, UNCONFIRMED_NOTICE)
@@ -651,6 +654,15 @@ async function armLine($: EngineInterface): Promise<string | undefined> {
   return armLineText(arm, live.zone, limits)
 }
 
+// The wrap-up's note goes onto this session's own resume, never onto an arm the person set.
+function answerNote(on: Parameters<Register>[0]): void {
+  on('tool.call', { tool: NOTE_TOOL_NAME }, async ($, e) => {
+    const note = String((e as { note?: unknown }).note ?? '').trim().slice(0, REASON_MAX)
+    const isKept = note !== '' && (await notePauseArm($, note))
+    return { result: isKept ? NOTE_KEPT : NOTE_UNKEPT }
+  })
+}
+
 export const register: Register = (on, options) => {
   // The settings come from the mod's own file over the loaded options, read again as it changes.
   settings(on, options, values => applyValues(live, values))
@@ -669,6 +681,7 @@ export const register: Register = (on, options) => {
     const command = { name: 'usage-guard', description: COMMAND_TEXT, argumentHint: ARGUMENT_HINT }
     await $.command.register(command).catch(() => undefined)
     await $.tool.register(ARM_TOOL).catch(() => undefined)
+    await $.tool.register(NOTE_TOOL).catch(() => undefined)
     return result
   })
 
@@ -710,8 +723,9 @@ export const register: Register = (on, options) => {
   on('tool.call', async ($, e, next) => {
     const result = await next(e)
     // Core marks a call read-only (true) or leaves the flag out, never false: any answered call without the
-    // mark may have changed something. Setting an arm changes no work.
-    const isWork = !result.deny && !result.isError && result.isReadOnly !== true && !ARM_TOOL_NAME.test(e.tool)
+    // mark may have changed something. Setting an arm or the wrap-up's note changes no work.
+    const isOwnTool = ARM_TOOL_NAME.test(e.tool) || NOTE_TOOL_NAME.test(e.tool)
+    const isWork = !result.deny && !result.isError && result.isReadOnly !== true && !isOwnTool
     if (isWork) live.workSession = await $.session.id()
     return result
   })
@@ -741,6 +755,8 @@ export const register: Register = (on, options) => {
 
   // The same arm for Claude, asked for a wake-up. A pattern, as the generated tool names list only the
   // tools already live on the machine that wrote them.
+  answerNote(on)
+
   on('tool.call', { tool: ARM_TOOL_NAME }, async ($, e) => {
     await startTimers($).catch(() => undefined)
     const input = e as { at?: unknown; reason?: unknown; compact?: unknown }

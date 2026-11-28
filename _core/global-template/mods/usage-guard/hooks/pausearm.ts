@@ -55,7 +55,8 @@ async function savePauseArm($: EngineInterface, arm: PauseArm): Promise<void> {
     // A cancel saved there stands: no later save, from either session, undoes it.
     if (!arm.isDeclined && there?.isDeclined) continue
     // The earlier session's copy keeps its own record of work: what this session did after a /clear is its own.
-    const copy = session === me ? arm : { ...arm, hasWork: Boolean(there?.hasWork), workedIn: there?.workedIn }
+    const copy =
+      session === me ? arm : { ...arm, hasWork: Boolean(there?.hasWork), workedIn: there?.workedIn, note: there?.note }
     await $.fs.write(await pauseArmPath($, arm.key, session), JSON.stringify(copy, null, 2)).catch(() => undefined)
   }
 }
@@ -150,6 +151,14 @@ export async function takePauseArm($: EngineInterface, pause: Pause): Promise<Pa
   live.wakeTimer = undefined
   await update($, pauseArm, () => null)
   return current
+}
+
+/** Keeps the wrap-up's note on this session's own resume, apart from any arm the person set; false when none stands. */
+export async function notePauseArm($: EngineInterface, note: string): Promise<boolean> {
+  const current = await read($, pauseArm)
+  if (!current || current.isDeclined) return false
+  await savePauseArm($, { ...current, note })
+  return true
 }
 
 /** Cancels this session's resume at the pause's wake; the arm it declines, or undefined when none stood. */
