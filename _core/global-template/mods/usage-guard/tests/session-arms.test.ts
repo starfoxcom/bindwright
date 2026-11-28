@@ -100,6 +100,38 @@ test('an arm carried over a /clear resumes here and takes its saved work off eve
   expect(seen.claims.has(`resume-${KEY}-sess-old`)).toBe(true)
 })
 
+test("an arm carried over a /clear keeps the earlier session's own record of work", LONG, async ($, on) => {
+  const seen = world(on)
+  const window = { kinds: ['five_hour'], resetsAt: RESET, wakeAt: WAKE }
+  const arm = { key: KEY, resetsAt: RESET, wakeAt: WAKE, setAt: NOW, hasWork: false, session: 'sess-old' }
+  seen.files.set(PAUSE_FILE, JSON.stringify({ ...window, status: 'active', percentUsed: 99, triggeredBy: 'sess-old' }))
+  seen.files.set(PAUSE_ARM_FILE, JSON.stringify(arm))
+  await start($)
+  // Work done after the /clear is this session's: the earlier session, reopened, must not resume it.
+  await doWork($)
+  await seen.clock.advance(60_000)
+
+  const underOldId = JSON.parse(seen.files.get(`${CLAIMS_DIR}/${KEY}-sess-old/arm.json`) ?? 'null')
+  expect(underOldId?.hasWork).toBe(false)
+})
+
+test('a resume set by hand for the same reset still resumes the work the pause arm recorded', LONG, async ($, on) => {
+  const seen = world(on)
+  seen.hasTasksMod = true
+  await start($)
+  // Set before the pause, so its timer fires before the pause arm's at the same wake.
+  await $.command.run({ command: 'usage-guard', args: 'arm 5h' } as never)
+  const window = { kinds: ['five_hour'], resetsAt: RESET, wakeAt: WAKE }
+  const arm = { key: KEY, resetsAt: RESET, wakeAt: WAKE, setAt: NOW, hasWork: true, session: 'sess-a' }
+  seen.files.set(PAUSE_FILE, JSON.stringify({ ...window, status: 'active', percentUsed: 99, triggeredBy: 'sess-a' }))
+  seen.files.set(PAUSE_ARM_FILE, JSON.stringify(arm))
+  seen.claims.add(`${KEY}-sess-a`)
+  await seen.clock.advance(60_000)
+  await seen.clock.advance(WAKE - NOW - 60_000)
+
+  expect(resumes(seen)).toHaveLength(1)
+})
+
 for (const [name, dropped, failed, declined] of [
   ['work dropped on the adopt card', true, false, false],
   ['a claim the helper could not make', false, true, false],

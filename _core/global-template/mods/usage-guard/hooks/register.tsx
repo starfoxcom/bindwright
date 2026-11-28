@@ -13,7 +13,7 @@ import { measured, outcomeMark, outcomeOf, outcomeText, PAUSE_INSTRUCTIONS, shou
 import { closeCommand, limitName, type Pause } from './plan'
 import { armFor, bringForward, CLAIM, countOpenTasks, covers, EMPTY_ARM_NOTE, hotLimits, isResetEarly } from './plan'
 import { fenceAfter, fenceWith, joinPause, unfenced } from './plan'
-import { armForPause, declinePauseArm, isOpenToTake, readPauseArm, takePauseArm } from './pausearm'
+import { armForPause, declinePauseArm, isOpenToTake, pauseArmFor, readPauseArm, takePauseArm } from './pausearm'
 import { planPause, projectOf, reasonText, resetKey, resumePrompt, WRAP_UP_ARGS } from './plan'
 import { stopCommandsFor } from './rules'
 import { dataDir, pausePath, readFence, readJson, readPause, writeFence, writePause } from './files'
@@ -262,7 +262,7 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false, wor
   // Only a session that saved work, or one armed, goes on by itself. Another session in the project
   // would rebuild the same hand-off and work the same tasks beside it, with nobody watching either.
   const claimed = await hadWork($, pause)
-  const work = (await ownsArmWork($, pause, workArm)) || claimed
+  const work = (await ownsArmWork($, pause, workArm ?? (await pauseArmFor($, pause)))) || claimed
   const text = `${opening}: resuming the saved work.`
   const reason = isArmedHere ? held?.reason : undefined
   if (work === true) return resumeWork($, text, reason)

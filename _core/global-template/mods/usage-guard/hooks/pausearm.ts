@@ -59,6 +59,12 @@ export async function readPauseArm($: EngineInterface): Promise<PauseArm | null>
   return read($, pauseArm)
 }
 
+/** This session's standing resume at `pause`'s wake, as it is now: what a wake reads when another timer fired first. */
+export async function pauseArmFor($: EngineInterface, pause: Pause): Promise<PauseArm | undefined> {
+  const current = await read($, pauseArm)
+  return current?.key === resetKey(pause) && !current.isDeclined ? current : undefined
+}
+
 /**
  * Arms this session for the pause's wake, or follows the pause to a later wake when another session extended it.
  * A declined arm stays declined: the pause never undoes the person's cancel, after a /clear or a restart either.
@@ -79,7 +85,10 @@ export async function armForPause(
   const arm = found ?? { ...fresh, session: await $.session.id() }
   if (arm.isDeclined) return keepDeclined($, arm, held)
   if (isDisarmedByAll(arm, await readMark($, 'disarm'))) return void (await declinePauseArm($))
-  const next = { ...arm, resetsAt: pause.resetsAt, wakeAt: pause.wakeAt, hasWork: Boolean(arm.hasWork || hasWork) }
+  // Its record of work is its own session's: work done here after a /clear is filed under this id instead.
+  const isOwn = !arm.session || arm.session === (await $.session.id())
+  const isWorked = Boolean(arm.hasWork || (isOwn && hasWork))
+  const next = { ...arm, resetsAt: pause.resetsAt, wakeAt: pause.wakeAt, hasWork: isWorked }
   if (JSON.stringify(next) !== JSON.stringify(held)) await savePauseArm($, next)
   // Against this module's own timer: after a hot reload the shared state may already hold a wake set by the other.
   if (live.wakeTimer && live.wakeTimerAt === next.wakeAt) return
