@@ -100,7 +100,7 @@ test('an arm carried over a /clear resumes here and takes its saved work off eve
   expect(seen.claims.has(`resume-${KEY}-sess-old`)).toBe(true)
 })
 
-test("an arm carried over a /clear keeps the earlier session's own record of work", LONG, async ($, on) => {
+test("a carried arm keeps each session's own record of work, and resumes this one's", LONG, async ($, on) => {
   const seen = world(on)
   const window = { kinds: ['five_hour'], resetsAt: RESET, wakeAt: WAKE }
   const arm = { key: KEY, resetsAt: RESET, wakeAt: WAKE, setAt: NOW, hasWork: false, session: 'sess-old' }
@@ -113,6 +113,9 @@ test("an arm carried over a /clear keeps the earlier session's own record of wor
 
   const underOldId = JSON.parse(seen.files.get(`${CLAIMS_DIR}/${KEY}-sess-old/arm.json`) ?? 'null')
   expect(underOldId?.hasWork).toBe(false)
+  // The earlier session saved nothing, and this session's wrap-up filed no claim: its own work still resumes.
+  await seen.clock.advance(WAKE - NOW - 60_000)
+  expect(resumes(seen)).toHaveLength(1)
 })
 
 test('a resume set by hand for the same reset still resumes the work the pause arm recorded', LONG, async ($, on) => {
