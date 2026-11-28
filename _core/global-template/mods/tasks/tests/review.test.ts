@@ -129,12 +129,16 @@ test('the first edit after a list change names the task in progress, the next on
   expect((second.context ?? []).join(' ')).not.toContain('Code changed')
 })
 
-test('a /clear starts the next session with its first commit held', async ($, on) => {
+test('a /clear starts the next session with its first commit held, an amend too', async ($, on) => {
   world(on)
   await started($)
+  expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: a"' })).deny).toBe(undefined)
   await $.session.end({ reason: 'clear', sessionId: 'sess-a' } as never)
-  const answer = await call($, { tool: 'Bash', command: 'git commit -m first' })
-  expect(answer.deny).toContain('before this commit')
+  // The commit the amend would replace was made by the earlier session, under its own list.
+  for (const command of ['git commit -m first', 'git commit --amend --no-edit']) {
+    const deny = (await call($, { tool: 'Bash', command })).deny ?? ''
+    expect([command, deny.includes('before this commit')]).toEqual([command, true])
+  }
 })
 
 test("a subagent's commit is not held", async ($, on) => {

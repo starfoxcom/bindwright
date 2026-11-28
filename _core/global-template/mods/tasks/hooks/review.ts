@@ -2,9 +2,10 @@ import type { Mirror, MirrorTask } from './mirror'
 import { inProgress, openTasks } from './mirror'
 import { maskCommand } from './shellmask'
 
-// A commit lands a code change, so it waits until the task list changed since the last commit, while more
-// than one task is in progress, and while a hold has gone unchecked too long; the first file edit after a
-// change names the task it belongs to. Reading or listing the tasks is no change.
+// A commit lands a code change, so it waits until the task list changed since the last commit (an amend of
+// this session's own commit excepted), while more than one task is in progress, and while a hold has gone
+// unchecked too long; the first file edit after a change names the task it belongs to. Reading or listing
+// the tasks is no change.
 
 export const EDIT_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit'])
 // `git commit` as a command, after any of git's own options (`git -C dir commit`, `git -c k=v commit`),
@@ -13,7 +14,7 @@ export const EDIT_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit'])
 // long run of them cannot make the match backtrack.
 const GIT_OPTS = String.raw`(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?|-(?!-|[Cc](?:\s|$))[\w-]+(?:=\S+)?))*`
 const COMMIT = new RegExp(String.raw`(?:^|[\s;&|({])git(?:\.exe)?${GIT_OPTS}\s+commit(?![\w-])`)
-// `--amend` among that commit's own words: it replaces the commit the list was last changed for.
+// `--amend` among that commit's own words: once a commit landed this session, an amend replaces it.
 const AMEND = new RegExp(String.raw`${COMMIT.source}[^;&|\n]*\s--amend(?![\w-])`, 'g')
 const COMMITS = new RegExp(COMMIT.source, 'g')
 // The characters of a task's description shown when a commit waits; the rest is one TaskGet away.
@@ -21,13 +22,14 @@ const SHOWN = 160
 // How long a hold stands before a commit asks for it again, since what it waits on may have happened.
 export const HOLD_RECHECK_MS = 6 * 60 * 60 * 1000
 
-const state = { isListChanged: false, isEditNoted: false }
+const state = { isListChanged: false, isEditNoted: false, hasCommitted: false }
 
 export function isCommit(command: string, isPowerShell = false): boolean {
   return COMMIT.test(maskCommand(command, isPowerShell))
 }
 
-/** Whether every commit the command runs amends the last one, which needs no new change to the list. */
+/** Whether every commit the command runs amends the last one, which needs no new change to the list
+ * when that one landed this session. */
 export function isAmend(command: string, isPowerShell = false): boolean {
   const masked = maskCommand(command, isPowerShell)
   const amends = [...masked.matchAll(AMEND)].length
@@ -44,11 +46,13 @@ export function noteListChanged(): void {
 export function resetReview(): void {
   state.isListChanged = false
   state.isEditNoted = false
+  state.hasCommitted = false
 }
 
 /** A commit went through: the one after it waits for the next change to the list. */
 export function noteCommitted(): void {
   state.isListChanged = false
+  state.hasCommitted = true
 }
 
 function line(task: MirrorTask): string {
@@ -93,7 +97,7 @@ export function commitRefusal(mirror: Mirror, now: number, isAmending = false): 
   const running = inProgress(mirror)
   const stale = open.filter(task => task.hold && now - (task.holdCheckedAt ?? 0) > HOLD_RECHECK_MS)
   const notes = [
-    state.isListChanged || isAmending ? undefined : unchangedNote(open),
+    state.isListChanged || (isAmending && state.hasCommitted) ? undefined : unchangedNote(open),
     running.length > 1 ? overlapNote(running) : undefined,
     stale.length > 0 ? staleHoldNote(stale) : undefined,
   ].filter(note => note !== undefined)
