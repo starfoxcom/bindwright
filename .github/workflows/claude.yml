@@ -130,11 +130,11 @@ jobs:
 
   # The Review gate's writes, which set its commit status, run in jobs of
   # their own: this one before the review and "Evaluate the deep verdict"
-  # after it. The job that runs the model holds no statuses: write, so
-  # nothing a review leaves running can reach a token that sets what the
-  # merge counts. This job also fixes the PR's head and base commits for
-  # the run, so the hold, the review and the verdict see the same ones; a
-  # re-run of failed jobs, which reuses this job's outputs, looks them up again.
+  # after it, and so do the Claude On-Demand marks. The job that runs the
+  # model holds neither statuses: write nor checks: write, so nothing a
+  # review leaves running can reach a token that sets what the merge counts.
+  # The review job reads the PR's head again once it has joined the review
+  # group, so the run that owns the result reviews the head current then.
   hold:
     name: Hold the Review gate for the deep review
     needs: authorize
@@ -151,7 +151,6 @@ jobs:
       base_sha: ${{ steps.pr-head.outputs.base_sha }}
       base_ref: ${{ steps.pr-head.outputs.base_ref }}
       stamp: ${{ steps.pr-head.outputs.stamp }}
-      attempt: ${{ github.run_attempt }}
       gate_sha: ${{ steps.gate.outputs.gate_sha }}
       checks: ${{ steps.gate.outputs.checks }}
     steps:
@@ -257,6 +256,57 @@ jobs:
             --sha "${{ steps.pr-head.outputs.head_sha }}" --escalated --deep none \
             --order "${{ steps.pr-head.outputs.stamp }}.${{ github.run_attempt }}.0" --note "A deep review is running."
 
+      # ── Upsert Claude On-Demand check to in_progress ──────────────────────
+      # claude-code-review.yml's init-gate job created the check at
+      # status=in_progress; routine auto-escalation may have already PATCHed
+      # the title to "Deep review in progress". For manual `@claude review
+      # this PR` triggers without a prior routine run on this HEAD SHA, the
+      # check may not yet exist — create it. Either way, the PR's check
+      # rollup now shows "Claude On-Demand: in_progress" while the review runs.
+      - name: Upsert Claude On-Demand check to in_progress
+        if: steps.pr-head.outputs.head_sha != '' && steps.gate.outputs.checks == 'two'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.pr-head.outputs.head_sha }}
+        run: |
+          REPO="${{ github.repository }}"
+          SUMMARY="The deep reviewer is running. This check will be updated to success/failure when the deep verdict job parses the completion comment. If no deep run is alive, ask again with a comment starting with \`@claude review this PR\`."
+          check_id() {
+            gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=Claude%20On-Demand&per_page=100" \
+              --jq '[.check_runs[] | select(.name == "Claude On-Demand")] | first | .id // empty'
+          }
+          CHECK_ID=$(check_id)
+          if [ -n "$CHECK_ID" ]; then
+            gh api "repos/$REPO/check-runs/$CHECK_ID" -X PATCH \
+              -F status="in_progress" \
+              -F "output[title]=Deep review running" \
+              -F "output[summary]=$SUMMARY"
+            echo "::notice::Set existing Claude On-Demand check $CHECK_ID to in_progress"
+          else
+            gh api "repos/$REPO/check-runs" -X POST \
+              -F name="Claude On-Demand" \
+              -F head_sha="$HEAD_SHA" \
+              -F status="in_progress" \
+              -F "output[title]=Deep review running" \
+              -F "output[summary]=Manual @claude trigger fired on a HEAD SHA with no prior routine run. The deep reviewer is running."
+            echo "::notice::Created in_progress Claude On-Demand check on $HEAD_SHA"
+          fi
+          # A routine run that read this check just before the write above
+          # can still PATCH it to skipped a little later (when the Hold write
+          # failed, nothing else shows this review). Mark it running again
+          # after 5 s, and once more after 15 s more for a slow one. Best
+          # effort: a failed re-mark must not skip the review.
+          for pause in 5 15; do
+            sleep "$pause"
+            CHECK_ID=$(check_id) || CHECK_ID=""
+            if [ -n "$CHECK_ID" ]; then
+              gh api "repos/$REPO/check-runs/$CHECK_ID" -X PATCH \
+                -F status="in_progress" \
+                -F "output[title]=Deep review running" \
+                -F "output[summary]=$SUMMARY" >/dev/null || true
+            fi
+          done
+
   claude:
     name: On-demand deep review (@claude)
     needs: [authorize, hold]
@@ -276,10 +326,6 @@ jobs:
       issues: write
       id-token: write
       actions: read
-      # Needed to mark the `Claude On-Demand` check-run on the PR HEAD SHA
-      # in_progress while the review runs; "Evaluate the deep verdict"
-      # finishes it.
-      checks: write
     # What "Evaluate the deep verdict" reads: the review's start, the model
     # whose review was posted, and how each attempt ended.
     outputs:
@@ -371,42 +417,35 @@ jobs:
           printf '%s\n' '* !diff -text !eol !working-tree-encoding !filter !ident' > .git/info/attributes
           git rm -rq --cached --ignore-unmatch . && git reset -q --hard
 
-      # The PR's commits as "Hold the Review gate for the deep review" fixed
-      # them, so the review and the verdict use the same ones as the hold. A
-      # re-run of failed jobs reuses the hold's outputs from the first
-      # attempt, so it looks the commits up again instead, as a fresh request
-      # would. The verdict's order stamp is taken here, after this job joined
-      # the review group: the run that joined last outranks every run it
-      # cancelled and every hold written before it joined.
+      # The PR's commits, read again now that this job has joined the review
+      # group: the run that joined last reviews the head current at its join,
+      # so a hold left on an older head by a run it cancelled does not
+      # matter. The verdict's order stamp is taken here too: the run that
+      # joined last outranks every run it cancelled and every hold written
+      # before it joined.
       - name: Resolve PR HEAD SHA
         id: pr-head
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.hold.outputs.pr_number }}
-          HEAD_SHA: ${{ needs.hold.outputs.head_sha }}
-          BASE_SHA: ${{ needs.hold.outputs.base_sha }}
-          BASE_REF: ${{ needs.hold.outputs.base_ref }}
-          HOLD_ATTEMPT: ${{ needs.hold.outputs.attempt }}
         run: |
           STAMP=$(date +%s%N)
-          if [ -z "$HEAD_SHA" ]; then
+          if [ -z "$PR_NUMBER" ]; then
             echo "::notice::Not on a PR — skipping HEAD SHA resolution"
             echo "head_sha=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ "$HOLD_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]; then
-            for attempt in 1 2 3; do
-              read -r HEAD_SHA BASE_SHA BASE_REF < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '"\(.head.sha) \(.base.sha) \(.base.ref)"') || true
-              if [[ $HEAD_SHA =~ ^[0-9a-f]{40}$ && $BASE_SHA =~ ^[0-9a-f]{40}$ && -n $BASE_REF ]]; then
-                break
-              fi
-              HEAD_SHA="" BASE_SHA="" BASE_REF=""
-              [ "$attempt" = 3 ] || sleep 10
-            done
-            if [ -z "$HEAD_SHA" ]; then
-              echo "::error::Could not resolve the head and base commits of PR $PR_NUMBER"
-              exit 1
+          for attempt in 1 2 3; do
+            read -r HEAD_SHA BASE_SHA BASE_REF < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '"\(.head.sha) \(.base.sha) \(.base.ref)"') || true
+            if [[ $HEAD_SHA =~ ^[0-9a-f]{40}$ && $BASE_SHA =~ ^[0-9a-f]{40}$ && -n $BASE_REF ]]; then
+              break
             fi
+            HEAD_SHA="" BASE_SHA="" BASE_REF=""
+            [ "$attempt" = 3 ] || sleep 10
+          done
+          if [ -z "$HEAD_SHA" ]; then
+            echo "::error::Could not resolve the head and base commits of PR $PR_NUMBER"
+            exit 1
           fi
           {
             echo "pr_number=$PR_NUMBER"
@@ -473,68 +512,15 @@ jobs:
             printf '%s\n' "$out" | sed -n 's/^fallback_\(model\|effort\)=/deep_fallback_\1=/p' >> "$GITHUB_OUTPUT"
           fi
 
-      # ── Upsert Claude On-Demand check to in_progress ──────────────────────
-      # claude-code-review.yml's init-gate job created the check at
-      # status=in_progress; routine auto-escalation may have already PATCHed
-      # the title to "Deep review in progress". For manual `@claude review
-      # this PR` triggers without a prior routine run on this HEAD SHA, the
-      # check may not yet exist — create it. Either way, the PR's check
-      # rollup now shows "Claude On-Demand: in_progress" while the review runs.
-      - name: Upsert Claude On-Demand check to in_progress
-        if: steps.pr-head.outputs.head_sha != '' && steps.gate.outputs.checks == 'two'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ steps.pr-head.outputs.head_sha }}
-        run: |
-          REPO="${{ github.repository }}"
-          CHECK_ID=$(gh api \
-            "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=Claude%20On-Demand&per_page=100" \
-            --jq '[.check_runs[] | select(.name == "Claude On-Demand")] | first | .id // empty')
-          if [ -n "$CHECK_ID" ]; then
-            gh api "repos/$REPO/check-runs/$CHECK_ID" -X PATCH \
-              -F status="in_progress" \
-              -F "output[title]=Deep review running" \
-              -F "output[summary]=The deep reviewer is running. This check will be updated to success/failure when the deep verdict job parses the completion comment. If no deep run is alive, ask again with a comment starting with \`@claude review this PR\`."
-            echo "::notice::Set existing Claude On-Demand check $CHECK_ID to in_progress"
-          else
-            gh api "repos/$REPO/check-runs" -X POST \
-              -F name="Claude On-Demand" \
-              -F head_sha="$HEAD_SHA" \
-              -F status="in_progress" \
-              -F "output[title]=Deep review running" \
-              -F "output[summary]=Manual @claude trigger fired on a HEAD SHA with no prior routine run. The deep reviewer is running."
-            echo "::notice::Created in_progress Claude On-Demand check on $HEAD_SHA"
-          fi
-          # A routine run that read this check just before the write above
-          # can still PATCH it to skipped a second later (when the Hold write
-          # failed, nothing else shows this review). Mark it running again
-          # once that window has passed.
-          sleep 5
-          CHECK_ID=$(gh api \
-            "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=Claude%20On-Demand&per_page=100" \
-            --jq '[.check_runs[] | select(.name == "Claude On-Demand")] | first | .id // empty') || CHECK_ID=""
-          # Best effort: a failed re-mark must not skip the review below.
-          if [ -n "$CHECK_ID" ]; then
-            gh api "repos/$REPO/check-runs/$CHECK_ID" -X PATCH \
-              -F status="in_progress" \
-              -F "output[title]=Deep review running" \
-              -F "output[summary]=The deep reviewer is running. This check will be updated to success/failure when the deep verdict job parses the completion comment. If no deep run is alive, ask again with a comment starting with \`@claude review this PR\`." >/dev/null || true
-          fi
-
       # Comments older than this moment cannot be this run's verdict: a run
       # this one cancelled is gone by now (the checkout above alone takes
       # seconds after this job joined the group), and every review attempt
       # starts after it.
-      # With `checks: two` it also marks Claude On-Demand running once more
-      # (best effort), in case a slow routine skip landed after the first
-      # re-mark.
       - name: Mark the start of the review
         id: floor
         if: steps.pr-head.outputs.head_sha != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          CHECKS: ${{ steps.gate.outputs.checks }}
-          HEAD_SHA: ${{ steps.pr-head.outputs.head_sha }}
         run: |
           # GitHub's time, from the Date header of an API reply, since the
           # comments it is compared with carry GitHub's times: a runner clock
@@ -552,17 +538,6 @@ jobs:
             at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           fi
           echo "at=$at" >> "$GITHUB_OUTPUT"
-          if [ "$CHECKS" = "two" ]; then
-            CHECK_ID=$(gh api \
-              "repos/${{ github.repository }}/commits/$HEAD_SHA/check-runs?check_name=Claude%20On-Demand&per_page=100" \
-              --jq '[.check_runs[] | select(.name == "Claude On-Demand")] | first | .id // empty') || CHECK_ID=""
-            if [ -n "$CHECK_ID" ]; then
-              gh api "repos/${{ github.repository }}/check-runs/$CHECK_ID" -X PATCH \
-                -F status="in_progress" \
-                -F "output[title]=Deep review running" \
-                -F "output[summary]=The deep reviewer is running. If no deep run is alive, ask again with a comment starting with \`@claude review this PR\`." >/dev/null || true
-            fi
-          fi
 
       # npm needs a Linux Node, 22 or newer for the CLI, and a Linux npm.
       # Hosted runners have both; a runner that is not Linux keeps its own
