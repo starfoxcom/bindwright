@@ -182,12 +182,13 @@ test('an arm set by hand waits after a switch, with a card that lifts it', LONG,
   expect(resumes(seen)[0]).toContain('check CI')
 })
 
-// The note is saved under the session the switch ended the resume in; a /clear moves this one to a new id.
+// A /clear moves this session to a new id, before the switch or after it: the note stays readable either way.
 const CLEARS = [
-  ['with no /clear', false],
-  ['with a /clear between the switch and the lift', true],
+  ['with no /clear', 'none'],
+  ['with a /clear between the note and the switch', 'before'],
+  ['with a /clear between the switch and the lift', 'after'],
 ] as const
-for (const [label, isCleared] of CLEARS)
+for (const [label, cleared] of CLEARS)
   test(`the wrap-up's note and the arm's reason come back when the arm is lifted after a switch, ${label}`, LONG,
     async ($, on) => {
       const seen = world(on)
@@ -199,11 +200,15 @@ for (const [label, isCleared] of CLEARS)
       seen.limits = HOT
       await endTurn($)
       await $.tool.call({ tool: 'mcp__usage-guard__note', note: 'finish the parser fix' } as never)
+      if (cleared === 'before') {
+        seen.sessionId = 'sess-b'
+        await seen.clock.advance(60_000)
+      }
       signIn(seen, 'acct-max', 'Max')
       seen.limits = ROOMY
       await endTurn($)
       await seen.clock.advance(1_000)
-      if (isCleared) seen.sessionId = 'sess-b'
+      if (cleared === 'after') seen.sessionId = 'sess-b'
       await seen.clock.advance(60_000)
       await (await mountCard($)).press({ key: 'usage-lift-here' })
       await seen.clock.advance(1_000)

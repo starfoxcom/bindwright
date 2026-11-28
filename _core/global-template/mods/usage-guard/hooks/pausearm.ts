@@ -156,6 +156,9 @@ export async function takePauseArm($: EngineInterface, pause: Pause): Promise<Pa
   if (current?.key !== resetKey(pause) || current.isDeclined) return undefined
   live.wakeTimer?.cancel()
   live.wakeTimer = undefined
+  // Saved under this session's id first, so its note stays readable where an arm held for a later lift
+  // looks, even after a /clear moved this session off the id it was noted under.
+  await savePauseArm($, current)
   await update($, pauseArm, () => null)
   return current
 }
