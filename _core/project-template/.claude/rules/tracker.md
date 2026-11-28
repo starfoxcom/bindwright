@@ -44,7 +44,7 @@ GitHub issues can carry a status beyond open and closed: Backlog, Todo, In progr
 - A PR into any other branch links nothing, even with `Resolves #N`, since GitHub reads closing keywords only on the default branch. So set In review when the PR that resolves the issue opens, and Done when it merges, closing the issue if it is still open. A `Part of #N` PR moves its issue on neither path.
 - An item that will not be done gets Not planned, and one that repeats another gets Duplicate with the other issue's id. Either status closes the issue with the matching reason, so no separate close is needed.
 <!-- TOGGLE:tracker_board START -->
-- The board's Status field follows the issue's status, and the other way round, wherever the field has an option of the same name. Set the issue's status, not the board field.
+- The board's Status field follows the issue's status, and the other way round, wherever the field has an option of the same name, so set the issue's status, not the board field. Where it has none, as on a board with options of its own (Dropped where the issue says Not planned, say), also set the board field to the option that means the same: `gh project item-edit <number> --owner <owner> --url <issue url> --field Status --value <option>`. `gh project field-list <number> --owner <owner> --format json` lists the field's options.
 <!-- TOGGLE:tracker_board END -->
 
 In both commands, `<owner>` and `<repo>` name the repo the issues live in: `advanced.trackerRepo` when it names one, otherwise this one.
