@@ -9,6 +9,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { planUpdate, MERGE_LABELS } from "../update.js";
 import { PRISTINE, STAGING, makeRepo } from "./bound-repo.js";
 import { python } from "./python.js";
@@ -424,6 +425,13 @@ const SECTION_ROWS = [
     expect: [{ file: RULE, names: [`${OTHER} § Testing`] }],
   },
   {
+    name: "a section named in an added script's string is reported",
+    kit: { ".claude/hooks/pointer.py": 'NOTE = "a write needs a live check (`testing.md` § Test the real code)"\n' },
+    repo: ownTesting,
+    updated: [],
+    expect: [{ file: ".claude/hooks/pointer.py", names: ["testing.md § Test the real code"] }],
+  },
+  {
     name: "a section the repo's copy has is not reported",
     kit: { [RULE]: addLine(SECTION_LINE) },
     expect: [],
@@ -462,6 +470,21 @@ const SECTION_ROWS = [
 for (const row of SECTION_ROWS) {
   test(`section names: ${row.name}`, needsPython, () => checkRow(row));
 }
+
+// The update reads a section pointer only as a backticked file name, so a bare one dangles unseen.
+test("section names: every pointer the templates ship is backticked", () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const listed = spawnSync("git", ["ls-files", "-z", "_core/project-template"], { cwd: root, encoding: "utf8" });
+  assert.equal(listed.status, 0, listed.stderr);
+  const bare = /(?<!`)\b[\w./-]+\.md(?!`) *§/;
+  const found = [];
+  for (const path of listed.stdout.split("\0").filter(Boolean)) {
+    readFileSync(join(root, path), "utf8").split("\n").forEach((line, index) => {
+      if (bare.test(line)) found.push(`${path}:${index + 1}`);
+    });
+  }
+  assert.deepEqual(found, []);
+});
 
 // An added doc that the task-tracking template points at, so its pointer can land in a file.
 const NEW_DOC = "docs/new-guide.md";
