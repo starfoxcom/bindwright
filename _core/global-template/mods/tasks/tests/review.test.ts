@@ -68,7 +68,7 @@ test('only a git commit waits', async ($, on) => {
   await call($, { tool: 'Bash', command: 'git commit -m first' })
   const rows: [string, boolean][] = [
     ['git -C P:/repo commit -m x', true],
-    ['git -c user.name=x commit --amend', true],
+    ['git -c user.name=x commit -m x', true],
     ['git log --grep commit', false],
     ['git push origin main', false],
     ['cd P:/repo; git add -u && git commit -m x', true],
@@ -171,4 +171,23 @@ test('a commit waits on a hold unchecked for over 6 hours, until it is set again
   expect(refused).toContain('#2 "rename" (on hold, waits on: the owner moves the folder)')
   await call($, { tool: 'TaskUpdate', taskId: '2', metadata: { hold: 'the owner moves the folder' } })
   expect((await call($, { tool: 'Bash', command: 'git commit -m b' })).deny).toBe(undefined)
+})
+
+test('only a commit that lands uses up the list change, and an amend of it needs none', async ($, on) => {
+  on('tool.call', { tool: 'Bash' }, ($, e, next) => {
+    const command = String((e as { command?: unknown }).command)
+    if (command.includes('refused')) return { deny: 'a guard refused it' } as never
+    if (command.includes('fails')) return { isError: true, result: 'Exit code 1', text: 'Exit code 1' } as never
+    return next(e)
+  })
+  world(on)
+  await started($)
+  expect((await call($, { tool: 'Bash', command: 'git commit -m refused' })).deny).toBe('a guard refused it')
+  expect((await call($, { tool: 'Bash', command: 'git commit -m fails' })).deny).toBe(undefined)
+  expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: a"' })).deny).toBe(undefined)
+  expect((await call($, { tool: 'Bash', command: 'git commit -q --amend -m "fix: a."' })).deny).toBe(undefined)
+  expect((await call($, { tool: 'PowerShell', command: 'git commit --amend --no-edit' })).deny).toBe(undefined)
+  const quoted = await call($, { tool: 'Bash', command: 'git commit -m "fix: b --amend"' })
+  expect(quoted.deny).toContain('before this commit')
+  expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: b"' })).deny).toContain('before this commit')
 })

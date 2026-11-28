@@ -13,6 +13,8 @@ export const EDIT_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit'])
 // long run of them cannot make the match backtrack.
 const GIT_OPTS = String.raw`(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?|-(?!-|[Cc](?:\s|$))[\w-]+(?:=\S+)?))*`
 const COMMIT = new RegExp(String.raw`(?:^|[\s;&|({])git(?:\.exe)?${GIT_OPTS}\s+commit(?![\w-])`)
+// `--amend` among that commit's own words: it replaces the commit the list was last changed for.
+const AMEND = new RegExp(String.raw`${COMMIT.source}[^;&|\n]*\s--amend(?![\w-])`)
 // The characters of a task's description shown when a commit waits; the rest is one TaskGet away.
 const SHOWN = 160
 // How long a hold stands before a commit asks for it again, since what it waits on may have happened.
@@ -22,6 +24,11 @@ const state = { isListChanged: false, isEditNoted: false }
 
 export function isCommit(command: string, isPowerShell = false): boolean {
   return COMMIT.test(maskCommand(command, isPowerShell))
+}
+
+/** Whether the command amends the last commit, which needs no new change to the list. */
+export function isAmend(command: string, isPowerShell = false): boolean {
+  return AMEND.test(maskCommand(command, isPowerShell))
 }
 
 /** A task call changed the list: the next commit may go, and the next edit is noted again. */
@@ -78,12 +85,12 @@ function staleHoldNote(stale: MirrorTask[]): string {
 }
 
 /** Why a commit waits, with the tasks to fix, or undefined when it may go. `now` is the clock in ms. */
-export function commitRefusal(mirror: Mirror, now: number): string | undefined {
+export function commitRefusal(mirror: Mirror, now: number, isAmending = false): string | undefined {
   const open = openTasks(mirror)
   const running = inProgress(mirror)
   const stale = open.filter(task => task.hold && now - (task.holdCheckedAt ?? 0) > HOLD_RECHECK_MS)
   const notes = [
-    state.isListChanged ? undefined : unchangedNote(open),
+    state.isListChanged || isAmending ? undefined : unchangedNote(open),
     running.length > 1 ? overlapNote(running) : undefined,
     stale.length > 0 ? staleHoldNote(stale) : undefined,
   ].filter(note => note !== undefined)
