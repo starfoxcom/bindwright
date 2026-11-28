@@ -37,8 +37,10 @@ that harmless:
     RUN.ATTEMPT.STEP (routine_by for triage and routine, deep_by for deep),
     compared as numbers, field by field. RUN is whatever makes the run that
     counts the newest within its tier: the routine workflow uses its run id,
-    and the deep workflow uses the moment its review job started, in
-    nanoseconds, since its newest run cancels the one in flight. The two tiers'
+    and the deep workflow uses moments in nanoseconds: its hold, the moment the
+    hold job read the PR's head, and its verdict, the moment its review job
+    joined the review group, since the run that joined last cancels the one in
+    flight. The two tiers'
     stamps are never compared with each other. A write from an older run never
     replaces a newer run's facts, so a cancelled deep run cannot undo the run
     that replaced it.
