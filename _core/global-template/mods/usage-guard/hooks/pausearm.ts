@@ -71,11 +71,13 @@ export async function readPauseArm($: EngineInterface): Promise<PauseArm | null>
 export async function ownsArmWork($: EngineInterface, pause: Pause, arm: PauseArm | undefined): Promise<boolean> {
   if (!arm?.hasWork) return false
   const me = await $.session.id()
-  if (!arm.session || arm.session === me) return true
+  // Only the ids decide: `hasWork` joins every session's work, and an arm saved before the ids existed has none.
+  const hasOwn = Boolean(arm.workedIn?.includes(me))
+  if (!arm.session || arm.session === me) return hasOwn
   const savedAt = `${await dataDir($)}/claims/work-${resetKey(pause)}-${arm.session}/${SAVED_FILE}`
   const isOpen = await isOpenToTake($, parseSaved(String(await $.fs.read(savedAt).catch(() => ''))))
   const isTaken = isOpen && (await tryClaim($, `resume-${resetKey(pause)}-${arm.session}`)) === true
-  return isTaken || Boolean(arm.workedIn?.includes(me))
+  return isTaken || hasOwn
 }
 
 /** This session's standing resume at `pause`'s wake, as it is now: what a wake reads when another timer fired first. */

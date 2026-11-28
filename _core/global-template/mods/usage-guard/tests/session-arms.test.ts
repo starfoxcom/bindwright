@@ -21,6 +21,8 @@ import {
 // A pause arms every session it holds with a resume of its own, so one session's resume can be cancelled alone.
 
 const LONG = { timeoutMs: 15_000 }
+// An arm this version wrote for work done in session sess-a.
+const OWN_WORK = { session: 'sess-a', workedIn: ['sess-a'] }
 const DISARM_FILE = 'C:/Users/me/.claude/mods-data/usage-guard/disarm.json'
 const PAUSE_ARM_FILE = `${CLAIMS_DIR}/${KEY}-sess-a/arm.json`
 const HOT = [{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }]
@@ -74,7 +76,7 @@ test('a pause arm that recorded work resumes though the wrap-up filed no work cl
   const seen = world(on)
   const window = { kinds: ['five_hour'], resetsAt: RESET, wakeAt: WAKE }
   const pause = { ...window, status: 'active', percentUsed: 99, triggeredBy: 'sess-a' }
-  const arm = { key: KEY, resetsAt: RESET, wakeAt: WAKE, setAt: NOW, hasWork: true, session: 'sess-a' }
+  const arm = { key: KEY, resetsAt: RESET, wakeAt: WAKE, setAt: NOW, hasWork: true, ...OWN_WORK }
   seen.files.set(PAUSE_FILE, JSON.stringify(pause))
   seen.files.set(PAUSE_ARM_FILE, JSON.stringify(arm))
   seen.claims.add(`${KEY}-sess-a`)
@@ -125,7 +127,7 @@ test('a resume set by hand for the same reset still resumes the work the pause a
   // Set before the pause, so its timer fires before the pause arm's at the same wake.
   await $.command.run({ command: 'usage-guard', args: 'arm 5h' } as never)
   const window = { kinds: ['five_hour'], resetsAt: RESET, wakeAt: WAKE }
-  const arm = { key: KEY, resetsAt: RESET, wakeAt: WAKE, setAt: NOW, hasWork: true, session: 'sess-a' }
+  const arm = { key: KEY, resetsAt: RESET, wakeAt: WAKE, setAt: NOW, hasWork: true, ...OWN_WORK }
   seen.files.set(PAUSE_FILE, JSON.stringify({ ...window, status: 'active', percentUsed: 99, triggeredBy: 'sess-a' }))
   seen.files.set(PAUSE_ARM_FILE, JSON.stringify(arm))
   seen.claims.add(`${KEY}-sess-a`)
@@ -248,4 +250,18 @@ test('a closed session\'s arm set before a disarm-global is not offered', () => 
   const files = [{ name: 'sess-b.json', text: JSON.stringify(arm) }]
   expect(pickOffer(files, 'sess-a', 'C:/Repos/my-game', NOW)?.owner).toBe('sess-b')
   expect(pickOffer(files, 'sess-a', 'C:/Repos/my-game', NOW, { at: 2 })).toBeUndefined()
+})
+
+test('an arm saved before session ids existed resumes no work on its flag alone', LONG, async ($, on) => {
+  const seen = world(on)
+  const window = { kinds: ['five_hour'], resetsAt: RESET, wakeAt: WAKE }
+  // Under the earlier version a session's copy could carry work another session did after a /clear.
+  const arm = { key: KEY, resetsAt: RESET, wakeAt: WAKE, setAt: NOW, hasWork: true, session: 'sess-a' }
+  seen.files.set(PAUSE_FILE, JSON.stringify({ ...window, status: 'active', percentUsed: 99, triggeredBy: 'sess-a' }))
+  seen.files.set(PAUSE_ARM_FILE, JSON.stringify(arm))
+  seen.claims.add(`${KEY}-sess-a`)
+  await start($)
+  await seen.clock.advance(WAKE - NOW)
+
+  expect(resumes(seen)).toHaveLength(0)
 })

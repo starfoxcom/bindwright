@@ -329,7 +329,8 @@ test('an early reset resumes an active pause at once, and its old wake does not 
 test('an early reset resumes a session whose arm recorded work, with no work claim', LONG, async ($, on) => {
   const seen = world(on)
   const window = { kinds: ['five_hour'], resetsAt: RESET, wakeAt: WAKE }
-  const arm = { key: KEY, resetsAt: RESET, wakeAt: WAKE, setAt: NOW, hasWork: true, session: 'sess-a' }
+  const arm = { key: KEY, resetsAt: RESET, wakeAt: WAKE, setAt: NOW, hasWork: true,
+    session: 'sess-a', workedIn: ['sess-a'] }
   seen.files.set(PAUSE_FILE, JSON.stringify({ ...window, status: 'active', percentUsed: 99, triggeredBy: 'sess-a' }))
   seen.files.set(`${CLAIMS_DIR}/${KEY}-sess-a/arm.json`, JSON.stringify(arm))
   seen.claims.add(`${KEY}-sess-a`)
