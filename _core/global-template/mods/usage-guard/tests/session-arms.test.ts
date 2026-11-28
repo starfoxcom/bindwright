@@ -100,6 +100,28 @@ test('an arm carried over a /clear resumes here and takes its saved work off eve
   expect(seen.claims.has(`resume-${KEY}-sess-old`)).toBe(true)
 })
 
+for (const [name, dropped, failed] of [
+  ['work dropped on the adopt card', true, false],
+  ['a claim the helper could not make', false, true],
+] as const) {
+  test(`an arm carried over a /clear does not resume ${name}`, LONG, async ($, on) => {
+    const seen = world(on)
+    const window = { kinds: ['five_hour'], resetsAt: RESET, wakeAt: WAKE }
+    const arm = { key: KEY, resetsAt: RESET, wakeAt: WAKE, setAt: NOW, hasWork: true, session: 'sess-old' }
+    const saved = { ...window, session: 'sess-old', root: 'C:/Repos/my-game', key: KEY }
+    const pause = { ...window, status: 'active', percentUsed: 99, triggeredBy: 'sess-old' }
+    seen.files.set(PAUSE_FILE, JSON.stringify(pause))
+    seen.files.set(PAUSE_ARM_FILE, JSON.stringify(arm))
+    seen.files.set(`${CLAIMS_DIR}/work-${KEY}-sess-old/saved.json`, dropped ? 'null' : JSON.stringify(saved))
+    if (failed) seen.failClaims = new Set([`resume-${KEY}-sess-old`])
+    seen.claims.add(`${KEY}-sess-a`)
+    await start($)
+    await seen.clock.advance(WAKE - NOW)
+
+    expect(resumes(seen)).toEqual([])
+  })
+}
+
 test('the pause card cancels the resume of the session it shows in, or of all', LONG, async ($, on) => {
   const seen = world(on)
   await pauseWithWork($, seen)

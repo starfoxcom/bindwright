@@ -261,7 +261,6 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false, wor
   if (won === null) return notice($, UNCONFIRMED_NOTICE)
   // Only a session that saved work, or one armed, goes on by itself. Another session in the project
   // would rebuild the same hand-off and work the same tasks beside it, with nobody watching either.
-  // The pause arm's own record of work counts too: a wrap-up that stopped before its claim left none.
   const claimed = await hadWork($, pause)
   const work = (await ownsArmWork($, pause, workArm)) || claimed
   const text = `${opening}: resuming the saved work.`
@@ -285,12 +284,13 @@ async function resumeArmed($: EngineInterface, armedFor: string, text: string, a
   void $.prompt.submit({ text: quietResumePrompt(armedFor) }).catch(() => undefined)
 }
 
-// An arm that recorded work resumes it here. One carried over a /clear also takes the old session's resume
-// claim, so its saved work is offered nowhere else; lost to a session that took it over, it is not ours.
+// The arm's work resumes here; one carried over a /clear takes the old session's claim while its record stands.
 async function ownsArmWork($: EngineInterface, pause: Pause, arm: PauseArm | undefined): Promise<boolean> {
   if (!arm?.hasWork) return false
   if (!arm.session || arm.session === (await $.session.id())) return true
-  return (await tryClaim($, `resume-${resetKey(pause)}-${arm.session}`)) !== false
+  const savedAt = `${await dataDir($)}/claims/work-${resetKey(pause)}-${arm.session}/${SAVED_FILE}`
+  if (parseSaved(String(await $.fs.read(savedAt).catch(() => ''))) === undefined) return false
+  return (await tryClaim($, `resume-${resetKey(pause)}-${arm.session}`)) === true
 }
 
 // A wrap-up with work leaves a claim (this instance remembers it as handled, another finds it taken).
