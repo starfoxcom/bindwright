@@ -474,6 +474,8 @@ type VerdictRow = {
   build: string
   // Review workflow jobs a cancel left in the cancelled bucket, beside the failed gate.
   cancelled?: string[]
+  // Review workflow jobs that failed beside the gate.
+  failed?: string[]
   counted: boolean
 }
 const VERDICT_ROWS: VerdictRow[] = [
@@ -482,6 +484,14 @@ const VERDICT_ROWS: VerdictRow[] = [
     state: 'routine=pass;escalated=yes;deep=error',
     comments: [{ body: ROUTINE }],
     build: 'pass',
+    counted: false,
+  },
+  {
+    name: 'a deep run that errored in its verdict job after the routine 🟢',
+    state: 'routine=pass;escalated=yes;deep=error',
+    comments: [{ body: ROUTINE }],
+    build: 'pass',
+    failed: ['Evaluate the deep verdict'],
     counted: false,
   },
   {
@@ -558,7 +568,9 @@ for (const row of VERDICT_ROWS) {
     seed(seen, reds(2))
     seen.bucket = row.build
     const early = (row.cancelled ?? []).map(name => ({ name, bucket: 'cancel' }))
-    seen.rows = [{ name: 'Review gate', bucket: 'fail' }, { name: 'Claude On-Demand', bucket: 'fail' }, ...early]
+    const jobs = (row.failed ?? []).map(name => ({ name, bucket: 'fail' }))
+    const gate = [{ name: 'Review gate', bucket: 'fail' }, { name: 'Claude On-Demand', bucket: 'fail' }]
+    seen.rows = [...gate, ...early, ...jobs]
     seen.gateState = row.state
     seen.comments = row.comments
     seen.deepWorkflow = row.deepWorkflow
