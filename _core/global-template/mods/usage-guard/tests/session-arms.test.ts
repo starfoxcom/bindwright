@@ -170,6 +170,21 @@ test('the pause card cancels the resume of the session it shows in, or of all', 
   expect(pauseOf(seen)?.status).toBe('cancelled')
 })
 
+test('the pause card offers this session alone a cancel when it worked after a /clear', LONG, async ($, on) => {
+  const seen = world(on)
+  const window = { kinds: ['five_hour'], resetsAt: RESET, wakeAt: WAKE }
+  const arm = { key: KEY, resetsAt: RESET, wakeAt: WAKE, setAt: NOW, hasWork: false, session: 'sess-old' }
+  seen.files.set(PAUSE_FILE, JSON.stringify({ ...window, status: 'active', percentUsed: 99, triggeredBy: 'sess-old' }))
+  seen.files.set(PAUSE_ARM_FILE, JSON.stringify(arm))
+  await start($)
+  await doWork($)
+  await seen.clock.advance(60_000)
+  const ui = await mountCard($)
+  await seen.clock.advance(2_000)
+
+  expect(await ui.find({ key: 'usage-disarm-here' })).toBeDefined()
+})
+
 test('a disarm holds after a /clear and after a restart', LONG, async ($, on) => {
   const seen = world(on)
   await pauseWithWork($, seen)

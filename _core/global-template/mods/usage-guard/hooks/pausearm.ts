@@ -49,9 +49,12 @@ async function savePauseArm($: EngineInterface, arm: PauseArm): Promise<void> {
   // work looks. A claim folder the helper could not make leaves the arm in state alone, as before saved arms existed.
   const me = await $.session.id()
   for (const session of new Set([me, arm.session ?? me])) {
+    const there = await readSavedPauseArm($, arm.key, session)
     // A cancel saved there stands: no later save, from either session, undoes it.
-    if (!arm.isDeclined && (await isPauseResumeDeclined($, arm.key, session))) continue
-    await $.fs.write(await pauseArmPath($, arm.key, session), JSON.stringify(arm, null, 2)).catch(() => undefined)
+    if (!arm.isDeclined && there?.isDeclined) continue
+    // The earlier session's copy keeps its own record of work: what this session did after a /clear is its own.
+    const copy = session === me ? arm : { ...arm, hasWork: Boolean(there?.hasWork) }
+    await $.fs.write(await pauseArmPath($, arm.key, session), JSON.stringify(copy, null, 2)).catch(() => undefined)
   }
 }
 
@@ -85,10 +88,7 @@ export async function armForPause(
   const arm = found ?? { ...fresh, session: await $.session.id() }
   if (arm.isDeclined) return keepDeclined($, arm, held)
   if (isDisarmedByAll(arm, await readMark($, 'disarm'))) return void (await declinePauseArm($))
-  // Its record of work is its own session's: work done here after a /clear is filed under this id instead.
-  const isOwn = !arm.session || arm.session === (await $.session.id())
-  const isWorked = Boolean(arm.hasWork || (isOwn && hasWork))
-  const next = { ...arm, resetsAt: pause.resetsAt, wakeAt: pause.wakeAt, hasWork: isWorked }
+  const next = { ...arm, resetsAt: pause.resetsAt, wakeAt: pause.wakeAt, hasWork: Boolean(arm.hasWork || hasWork) }
   if (JSON.stringify(next) !== JSON.stringify(held)) await savePauseArm($, next)
   // Against this module's own timer: after a hot reload the shared state may already hold a wake set by the other.
   if (live.wakeTimer && live.wakeTimerAt === next.wakeAt) return
