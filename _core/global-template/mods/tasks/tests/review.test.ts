@@ -68,7 +68,7 @@ test('only a git commit waits', async ($, on) => {
   await call($, { tool: 'Bash', command: 'git commit -m first' })
   const rows: [string, boolean][] = [
     ['git -C P:/repo commit -m x', true],
-    ['git -c user.name=x commit --amend', true],
+    ['git -c user.name=x commit -m x', true],
     ['git log --grep commit', false],
     ['git push origin main', false],
     ['cd P:/repo; git add -u && git commit -m x', true],
@@ -129,12 +129,18 @@ test('the first edit after a list change names the task in progress, the next on
   expect((second.context ?? []).join(' ')).not.toContain('Code changed')
 })
 
-test('a /clear starts the next session with its first commit held', async ($, on) => {
+test('a /clear starts the next session with its first commit held, an amend too', async ($, on) => {
   world(on)
   await started($)
+  expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: a"' })).deny).toBe(undefined)
+  // The earlier session leaves a list change and a commit behind; the /clear drops both.
+  await call($, { tool: 'TaskUpdate', taskId: '1', description: 'fix a committed' })
   await $.session.end({ reason: 'clear', sessionId: 'sess-a' } as never)
-  const answer = await call($, { tool: 'Bash', command: 'git commit -m first' })
-  expect(answer.deny).toContain('before this commit')
+  // The commit the amend would replace was made by the earlier session, under its own list.
+  for (const command of ['git commit -m first', 'git commit --amend --no-edit']) {
+    const deny = (await call($, { tool: 'Bash', command })).deny ?? ''
+    expect([command, deny.includes('before this commit')]).toEqual([command, true])
+  }
 })
 
 test("a subagent's commit is not held", async ($, on) => {
@@ -171,4 +177,32 @@ test('a commit waits on a hold unchecked for over 6 hours, until it is set again
   expect(refused).toContain('#2 "rename" (on hold, waits on: the owner moves the folder)')
   await call($, { tool: 'TaskUpdate', taskId: '2', metadata: { hold: 'the owner moves the folder' } })
   expect((await call($, { tool: 'Bash', command: 'git commit -m b' })).deny).toBe(undefined)
+})
+
+test('only a commit that lands uses up the list change, and an amend of it needs none', async ($, on) => {
+  on('tool.call', { tool: 'Bash' }, ($, e, next) => {
+    const command = String((e as { command?: unknown }).command)
+    if (command.includes('refused')) return { deny: 'a guard refused it' } as never
+    if (command.includes('fails')) return { isError: true, result: 'Exit code 1', text: 'Exit code 1' } as never
+    return next(e)
+  })
+  world(on)
+  await started($)
+  expect((await call($, { tool: 'Bash', command: 'git commit -m refused' })).deny).toBe('a guard refused it')
+  expect((await call($, { tool: 'Bash', command: 'git commit -m fails' })).deny).toBe(undefined)
+  expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: a"' })).deny).toBe(undefined)
+  expect((await call($, { tool: 'Bash', command: 'git commit -q --amend -m "fix: a."' })).deny).toBe(undefined)
+  expect((await call($, { tool: 'PowerShell', command: 'git commit --amend --no-edit' })).deny).toBe(undefined)
+  const quoted = await call($, { tool: 'Bash', command: 'git commit -m "fix: b --amend"' })
+  expect(quoted.deny).toContain('before this commit')
+  // A plain commit chained with an amend, either way round, still waits.
+  for (const command of ['git commit -m b && git commit --amend', 'git commit --amend; git commit -m b']) {
+    const deny = (await call($, { tool: 'Bash', command })).deny ?? ''
+    expect([command, deny.includes('before this commit')]).toEqual([command, true])
+  }
+  // An amend made after the list changed leaves that change for the next commit.
+  await call($, { tool: 'TaskUpdate', taskId: '1', description: 'fix b next' })
+  expect((await call($, { tool: 'Bash', command: 'git commit --amend --no-edit' })).deny).toBe(undefined)
+  expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: b"' })).deny).toBe(undefined)
+  expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: b"' })).deny).toContain('before this commit')
 })
