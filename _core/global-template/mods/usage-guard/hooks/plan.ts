@@ -72,7 +72,7 @@ export function resumePrompt(reason: string): string {
 }
 
 // What a session hears at the reset when no saved work is on record under its id. Never "saved no work":
-// a wrap-up whose claim failed before a hot reload, or one before a /clear, left work and no record.
+// work saved under another session id, with no arm carried here, left no record this session can read.
 export const NO_WORK_REST =
   'No saved work is on record for this session, so it does not go on by itself; ' +
   'pick up a hand-off by hand, for example with /start-session (or /session-start).'
