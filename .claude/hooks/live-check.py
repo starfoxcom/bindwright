@@ -26,7 +26,7 @@ import subprocess
 import sys
 
 NOTE = ("Live check: this PR adds a write to an outside service and its body has no `Live check:` "
-        "line (testing.md § Test the real code)")
+        "line (`testing.md` § Test the real code)")
 HOME_VARIABLE = "BINDWRIGHT_HOME"
 LOG_PARTS = ("live-check", "observed.jsonl")
 # Two gh calls at most, inside the 30 s the settings entry gives the hook.
