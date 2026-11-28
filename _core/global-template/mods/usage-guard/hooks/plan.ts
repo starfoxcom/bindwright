@@ -50,16 +50,17 @@ export function noteText(note: string): string {
   return `The note written at the wrap-up: "${note}".`
 }
 
-// The one thing the wrap-up asks of the model. Everything else (the work record, the stop commands, the
-// resume and the compaction) runs as code, so a plan window with almost nothing left still covers it, and
-// a window that runs dry before the note costs nothing: the resume goes on from the conversation, the
-// task list and git without it.
+// What the wrap-up asks of the model: the stops only it can make, since a background task or Monitor it
+// started would wake the session mid-pause when it ends, and the note. Everything else (the work record,
+// the project's stop commands, the resume and any compaction the settings call for) runs as code, so a
+// plan window with almost nothing left still covers it, and a window that runs dry before the note costs
+// nothing: the resume goes on from the conversation, the task list and git without it.
 export function noteRequest(pause: Pause, resumeAt: string): string {
   return (
     `[usage-guard] Plan usage at ${pause.percentUsed}%: this session pauses until ${resumeAt} and resumes ` +
-    'by itself; the wrap-up runs on its own. Do only this, then end the turn: call mcp__usage-guard__note ' +
-    'once with one line saying what you were doing and its next step, and stop any Monitor you started. ' +
-    'No commits, no other tools, no summary.'
+    'by itself; the wrap-up runs on its own. Do only this, then end the turn: stop every background task ' +
+    'and Monitor you started, then call mcp__usage-guard__note once with one line saying what you were ' +
+    'doing and its next step. No commits, no summary, nothing else.'
   )
 }
 

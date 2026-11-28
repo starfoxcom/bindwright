@@ -145,7 +145,8 @@ async function runPendingWrapUp($: EngineInterface): Promise<void> {
   await startWrapUp($, pause)
 }
 
-// The note turn's end runs the compaction this sets, so the wake starts from the summary.
+// The note turn's end runs the compaction this owes, when the settings call for one, so the wake starts
+// from the summary.
 async function startWrapUp($: EngineInterface, pause: Pause): Promise<void> {
   live.compactAfterTurn = pause
   void $.prompt.submit({ text: noteRequest(pause, localTime(pause.wakeAt)) }).catch(() => undefined)
@@ -244,8 +245,10 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false, wor
   const ownArm = workArm ?? (await pauseArmFor($, pause))
   const work = (await ownsArmWork($, pause, ownArm)) || claimed
   const text = `${opening}: resuming the saved work.`
-  // Read from disk when a lift or a switch already ended the resume in state.
-  const note = ownArm?.note ?? (await savedNote($, resetKey(pause)))
+  // Read from disk when a switch already ended the resume in state: under the session the switch ended it in,
+  // which an arm held for the lift names, since a /clear since then moved this session to a new id.
+  const noteIn = held?.override?.by === 'switch' ? held.override.noteIn : undefined
+  const note = ownArm?.note ?? (await savedNote($, resetKey(pause), noteIn))
   const handed = { reason: isArmedHere ? held?.reason : undefined, note }
   if (work === true) return resumeWork($, text, handed)
   if (isArmedHere) return resumeArmed($, armedFor, text, held?.armedIn, handed)
@@ -496,7 +499,7 @@ async function liftAll($: EngineInterface): Promise<string> {
 // A switch to another account resets no window: a session with an arm set by hand waits for the person to lift it.
 // The arm moves onto the pause's reset and keeps its own time, so its wake, or a lift, resumes the saved work too.
 async function holdForLift($: EngineInterface, held: ArmedWake, pause: Pause): Promise<void> {
-  const onPause = { ...held, override: { by: 'switch' as const, key: resetKey(pause) } }
+  const onPause = { ...held, override: { by: 'switch' as const, key: resetKey(pause), noteIn: await $.session.id() } }
   await setArm($, onPause)
   await scheduleArm($, onPause)
   await raiseSwitchCard($, onPause.wakeAt)

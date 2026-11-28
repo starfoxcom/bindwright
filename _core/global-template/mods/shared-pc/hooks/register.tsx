@@ -505,7 +505,7 @@ async function gate($: Engine, command: string, run: () => Promise<any>, signal:
     return {
       deny:
         `shared-pc: the plan-usage pause is on until ${clockTime(pausedUntil)}, so no new heavy work starts. ` +
-        'Wrap up instead (commit locally, write the hand-off); heavy work resumes after the pause.',
+        'Answer the wrap-up instead (its note, then end the turn); heavy work resumes after the pause.',
     }
   }
   const label = labelFor(command, ctx.light, ctx.heavy)

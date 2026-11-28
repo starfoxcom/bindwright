@@ -49,7 +49,7 @@ test('the wrap-up runs no skill and asks the model only for a one-line note', as
 
   expect(seen.commands.length).toBe(0)
   expect(wrapUps(seen)).toHaveLength(1)
-  expect(wrapUps(seen)[0]).toContain('No commits, no other tools')
+  expect(wrapUps(seen)[0]).toContain('No commits, no summary, nothing else')
 })
 
 test("the wrap-up's one-line note comes back with the resume, once", LONG, async ($, on) => {

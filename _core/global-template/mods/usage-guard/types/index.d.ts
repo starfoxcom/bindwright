@@ -57,9 +57,11 @@ export type ArmedWake = {
 
 /**
  * `switch`: `key` is the claim key (`resetKey`) of the pause the switch ended, so a later pause of the same window is
- * not it. `pause`: its own time came while a pause held, so it fires at that pause's wake, whatever ends the pause.
+ * not it, and `noteIn` the session whose own resume the switch ended, where that resume's wrap-up note is saved, so a
+ * /clear before the lift still finds it. `pause`: its own time came while a pause held, so it fires at that pause's
+ * wake, whatever ends the pause.
  */
-export type ArmOverride = { by: 'switch'; key: string } | { by: 'lift' } | { by: 'pause' }
+export type ArmOverride = { by: 'switch'; key: string; noteIn?: string } | { by: 'lift' } | { by: 'pause' }
 
 /** This session's own resume at a pause's wake (hooks/pausearm.ts), kept apart from the arm set by hand. */
 export type PauseArm = {
