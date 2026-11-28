@@ -6,6 +6,7 @@ import { unfenced, WRAP_UP_ARGS } from '../hooks/plan'
 import { stopCommandsFor } from '../hooks/rules'
 import {
   cardOf,
+  CLAIMS_DIR,
   doWork,
   endTurn,
   KEY,
@@ -322,6 +323,21 @@ test('an early reset resumes an active pause at once, and its old wake does not 
   expect(pauseOf(seen)?.status).toBe('done')
   expect(resumes(seen)).toHaveLength(1)
   await advanceToWake(seen)
+  expect(resumes(seen)).toHaveLength(1)
+})
+
+test('an early reset resumes a session whose arm recorded work, with no work claim', LONG, async ($, on) => {
+  const seen = world(on)
+  const window = { kinds: ['five_hour'], resetsAt: RESET, wakeAt: WAKE }
+  const arm = { key: KEY, resetsAt: RESET, wakeAt: WAKE, setAt: NOW, hasWork: true,
+    session: 'sess-a', workedIn: ['sess-a'] }
+  seen.files.set(PAUSE_FILE, JSON.stringify({ ...window, status: 'active', percentUsed: 99, triggeredBy: 'sess-a' }))
+  seen.files.set(`${CLAIMS_DIR}/${KEY}-sess-a/arm.json`, JSON.stringify(arm))
+  seen.claims.add(`${KEY}-sess-a`)
+  await start($)
+  seen.limits = [fresh(2, NEW_WINDOW)]
+  await seen.clock.advance(60_000)
+
   expect(resumes(seen)).toHaveLength(1)
 })
 

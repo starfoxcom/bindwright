@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { ArmedWake, UsageCard } from '../types'
+import type { ArmedWake, PauseArm, UsageCard } from '../types'
 import { parseSavedArm, quietResumePrompt, quietResumeText } from './arms'
 import { armPath, dropIfDisarmedByAll, followSession, readMark, restoreArm, setArm, writeMark } from './armstore'
 import { switchCardText } from './account'
@@ -11,9 +11,9 @@ import { raiseSwitchCard, seeLogin } from './switch'
 import type { CompactOutcome, Fill } from './compact'
 import { measured, outcomeMark, outcomeOf, outcomeText, PAUSE_INSTRUCTIONS, shouldCompactAtPause } from './compact'
 import { closeCommand, limitName, type Pause } from './plan'
-import { armFor, bringForward, CLAIM, countOpenTasks, covers, EMPTY_ARM_NOTE, hotLimits, isResetEarly } from './plan'
+import { armFor, bringForward, countOpenTasks, covers, EMPTY_ARM_NOTE, hotLimits, isResetEarly } from './plan'
 import { fenceAfter, fenceWith, joinPause, unfenced } from './plan'
-import { armForPause, declinePauseArm, readPauseArm, takePauseArm } from './pausearm'
+import { armForPause, declinePauseArm, ownsArmWork, pauseArmFor, readPauseArm, takePauseArm } from './pausearm'
 import { planPause, projectOf, reasonText, resetKey, resumePrompt, WRAP_UP_ARGS } from './plan'
 import { stopCommandsFor } from './rules'
 import { dataDir, pausePath, readFence, readJson, readPause, writeFence, writePause } from './files'
@@ -29,6 +29,7 @@ import { armedText, joinedPauseText, pausedText, questionText, statusText } from
 import { finishStepText, nothingToSaveText, savingText, UNCONFIRMED_NOTICE } from './texts'
 import { parseSaved, SAVED_FILE, savedRecord } from './saved'
 import { ARM_TOOL, ARM_TOOL_NAME, type ArmRequest, parseArmArgs, planWake, toolRequest, untilText } from './wake'
+import { tryClaim } from './claims'
 
 const CHECK_EVERY_MS = 60_000
 // A beat after a command or the wrap-up's turn ends before compacting, so the engine is between turns.
@@ -40,23 +41,6 @@ const band = atom({ plugin: 'usage-guard', key: 'band' } as const, null)
 const armedWake = atom({ plugin: 'usage-guard', key: 'armed' } as const, null)
 const armNote = atom({ plugin: 'usage-guard', key: 'armNote' } as const, null)
 const accountView = atom({ plugin: 'usage-guard', key: 'account' } as const, null)
-
-async function runClaimHelper($: EngineInterface, name: string): Promise<{ exitCode: number; stdout: string }> {
-  return $.process.run(['node', '-e', CLAIM, await dataDir($), name.replace(/[^\w-]/g, '_')], { timeoutMs: 10_000 })
-}
-
-// True when this session won the claim, false when it was taken, null when the helper failed and
-// nothing reached the disk.
-async function tryClaim($: EngineInterface, name: string): Promise<boolean | null> {
-  if (live.handled.has(name)) return false
-  live.handled.add(name)
-  try {
-    const { exitCode, stdout } = await runClaimHelper($, name)
-    return exitCode === 0 ? stdout.trim() !== 'taken' : null
-  } catch {
-    return null
-  }
-}
 
 // A helper that fails counts as a win, as before claims existed, so a missing `node` never stops the wrap-up.
 async function claim($: EngineInterface, name: string): Promise<boolean> {
@@ -242,7 +226,7 @@ function scheduleOwedCompaction($: EngineInterface): void {
   if (run) $.clock.after(COMPACT_DELAY_MS, () => void run().catch(() => undefined))
 }
 
-async function resume($: EngineInterface, resetsAt: string, isArmed = false): Promise<void> {
+async function resume($: EngineInterface, resetsAt: string, isArmed = false, workArm?: PauseArm): Promise<void> {
   // Read first: an arm for this reset counts even if its own timer clears it while this one runs.
   const held = await read($, armedWake)
   const pause = await readPause($)
@@ -261,14 +245,15 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false): Pr
   if (won === null) return notice($, UNCONFIRMED_NOTICE)
   // Only a session that saved work, or one armed, goes on by itself. Another session in the project
   // would rebuild the same hand-off and work the same tasks beside it, with nobody watching either.
-  const work = await hadWork($, pause)
+  const claimed = await hadWork($, pause)
+  const work = (await ownsArmWork($, pause, workArm ?? (await pauseArmFor($, pause)))) || claimed
   const text = `${opening}: resuming the saved work.`
   const reason = isArmedHere ? held?.reason : undefined
   if (work === true) return resumeWork($, text, reason)
   if (isArmedHere) return resumeArmed($, armedFor, text, held?.armedIn, reason)
   if (work === null) return notice($, UNCONFIRMED_NOTICE)
-  // Worded as what is on record, not what happened: a wrap-up whose own claim failed before a hot
-  // reload, or one before a /clear, saved work that left no claim under this session's id.
+  // Worded as what is on record, not what happened: work saved under another session id, with no arm
+  // carried here, left no record this session can read.
   return notice($, `${opening}. ${NO_WORK_REST}`)
 }
 
@@ -310,7 +295,7 @@ async function armPause($: EngineInterface, pause: Pause): Promise<void> {
   const savedAt = `${await dataDir($)}/claims/work-${resetKey(pause)}-${me}/${SAVED_FILE}`
   const isSaved = async () => parseSaved(String(await $.fs.read(savedAt).catch(() => ''))) !== undefined
   const hasWork = live.workSession === me || (await isSaved())
-  await armForPause($, pause, hasWork, resetsAt => resume($, resetsAt))
+  await armForPause($, pause, hasWork, (resetsAt, arm) => resume($, resetsAt, false, arm))
 }
 
 async function scheduleArm($: EngineInterface, arm: ArmedWake): Promise<void> {
@@ -517,7 +502,8 @@ async function holdForLift($: EngineInterface, held: ArmedWake, pause: Pause): P
 // A wake brought forward (an early reset, a switch) resumes this session now, if the pause still holds its resume. An
 // arm due or moved onto this pause stands down with it (resume() counts it); one still ahead keeps its own time.
 async function resumeEarly($: EngineInterface, pause: Pause, now: number): Promise<void> {
-  if (!(await takePauseArm($, pause))) return
+  const taken = await takePauseArm($, pause)
+  if (!taken) return
   const held = await read($, armedWake)
   const isMoved = held?.override?.by === 'pause'
   // After a switch an arm set by hand keeps its own time; one moved onto the pause (even extended since) stands down.
@@ -525,7 +511,7 @@ async function resumeEarly($: EngineInterface, pause: Pause, now: number): Promi
   const isStandingDown = held && (held.wakeAt <= now || isMoved || held.resetsAt === pause.resetsAt)
   const moved = isStandingDown && movedOntoPause(held, pause)
   if (moved) await setArm($, moved).then(() => scheduleArm($, moved))
-  return resume($, pause.resetsAt)
+  return resume($, pause.resetsAt, false, taken)
 }
 
 async function check($: EngineInterface): Promise<void> {

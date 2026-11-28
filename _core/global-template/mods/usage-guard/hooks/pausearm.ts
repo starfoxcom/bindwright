@@ -1,11 +1,13 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { PauseArm } from '../types'
+import type { PauseArm, SavedWork } from '../types'
 import { readMark } from './armstore'
+import { tryClaim } from './claims'
 import { dataDir } from './files'
 import { live } from './live'
 import { isDisarmedByAll, type Pause, resetKey } from './plan'
+import { parseSaved, SAVED_FILE } from './saved'
 
 // This session's own resume at a pause's wake: the pause arms every session it holds, and a disarm here cancels
 // this session's resume alone. It is kept apart from the arm set by hand, which says when the person wants the
@@ -37,16 +39,51 @@ export async function isPauseResumeDeclined($: EngineInterface, key: string, ses
   return Boolean((await readSavedPauseArm($, key, session))?.isDeclined)
 }
 
+/** Whether another session's saved work may be taken: it is on record, and its session did not cancel its resume.
+ * Every path that takes such work asks this, so a cancel holds on each of them. */
+export async function isOpenToTake($: EngineInterface, record: SavedWork | undefined): Promise<boolean> {
+  return record !== undefined && !(await isPauseResumeDeclined($, record.key, record.session))
+}
+
 async function savePauseArm($: EngineInterface, arm: PauseArm): Promise<void> {
   await update($, pauseArm, () => arm)
   // Under this session's id, for a restart, and under the one it was first filed under, where the offer of its saved
   // work looks. A claim folder the helper could not make leaves the arm in state alone, as before saved arms existed.
-  const paths = new Set([await pauseArmPath($, arm.key), await pauseArmPath($, arm.key, arm.session)])
-  for (const path of paths) await $.fs.write(path, JSON.stringify(arm, null, 2)).catch(() => undefined)
+  const me = await $.session.id()
+  for (const session of new Set([me, arm.session ?? me])) {
+    const there = await readSavedPauseArm($, arm.key, session)
+    // A cancel saved there stands: no later save, from either session, undoes it.
+    if (!arm.isDeclined && there?.isDeclined) continue
+    // The earlier session's copy keeps its own record of work: what this session did after a /clear is its own.
+    const copy = session === me ? arm : { ...arm, hasWork: Boolean(there?.hasWork), workedIn: there?.workedIn }
+    await $.fs.write(await pauseArmPath($, arm.key, session), JSON.stringify(copy, null, 2)).catch(() => undefined)
+  }
 }
 
 export async function readPauseArm($: EngineInterface): Promise<PauseArm | null> {
   return read($, pauseArm)
+}
+
+/**
+ * Whether the arm's work resumes here at the wake. The work this session recorded is its own; an arm carried over a
+ * /clear also takes the earlier session's saved work while that is open to take and its resume claim is won here.
+ */
+export async function ownsArmWork($: EngineInterface, pause: Pause, arm: PauseArm | undefined): Promise<boolean> {
+  if (!arm?.hasWork) return false
+  const me = await $.session.id()
+  // Only the ids decide: `hasWork` joins every session's work, and an arm saved before the ids existed has none.
+  const hasOwn = Boolean(arm.workedIn?.includes(me))
+  if (!arm.session || arm.session === me) return hasOwn
+  const savedAt = `${await dataDir($)}/claims/work-${resetKey(pause)}-${arm.session}/${SAVED_FILE}`
+  const isOpen = await isOpenToTake($, parseSaved(String(await $.fs.read(savedAt).catch(() => ''))))
+  const isTaken = isOpen && (await tryClaim($, `resume-${resetKey(pause)}-${arm.session}`)) === true
+  return isTaken || hasOwn
+}
+
+/** This session's standing resume at `pause`'s wake, as it is now: what a wake reads when another timer fired first. */
+export async function pauseArmFor($: EngineInterface, pause: Pause): Promise<PauseArm | undefined> {
+  const current = await read($, pauseArm)
+  return current?.key === resetKey(pause) && !current.isDeclined ? current : undefined
 }
 
 /**
@@ -57,7 +94,7 @@ export async function armForPause(
   $: EngineInterface,
   pause: Pause,
   hasWork: boolean,
-  onWake: (resetsAt: string) => Promise<void>,
+  onWake: (resetsAt: string, arm: PauseArm) => Promise<void>,
 ): Promise<void> {
   const key = resetKey(pause)
   const now = await $.clock.now()
@@ -69,7 +106,11 @@ export async function armForPause(
   const arm = found ?? { ...fresh, session: await $.session.id() }
   if (arm.isDeclined) return keepDeclined($, arm, held)
   if (isDisarmedByAll(arm, await readMark($, 'disarm'))) return void (await declinePauseArm($))
+  // Each session that worked under the arm adds its own id, so a /clear never hides whose work it records.
+  const me = await $.session.id()
+  const workedIn = hasWork && !arm.workedIn?.includes(me) ? [...(arm.workedIn ?? []), me] : arm.workedIn
   const next = { ...arm, resetsAt: pause.resetsAt, wakeAt: pause.wakeAt, hasWork: Boolean(arm.hasWork || hasWork) }
+  if (workedIn) next.workedIn = workedIn
   if (JSON.stringify(next) !== JSON.stringify(held)) await savePauseArm($, next)
   // Against this module's own timer: after a hot reload the shared state may already hold a wake set by the other.
   if (live.wakeTimer && live.wakeTimerAt === next.wakeAt) return
@@ -88,22 +129,27 @@ async function keepDeclined($: EngineInterface, arm: PauseArm, held: PauseArm | 
 }
 
 // At the wake this timer was set for: unless a disarm of every session came after it, the pause resumes this session.
-async function wakeFromPause($: EngineInterface, arm: PauseArm, onWake: (resetsAt: string) => Promise<void>) {
+// It hands on the arm, whose record of work outlives a wrap-up that never filed its own claim.
+async function wakeFromPause(
+  $: EngineInterface,
+  arm: PauseArm,
+  onWake: (resetsAt: string, arm: PauseArm) => Promise<void>,
+) {
   const current = await read($, pauseArm)
   if (current?.key !== arm.key || current.wakeAt !== arm.wakeAt || current.isDeclined) return
   if (isDisarmedByAll(current, await readMark($, 'disarm'))) return declinePauseArm($)
   await update($, pauseArm, () => null)
-  await onWake(arm.resetsAt)
+  await onWake(arm.resetsAt, current)
 }
 
-/** Ends this session's resume now that the pause's wake came early: true when it held one to end. */
-export async function takePauseArm($: EngineInterface, pause: Pause): Promise<boolean> {
+/** Ends this session's resume now that the pause's wake came early: the arm it ended, or undefined. */
+export async function takePauseArm($: EngineInterface, pause: Pause): Promise<PauseArm | undefined> {
   const current = await read($, pauseArm)
-  if (current?.key !== resetKey(pause) || current.isDeclined) return false
+  if (current?.key !== resetKey(pause) || current.isDeclined) return undefined
   live.wakeTimer?.cancel()
   live.wakeTimer = undefined
   await update($, pauseArm, () => null)
-  return true
+  return current
 }
 
 /** Cancels this session's resume at the pause's wake; the arm it declines, or undefined when none stood. */
