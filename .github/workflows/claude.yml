@@ -340,8 +340,9 @@ jobs:
     # review" posts the first one the gate can read.
     env:
       # Every curl in this workflow starts with -q, and npm reads neither its
-      # user config nor its global one (the first step points that at an
-      # empty file of this job's own), so on a self-hosted runner reused
+      # user config nor its global one (the step "Keep npm and Bun off the
+      # runner's own config" points that at an empty file of this job's
+      # own), so on a self-hosted runner reused
       # between jobs, a ~/.curlrc, a ~/.npmrc or the Node folder's
       # etc/npmrc that an earlier job left cannot change a download or the
       # CLI install.
