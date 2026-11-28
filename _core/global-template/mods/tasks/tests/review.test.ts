@@ -133,6 +133,8 @@ test('a /clear starts the next session with its first commit held, an amend too'
   world(on)
   await started($)
   expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: a"' })).deny).toBe(undefined)
+  // The earlier session leaves a list change and a commit behind; the /clear drops both.
+  await call($, { tool: 'TaskUpdate', taskId: '1', description: 'fix a committed' })
   await $.session.end({ reason: 'clear', sessionId: 'sess-a' } as never)
   // The commit the amend would replace was made by the earlier session, under its own list.
   for (const command of ['git commit -m first', 'git commit --amend --no-edit']) {
