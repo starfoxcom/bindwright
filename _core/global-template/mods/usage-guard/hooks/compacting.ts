@@ -11,7 +11,7 @@ import { localTime, notice, setStatus } from './say'
 // measuring what the first reply after it shows.
 
 // A beat after a command or the wrap-up's turn ends before compacting, so the engine is between turns.
-export const COMPACT_DELAY_MS = 1_000
+const COMPACT_DELAY_MS = 1_000
 
 // Measured against the compaction window, as the context meter is; the model's whole window stands in
 // when the engine reports none. The plain summary is estimated locally and costs nothing. The percent stays
@@ -28,14 +28,16 @@ async function readFill($: EngineInterface): Promise<Fill | undefined> {
 }
 
 // Never from a command or a turn's own hook, which the engine refuses: always from a timer after it. The
-// engine also refuses while a turn runs; that refusal, like a hook's veto, is reported. How it went is a
+// engine also refuses while a turn runs: that refusal is handed to `owe`, which keeps the compaction for the
+// turn's end, and undefined comes back. Any other refusal, like a hook's veto, is reported. How it went is a
 // note in the transcript, and /usage-guard repeats it, since a note may not reach every surface.
-export async function compactNow($: EngineInterface, pausedUntil?: string): Promise<CompactOutcome> {
+async function compactNow($: EngineInterface, owe: () => void, pausedUntil?: string) {
   const before = (await readFill($))?.tokens
   let outcome: CompactOutcome
   try {
     outcome = outcomeOf(await $.session.compact({ instructions: PAUSE_INSTRUCTIONS }), before)
   } catch (err) {
+    if (live.isTurnRunning) return void owe()
     outcome = { kind: 'not-run', reason: err instanceof Error ? err.message : String(err) }
   }
   live.measuring = outcome.kind === 'measuring' ? { before: outcome.before, pausedUntil } : undefined
@@ -69,16 +71,21 @@ async function compactOwed($: EngineInterface, owed: Pause | undefined, isAsked:
   const now = await $.clock.now()
   const isWorth = pause && shouldCompactAtPause(await readFill($), live.compactAbovePercent, pause.wakeAt, now)
   if (!isAsked && !isWorth) return
-  // Another prompt started a turn before this came due, and the engine refuses a compaction while one runs.
-  if (live.isTurnRunning) return keepOwed(owed, isAsked)
-  const outcome = await compactNow($, pause && localTime(pause.wakeAt))
-  if (pause) setStatus($, `Plan limit near: paused until ${localTime(pause.wakeAt)} · ${outcomeMark(outcome)}`)
+  const pausedUntil = pause && localTime(pause.wakeAt)
+  const outcome = await compactNow($, () => keepOwed(owed, isAsked), pausedUntil)
+  if (outcome && pausedUntil) setStatus($, `Plan limit near: paused until ${pausedUntil} · ${outcomeMark(outcome)}`)
 }
 
 // Owed again for the next turn's end. A compaction a wrap-up started meanwhile owes stands, being the newer.
 function keepOwed(owed: Pause | undefined, isAsked: boolean): void {
   live.compactAfterTurn ??= owed
   live.isArmCompactOwed ||= isAsked
+}
+
+/** The compaction `/usage-guard arm ... compact` asks for, a beat after the command: a turn that starts
+ * first keeps it for that turn's end, as a compaction the arm tool asks for. */
+export function compactSoon($: EngineInterface): void {
+  $.clock.after(COMPACT_DELAY_MS, () => void compactNow($, () => keepOwed(undefined, true)).catch(() => undefined))
 }
 
 // Taken before the turn's own wrap-up starts, so a wrap-up started at this turn's end waits for its own.

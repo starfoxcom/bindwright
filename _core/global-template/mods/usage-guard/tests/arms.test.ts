@@ -182,6 +182,20 @@ test('arm with compact that the engine refuses or a hook vetoes still arms, and 
   expect(await status($)).toContain('Not compacted: blocked by a hook')
 })
 
+test('arm with compact waits out a turn that starts before it comes due, and runs after it', async ($, on) => {
+  const seen = world(on)
+  await start($)
+  await $.command.run({ command: 'usage-guard', args: 'arm 5h compact' } as never)
+  await $.turn.start({ turnId: 't2', prompt: 'a plugin prompt' } as never)
+  await seen.clock.advance(1_000)
+  expect(seen.compactions).toEqual([])
+  await endTurn($)
+  await seen.clock.advance(1_000)
+
+  expect(seen.compactions).toHaveLength(1)
+  expect(await status($)).not.toContain('Not compacted')
+})
+
 test('arm with an unquoted word arms nothing and shows the quoted form', LONG, async ($, on) => {
   const seen = world(on)
   await start($)

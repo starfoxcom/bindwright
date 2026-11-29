@@ -8,7 +8,7 @@ import { switchCardText } from './account'
 import { clearSwitchCard, endIfSwitched, isLiftAsked } from './switch'
 import { armClaim, armWaitedFor, endedBy, isArmFor, isSwitchedAway, movedOntoPause, NO_WORK_REST } from './plan'
 import { raiseSwitchCard, seeLogin } from './switch'
-import { COMPACT_DELAY_MS, compactNow, measureCompaction, scheduleOwedCompaction } from './compacting'
+import { compactSoon, measureCompaction, scheduleOwedCompaction } from './compacting'
 import { limitName, noteRequest, type Pause, REASON_MAX } from './plan'
 import { armFor, bringForward, countOpenTasks, covers, EMPTY_ARM_NOTE, hotLimits, isResetEarly } from './plan'
 import { fenceAfter, fenceWith, joinPause, unfenced } from './plan'
@@ -333,7 +333,7 @@ async function armByHand($: EngineInterface, request: ArmRequest | string, isMid
     live.isArmCompactOwed = true
     lines.push('Compacting this session once this turn ends; /usage-guard then says how it went.')
   } else if (request.isCompact) {
-    $.clock.after(COMPACT_DELAY_MS, () => void compactNow($).catch(() => undefined))
+    compactSoon($)
     lines.push('Compacting this session in a moment; /usage-guard then says how it went.')
   }
   return lines.join('\n')
