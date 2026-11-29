@@ -301,6 +301,40 @@ test('the slim line gives way to the pause card, which already says when work re
   expect(await ui.find({ key: 'usage-arm-line' })).toBeUndefined()
 })
 
+test("with the pause card dismissed, the slim line names the pause's resume of the saved work", async ($, on) => {
+  const seen = world(on)
+  await crossAndWrapUp($, seen)
+  const ui = await mountCard($)
+  await ui.press({ key: 'usage-dismiss' })
+  await ui.redraw()
+  const line = /^⏰ resumes Fri 12:02 · after the 5-hour reset · used 5-hour 96%/
+  expect(await ui.find({ type: 'Text', text: line })).toBeDefined()
+})
+
+test('an arm set by hand due inside a pause says so, notifies, and resumes with the pause', LONG, async ($, on) => {
+  const seen = world(on)
+  await start($)
+  await doWork($)
+  const fiveHourReset = new Date(NOW + 60 * 60_000).toISOString()
+  seen.limits = [
+    { kind: 'five_hour', percentUsed: 40, resetsAt: fiveHourReset },
+    { kind: 'seven_day', percentUsed: 97, resetsAt: RESET },
+  ]
+  await endTurn($)
+  await $.command.run({ command: 'usage-guard', args: 'arm 5h' } as never)
+  for (let step = 0; step < 7; step++) await seen.clock.advance(10 * 60_000)
+  const said =
+    'The wake you armed for Fri 2026-10-02 11:02 (America/Phoenix), after the 5-hour reset, came while a usage ' +
+    'pause still holds on this account, until Fri 2026-10-02 12:02 (America/Phoenix). This session resumes ' +
+    'then, with the pause.'
+  expect(seen.notified).toEqual([said])
+  expect(seen.notices).toContain(said)
+  const ui = await mountCard($)
+  await ui.press({ key: 'usage-dismiss' })
+  await ui.redraw()
+  expect(await ui.find({ type: 'Text', text: /^⏰ resumes Fri 12:02 · with the pause/ })).toBeDefined()
+})
+
 test("the pause card's buttons wrap, so none runs off a narrow card", async ($, on) => {
   const seen = world(on)
   await crossAndWrapUp($, seen)

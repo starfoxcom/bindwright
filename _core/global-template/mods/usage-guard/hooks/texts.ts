@@ -1,6 +1,6 @@
 import type { SessionRateLimit } from 'claude-code'
 
-import type { ArmedWake } from '../types'
+import type { ArmedWake, NextWake } from '../types'
 import type { Pause } from './plan'
 import { armFor, LIMIT_NAMES, limitName, reasonText } from './plan'
 
@@ -30,12 +30,20 @@ export function formatLocal(ms: number, zone: Zone): string {
 
 /** The arm's slim line: the wake as weekday and minute, what it waits for, how much of each plan window is
  * used (so the person can judge one more step before the limit), and the start of its reason. */
-export function armLineText(arm: ArmedWake, zone: Zone, limits: readonly SessionRateLimit[] = []): string {
-  const [day, , minute] = formatLocal(arm.wakeAt, zone).split(' ')
+export function armLineText(wake: NextWake, zone: Zone, limits: readonly SessionRateLimit[] = []): string {
+  const [day, , minute] = formatLocal(wake.wakeAt, zone).split(' ')
   const used = limits.map(limit => `${LIMIT_NAMES[limit.kind] ?? limit.kind} ${limit.percentUsed}%`).join(', ')
   const usage = used ? ` · used ${used}` : ''
-  const reason = !arm.reason ? '' : ` · "${arm.reason.length > 40 ? `${arm.reason.slice(0, 39)}…` : arm.reason}"`
-  return `⏰ resumes ${day} ${minute} · ${armFor(arm.kind)}${usage}${reason}`
+  const reason = !wake.reason ? '' : ` · "${wake.reason.length > 40 ? `${wake.reason.slice(0, 39)}…` : wake.reason}"`
+  return `⏰ resumes ${day} ${minute} · ${wake.waitsFor}${usage}${reason}`
+}
+
+/** An arm set by hand that came due while a pause holds: it rides on with the pause, and the person is told. */
+export function heldByPauseText(armedFor: string, armedAt: string, pauseAt: string): string {
+  return (
+    `The wake you armed for ${armedAt}, ${armedFor}, came while a usage pause still holds on this account, ` +
+    `until ${pauseAt}. This session resumes then, with the pause.`
+  )
 }
 
 /** Plain /usage-guard's answer: the pause or its absence, then a standing arm and the last compaction. */

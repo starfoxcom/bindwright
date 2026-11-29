@@ -52,6 +52,9 @@ export type World = {
   isTurnOpen?: boolean
   /** Every text the status line was given, undefined for a cleared one. */
   statuses: (string | undefined)[]
+  /** The notes the mod put in the transcript, and the notifications it raised. */
+  notices: string[]
+  notified: string[]
   /** The engine refuses the command's registration, as it may after a reload. */
   refuseRegister?: boolean
   /** The tasks mod keeps its lists here; without it the folder cannot be listed. */
@@ -99,6 +102,8 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
     compactions: [],
     compactResult: { messages: SUMMARY, tokensBefore: 400_000, tokensAfter: 30_000 },
     statuses: [],
+    notices: [],
+    notified: [],
   }
   mock.env(on, { USERPROFILE: 'C:/Users/me' })
   const key = (path: string) => path.replaceAll('\\', '/')
@@ -163,13 +168,7 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
     seen.prompts.push(e.text)
     return { text: e.text }
   })
-  on('ui.toast', () => {
-    throw new Error('usage-guard must not use the toast')
-  })
-  on('ui.status', ($, e) => {
-    seen.statuses.push(e.text)
-    return { value: undefined }
-  })
+  recordSays(on, seen)
   // What core draws above the prompt; the card draws above it.
   on('ui.render', () => ({ type: 'Box', children: [] }) as never)
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -181,6 +180,26 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
   on('tool.call', { tool: 'Edit' }, () => ({ result: {} as never }) as never)
   on('tool.call', { tool: 'Read' }, () => ({ result: {} as never, isReadOnly: true }) as never)
   return seen
+}
+
+// What the mod tells the person: the status line, its notes in the transcript and its notifications.
+function recordSays(on: On, seen: World): void {
+  on('ui.toast', () => {
+    throw new Error('usage-guard must not use the toast')
+  })
+  on('ui.status', ($, e) => {
+    seen.statuses.push(e.text)
+    return { value: undefined }
+  })
+  on('session.append', ($, e, next) => {
+    const [part] = e.message.content as { text?: string }[]
+    if (e.message.type === 'system' && part?.text) seen.notices.push(part.text)
+    return next(e)
+  })
+  on('ui.notify', ($, e) => {
+    seen.notified.push(e.text)
+    return { value: { isSent: true, channel: 'terminal_bell' } as never }
+  })
 }
 
 // The engine's process runner as the mod uses it: the time zone, the claim helper and the arms folder.
