@@ -48,6 +48,8 @@ export type World = {
   compactions: (string | undefined)[]
   /** What a compaction answers; an Error makes the engine refuse it. */
   compactResult: SessionCompactResult | Error
+  /** A main turn has started and not completed: the engine refuses a compaction meanwhile. */
+  isTurnOpen?: boolean
   /** Every text the status line was given, undefined for a cleared one. */
   statuses: (string | undefined)[]
   /** The engine refuses the command's registration, as it may after a reload. */
@@ -133,9 +135,13 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
   on('session.root', () => {
     return { value: root }
   })
-  on('turn.start', ($, e) => ({ turnId: e.turnId }))
+  on('turn.start', ($, e) => {
+    if (e.agentId === undefined) seen.isTurnOpen = true
+    return { turnId: e.turnId }
+  })
   on('session.usage', () => ({ value: { startedAt: 0, context: seen.context, rateLimits: seen.limits } }))
   on('session.compact', ($, e) => {
+    if (seen.isTurnOpen) throw new Error('a turn is running')
     seen.compactions.push(e.instructions)
     if (seen.compactResult instanceof Error) throw seen.compactResult
     return seen.compactResult
@@ -167,7 +173,10 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
   // What core draws above the prompt; the card draws above it.
   on('ui.render', () => ({ type: 'Box', children: [] }) as never)
   on('session.start', ($, e) => ({ cwd: e.cwd }))
-  on('turn.complete', () => ({ text: '' }))
+  on('turn.complete', ($, e) => {
+    if (e.agentId === undefined) seen.isTurnOpen = false
+    return { text: '' }
+  })
   // Core's shape: an edit carries no read-only mark; a read carries isReadOnly: true.
   on('tool.call', { tool: 'Edit' }, () => ({ result: {} as never }) as never)
   on('tool.call', { tool: 'Read' }, () => ({ result: {} as never, isReadOnly: true }) as never)
