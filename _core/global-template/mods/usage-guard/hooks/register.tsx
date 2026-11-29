@@ -280,10 +280,7 @@ async function wakeArmed($: EngineInterface, arm: ArmedWake): Promise<void> {
     const later = movedOntoPause(current, pause)
     await setArm($, later)
     await scheduleArm($, later)
-    // The person set this time, so it never moves without a word: a line here and a notification.
-    const text = heldByPauseText(armFor(current.kind), localTime(current.wakeAt), localTime(pause.wakeAt))
-    await notice($, text)
-    await $.ui.notify(text, { title: 'usage-guard' }).catch(() => undefined)
+    await sayHeldByPause($, current, pause)
     return
   }
   // An instance left by a hot reload may fire the same arm beside this one: one wins the claim. With no
@@ -307,6 +304,18 @@ async function wakeArmed($: EngineInterface, arm: ArmedWake): Promise<void> {
   // Cleared only if still this arm: the person may have set another while the resume ran.
   const now = await read($, armedWake)
   if (now?.resetsAt === arm.resetsAt && now.kind === arm.kind) await setArm($, null)
+}
+
+// The person set this time, so it never moves without a word: a line here and a notification, once. An arm already
+// moved onto a pause's wake was announced at its own time. The claim, keyed on the arm and its own time, keeps an
+// instance a hot reload left beside this one from saying it twice.
+async function sayHeldByPause($: EngineInterface, arm: ArmedWake, pause: Pause): Promise<void> {
+  if (arm.override?.by === 'pause') return
+  const filedAs = arm.session ?? (await $.session.id())
+  if (!(await claim($, `held-${arm.wakeAt}-${filedAs}`))) return
+  const text = heldByPauseText(armFor(arm.kind), localTime(arm.wakeAt), localTime(pause.wakeAt))
+  await notice($, text)
+  await $.ui.notify(text, { title: 'usage-guard' }).catch(() => undefined)
 }
 
 // The open tasks in a session's list (this one's by default), from the tasks mod's copy: none when that

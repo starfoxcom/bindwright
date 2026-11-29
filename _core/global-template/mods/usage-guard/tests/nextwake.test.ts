@@ -39,7 +39,9 @@ const ROWS: Row[] = [
   ['a cancelled resume resumes nothing', null, { ...OWN, isDeclined: true }, PAUSE, null],
   ['a resume for another reset is not this pause', null, { ...OWN, key: '1' }, PAUSE, null],
   ['a pause that ended holds no resume', null, OWN, { ...PAUSE, status: 'done' }, null],
-  ['an arm due inside the pause comes first, at its own time', clockArm(NOW + HOUR), OWN, PAUSE, ownTime(NOW + HOUR)],
+  // It moves onto the pause's wake when it comes due, so that is when the session resumes.
+  ['an arm due inside the pause resumes with it', clockArm(NOW + HOUR), OWN, PAUSE, withPause(WAKE)],
+  ['an arm due inside the pause, no saved work', clockArm(NOW + HOUR), null, PAUSE, withPause(WAKE)],
   ['an arm after the pause waits behind its resume', clockArm(WAKE + HOUR), OWN, PAUSE, AT_PAUSE],
   ['an arm after the pause is next once no resume stands', clockArm(WAKE + HOUR), null, PAUSE, ownTime(WAKE + HOUR)],
   [

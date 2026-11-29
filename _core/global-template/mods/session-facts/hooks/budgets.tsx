@@ -75,7 +75,6 @@ export function contextChip(b: Budgets, now: number): Chip {
 }
 
 /** One chip per plan window; the reset time shows once a window passes the warning level. */
-/** `isPaused`: the pause chip beside it already says when work resumes, so no reset time. */
 export function planChip(limit: PlanWindow, b: Budgets): Chip {
   const name = PLAN_NAMES[limit.kind] ?? limit.kind.replace(/_/g, '-')
   const used = Math.round(limit.percentUsed)
