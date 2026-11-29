@@ -9,7 +9,6 @@ import {
   contextParts,
   contextText,
   fillTone,
-  pauseChip,
   phoneText,
   planChip,
   shortLocal,
@@ -165,11 +164,6 @@ for (const { name, check, chip } of NOTICE_CASES) {
   })
 }
 
-test('pauseChip: only while the pause is still ahead', () => {
-  expect(pauseChip({ ...B, pausedUntil: NOW + MINUTE }, NOW)?.text).toBe('PAUSED → Fri 09:01')
-  expect(pauseChip({ ...B, pausedUntil: NOW }, NOW)).toBeUndefined()
-})
-
 const PROPS = { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 100 } as never
 
 function world(on: On, pause?: object, guardSettings?: object, loadedWrapUpAt = 80) {
@@ -264,15 +258,13 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(week.props.wrap).toBe('truncate-end')
   })
 
-  // The plan figures stay beside the pause, so the person can judge one last step before the limit.
-  test(`${surface}: a usage-guard pause shows beside the plan chips`, async ($, on) => {
+  // usage-guard's own row names when work resumes, so the budgets row draws no pause of its own.
+  test(`${surface}: a usage-guard pause draws no chip here, and the plan chips keep their reset`, async ($, on) => {
     world(on, { status: 'active', wakeAt: NOW + 60 * MINUTE })
     await start($, surface)
     const ui = await $.ui.mount({ plugin: 'session-facts', surface, component: 'AbovePrompt', props: PROPS })
-    expect(await ui.find({ type: 'Text', text: /PAUSED → Fri 10:00/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /5h 80%/ })).toBeDefined()
-    // The pause already names when work resumes: no second time beside it.
-    expect(await ui.find({ type: 'Text', text: /resets/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /PAUSED/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /5h 80% → resets/ })).toBeDefined()
   })
 
   test(`${surface}: a plan window past the warning names its reset when no pause is on`, async ($, on) => {
@@ -312,18 +304,11 @@ test('the phone text is the row as squares, with every reset time and the cache 
   ])
 })
 
-test('the phone text says -- for what is unknown, and the pause above the plan lines', () => {
+test('the phone text says -- for what is unknown', () => {
   expect(phoneText({ ...B, tokens: undefined }, NOW).split('\n').slice(1)).toEqual([
     'ctx --',
     '5-hour --',
     'week --',
     'cache --',
-  ])
-  const limits = [{ kind: 'seven_day', percentUsed: 95, resetsAt: NOW + 180 * MINUTE }]
-  const paused = { ...B, limits, pausedUntil: NOW + 180 * MINUTE, cacheExpiresAt: NOW + 5 * MINUTE }
-  expect(phoneText(paused, NOW).split('\n').slice(2)).toEqual([
-    '🟥 PAUSED until Fri 12:00',
-    'week 🟥🟥🟥🟥🟥🟥🟥🟥🟥🟥 95%',
-    '🟨 cache 5m left · cold start 250k',
   ])
 })

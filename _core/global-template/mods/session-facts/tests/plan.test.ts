@@ -2,6 +2,7 @@ import type { On, SessionRateLimit } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 import { parseSharedPlan, planPart, SHARED_PLAN_MAX_AGE_MS, sharedPlanText, wakePart } from '../hooks/plan'
+import type { UsageGuardWake } from '../types'
 
 // 2026-10-02 16:00:00 UTC, which is 09:00 at a UTC-7 host.
 const NOW = Date.UTC(2026, 9, 2, 16, 0, 0)
@@ -127,29 +128,32 @@ test("a subagent's tool results never carry the line", async ($, on) => {
 })
 
 // The phone draws no row: the line the State line copies is where the person reads a scheduled wake.
-test("the line names the pause and this session's own arm while they are ahead", () => {
-  const HOUR = 60 * 60_000
-  // NOW is Fri 09:00 at the UTC-7 host.
-  expect(wakePart(NOW, 420)).toBe('')
-  expect(wakePart(NOW, 420, NOW + HOUR)).toBe(' | paused until Fri 10:00')
-  expect(wakePart(NOW, 420, undefined, NOW + 2 * HOUR)).toBe(' | armed: resumes Fri 11:00')
-  expect(wakePart(NOW, 420, NOW + HOUR, NOW + 2 * HOUR)).toBe(' | paused until Fri 10:00 | armed: resumes Fri 11:00')
-  // An arm at or before the pause's wake joins it (usage-guard defers it there, also after the pause is
-  // extended): it resumes with the pause, which alone wakes no session; a wake that passed is no longer ahead.
-  expect(wakePart(NOW, 420, NOW + HOUR, NOW + HOUR)).toBe(' | paused until Fri 10:00 | armed: resumes with the pause')
-  const joined = ' | paused until Fri 11:00 | armed: resumes with the pause'
-  expect(wakePart(NOW, 420, NOW + 2 * HOUR, NOW + HOUR)).toBe(joined)
-  expect(wakePart(NOW, 420, NOW, NOW - 1)).toBe('')
-})
+const WAKE_ROWS: [string, UsageGuardWake | null | undefined, string][] = [
+  ['no wake, or usage-guard not loaded', undefined, ''],
+  ['no wake published', null, ''],
+  ['an arm at its own time', { wakeAt: NOW + 2 * 60 * 60_000, isWithPause: false }, ' | armed: resumes Fri 11:00'],
+  [
+    'a wake with the pause',
+    { wakeAt: NOW + 60 * 60_000, isWithPause: true },
+    ' | armed: resumes Fri 10:00 with the pause',
+  ],
+  ['a wake that passed is no longer ahead', { wakeAt: NOW, isWithPause: true }, ''],
+]
+// NOW is Fri 09:00 at the UTC-7 host.
+for (const [name, wake, line] of WAKE_ROWS) {
+  test(`the line's one wake field: ${name}`, () => {
+    expect(wakePart(NOW, 420, wake)).toBe(line)
+  })
+}
 
-test("the prompt's line carries usage-guard's pause and this session's arm", async ($, on) => {
+test("the prompt's line carries the next wake usage-guard publishes, and no pause of its own", async ($, on) => {
   const { files, seen } = host(on)
   const GUARD = 'C:/Users/me/.claude/mods-data/usage-guard'
   files.set(`${GUARD}/pause.json`, JSON.stringify({ status: 'active', wakeAt: NOW + 60 * 60_000 }))
-  files.set(`${GUARD}/arms/sess-b.json`, JSON.stringify({ kind: 'clock', resetsAt: '', wakeAt: NOW + 2 * 60 * 60_000 }))
-  files.set(`${GUARD}/arms/another.json`, JSON.stringify({ kind: 'clock', resetsAt: '', wakeAt: NOW + 30 * 60_000 }))
+  const wake = { wakeAt: NOW + 60 * 60_000, isWithPause: true }
+  on('state.get', { plugin: 'usage-guard', key: 'wake' }, () => ({ value: { value: wake, version: 1 } }) as never)
   await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
   await $.prompt.submit({ text: 'hello' } as never)
-  expect(seen[0]).toContain('| paused until Fri 10:00 | armed: resumes Fri 11:00 |')
-  expect(seen[0]).not.toContain('09:30')
+  expect(seen[0]).toContain('| armed: resumes Fri 10:00 with the pause')
+  expect(seen[0]).not.toContain('paused until')
 })
