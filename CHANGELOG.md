@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Changed
+
+- **A session names one next wake, in one place (usage-guard 1.3.0, session-facts 1.3.0).** usage-guard's slim line showed only an arm set by hand, while session-facts drew its own pause chip on the budgets row and a pause field on its line, so the two could name different times for the same session. usage-guard's slim line now shows the session's next wake, the arm set by hand or the pause's resume of its saved work, whichever comes first, and publishes it for session-facts, whose line carries that one wake field (`armed: resumes <day time>`, with `with the pause` when the pause's reset resumes it); the pause chip and the phone text's pause line are gone, and the plan figures keep their reset time during a pause. Each wake still fires at its own time. An arm set by hand that comes due while a pause still holds moves onto the pause's wake as before, and now says so in the transcript and as a notification, where it used to move without a word while its row kept saying "at the time you set".
+
 ### Fixed
 
 - **A project check can no longer forge the template-text list.** The routine review's pre-screen ran every project check in one job, writing into one folder, so a check that runs the PR's own code could rewrite the template check's list, and the review then let its own findings pass in any file the forged list named. The template check now runs in a job of its own, Template check, from the gate's commit and with none of the PR's code, and the review reads its list only from the report's first section; a list anywhere else counts for nothing. The new job, and the deep review's own step, also find the check when `prescreen.dir` is written with a trailing slash.
