@@ -37,13 +37,13 @@ export function drawCards(ui: Ui, cards: Card[], width: number) {
   ))
 }
 
-// The slim line under the other mods' rows while an arm stands, with no border: when the session wakes,
-// and a Disarm that takes the card's Cancel path.
-export function drawArmLine(ui: Ui, text: string, onDisarm: () => unknown) {
+// The slim line under the other mods' rows while a wake stands, with no border: when the session wakes,
+// and a Disarm that takes the card's Cancel path. Red when a usage limit set the wake, blue for the person's own.
+export function drawArmLine(ui: Ui, text: string, isSetByPause: boolean, onDisarm: () => unknown) {
   const { Box, Button, Text } = ui
   return (
     <Box key="usage-arm-line">
-      <Text color="blue" wrap="truncate-end">
+      <Text color={isSetByPause ? 'red' : 'blue'} wrap="truncate-end">
         {text}{' '}
       </Text>
       <Button key="usage-arm-disarm" label="Disarm" onPress={onDisarm} />

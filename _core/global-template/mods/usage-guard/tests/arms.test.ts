@@ -29,6 +29,9 @@ import {
 // a slower machine.
 const LONG = { timeoutMs: 15_000 }
 
+// The colour the slim line was drawn in, or undefined when it was not drawn.
+const lineColor = (found: unknown) => (found as { props?: { color?: string } } | undefined)?.props?.color
+
 // A working session crosses the line at a turn's end, so the wrap-up note runs as the next turn.
 async function crossAndWrapUp($: Engine, seen: World, resetsAt = RESET): Promise<void> {
   await start($)
@@ -283,7 +286,7 @@ test('a standing arm shows a slim line with its wake, and its Disarm drops the a
   await arm5h($)
   await ui.redraw()
   const line = /^⏰ resumes Fri 12:02 · after the 5-hour reset · used 5-hour 40%/
-  expect(await ui.find({ type: 'Text', text: line })).toBeDefined()
+  expect(lineColor(await ui.find({ type: 'Text', text: line }))).toBe('blue')
   await ui.press({ key: 'usage-arm-disarm' })
   expect(await ui.find({ key: 'usage-arm-line' })).toBeUndefined()
   // The press answers as the card's cancel does.
@@ -308,7 +311,8 @@ test("with the pause card dismissed, the slim line names the pause's resume of t
   await ui.press({ key: 'usage-dismiss' })
   await ui.redraw()
   const line = /^⏰ resumes Fri 12:02 · after the 5-hour reset · used 5-hour 96%/
-  expect(await ui.find({ type: 'Text', text: line })).toBeDefined()
+  // The usage limit set this wake, so the line is red, apart from an arm the person set.
+  expect(lineColor(await ui.find({ type: 'Text', text: line }))).toBe('red')
 })
 
 test('an arm set by hand due inside a pause says so, notifies, and resumes with the pause', LONG, async ($, on) => {
@@ -332,7 +336,8 @@ test('an arm set by hand due inside a pause says so, notifies, and resumes with 
   const ui = await mountCard($)
   await ui.press({ key: 'usage-dismiss' })
   await ui.redraw()
-  expect(await ui.find({ type: 'Text', text: /^⏰ resumes Fri 12:02 · with the pause/ })).toBeDefined()
+  // Still the person's own arm, moved onto the pause's wake: it keeps their colour.
+  expect(lineColor(await ui.find({ type: 'Text', text: /^⏰ resumes Fri 12:02 · with the pause/ }))).toBe('blue')
 })
 
 test("the pause card's buttons wrap, so none runs off a narrow card", async ($, on) => {

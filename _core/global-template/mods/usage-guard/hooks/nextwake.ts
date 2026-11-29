@@ -19,10 +19,11 @@ export function nextWake(
   if (armWake && (ownWake === undefined || armWake.wakeAt <= ownWake)) {
     const isWithPause = armWake.override?.by === 'pause' || (live !== undefined && isArmFor(armWake, live))
     const waitsFor = isWithPause ? 'with the pause' : armFor(armWake.kind)
-    return { wakeAt: armWake.wakeAt, waitsFor, isWithPause, ...(armWake.reason ? { reason: armWake.reason } : {}) }
+    const reason = armWake.reason ? { reason: armWake.reason } : {}
+    return { wakeAt: armWake.wakeAt, waitsFor, isWithPause, isSetByPause: false, ...reason }
   }
   if (live && ownWake !== undefined) {
-    return { wakeAt: ownWake, waitsFor: `after the ${limitName(live)} reset`, isWithPause: true }
+    return { wakeAt: ownWake, waitsFor: `after the ${limitName(live)} reset`, isWithPause: true, isSetByPause: true }
   }
   return null
 }

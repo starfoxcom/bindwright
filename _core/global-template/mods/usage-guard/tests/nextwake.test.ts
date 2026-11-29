@@ -17,11 +17,13 @@ const PAUSE: Pause = {
 }
 const OWN: PauseArm = { key: KEY, resetsAt: RESET, wakeAt: WAKE, setAt: NOW, hasWork: true }
 const clockArm = (wakeAt: number): ArmedWake => ({ kind: 'clock', resetsAt: '', wakeAt, reason: 'check CI' })
-const AT_PAUSE = { wakeAt: WAKE, waitsFor: 'after the 5-hour reset', isWithPause: true }
+// Only the pause's own resume is set by the pause: an arm the person set stays theirs, moved onto the pause or not.
+const AT_PAUSE = { wakeAt: WAKE, waitsFor: 'after the 5-hour reset', isWithPause: true, isSetByPause: true }
 const armRow = (wakeAt: number, waitsFor: string, isWithPause: boolean) => ({
   wakeAt,
   waitsFor,
   isWithPause,
+  isSetByPause: false,
   reason: 'check CI',
 })
 const withPause = (wakeAt: number) => armRow(wakeAt, 'with the pause', true)

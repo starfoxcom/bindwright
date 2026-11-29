@@ -608,11 +608,11 @@ async function cardsAbove($: EngineInterface): Promise<Card[]> {
 // The slim line while a wake stands, so the next one is never out of sight: the arm set by hand or the pause's
 // resume, whichever comes first. It gives way to the arm's own question and to the shared pause card, which
 // already say when the session resumes.
-async function armLine($: EngineInterface): Promise<string | undefined> {
+async function armLine($: EngineInterface): Promise<{ text: string; isSetByPause: boolean } | undefined> {
   const next = await read($, wake)
   if (!next || (await read($, armedWake))?.isQuestioned || (await read($, band))?.card) return undefined
   const limits = await $.session.usage().then(usage => usage.rateLimits, () => [])
-  return armLineText(next, live.zone, limits)
+  return { text: armLineText(next, live.zone, limits), isSetByPause: next.isSetByPause }
 }
 
 // The wrap-up's note goes onto this session's own resume, never onto an arm the person set.
@@ -661,7 +661,7 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column">
         {drawCards(ui, cards, width)}
         {inner}
-        {line ? drawArmLine(ui, line, () => cancelFromArmCard($)) : null}
+        {line ? drawArmLine(ui, line.text, line.isSetByPause, () => cancelFromArmCard($)) : null}
       </Box>
     )
   })

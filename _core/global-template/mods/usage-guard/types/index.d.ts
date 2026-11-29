@@ -93,6 +93,8 @@ export type NextWake = {
   waitsFor: string
   /** It resumes with the pause: the pause's own resume, an arm for the pause's reset, or one moved onto its wake. */
   isWithPause: boolean
+  /** The pause set it, for the work this session saved; false for an arm the person set, moved or not. */
+  isSetByPause: boolean
   reason?: string
 }
 
