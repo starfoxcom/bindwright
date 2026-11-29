@@ -60,6 +60,22 @@ test('a session that resumes by itself compacts once its wrap-up turn ends, and 
   expect(seen.compactions).toHaveLength(1)
 })
 
+test("a compaction owed by the wrap-up waits out another plugin's turn and runs after it", async ($, on) => {
+  const seen = world(on)
+  seen.context = { ...seen.context, tokens: 400_000 }
+  await crossAndWrapUp($, seen)
+  await endTurn($)
+  // Another plugin's prompt starts a turn before the owed compaction comes due.
+  await $.turn.start({ turnId: 't2', prompt: 'a plugin prompt' } as never)
+  await seen.clock.advance(1_000)
+  expect(seen.compactions).toEqual([])
+  await endTurn($)
+  await seen.clock.advance(1_000)
+
+  expect(seen.compactions).toHaveLength(1)
+  expect(seen.statuses.at(-1)).toMatch(/· compacted$/)
+})
+
 test('a fill just under the compaction setting is not rounded up past it', async ($, on) => {
   const seen = world(on)
   // 34.8% of a 500k compaction window, under the default 35%.

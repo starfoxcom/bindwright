@@ -208,8 +208,16 @@ async function compactOwed($: EngineInterface, owed: Pause | undefined, isAsked:
   const now = await $.clock.now()
   const isWorth = pause && shouldCompactAtPause(await readFill($), live.compactAbovePercent, pause.wakeAt, now)
   if (!isAsked && !isWorth) return
+  // Another prompt started a turn before this came due, and the engine refuses a compaction while one runs.
+  if (live.isTurnRunning) return keepOwed(owed, isAsked)
   const outcome = await compactNow($, pause && localTime(pause.wakeAt))
   if (pause) setStatus($, `Plan limit near: paused until ${localTime(pause.wakeAt)} · ${outcomeMark(outcome)}`)
+}
+
+// Owed again for the next turn's end. A compaction a wrap-up started meanwhile owes stands, being the newer.
+function keepOwed(owed: Pause | undefined, isAsked: boolean): void {
+  live.compactAfterTurn ??= owed
+  live.isArmCompactOwed ||= isAsked
 }
 
 // Taken before the turn's own wrap-up starts, so a wrap-up started at this turn's end waits for its own.
