@@ -27,7 +27,7 @@ export const ARMS_DIR = 'C:/Users/me/.claude/mods-data/usage-guard/arms'
 export const ARM_FILE = `${ARMS_DIR}/sess-a.json`
 export const CLAIMS_DIR = 'C:/Users/me/.claude/mods-data/usage-guard/claims'
 export const KEY = String(Date.parse(RESET))
-export const SUMMARY = [{ role: 'user' as const, text: 'summary', toolUses: [] }]
+export const SUMMARY =[{ role: 'user' as const, text: 'summary', toolUses: [] }]
 
 export type World = {
   files: Map<string, string>
@@ -55,6 +55,9 @@ export type World = {
   /** The notes the mod put in the transcript, and the notifications it raised. */
   notices: string[]
   notified: string[]
+  /** The published next wake, and what it was at each prompt the mod submitted, in order. */
+  wake?: unknown
+  wakesAtPrompt: unknown[]
   /** The engine refuses the command's registration, as it may after a reload. */
   refuseRegister?: boolean
   /** The tasks mod keeps its lists here; without it the folder cannot be listed. */
@@ -104,6 +107,7 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
     statuses: [],
     notices: [],
     notified: [],
+    wakesAtPrompt: [],
   }
   mock.env(on, { USERPROFILE: 'C:/Users/me' })
   const key = (path: string) => path.replaceAll('\\', '/')
@@ -164,8 +168,10 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
     tools.push(e.name)
     return { value: { tool: `mcp__usage-guard__${e.name}` } as never }
   })
-  on('prompt.submit', ($, e) => {
+  on('prompt.submit', async ($, e) => {
     seen.prompts.push(e.text)
+    // The next wake as another mod reads it while the prompt goes out, as session-facts builds its line then.
+    seen.wakesAtPrompt.push(seen.wake)
     return { text: e.text }
   })
   recordSays(on, seen)
@@ -194,6 +200,11 @@ function recordSays(on: On, seen: World): void {
   on('session.append', ($, e, next) => {
     const [part] = e.message.content as { text?: string }[]
     if (e.message.type === 'system' && part?.text) seen.notices.push(part.text)
+    return next(e)
+  })
+  // The next wake as published, which another mod reads while a prompt goes out (session-facts builds its line then).
+  on('state.set', { plugin: 'usage-guard', key: 'wake' }, ($, e, next) => {
+    seen.wake = e.value
     return next(e)
   })
   on('ui.notify', ($, e) => {

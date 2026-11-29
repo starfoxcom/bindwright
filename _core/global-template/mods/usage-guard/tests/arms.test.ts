@@ -349,6 +349,17 @@ test('an arm set by hand due inside a pause says so, notifies, and resumes with 
   expect(lineColor(await ui.find({ type: 'Text', text: /^⏰ resumes Fri 12:02 · with the pause/ }))).toBe('blue')
 })
 
+test('a resume another session brought forward goes out with no wake still named', LONG, async ($, on) => {
+  const seen = world(on)
+  await crossAndWrapUp($, seen)
+  await seen.clock.advance(10 * 60_000)
+  // Another session saw an early reset: the shared pause now wakes at once.
+  seen.files.set(PAUSE_FILE, JSON.stringify({ ...pauseOf(seen), wakeAt: NOW + 10 * 60_000 }))
+  await seen.clock.advance(60_000)
+  expect(resumes(seen)).toHaveLength(1)
+  expect(seen.wakesAtPrompt.at(-1)).toBeNull()
+})
+
 test('an arm held by a pause that is extended again is not announced twice', LONG, async ($, on) => {
   const seen = world(on)
   await armInsidePause($, seen)

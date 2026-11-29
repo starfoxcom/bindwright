@@ -15,7 +15,7 @@ import { fenceAfter, fenceWith, joinPause, unfenced } from './plan'
 import { armForPause, declinePauseArm, ownsArmWork, pauseArmFor, readPauseArm, takePauseArm } from './pausearm'
 import { notePauseArm, savedNote } from './pausearm'
 import { noteText, planPause, projectOf, reasonText, resetKey, resumePrompt } from './plan'
-import { nextWake } from './nextwake'
+import { publishWake, submitPrompt } from './wakestate'
 import { stopCommandsFor } from './rules'
 import { dataDir, pausePath, readFence, readJson, readPause, writeFence, writePause } from './files'
 import { drawArmLine, drawCards } from './cards'
@@ -87,13 +87,6 @@ async function refresh($: EngineInterface): Promise<void> {
   await publishWake($)
 }
 
-// The pause file is read only while something is armed, so an idle tick still reads only the card.
-async function publishWake($: EngineInterface): Promise<void> {
-  const [arm, own] = [await read($, armedWake), await readPauseArm($)]
-  const pause = arm || own ? await readPause($) : undefined
-  const next = nextWake(arm, own, pause, await $.clock.now())
-  if (JSON.stringify(await read($, wake)) !== JSON.stringify(next)) await update($, wake, () => next)
-}
 
 // Every session's arm goes, the ones set by hand included: each session drops its own at its next check, or at
 // its wake at the latest. An active pause turns cancelled, so nothing waits on it any more.
@@ -159,7 +152,7 @@ async function runPendingWrapUp($: EngineInterface): Promise<void> {
 // from the summary.
 async function startWrapUp($: EngineInterface, pause: Pause): Promise<void> {
   live.compactAfterTurn = pause
-  void $.prompt.submit({ text: noteRequest(pause, localTime(pause.wakeAt)) }).catch(() => undefined)
+  void submitPrompt($, noteRequest(pause, localTime(pause.wakeAt)))
 }
 
 async function resume($: EngineInterface, resetsAt: string, isArmed = false, workArm?: PauseArm): Promise<void> {
@@ -215,7 +208,7 @@ async function resumeArmed(
   const isPending = (await openTasks($)) !== 0 || (armedIn !== undefined && (await openTasks($, armedIn)) !== 0)
   if (handed.reason || handed.note || isPending) return resumeWork($, text, handed)
   await notice($, quietResumeText(armedFor))
-  void $.prompt.submit({ text: quietResumePrompt(armedFor) }).catch(() => undefined)
+  void submitPrompt($, quietResumePrompt(armedFor))
 }
 
 // A wrap-up with work leaves a claim (this instance remembers it as handled, another finds it taken).
@@ -236,7 +229,7 @@ async function resumeWork($: EngineInterface, text: string, handed: Handed = {})
   const lines = [text, handed.reason && reasonText(handed.reason), handed.note && noteText(handed.note)]
   const said = lines.filter(Boolean).join(' ')
   await notice($, said)
-  void $.prompt.submit({ text: resumePrompt(said) }).catch(() => undefined)
+  void submitPrompt($, resumePrompt(said))
 }
 
 // The pause arms this session for its wake (pausearm.ts), so a disarm here cancels this session's resume alone.
@@ -520,6 +513,8 @@ async function check($: EngineInterface): Promise<void> {
     } else return // A cancel written since the winner's pause, or since it was extended, is honoured.
   }
   if (pause) await act($, pause)
+  // What this check moved or dropped, for the next facts line, before the 2-second tick comes round.
+  await publishWake($)
 }
 
 // The settings file, for what runs before any prompt (a start, a reload) and each check: see settings.tsx.
