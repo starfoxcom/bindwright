@@ -199,6 +199,22 @@ for (const [label, path, isNoted, said] of NOTE_CASES)
     expect(prompt).toContain(said)
   })
 
+// The rows above read the note from the closed session's saved resume; this one puts it there through a /clear.
+test('a note written after a /clear lands where a take-over of the saved work reads it', LONG, async ($, on) => {
+  const seen = world(on)
+  seen.sessionId = 'sess-old'
+  await start($)
+  await doWork($)
+  seen.limits = [{ kind: 'five_hour', percentUsed: 96, resetsAt: RESET }]
+  await endTurn($)
+  seen.sessionId = 'sess-b'
+  await seen.clock.advance(60_000)
+  await $.tool.call({ tool: 'mcp__usage-guard__note', note: 'finish the parser fix' } as never)
+
+  const saved = JSON.parse(seen.files.get(`${CLAIMS_DIR}/${KEY}-sess-old/arm.json`) ?? 'null')
+  expect(saved?.note).toBe('finish the parser fix')
+})
+
 test('saved work of a session that cancelled its resume is never offered', LONG, async ($, on) => {
   const seen = world(on)
   leaveSaved(seen)
