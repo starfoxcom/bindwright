@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { AdoptOffer, SavedOffer, SavedWork } from '../types'
 import { ADOPT_GRACE_MS, adoptReason, offerText, parseSavedArm, pickOffer } from './arms'
 import { readMark } from './armstore'
-import { isOpenToTake } from './pausearm'
+import { isOpenToTake, savedNote } from './pausearm'
 import { drawCards } from './cards'
 import type { Pause } from './plan'
 import { armClaim, armFor, CLAIM, resumePrompt } from './plan'
@@ -136,7 +136,7 @@ async function resumeOwnKept($: EngineInterface): Promise<void> {
   const kept = records.find(record => shouldResumeOwn(record, pause, now))
   if (!kept || (await claimOnce($, resumeClaim(kept))) !== true) return
   await $.fs.write(await savedPath($, kept), 'null').catch(() => undefined)
-  submitLater($, keptReason(await timeText($, kept.wakeAt)))
+  submitLater($, keptReason(await timeText($, kept.wakeAt), await savedNote($, kept.key, kept.session)))
 }
 
 // The offer may be a minute old: its session may have come back and set the arm again, or moved it to a
@@ -179,7 +179,7 @@ async function answerSaved($: EngineInterface, offer: SavedOffer, choice: Choice
   if (won === false) return 'Another session already resumed that work.'
   if (won === null) return 'Could not confirm no other session resumed it, so it was not taken over here.'
   await $.fs.write(file, 'null').catch(() => undefined)
-  submitLater($, takeOverReason(now, await timeText($, offer.dueAt)))
+  submitLater($, takeOverReason(now, await timeText($, offer.dueAt), await savedNote($, now.key, now.session)))
   return 'Taking the closed session’s work over here.'
 }
 

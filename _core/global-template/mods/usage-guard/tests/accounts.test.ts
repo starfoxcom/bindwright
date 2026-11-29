@@ -41,6 +41,8 @@ test('a switch to an account with room ends the pause and resumes the saved work
   seen.limits = HOT
   await endTurn($)
   expect(pauseOf(seen)?.account).toBe('acct-ultra')
+  // The wrap-up's note turn, as the model answers it.
+  await $.tool.call({ tool: 'mcp__usage-guard__note', note: 'finish the parser fix' } as never)
 
   signIn(seen, 'acct-max', 'Max')
   seen.limits = ROOMY
@@ -49,6 +51,7 @@ test('a switch to an account with room ends the pause and resumes the saved work
 
   expect(pauseOf(seen)?.isAccountLift).toBe(true)
   expect(resumes(seen)).toHaveLength(1)
+  expect(resumes(seen)[0]).toContain('finish the parser fix')
   // No window reset: the resume says what ended the pause.
   expect(resumes(seen)[0]).toContain('Signed in with an account that has room')
   const card = JSON.parse(seen.files.get(CARD_FILE) ?? '{}')
@@ -178,6 +181,42 @@ test('an arm set by hand waits after a switch, with a card that lifts it', LONG,
   expect(resumes(seen)).toHaveLength(1)
   expect(resumes(seen)[0]).toContain('check CI')
 })
+
+// A /clear moves this session to a new id, before the switch or after it: the note stays readable either way.
+const CLEARS = [
+  ['with no /clear', 'none'],
+  ['with a /clear between the note and the switch', 'before'],
+  ['with a /clear between the switch and the lift', 'after'],
+] as const
+for (const [label, cleared] of CLEARS)
+  test(`the wrap-up's note and the arm's reason come back when the arm is lifted after a switch, ${label}`, LONG,
+    async ($, on) => {
+      const seen = world(on)
+      signIn(seen, 'acct-ultra')
+      await start($)
+      await endTurn($)
+      await $.command.run({ command: 'usage-guard', args: 'arm 5h "check CI"' } as never)
+      await doWork($)
+      seen.limits = HOT
+      await endTurn($)
+      await $.tool.call({ tool: 'mcp__usage-guard__note', note: 'finish the parser fix' } as never)
+      if (cleared === 'before') {
+        seen.sessionId = 'sess-b'
+        await seen.clock.advance(60_000)
+      }
+      signIn(seen, 'acct-max', 'Max')
+      seen.limits = ROOMY
+      await endTurn($)
+      await seen.clock.advance(1_000)
+      if (cleared === 'after') seen.sessionId = 'sess-b'
+      await seen.clock.advance(60_000)
+      await (await mountCard($)).press({ key: 'usage-lift-here' })
+      await seen.clock.advance(1_000)
+
+      expect(resumes(seen)).toHaveLength(1)
+      expect(resumes(seen)[0]).toContain('check CI')
+      expect(resumes(seen)[0]).toContain('finish the parser fix')
+    })
 
 // 10:05 in the world's zone, five minutes from now: the arm comes due while the pause holds, and moves onto its wake.
 async function armDueInPause($: Engine, seen: World, hot = HOT): Promise<void> {

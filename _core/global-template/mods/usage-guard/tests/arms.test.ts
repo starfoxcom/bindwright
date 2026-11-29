@@ -2,7 +2,7 @@ import type { Engine } from 'claude-code/testing'
 import { expect, test } from 'claude-code/testing'
 import { catchUpOf, parseSavedArm } from '../hooks/arms'
 import { CACHE_LIFE_MS, measured, outcomeOf, outcomeText, shouldCompactAtPause } from '../hooks/compact'
-import { countOpenTasks, EMPTY_ARM_NOTE, WRAP_UP_ARGS } from '../hooks/plan'
+import { countOpenTasks, EMPTY_ARM_NOTE } from '../hooks/plan'
 import type { World } from './world'
 import {
   ARM_FILE,
@@ -20,6 +20,7 @@ import {
   TASKS_DIR,
   WAKE,
   world,
+  wrapUps,
 } from './world'
 
 // Compaction at a pause and on an armed resume, arms with nothing pending, saved arms, and the phone view.
@@ -28,13 +29,14 @@ import {
 // a slower machine.
 const LONG = { timeoutMs: 15_000 }
 
-// A working session crosses the line at a turn's end, so the wrap-up (/close-session) runs as the next turn.
+// A working session crosses the line at a turn's end, so the wrap-up note runs as the next turn.
 async function crossAndWrapUp($: Engine, seen: World, resetsAt = RESET): Promise<void> {
   await start($)
   await doWork($)
   seen.limits = [{ kind: 'five_hour', percentUsed: 96, resetsAt }]
   await endTurn($)
-  expect(seen.commands).toEqual([{ command: 'close-session', args: WRAP_UP_ARGS }])
+  await seen.clock.settle()
+  expect(wrapUps(seen)).toHaveLength(1)
 }
 
 test('a session that resumes by itself compacts once its wrap-up turn ends, and says what it freed', async ($, on) => {
@@ -76,7 +78,7 @@ test('after a reload in a pause, a wrap-up begun at a turn end compacts after it
   // No session.start: the module reloaded mid-turn, and the turn changed something after it.
   await doWork($)
   await endTurn($)
-  expect(seen.commands).toEqual([{ command: 'close-session', args: WRAP_UP_ARGS }])
+  expect(wrapUps(seen)).toHaveLength(1)
   await seen.clock.advance(1_000)
   expect(seen.compactions).toEqual([])
   await endTurn($)
@@ -524,10 +526,10 @@ test('an idle session takes a new wrap-up line from the settings file at the nex
   await start($)
   await doWork($)
   await endTurn($)
-  expect(seen.commands).toEqual([])
+  expect(wrapUps(seen)).toEqual([])
   settingsFile(seen, { wrapUpAt: 35 })
   await seen.clock.advance(60_000)
-  expect(seen.commands).toEqual([{ command: 'close-session', args: WRAP_UP_ARGS }])
+  expect(wrapUps(seen)).toHaveLength(1)
 })
 
 test('/usage-guard set after an idle hot reload still restarts the saved arm and its timer', LONG, async ($, on) => {

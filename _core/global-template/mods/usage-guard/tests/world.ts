@@ -52,8 +52,6 @@ export type World = {
   statuses: (string | undefined)[]
   /** The engine refuses the command's registration, as it may after a reload. */
   refuseRegister?: boolean
-  /** The project's own commands; the session skills under their current names when unset. */
-  projectCommands?: string[]
   /** The tasks mod keeps its lists here; without it the folder cannot be listed. */
   hasTasksMod?: boolean
   /** How many of the next attempts to make the arms folder fail; a write into it fails until one works. */
@@ -142,13 +140,6 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
     if (seen.compactResult instanceof Error) throw seen.compactResult
     return seen.compactResult
   })
-  on('command.list', () => ({
-    value: (seen.projectCommands ?? ['close-session', 'start-session']).map(name => ({
-      name,
-      description: '',
-      source: 'user',
-    })),
-  }))
   on('command.register', ($, e) => {
     if (seen.refuseRegister) throw new Error('already registered')
     registered.push(e)
@@ -230,6 +221,11 @@ export function pauseOf(seen: World): Pause | undefined {
 // An armed wake with nothing pending: one line, no work started.
 export function quietWakes(seen: World): string[] {
   return seen.prompts.filter(text => text.startsWith('[usage-guard] ') && text.includes('wait for the person'))
+}
+
+// The wrap-ups this session asked the model for: the one-line note, never a skill.
+export function wrapUps(seen: World): string[] {
+  return seen.prompts.filter(text => text.startsWith('[usage-guard] ') && text.includes('call mcp__usage-guard__note'))
 }
 
 export function resumes(seen: World): string[] {

@@ -1,5 +1,6 @@
 import { type Engine, expect, test } from 'claude-code/testing'
 import { pickOffer } from '../hooks/arms'
+import { NOTE_UNKEPT } from '../hooks/wake'
 import {
   CARD_FILE,
   CLAIMS_DIR,
@@ -215,6 +216,25 @@ test('a disarm after a /clear marks the resume declined where its saved work is 
 
   expect(pauseArmOf(seen)?.isDeclined).toBe(true)
 })
+
+// The wrap-up's note lands only on a resume that will still run: before this session's next check sees either end.
+const ENDED_CASES: [string, (seen: World) => void][] = [
+  ['another session cancelled every resume', seen => seen.files.set(DISARM_FILE, JSON.stringify({ at: NOW + 1 }))],
+  [
+    'the pause was cancelled',
+    seen => seen.files.set(PAUSE_FILE, JSON.stringify({ ...pauseOf(seen), status: 'cancelled' })),
+  ],
+]
+for (const [label, end] of ENDED_CASES)
+  test(`the wrap-up's note writes nothing once ${label}`, LONG, async ($, on) => {
+    const seen = world(on)
+    await pauseWithWork($, seen)
+    end(seen)
+    const answer = await $.tool.call({ tool: 'mcp__usage-guard__note', note: 'finish the parser fix' } as never)
+
+    expect(answer).toEqual(expect.objectContaining({ result: NOTE_UNKEPT }))
+    expect(pauseArmOf(seen)?.note).toBeUndefined()
+  })
 
 test("another session's disarm-global drops this session's arm at its next check", LONG, async ($, on) => {
   const seen = world(on)

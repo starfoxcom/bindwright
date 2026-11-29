@@ -4,7 +4,7 @@ import type { EngineInterface } from 'claude-code'
 import type { PauseArm, SavedWork } from '../types'
 import { readMark } from './armstore'
 import { tryClaim } from './claims'
-import { dataDir } from './files'
+import { dataDir, readPause } from './files'
 import { live } from './live'
 import { isDisarmedByAll, type Pause, resetKey } from './plan'
 import { parseSaved, SAVED_FILE } from './saved'
@@ -34,6 +34,13 @@ async function readSavedPauseArm($: EngineInterface, key: string, session?: stri
   }
 }
 
+/** The note a session wrote at the wrap-up for this reset, read from its saved resume, which a lift or a
+ * switch that ended the resume in state leaves on disk. Undefined when it wrote none or cancelled the resume. */
+export async function savedNote($: EngineInterface, key: string, session?: string): Promise<string | undefined> {
+  const arm = await readSavedPauseArm($, key, session)
+  return arm && !arm.isDeclined && arm.note ? arm.note : undefined
+}
+
 /** Whether a session cancelled its resume at this pause's wake: its saved work is then offered to no other session. */
 export async function isPauseResumeDeclined($: EngineInterface, key: string, session: string): Promise<boolean> {
   return Boolean((await readSavedPauseArm($, key, session))?.isDeclined)
@@ -55,7 +62,9 @@ async function savePauseArm($: EngineInterface, arm: PauseArm): Promise<void> {
     // A cancel saved there stands: no later save, from either session, undoes it.
     if (!arm.isDeclined && there?.isDeclined) continue
     // The earlier session's copy keeps its own record of work: what this session did after a /clear is its own.
-    const copy = session === me ? arm : { ...arm, hasWork: Boolean(there?.hasWork), workedIn: there?.workedIn }
+    // The note is the wrap-up's, not the session's: the newest one written, so a take-over of its work reads it.
+    const note = arm.note ?? there?.note
+    const copy = session === me ? arm : { ...arm, hasWork: Boolean(there?.hasWork), workedIn: there?.workedIn, note }
     await $.fs.write(await pauseArmPath($, arm.key, session), JSON.stringify(copy, null, 2)).catch(() => undefined)
   }
 }
@@ -148,8 +157,23 @@ export async function takePauseArm($: EngineInterface, pause: Pause): Promise<Pa
   if (current?.key !== resetKey(pause) || current.isDeclined) return undefined
   live.wakeTimer?.cancel()
   live.wakeTimer = undefined
+  // Saved under this session's id first, so its note stays readable where an arm held for a later lift
+  // looks, even after a /clear moved this session off the id it was noted under.
+  await savePauseArm($, current)
   await update($, pauseArm, () => null)
   return current
+}
+
+/** Keeps the wrap-up's note on this session's own resume, apart from any arm the person set; false when none stands. */
+export async function notePauseArm($: EngineInterface, note: string): Promise<boolean> {
+  const current = await read($, pauseArm)
+  if (!current || current.isDeclined) return false
+  // Only while the pause it answers still holds, and no cancel of every session came after the arm.
+  const pause = await readPause($)
+  if (pause?.status !== 'active' || resetKey(pause) !== current.key) return false
+  if (isDisarmedByAll(current, await readMark($, 'disarm'))) return false
+  await savePauseArm($, { ...current, note })
+  return true
 }
 
 /** Cancels this session's resume at the pause's wake; the arm it declines, or undefined when none stood. */

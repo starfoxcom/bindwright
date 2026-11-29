@@ -1,7 +1,7 @@
 import type { SavedOffer, SavedWork } from '../types'
 import { ADOPT_GRACE_MS, ADOPT_MAX_AGE_MS } from './arms'
 import type { Pause } from './plan'
-import { limitName, projectOf, resetKey } from './plan'
+import { limitName, noteText, projectOf, resetKey } from './plan'
 
 // A session that saved its work at a wrap-up resumes it at the reset only while it is open. Closed by
 // then, its work waits: a later session in the same project offers it on a card (take it here, keep it
@@ -100,20 +100,25 @@ export function savedOfferText(record: SavedWork, wakeText: string): string {
 }
 
 /** What the session that takes the work over is told: the work is the earlier session's, rebuilt from its records. */
-export function takeOverReason(record: SavedWork, wakeText: string): string {
+export function takeOverReason(record: SavedWork, wakeText: string, note?: string): string {
   return (
     `An earlier session in this project saved its work at ${limitOf(record)}wrap-up and was closed before ` +
     `the reset at ${wakeText} resumed it; the person chose to take that work over here. Its task list is ` +
-    `mods-data/tasks/${record.session}.json, and its hand-off is the one it saved at that wrap-up.`
+    `mods-data/tasks/${record.session}.json. ${noteOrNone(note)} Rebuild the rest from git.`
   )
 }
 
 /** What a session told to keep its own work hears when it is opened again. */
-export function keptReason(wakeText: string): string {
+export function keptReason(wakeText: string, note?: string): string {
   return (
     `This session saved its work at the wrap-up and was closed before the reset at ${wakeText} resumed it; ` +
-    'the person kept that work for this session, so it resumes now.'
+    `the person kept that work for this session, so it resumes now. ${noteOrNone(note)}`
   )
+}
+
+// Saved work resumes in a session that was closed through the wrap-up, so it is told plainly when no note exists.
+function noteOrNone(note: string | undefined): string {
+  return note ? noteText(note) : 'No note was written at the wrap-up.'
 }
 
 export const SAVED_OFFER_LINE =
