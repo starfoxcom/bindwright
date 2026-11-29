@@ -83,6 +83,21 @@ export type PauseArm = {
   session?: string
 }
 
+/**
+ * This session's next wake, as its row and session-facts' line name it: the arm set by hand, or the pause's resume
+ * of the work this session saved, whichever comes first. Published for other mods to read; never written by them.
+ */
+export type NextWake = {
+  wakeAt: number
+  /** What it waits for, as the row says it: `at the time you set`, `after the 5-hour reset`, `with the pause`. */
+  waitsFor: string
+  /** It resumes with the pause: the pause's own resume, an arm for the pause's reset, or one moved onto its wake. */
+  isWithPause: boolean
+  /** The pause set it, for the work this session saved; false for an arm the person set, moved or not. */
+  isSetByPause: boolean
+  reason?: string
+}
+
 /** Another session's arm in this project whose wake passed while that session was closed. */
 export type AdoptOffer = {
   /** The session id the arm is filed under. */
@@ -121,6 +136,7 @@ declare module 'claude-code' {
       settings: SettingsView | null
       armed: ArmedWake | null
       pauseArm: PauseArm | null
+      wake: NextWake | null
       /** The card about an arm set by hand that a switch held back, until answered. */
       account: { card: { label: string; wakeAt: number } | null } | null
       /** What the last press on the arm card did, shown in its place until dismissed. */

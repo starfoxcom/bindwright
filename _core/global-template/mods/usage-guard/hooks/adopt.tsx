@@ -7,6 +7,7 @@ import { readMark } from './armstore'
 import { isOpenToTake, savedNote } from './pausearm'
 import { drawCards } from './cards'
 import type { Pause } from './plan'
+import { submitPrompt } from './wakestate'
 import { armClaim, armFor, CLAIM, resumePrompt } from './plan'
 import { dataDir, readPause } from './files'
 import { keptReason, parseSaved, pickSaved, resumeClaim, SAVED_FILE, savedOfferText } from './saved'
@@ -125,7 +126,7 @@ async function claimOnce($: EngineInterface, claim: string): Promise<boolean | n
 // From a timer: a prompt submitted inside the command's own run never arrives.
 function submitLater($: EngineInterface, reason: string): void {
   const text = resumePrompt(reason)
-  $.clock.after(0, () => void $.prompt.submit({ text }).catch(() => undefined))
+  $.clock.after(0, () => void submitPrompt($, text))
 }
 
 // This session's own saved work, kept for it while it was closed: opened again, it resumes it.

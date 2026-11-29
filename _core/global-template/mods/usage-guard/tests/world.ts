@@ -27,7 +27,7 @@ export const ARMS_DIR = 'C:/Users/me/.claude/mods-data/usage-guard/arms'
 export const ARM_FILE = `${ARMS_DIR}/sess-a.json`
 export const CLAIMS_DIR = 'C:/Users/me/.claude/mods-data/usage-guard/claims'
 export const KEY = String(Date.parse(RESET))
-export const SUMMARY = [{ role: 'user' as const, text: 'summary', toolUses: [] }]
+export const SUMMARY =[{ role: 'user' as const, text: 'summary', toolUses: [] }]
 
 export type World = {
   files: Map<string, string>
@@ -52,6 +52,12 @@ export type World = {
   isTurnOpen?: boolean
   /** Every text the status line was given, undefined for a cleared one. */
   statuses: (string | undefined)[]
+  /** The notes the mod put in the transcript, and the notifications it raised. */
+  notices: string[]
+  notified: string[]
+  /** The published next wake, and what it was at each prompt the mod submitted, in order. */
+  wake?: unknown
+  wakesAtPrompt: unknown[]
   /** The engine refuses the command's registration, as it may after a reload. */
   refuseRegister?: boolean
   /** The tasks mod keeps its lists here; without it the folder cannot be listed. */
@@ -99,6 +105,9 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
     compactions: [],
     compactResult: { messages: SUMMARY, tokensBefore: 400_000, tokensAfter: 30_000 },
     statuses: [],
+    notices: [],
+    notified: [],
+    wakesAtPrompt: [],
   }
   mock.env(on, { USERPROFILE: 'C:/Users/me' })
   const key = (path: string) => path.replaceAll('\\', '/')
@@ -159,17 +168,13 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
     tools.push(e.name)
     return { value: { tool: `mcp__usage-guard__${e.name}` } as never }
   })
-  on('prompt.submit', ($, e) => {
+  on('prompt.submit', async ($, e) => {
     seen.prompts.push(e.text)
+    // The next wake as another mod reads it while the prompt goes out, as session-facts builds its line then.
+    seen.wakesAtPrompt.push(seen.wake)
     return { text: e.text }
   })
-  on('ui.toast', () => {
-    throw new Error('usage-guard must not use the toast')
-  })
-  on('ui.status', ($, e) => {
-    seen.statuses.push(e.text)
-    return { value: undefined }
-  })
+  recordSays(on, seen)
   // What core draws above the prompt; the card draws above it.
   on('ui.render', () => ({ type: 'Box', children: [] }) as never)
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -181,6 +186,31 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
   on('tool.call', { tool: 'Edit' }, () => ({ result: {} as never }) as never)
   on('tool.call', { tool: 'Read' }, () => ({ result: {} as never, isReadOnly: true }) as never)
   return seen
+}
+
+// What the mod tells the person: the status line, its notes in the transcript and its notifications.
+function recordSays(on: On, seen: World): void {
+  on('ui.toast', () => {
+    throw new Error('usage-guard must not use the toast')
+  })
+  on('ui.status', ($, e) => {
+    seen.statuses.push(e.text)
+    return { value: undefined }
+  })
+  on('session.append', ($, e, next) => {
+    const [part] = e.message.content as { text?: string }[]
+    if (e.message.type === 'system' && part?.text) seen.notices.push(part.text)
+    return next(e)
+  })
+  // The next wake as published, which another mod reads while a prompt goes out (session-facts builds its line then).
+  on('state.set', { plugin: 'usage-guard', key: 'wake' }, ($, e, next) => {
+    seen.wake = e.value
+    return next(e)
+  })
+  on('ui.notify', ($, e) => {
+    seen.notified.push(e.text)
+    return { value: { isSent: true, channel: 'terminal_bell' } as never }
+  })
 }
 
 // The engine's process runner as the mod uses it: the time zone, the claim helper and the arms folder.

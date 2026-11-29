@@ -108,10 +108,11 @@ async function factsLine($: EngineInterface, isCompacting = false): Promise<Fact
     const plan = planPart(rateLimits, live.hasReplied, live.sharedPlan, borrowedAt)
     // A login record that cannot be read is no account change, and never costs the line.
     const login = readAccount($).catch(() => undefined)
-    const [pausedUntil, armAt, signedIn] = await Promise.all([readPausedUntil($), readArmAt($), login])
+    const nextWake = $.state.get(usageGuardWake).then(held => held.value, () => undefined)
+    const [wakeHeld, signedIn] = await Promise.all([nextWake, login])
     const seen = nextAccount(live.account, signedIn)
     const account = accountText(seen.account, seen.isSwitched)
-    const wake = wakePart(now, live.zone.offsetMinutes, pausedUntil, armAt)
+    const wake = wakePart(now, live.zone.offsetMinutes, wakeHeld)
     const text = `${time} | ${ctx.text}${plan.text}${account}${wake}`
     return { text, isPartial: !ctx.isKnown || !plan.isOwn, account: seen.account }
   } catch {
@@ -145,6 +146,8 @@ const DEFAULT_WRAP_UP_AT = 95
 
 // The budgets row (budgets.tsx) reads this; each file names the state with its own literal reference.
 const budgets = atom({ plugin: 'session-facts', key: 'budgets' } as const, null)
+// usage-guard's own state, read never written: undefined while that mod is not loaded.
+const usageGuardWake = { plugin: 'usage-guard', key: 'wake' } as const
 
 const live: {
   zone: Zone
@@ -230,17 +233,6 @@ async function readPausedUntil($: EngineInterface): Promise<number | undefined> 
   }
 }
 
-// This session's own usage-guard arm: its saved copy, the arm or `null` once dropped.
-async function readArmAt($: EngineInterface): Promise<number | undefined> {
-  try {
-    const file = await usageGuardFile($, `arms/${await $.session.id()}.json`)
-    const arm = JSON.parse(String(await $.fs.read(file))) as { wakeAt?: unknown } | null
-    return typeof arm?.wakeAt === 'number' ? arm.wakeAt : undefined
-  } catch {
-    return undefined
-  }
-}
-
 // The countdown runs from the last response. A compaction since then starts the cache over by design,
 // so the countdown waits for the next response.
 function cacheTimes(tokens: number | undefined): Pick<Budgets, 'cacheExpiresAt' | 'idleCompactAt'> {
@@ -254,11 +246,7 @@ function cacheTimes(tokens: number | undefined): Pick<Budgets, 'cacheExpiresAt' 
 
 async function refreshBudgets($: EngineInterface): Promise<void> {
   try {
-    const [{ context, rateLimits }, wrapUpAt, pausedUntil] = await Promise.all([
-      $.session.usage(),
-      readWrapUpAt($),
-      readPausedUntil($),
-    ])
+    const [{ context, rateLimits }, wrapUpAt] = await Promise.all([$.session.usage(), readWrapUpAt($)])
     const next: Budgets = {
       tokens: context.tokens,
       size: live.window?.size ?? context.window,
@@ -271,7 +259,6 @@ async function refreshBudgets($: EngineInterface): Promise<void> {
       })),
       ...cacheTimes(context.tokens),
       cacheCheck: live.cacheCheck,
-      pausedUntil,
       offsetMinutes: live.zone.offsetMinutes,
       planWarnAt: live.planWarnAt,
       wrapUpAt,

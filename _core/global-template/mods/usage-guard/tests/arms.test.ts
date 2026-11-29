@@ -13,6 +13,7 @@ import {
   mountCard,
   NOW,
   PAUSE_FILE,
+  pauseOf,
   quietWakes,
   RESET,
   resumes,
@@ -28,6 +29,9 @@ import {
 // For tests that run the fake clock to a wake or keep a card mounted through it: past the 5 s default on
 // a slower machine.
 const LONG = { timeoutMs: 15_000 }
+
+// The colour the slim line was drawn in, or undefined when it was not drawn.
+const lineColor = (found: unknown) => (found as { props?: { color?: string } } | undefined)?.props?.color
 
 // A working session crosses the line at a turn's end, so the wrap-up note runs as the next turn.
 async function crossAndWrapUp($: Engine, seen: World, resetsAt = RESET): Promise<void> {
@@ -283,7 +287,7 @@ test('a standing arm shows a slim line with its wake, and its Disarm drops the a
   await arm5h($)
   await ui.redraw()
   const line = /^⏰ resumes Fri 12:02 · after the 5-hour reset · used 5-hour 40%/
-  expect(await ui.find({ type: 'Text', text: line })).toBeDefined()
+  expect(lineColor(await ui.find({ type: 'Text', text: line }))).toBe('blue')
   await ui.press({ key: 'usage-arm-disarm' })
   expect(await ui.find({ key: 'usage-arm-line' })).toBeUndefined()
   // The press answers as the card's cancel does.
@@ -299,6 +303,81 @@ test('the slim line gives way to the pause card, which already says when work re
   const ui = await mountCard($)
   expect(await ui.find({ key: 'usage-card' })).toBeDefined()
   expect(await ui.find({ key: 'usage-arm-line' })).toBeUndefined()
+})
+
+test("with the pause card dismissed, the slim line names the pause's resume of the saved work", async ($, on) => {
+  const seen = world(on)
+  await crossAndWrapUp($, seen)
+  const ui = await mountCard($)
+  await ui.press({ key: 'usage-dismiss' })
+  await ui.redraw()
+  const line = /^⏰ resumes Fri 12:02 · after the 5-hour reset · used 5-hour 96%/
+  // The usage limit set this wake, so the line is red, apart from an arm the person set.
+  expect(lineColor(await ui.find({ type: 'Text', text: line }))).toBe('red')
+})
+
+// A weekly pause until 12:02 over a 5-hour arm due at 11:02, at 10:00.
+async function armInsidePause($: Engine, seen: World): Promise<void> {
+  await start($)
+  await doWork($)
+  const fiveHourReset = new Date(NOW + 60 * 60_000).toISOString()
+  seen.limits = [
+    { kind: 'five_hour', percentUsed: 40, resetsAt: fiveHourReset },
+    { kind: 'seven_day', percentUsed: 97, resetsAt: RESET },
+  ]
+  await endTurn($)
+  await $.command.run({ command: 'usage-guard', args: 'arm 5h' } as never)
+}
+
+test('an arm set by hand due inside a pause says so, notifies, and resumes with the pause', LONG, async ($, on) => {
+  const seen = world(on)
+  await armInsidePause($, seen)
+  // Before it comes due, the line already names when the session resumes: the pause's wake.
+  const early = await mountCard($)
+  await early.press({ key: 'usage-dismiss' })
+  await early.redraw()
+  expect(await early.find({ type: 'Text', text: /^⏰ resumes Fri 12:02 · with the pause/ })).toBeDefined()
+  for (let step = 0; step < 7; step++) await seen.clock.advance(10 * 60_000)
+  const said =
+    'The wake you armed for Fri 2026-10-02 11:02 (America/Phoenix), after the 5-hour reset, came while a usage ' +
+    'pause still holds on this account, until Fri 2026-10-02 12:02 (America/Phoenix). This session resumes ' +
+    'then, with the pause.'
+  expect(seen.notified).toEqual([said])
+  expect(seen.notices).toContain(said)
+  const ui = await mountCard($)
+  // Still the person's own arm, moved onto the pause's wake: it keeps their colour.
+  expect(lineColor(await ui.find({ type: 'Text', text: /^⏰ resumes Fri 12:02 · with the pause/ }))).toBe('blue')
+})
+
+test('a resume another session brought forward goes out with no wake still named', LONG, async ($, on) => {
+  const seen = world(on)
+  await crossAndWrapUp($, seen)
+  await seen.clock.advance(10 * 60_000)
+  // Another session saw an early reset: the shared pause now wakes at once.
+  seen.files.set(PAUSE_FILE, JSON.stringify({ ...pauseOf(seen), wakeAt: NOW + 10 * 60_000 }))
+  await seen.clock.advance(60_000)
+  expect(resumes(seen)).toHaveLength(1)
+  expect(seen.wakesAtPrompt.at(-1)).toBeNull()
+})
+
+test('an arm held by a pause that is extended again is not announced twice', LONG, async ($, on) => {
+  const seen = world(on)
+  await armInsidePause($, seen)
+  for (let step = 0; step < 7; step++) await seen.clock.advance(10 * 60_000)
+  expect(seen.notified).toHaveLength(1)
+  // Another session extends the pause past the moved arm's wake.
+  seen.files.set(PAUSE_FILE, JSON.stringify({ ...pauseOf(seen), wakeAt: WAKE + 3 * 60 * 60_000 }))
+  for (let step = 0; step < 3; step++) await seen.clock.advance(10 * 60_000)
+  expect(seen.notified).toHaveLength(1)
+})
+
+test('of two instances of the mod, only the one that wins the claim announces a held arm', LONG, async ($, on) => {
+  const seen = world(on)
+  await armInsidePause($, seen)
+  // The instance a hot reload left behind already announced it.
+  seen.claims.add(`held-${NOW + 2 * 60_000 + 60 * 60_000}-sess-a`)
+  for (let step = 0; step < 7; step++) await seen.clock.advance(10 * 60_000)
+  expect(seen.notified).toEqual([])
 })
 
 test("the pause card's buttons wrap, so none runs off a narrow card", async ($, on) => {

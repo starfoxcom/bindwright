@@ -1,9 +1,14 @@
 import { expect, test } from 'claude-code/testing'
 import { adoptReason, parseSavedArm } from '../hooks/arms'
 import { REASON_MAX } from '../hooks/plan'
+import { nextWake } from '../hooks/nextwake'
 import { armedText, armLineText } from '../hooks/texts'
 import { nextClockTime, parseArmArgs, planWake, toolRequest, untilText } from '../hooks/wake'
+import type { ArmedWake } from '../types'
 import { NOW, RESET } from './world'
+
+// The row an arm alone draws, with no pause.
+const rowOf = (arm: ArmedWake) => nextWake(arm, null, undefined, 0)!
 
 // The arm's words, its clock time and its reason, read alone. NOW is Fri 2026-10-02 10:00 in Phoenix (UTC-7).
 
@@ -125,9 +130,9 @@ test('the answer and the slim line name the wake, what it waits for, and the rea
   const answer = armedText(arm, 'Fri 2026-10-02 10:30 (America/Phoenix)', 'in 30 min')
   expect(answer).toContain('at Fri 2026-10-02 10:30 (America/Phoenix) (in 30 min), at the time you set.')
   expect(answer).toContain('The reason this wake was set with: "check the build".')
-  expect(armLineText(arm, PHOENIX)).toBe('⏰ resumes Fri 10:30 · at the time you set · "check the build"')
+  expect(armLineText(rowOf(arm), PHOENIX)).toBe('⏰ resumes Fri 10:30 · at the time you set · "check the build"')
   const long = { ...arm, kind: 'five_hour', reason: 'y'.repeat(60) }
-  expect(armLineText(long, PHOENIX)).toBe(`⏰ resumes Fri 10:30 · after the 5-hour reset · "${'y'.repeat(39)}…"`)
+  expect(armLineText(rowOf(long), PHOENIX)).toBe(`⏰ resumes Fri 10:30 · after the 5-hour reset · "${'y'.repeat(39)}…"`)
 })
 
 // The person judges from the line whether one more step fits before the limit.
@@ -138,7 +143,7 @@ test('the slim line shows how much of each plan window is used', () => {
     { kind: 'seven_day', percentUsed: 95.5, resetsAt: '' },
   ]
   const line = '⏰ resumes Fri 10:30 · after the weekly reset · used 5-hour 5%, weekly 95.5%'
-  expect(armLineText(arm, PHOENIX, limits)).toBe(line)
+  expect(armLineText(rowOf(arm), PHOENIX, limits)).toBe(line)
 })
 
 test('a saved arm keeps its reason across a restart, and an adopted one hands it on', () => {
