@@ -350,6 +350,8 @@ jobs:
       # returned a review the gate can read.
       review: ${{ steps.post.outputs.review }}
       stage: ${{ steps.post.outputs.stage }}
+      # The run attempt the answer check stamped into the review's mark.
+      attempt: ${{ github.run_attempt }}
       reviewer: ${{ steps.post.outcome != 'success' && 'none' || steps.claude_credits.outcome == 'success' && format('{0} {1} (API credits)', steps.gate.outputs.deep_model, steps.gate.outputs.deep_effort) || steps.posted-1.outputs.posted == 'yes' && format('{0} {1}{2}', steps.gate.outputs.deep_model, steps.gate.outputs.deep_effort, steps.payer.outputs.main_on_key == 'yes' && ' (API credits)' || (steps.main-account.outputs.index || steps.payer.outputs.first_index) != '' && (steps.main-account.outputs.index || steps.payer.outputs.first_index) != '1' && format(' (account {0})', (steps.main-account.outputs.index || steps.payer.outputs.first_index)) || '') || steps.posted-2.outputs.posted == 'yes' && format('{0} {1} (retry{2})', steps.gate.outputs.deep_model, steps.gate.outputs.deep_effort, steps.payer.outputs.main_on_key == 'yes' && ', API credits' || (steps.main-account.outputs.index || steps.payer.outputs.first_index) != '' && (steps.main-account.outputs.index || steps.payer.outputs.first_index) != '1' && format(', account {0}', (steps.main-account.outputs.index || steps.payer.outputs.first_index)) || '') || steps.posted-3.outputs.posted == 'yes' && format('{0} {1} (fallback{2}{3})', steps.gate.outputs.deep_fallback_model, steps.gate.outputs.deep_fallback_effort, (steps.account.outputs.index || steps.main-account.outputs.index || steps.payer.outputs.first_index) != '' && (steps.account.outputs.index || steps.main-account.outputs.index || steps.payer.outputs.first_index) != '1' && format(', account {0}', (steps.account.outputs.index || steps.main-account.outputs.index || steps.payer.outputs.first_index)) || '', steps.payer.outputs.key_only == 'yes' && ', API credits' || '') || 'none' }}
       attempts: "API credits: ${{ steps.claude_credits.outcome || 'skipped' }}, first: ${{ steps.claude_attempt_1.outcome || 'skipped' }}, usage limit: ${{ steps.failure_class.outputs.usage_limit || 'no' }}, retry: ${{ steps.claude_retry.outcome || 'skipped' }}, fallback: ${{ steps.claude_fallback.outcome || 'skipped' }}, newest CLI: ${{ steps.claude-cli.outputs.version || 'not installed' }}, fallback CLI: ${{ steps.claude-cli-stable.outputs.version || 'none' }}"
     # What every deep attempt is told and returns. Attempts post nothing:
@@ -1553,10 +1555,11 @@ jobs:
             echo "posted=no" >> "$GITHUB_OUTPUT"
           fi
 
-      # The one writer: the first review an attempt returned that the gate
-      # can read, posted as the review app (claude[bot]), as Evaluate
-      # expects. No attempt can post, so a crashed, hung or late attempt
-      # never leaves a second verdict, and a 🟢 can never bury a 🔴.
+      # The first review an attempt returned that the gate can read goes to
+      # "Post the deep review", the one writer, which posts it as the review
+      # app (claude[bot]), as Evaluate expects. No attempt can post, so a
+      # crashed, hung or late attempt never leaves a second verdict, and a 🟢
+      # can never bury a 🔴.
       - name: Hand the review to the post job
         id: post
         if: steps.claude_credits.outcome == 'success' || steps.posted-1.outputs.posted == 'yes' || steps.posted-2.outputs.posted == 'yes' || steps.posted-3.outputs.posted == 'yes'
@@ -1611,7 +1614,13 @@ jobs:
           PR_NUMBER: ${{ needs.hold.outputs.pr_number }}
           HEAD_SHA: ${{ needs.claude.outputs.head_sha }}
           STAGE: ${{ needs.claude.outputs.stage }}
-          REVIEW_B64: ${{ needs.claude.outputs.review }}
+          # The model job's stamp and attempt: the review's mark and this
+          # run's place among the deep runs come from the run that reviewed,
+          # also when only this job is re-run.
+          STAMP: ${{ needs.claude.outputs.stamp }}
+          MODEL_ATTEMPT: ${{ needs.claude.outputs.attempt }}
+        # The review comes in through the script, not the environment, where
+        # one value past 128 KiB stops the step.
         run: |
           set -euo pipefail
           gh() { timeout -k 10 120 gh "$@"; }
@@ -1624,7 +1633,23 @@ jobs:
             return 1
           }
           review="$RUNNER_TEMP/deep-review.md"
-          printf '%s' "$REVIEW_B64" | base64 -d > "$review"
+          printf '%s' '${{ needs.claude.outputs.review }}' | base64 -d > "$review"
+          # A newer deep run on this PR holds the gate under a later order:
+          # this run's review is then stale, and the newer run's own review
+          # is the one its verdict must read.
+          gate_order() {
+            local out
+            out=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=Review%20gate&per_page=100" \
+              --jq '[.check_runs[] | select(.name == "Review gate")] | max_by(.id) | .external_id // ""') || return 1
+            printf '%s' "$out" | sed -n 's/.*deep_by=\([0-9.]*\).*/\1/p'
+          }
+          held=$(retry gate_order) || held=""
+          mine="$STAMP.$MODEL_ATTEMPT.1"
+          if [ -n "$held" ] && [ "$(printf '%s\n%s\n' "$mine" "$held" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" != "$mine" ]; then
+            echo "::notice::A newer deep run holds the Review gate ($held): this run's review is not posted"
+            echo "posted=no" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # A run whose PR has a newer head posts nothing: its verdict belongs
           # to an older commit, and a comment it posted now could land inside
           # a newer deep run's window. Each try prints only on success.
@@ -1666,7 +1691,7 @@ jobs:
           trap 'GH_TOKEN="$bot_token" gh api -X DELETE /installation/token >/dev/null 2>&1 || true' EXIT
           # Posts once: a try whose post landed but whose answer was lost is
           # found by this run attempt's mark, so a retry never posts a copy.
-          mark="<!-- deep-run: $GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT review -->"
+          mark="<!-- deep-run: $GITHUB_RUN_ID-$MODEL_ATTEMPT review -->"
           post_once() {
             local found
             found=$(GH_TOKEN="$bot_token" gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
