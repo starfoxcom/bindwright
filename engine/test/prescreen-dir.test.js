@@ -2,7 +2,7 @@
 // folder written with a trailing slash finds the same file. Each case runs on a throwaway repo.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -13,8 +13,10 @@ const WORKFLOWS = [".github/workflows/claude-code-review.yml", ".github/workflow
 const LOOKUP = /git archive "\$GATE_SHA" -- "(\$PRESCREEN_DIR\/bindwright_templates\.py)"/;
 const FOLDERS = [".github/review-checks", ".github/review-checks/", ".github/review-checks//"];
 
-const repo = mkdtempSync(join(tmpdir(), "prescreen-dir-"));
-after(() => rmSync(repo, { recursive: true, force: true }));
+const root = mkdtempSync(join(tmpdir(), "prescreen-dir-"));
+after(() => rmSync(root, { recursive: true, force: true }));
+const repo = join(root, "repo");
+mkdirSync(repo);
 const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
 
 git("init", "-q");
@@ -28,10 +30,12 @@ for (const workflow of WORKFLOWS) {
   for (const folder of FOLDERS) {
     test(`${workflow} finds the template check in prescreen.dir "${folder}"`, () => {
       assert.ok(pathspec, `${workflow} has no git archive lookup of the template check`);
-      const listing = execFileSync("git", ["-C", repo, "archive", "HEAD", "--",
+      // Extracted as the workflows do, so the check never reads tar's own listing text.
+      const archive = execFileSync("git", ["-C", repo, "archive", "HEAD", "--",
         pathspec.replace("$PRESCREEN_DIR", folder)]);
-      const names = execFileSync("tar", ["-t", "-f", "-"], { input: listing, encoding: "utf8" }).split("\n");
-      assert.ok(names.includes(".github/review-checks/bindwright_templates.py"), names.join(", "));
+      const out = mkdtempSync(join(root, "out-"));
+      execFileSync("tar", ["-x", "-f", "-"], { cwd: out, input: archive });
+      assert.ok(existsSync(join(out, ".github", "review-checks", "bindwright_templates.py")));
     });
   }
 }
