@@ -21,9 +21,9 @@ async function pauseArmPath($: EngineInterface, key: string, session?: string): 
   return `${await dataDir($)}/claims/${key}-${session ?? (await $.session.id())}/arm.json`
 }
 
-// The saved copy: undefined when there is none (never armed, or met under an earlier version), null when it cannot
-// be read, which leaves the session un-armed, as a saved hand arm that cannot be read does.
-async function readSavedPauseArm($: EngineInterface, key: string, session?: string) {
+/** The saved copy: undefined when there is none (never armed, or met under an earlier version), null when it cannot
+ * be read, which leaves the session un-armed, as a saved hand arm that cannot be read does. */
+export async function readSavedPauseArm($: EngineInterface, key: string, session?: string) {
   const text = await $.fs.read(await pauseArmPath($, key, session)).catch(() => undefined)
   if (text === undefined) return undefined
   try {
@@ -174,6 +174,24 @@ export async function notePauseArm($: EngineInterface, note: string): Promise<bo
   if (isDisarmedByAll(current, await readMark($, 'disarm'))) return false
   await savePauseArm($, { ...current, note })
   return true
+}
+
+/** Owes this session's compaction to `pause`'s wake, where the new window pays for it; false when no resume stands. */
+export async function owePauseCompaction($: EngineInterface, pause: Pause): Promise<boolean> {
+  const current = await read($, pauseArm)
+  if (!current || current.isDeclined || current.key !== resetKey(pause)) return false
+  await savePauseArm($, { ...current, compactOwedIn: await $.session.id() })
+  return true
+}
+
+/** Settles the compaction a pause owed this session, paid or no longer needed, on the saved copy that carries it once
+ * the wake has ended the resume in state. */
+export async function settlePauseCompaction($: EngineInterface, key: string): Promise<void> {
+  const saved = await readSavedPauseArm($, key)
+  if (!saved?.compactOwedIn) return
+  const settled = { ...saved }
+  delete settled.compactOwedIn
+  await $.fs.write(await pauseArmPath($, key), JSON.stringify(settled, null, 2)).catch(() => undefined)
 }
 
 /** Cancels this session's resume at the pause's wake; the arm it declines, or undefined when none stood. */
