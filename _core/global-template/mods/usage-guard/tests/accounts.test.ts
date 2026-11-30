@@ -271,6 +271,26 @@ test("an arm set by hand for the pause's reset is cleared after the owed compact
     expect(seen.files.get(ARM_FILE)).toBe('null')
   })
 
+test('a wake compaction past its limit is given up before the waiting arm could start a second one', LONG,
+  async ($, on) => {
+    const seen = world(on)
+    seen.context = { ...seen.context, tokens: 400_000 }
+    await start($)
+    await doWork($)
+    seen.limits = HOT
+    await endTurn($)
+    seen.compactResult = new Error("You've hit your 5-hour limit")
+    await endTurn($)
+    await seen.clock.advance(1_000)
+    await $.command.run({ command: 'usage-guard', args: 'arm 5h' } as never)
+    // The wake's compaction never settles; the arm keeps looking every few seconds.
+    seen.compactResult = new Promise(() => undefined)
+    await seen.clock.advance(WAKE - NOW + 12 * 60_000)
+
+    expect(seen.compactions).toHaveLength(2)
+    expect(resumes(seen)).toHaveLength(1)
+  })
+
 // 10:05 in the world's zone, five minutes from now: the arm comes due while the pause holds, and moves onto its wake.
 async function armDueInPause($: Engine, seen: World, hot = HOT): Promise<void> {
   signIn(seen, 'acct-ultra')
