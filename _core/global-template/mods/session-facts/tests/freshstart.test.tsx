@@ -88,7 +88,7 @@ const STOP = { transcript_path: 'C:/t/s1.jsonl', stop_hook_active: false } as ne
 
 // A session whose growth reader answers with `growth`, and whose ci-watch and tasks files are `files`.
 function world(on: On) {
-  mock.clock(on, { now: NOW })
+  const clock = mock.clock(on, { now: NOW })
   mock.env(on, { USERPROFILE: 'C:/Users/me' })
   const growth = { now: grown(0, 1) as Growth }
   const reads: string[][] = []
@@ -114,10 +114,11 @@ function world(on: On) {
   })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('command.register', ($, e) => ({ value: { command: e.name } as never }))
+  on('turn.start', ($, e) => ({ turnId: e.turnId }))
   on('prompt.submit', ($, e) => ({ text: e.text, context: e.context }))
   on('classic.Stop', () => ({}) as never)
   on('ui.render', () => ({ type: 'Box', children: [] }) as never)
-  return { growth, files, reads }
+  return { clock, growth, files, reads }
 }
 
 const FRESH = `${DATA}/session-facts/s1.fresh.json`
@@ -142,9 +143,9 @@ async function band($: Engine, surface: 'terminal' | 'desktop') {
 
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`${surface}: a level crossed mid-work waits for a break, shows once, stays until dismissed`, async ($, on) => {
-    const { growth, files, reads } = world(on)
+    const { clock, growth, files, reads } = world(on)
     await $.session.start({ cwd: 'C:/repo', surface, isInteractive: true })
-    await $.prompt.submit({ text: 'go on' } as never)
+    await $.turn.start({ turnId: 't1', prompt: 'work' } as never)
     files.set(`${DATA}/tasks/s1.json`, working)
     growth.now = { ...grown(10, 30), firstAt: NOW - 2 * DAY }
     await stop($, files)
@@ -152,8 +153,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(await ui.find({ key: 'session-facts-fresh-dismiss' })).toBeUndefined()
 
     // The next reading picks up where the last one stopped; a task finished in this turn makes a break.
-    await $.prompt.submit({ text: 'next' } as never)
-    files.set(`${DATA}/tasks/s1.json`, tasks([doneAt(NOW), doing]))
+    await clock.advance(60_000)
+    await $.turn.start({ turnId: 't2', prompt: 'work' } as never)
+    files.set(`${DATA}/tasks/s1.json`, tasks([doneAt(NOW + 60_000), doing]))
     growth.now = { ...grown(11, 31), firstAt: NOW - 2 * DAY }
     await stop($, files)
     expect(reads.at(-1)).toEqual(['C:/t/s1.jsonl', String(30 * MB), '10'])
@@ -167,3 +169,21 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(await ui.find({ key: 'session-facts-fresh-dismiss' })).toBeUndefined()
   })
 }
+
+test('a prompt queued mid-turn leaves the turn start: a task done the turn before is no break', async ($, on) => {
+  const { clock, growth, files } = world(on)
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  await $.turn.start({ turnId: 'a', prompt: 'work' } as never)
+  // The person types a follow-up while turn A runs; then task X finishes in turn A.
+  await clock.advance(10_000)
+  await $.prompt.submit({ text: 'and then this' } as never)
+  await clock.advance(10_000)
+  files.set(`${DATA}/tasks/s1.json`, tasks([doneAt(NOW + 20_000), doing]))
+  // The queued prompt starts turn B, where task Y stays in progress and nothing finishes.
+  await clock.advance(10_000)
+  await $.turn.start({ turnId: 'b', prompt: 'work' } as never)
+  growth.now = grown(10, 30)
+  await stop($, files)
+  const ui = await band($, 'terminal')
+  expect(await ui.find({ key: 'session-facts-fresh-dismiss' })).toBeUndefined()
+})

@@ -494,6 +494,30 @@ async function readSettings($: EngineInterface): Promise<void> {
   applyFile(String(file), String(await manifest('/.claude-plugin').catch(() => manifest('').catch(() => ''))))
 }
 
+// A main turn's start and end; a subagent's turns run inside or after main's and count for neither.
+function registerTurns(on: Parameters<Register>[0]): void {
+  // A prompt can arrive while a turn still runs, so a main turn's start is read here, not at the prompt.
+  on('turn.start', async ($, e, next) => {
+    if ((e as { agentId?: string }).agentId === undefined) turnStartedAt = await $.clock.now()
+    return next(e)
+  })
+
+  // A compaction later in a turn starts the cache over for that turn only; by its end the cache is warm.
+  on('turn.complete', async ($, e, next) => {
+    const result = await next(e)
+    // A subagent's turn end is not a reply of main's: main's cache still runs from main's last reply.
+    if (e.agentId !== undefined) return result
+    live.isWindowFresh = false
+    live.hasReplied = true
+    live.lastResponseAt = await $.clock.now()
+    live.sharedPlan = undefined
+    await saveMemory($)
+    await saveSharedPlan($)
+    await refreshBudgets($)
+    return result
+  })
+}
+
 export const register: Register = (on, options) => {
   registerBudgetsView(on)
   // The settings come from the mod's own file over the loaded options, read again as it changes.
@@ -561,23 +585,9 @@ export const register: Register = (on, options) => {
     return result
   })
 
-  // A compaction later in a turn starts the cache over for that turn only; by its end the cache is warm.
-  on('turn.complete', async ($, e, next) => {
-    const result = await next(e)
-    // A subagent's turn end is not a reply of main's: main's cache still runs from main's last reply.
-    if (e.agentId !== undefined) return result
-    live.isWindowFresh = false
-    live.hasReplied = true
-    live.lastResponseAt = await $.clock.now()
-    live.sharedPlan = undefined
-    await saveMemory($)
-    await saveSharedPlan($)
-    await refreshBudgets($)
-    return result
-  })
+  registerTurns(on)
 
   on('prompt.submit', async ($, e, next) => {
-    turnStartedAt = await $.clock.now()
     if (!live.isSetUp) await setUp($)
     // Settings can change mid-session; the fresh reading lands next prompt.
     void readWindow($).then(read => {
