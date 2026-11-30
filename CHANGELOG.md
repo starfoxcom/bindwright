@@ -10,6 +10,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 - **A long session suggests a fresh one (session-facts 1.4.0).** A session that runs for weeks keeps working on a summary of summaries, and Claude Code reads its whole transcript each time it opens, but nothing said when a fresh start would serve better. The budgets band now shows a blue card once per level crossed: at 10, 20, 40, 80 and 160 compactions, since what a summary drops grows with every round, and at a transcript of 250 MB, 500 MB, 1 GB and 2 GB, since opening one took over a second and half a gigabyte of memory at 250 MB and nearly 9 seconds and 2 GB at 1.3 GB. The card names the compactions, the days and the size, waits for a break in the work (no PR of the session still watched by ci-watch, and no task in progress, or one finished during the turn that is ending), and stays until dismissed, its record kept 90 days so a session resumed after weeks never shows it again. It never stops work and never closes the session. The transcript is read only as it grows, so even a 1.3 GB file is read in full once, in about a second.
 
+### Fixed
+
+- **Every routine review job warns on a self-hosted runner.** Only the review job itself said that a self-hosted runner must be a fresh VM or container removed after each job, though Diff triage, Project triggers, Project pre-screen, Template check, Post review and Evaluate review outcome run on the same runner and each holds the run's GitHub token, Post review the review app's token too. Each now starts with the same warning, naming the job and what it holds, and runs it from the workspace folder, since two of those jobs work in a folder a later step makes. It still warns rather than fails, since GitHub reports only that a runner is self-hosted, not whether it starts fresh.
+
 ## [v7.22.0] — 2026-11-30
 
 ### Changed
