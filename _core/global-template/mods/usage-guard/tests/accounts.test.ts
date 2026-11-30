@@ -1,7 +1,7 @@
 import { type Engine, expect, test } from 'claude-code/testing'
 import { accountOf } from '../hooks/account'
 import { CARD_FILE, doWork, endTurn, mountCard, NOW, PAUSE_FILE, pauseOf, quietWakes, RESET, resumes } from './world'
-import { start, TASKS_DIR, WAKE, world, type World } from './world'
+import { ARM_FILE, start, TASKS_DIR, WAKE, world, type World } from './world'
 
 // Two accounts on one computer: a pause belongs to the account it was made on, and a /login to one with room
 // lifts the arms the pause set, while an arm set by hand waits for the person.
@@ -245,6 +245,30 @@ test('a compaction the pause was refused runs before the resume of an arm a swit
 
     expect(seen.compactions).toHaveLength(2)
     expect(resumes(seen)).toHaveLength(1)
+  })
+
+test("an arm set by hand for the pause's reset is cleared after the owed compaction, firing beside the pause", LONG,
+  async ($, on) => {
+    const seen = world(on)
+    seen.context = { ...seen.context, tokens: 400_000 }
+    await start($)
+    await doWork($)
+    seen.limits = HOT
+    await endTurn($)
+    const granted = seen.compactResult
+    seen.compactResult = new Error("You've hit your 5-hour limit")
+    await endTurn($)
+    await seen.clock.advance(1_000)
+    seen.compactResult = granted
+    // Armed during the pause, for its reset: the pause's own resume comes due first and pays the compaction,
+    // and the arm, due at the same time, waits for it.
+    await $.command.run({ command: 'usage-guard', args: 'arm 5h' } as never)
+    await seen.clock.advance(WAKE - NOW + 10_000)
+
+    expect(seen.compactions).toHaveLength(2)
+    expect(resumes(seen)).toHaveLength(1)
+    // The arm is gone once it resumed, so no row names a wake that already came.
+    expect(seen.files.get(ARM_FILE)).toBe('null')
   })
 
 // 10:05 in the world's zone, five minutes from now: the arm comes due while the pause holds, and moves onto its wake.

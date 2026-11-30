@@ -1,3 +1,4 @@
+import type { SessionCompactResult } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { expect, test } from 'claude-code/testing'
 import { catchUpOf, parseSavedArm } from '../hooks/arms'
@@ -18,6 +19,7 @@ import {
   RESET,
   resumes,
   start,
+  SUMMARY,
   TASKS_DIR,
   WAKE,
   world,
@@ -181,6 +183,24 @@ test('a compaction owed to the wake runs from a timer when an early reset ends t
     expect(seen.compactions).toHaveLength(2)
     expect(resumes(seen)).toHaveLength(1)
   })
+
+test("nothing that brings the session back is used up while the wake's compaction runs", LONG, async ($, on) => {
+  const seen = world(on)
+  await refusedAtPause($, seen)
+  let finish: (result: SessionCompactResult) => void = () => undefined
+  seen.compactResult = new Promise(done => {
+    finish = done
+  })
+  await seen.clock.advance(WAKE - NOW)
+  // A session closed now meets its wake again when it starts: the pause holds, and nothing has resumed.
+  expect(seen.compactions).toHaveLength(2)
+  expect(pauseOf(seen)?.status).toBe('active')
+  expect(resumes(seen)).toEqual([])
+  finish({ messages: SUMMARY, tokensBefore: 400_000, tokensAfter: 30_000 })
+  await seen.clock.advance(1_000)
+  expect(pauseOf(seen)?.status).toBe('done')
+  expect(resumes(seen)).toHaveLength(1)
+})
 
 test('a compaction owed to the wake is skipped when the context is under the setting by then', LONG, async ($, on) => {
   const seen = world(on)
