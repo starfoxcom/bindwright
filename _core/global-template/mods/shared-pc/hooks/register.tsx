@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface as Engine, Register, RenderChildren } from 'claude-code'
+import type { EngineInterface as Engine, Register } from 'claude-code'
 
 import type { CardTone, SharedPcBand } from '../types'
 import { classify, compile, labelFor } from './classify'
@@ -138,20 +138,39 @@ export const register: Register = on => {
     text: await commandAction($, e.args.trim() || (e.origin?.kind === 'bridge' ? 'phone' : '')),
   }))
 
+  // The mod's row: who holds the seat.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    // What core and the other mods draw here (usage-guard's card among them) stays, above the band.
     const inner = await next(e)
-    if (e.props.hasSurvey) return inner
-    const ui = $.ui.resolve(e)
-    const cardWidth = Math.max(30, Math.min(64, e.props.bodyColumns - 2))
-    if (ctx.offReason) return ctx.isOffDismissed ? inner : offCard(ui, cardWidth, inner)
+    if (e.props.hasSurvey || ctx.offReason) return inner
     const shown = await read($, band)
     if (!shown) return inner
+    const ui = $.ui.resolve(e)
     return (
       <ui.Box flexDirection="column">
         {inner}
-        {cardBox(ui, $, shown, cardWidth)}
         {seatLine(ui, $, shown)}
+      </ui.Box>
+    )
+  })
+
+  // The cards, under every mod's row.
+  on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
+    const rows = await next(e)
+    if (e.props.hasSurvey) return rows
+    const ui = $.ui.resolve(e)
+    const cardWidth = Math.max(30, Math.min(64, e.props.bodyColumns - 2))
+    let card = null
+    if (ctx.offReason) {
+      if (!ctx.isOffDismissed) card = offCard(ui, cardWidth)
+    } else {
+      const shown = await read($, band)
+      if (shown) card = cardBox(ui, $, shown, cardWidth)
+    }
+    if (!card) return rows
+    return (
+      <ui.Box flexDirection="column">
+        {rows}
+        {card}
       </ui.Box>
     )
   })
@@ -159,34 +178,31 @@ export const register: Register = on => {
 
 type Ui = ReturnType<Engine['ui']['resolve']>
 
-// Shown instead of the band when the mod could not start in this session.
-function offCard(ui: Ui, width: number, inner: RenderChildren) {
+// Shown instead of the seat line when the mod could not start in this session.
+function offCard(ui: Ui, width: number) {
   const { Box, Button, Text } = ui
   return (
-    <Box flexDirection="column">
-      {inner}
-      <Box
-        alignSelf="flex-end"
-        width={width}
-        flexDirection="column"
-        borderStyle="double"
-        borderColor="red"
-        backgroundColor="black"
-        paddingX={1}
-      >
-        <Text bold color="black" backgroundColor="red">
-          {' SHARED PC OFF '}
-        </Text>
-        <Text bold color="red" wrap="wrap">
-          Turn-taking is off in this session: {ctx.offReason}
-        </Text>
-        <Button key="off-dismiss" label="Dismiss" variant="primary" onPress={() => void (ctx.isOffDismissed = true)} />
-      </Box>
+    <Box
+      key="shared-pc-off"
+      width={width}
+      flexDirection="column"
+      borderStyle="double"
+      borderColor="red"
+      backgroundColor="black"
+      paddingX={1}
+    >
+      <Text bold color="black" backgroundColor="red">
+        {' SHARED PC OFF '}
+      </Text>
+      <Text bold color="red" wrap="wrap">
+        Turn-taking is off in this session: {ctx.offReason}
+      </Text>
+      <Button key="off-dismiss" label="Dismiss" variant="primary" onPress={() => void (ctx.isOffDismissed = true)} />
     </Box>
   )
 }
 
-// The mod's own toast: a bordered card at the band's right edge, drawn in every session; a request's
+// The mod's own toast: a bordered card on the band's left edge under every row, drawn in every session; a request's
 // card stays until someone answers it, from any session. Claude Code's toast takes no color or
 // border, OS notifications may be off, and a card drawn outside the band (position absolute) is
 // clipped by the band's slot, so it stays inside the band's own rows.
@@ -200,7 +216,7 @@ function cardBox(ui: Ui, $: Engine, shown: SharedPcBand, width: number) {
   const asker = card.requestSession
   return (
     <Box
-      alignSelf="flex-end"
+      key="shared-pc-card"
       width={width}
       flexDirection="column"
       borderStyle="double"

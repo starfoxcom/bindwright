@@ -4,13 +4,12 @@ import type { Card } from './texts'
 
 type Ui = ReturnType<EngineInterface['ui']['resolve']>
 
-// The cards: the same bordered look as shared-pc's, each pinned to the right edge of the band.
+// The cards: the same bordered look as the other mods' cards, on the band's left edge.
 export function drawCards(ui: Ui, cards: Card[], width: number) {
   const { Box, Button, Text } = ui
   return cards.map(card => (
     <Box
       key={card.key}
-      alignSelf="flex-end"
       width={width}
       flexDirection="column"
       borderStyle="double"

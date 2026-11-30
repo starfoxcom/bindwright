@@ -48,6 +48,19 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(await drawn.find({ key: 'card-approve' })).toBeDefined()
     expect(await drawn.find({ key: 'card-decline' })).toBeDefined()
     expect(await drawn.find({ key: 'beneath' })).toBeDefined()
+
+    // On the band, the card draws under every row, on the left edge.
+    const other = { plugin: 'session-facts', tree: { type: 'Box', props: { key: 'other-row' }, children: [] } }
+    const band = await $.ui.mount({
+      plugin: 'shared-pc',
+      surface,
+      component: 'AbovePromptList',
+      props: { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 100, rows: [other] } as never,
+    })
+    const keys = (await band.findAll({ type: 'Box' })).map(found => found.key)
+    expect(keys.indexOf('other-row')).toBeGreaterThanOrEqual(0)
+    expect(keys.indexOf('shared-pc-card')).toBeGreaterThan(keys.indexOf('other-row'))
+    expect((await band.find({ key: 'shared-pc-card' }))?.props.alignSelf).toBeUndefined()
   })
 }
 

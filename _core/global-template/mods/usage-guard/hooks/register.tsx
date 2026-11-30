@@ -19,7 +19,7 @@ import { publishWake, submitPrompt } from './wakestate'
 import { stopCommandsFor } from './rules'
 import { dataDir, pausePath, readFence, readJson, readPause, writeFence, writePause } from './files'
 import { drawArmLine, drawCards } from './cards'
-import { register as adopt } from './adopt'
+import { adoptCards, register as adopt } from './adopt'
 import { register as phone } from './phone'
 import { applyFile, register as settings, SETTINGS_PANE } from './settings'
 import type { Card, CardButton } from './texts'
@@ -651,23 +651,34 @@ export const register: Register = (on, options) => {
     return result
   })
 
-  // The cards, drawn above whatever the other mods draw there, each staying until it is answered or
-  // dismissed; then, under those mods' rows, the slim line of a standing arm.
+  // The mod's row: the slim line of a standing arm.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const inner = await next(e)
     if (e.props.hasSurvey) return inner
-    const cards = await cardsAbove($)
     const line = await armLine($)
-    if (cards.length === 0 && !line) return inner
+    if (!line) return inner
     const ui = $.ui.resolve(e)
-    const { Box } = ui
+    return (
+      <ui.Box flexDirection="column">
+        {inner}
+        {drawArmLine(ui, line.text, line.isSetByPause, () => cancelFromArmCard($))}
+      </ui.Box>
+    )
+  })
+
+  // The cards, under every mod's row, each staying until it is answered or dismissed.
+  on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
+    const band = await next(e)
+    if (e.props.hasSurvey) return band
+    const cards = [...(await cardsAbove($)), ...(await adoptCards($))]
+    if (cards.length === 0) return band
+    const ui = $.ui.resolve(e)
     const width = Math.max(30, Math.min(64, e.props.bodyColumns - 2))
     return (
-      <Box flexDirection="column">
+      <ui.Box flexDirection="column">
+        {band}
         {drawCards(ui, cards, width)}
-        {inner}
-        {line ? drawArmLine(ui, line.text, line.isSetByPause, () => cancelFromArmCard($)) : null}
-      </Box>
+      </ui.Box>
     )
   })
 

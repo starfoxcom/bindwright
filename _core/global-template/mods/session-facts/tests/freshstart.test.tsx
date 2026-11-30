@@ -161,6 +161,18 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(reads.at(-1)).toEqual(['C:/t/s1.jsonl', String(30 * MB), '10'])
     const text = /compacted 11 times over 2 days, and its transcript is 31 MB/
     expect(await ui.find({ type: 'Text', text })).toBeDefined()
+    // On the band, the card draws under every row, on the left edge.
+    const other = { plugin: 'usage-guard', tree: { type: 'Box', props: { key: 'other-row' }, children: [] } }
+    const list = await $.ui.mount({
+      plugin: 'session-facts',
+      surface,
+      component: 'AbovePromptList',
+      props: { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 100, rows: [other] } as never,
+    })
+    const keys = (await list.findAll({ type: 'Box' })).map(found => found.key)
+    expect(keys.indexOf('other-row')).toBeGreaterThanOrEqual(0)
+    expect(keys.indexOf('session-facts-fresh')).toBeGreaterThan(keys.indexOf('other-row'))
+    await list.unmount()
 
     await ui.press({ key: 'session-facts-fresh-dismiss' })
     expect(await ui.find({ key: 'session-facts-fresh-dismiss' })).toBeUndefined()

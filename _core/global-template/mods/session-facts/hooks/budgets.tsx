@@ -194,38 +194,44 @@ export function registerBudgetsView(on: On): void {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const inner = await next(e)
     if (e.props.hasSurvey) return inner
-    const [shown, notice] = [await read($, budgets), await read($, freshStart)]
-    if (!shown && !notice) return inner
-    const ui = $.ui.resolve(e)
-    const { Box, Text } = ui
-    const dismiss = () => update($, freshStart, () => null)
-    const card = notice ? drawFreshStart(ui, notice, e.props.bodyColumns, dismiss) : null
-    const chips = shown ? chipsOf(shown, await $.clock.now()) : []
+    const shown = await read($, budgets)
+    if (!shown) return inner
+    const { Box, Text } = $.ui.resolve(e)
+    const chips = chipsOf(shown, await $.clock.now())
     return (
       <Box flexDirection="column">
         {inner}
-        {shown ? (
-          <Box key="session-facts-row" flexWrap="wrap">
-            {chips.map((chip, index) => (
-              <Box key={`session-facts-chip-${index}`} flexShrink={1} minWidth={0}>
-                <Text color={chip.color}>{index > 0 ? ' · ' : ''}</Text>
-                {(chip.parts ?? [{ text: chip.text }])
-                  .filter(part => part.text)
-                  .map((part, at) => (
-                    <Text
-                      key={`session-facts-chip-${index}-${at}`}
-                      color={part.color ?? chip.color}
-                      wrap="truncate-end"
-                    >
-                      {part.text}
-                    </Text>
-                  ))}
-              </Box>
-            ))}
-          </Box>
-        ) : null}
-        {card}
+        <Box key="session-facts-row" flexWrap="wrap">
+          {chips.map((chip, index) => (
+            <Box key={`session-facts-chip-${index}`} flexShrink={1} minWidth={0}>
+              <Text color={chip.color}>{index > 0 ? ' · ' : ''}</Text>
+              {(chip.parts ?? [{ text: chip.text }])
+                .filter(part => part.text)
+                .map((part, at) => (
+                  <Text key={`session-facts-chip-${index}-${at}`} color={part.color ?? chip.color} wrap="truncate-end">
+                    {part.text}
+                  </Text>
+                ))}
+            </Box>
+          ))}
+        </Box>
       </Box>
+    )
+  })
+
+  // The fresh-session card, under every mod's row.
+  on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
+    const rows = await next(e)
+    if (e.props.hasSurvey) return rows
+    const notice = await read($, freshStart)
+    if (!notice) return rows
+    const ui = $.ui.resolve(e)
+    const dismiss = () => update($, freshStart, () => null)
+    return (
+      <ui.Box flexDirection="column">
+        {rows}
+        {drawFreshStart(ui, notice, e.props.bodyColumns, dismiss)}
+      </ui.Box>
     )
   })
 }
