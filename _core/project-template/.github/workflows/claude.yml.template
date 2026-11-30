@@ -154,6 +154,15 @@ jobs:
       gate_sha: ${{ steps.gate.outputs.gate_sha }}
       checks: ${{ steps.gate.outputs.checks }}
     steps:
+      # As in the review job: a self-hosted machine keeps files and processes
+      # between jobs, and this job holds a token that writes the gate, so it is
+      # safe only on a fresh VM or container removed after the job.
+      - name: Warn on a self-hosted runner
+        if: runner.environment == 'self-hosted'
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        run: echo "::warning title=Self-hosted review runner::Hold the Review gate for the deep review ran on a self-hosted runner. It holds the run's GitHub token, which writes the Review gate, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
+
       - name: Resolve PR HEAD SHA
         id: pr-head
         env:
@@ -1650,6 +1659,15 @@ jobs:
       checks: write
       statuses: write
     steps:
+      # As in the review job: a self-hosted machine keeps files and processes
+      # between jobs, and this job holds a token that writes the gate, so it is
+      # safe only on a fresh VM or container removed after the job.
+      - name: Warn on a self-hosted runner
+        if: runner.environment == 'self-hosted'
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        run: echo "::warning title=Self-hosted review runner::Evaluate the deep verdict ran on a self-hosted runner. It holds the run's GitHub token, which writes the Review gate, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
+
       # The gate's commit the hold job picked, read through the API so this
       # job checks nothing out.
       - name: Fetch the gate script
