@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import runpy
 import subprocess
 import sys
@@ -505,7 +506,8 @@ class Upsert(unittest.TestCase):
             if method == "GET" and "/statuses?" in path:
                 if self.status_lookup_error:
                     raise gate.GateError(self.status_lookup_error)
-                return self.statuses
+                page = int(re.search(r"[?&]page=(\d+)", path).group(1))
+                return self.statuses[(page - 1) * 100:page * 100]
             if "/statuses/" in path:
                 if self.status_error:
                     raise gate.GateError(self.status_error)
@@ -609,11 +611,24 @@ class Upsert(unittest.TestCase):
         self.assertEqual((out["conclusion"], self.existing[0]["conclusion"]), ("success", "success"))
 
     def test_a_status_an_earlier_ready_run_wrote_follows_a_run_no_longer_ready(self):
-        self.ready = False
-        self.statuses = [{"context": "CI", "state": "success"}, {"context": "Review gate", "state": "success"}]
-        out = gate.upsert("o/r", self.SHA, triage="reviewable", routine="block", order="6.1.1")
-        states = [body["state"] for _, path, body in self.calls if "/statuses/" in path]
-        self.assertEqual((out["conclusion"], states[-1]), ("failure", "failure"))
+        others = [{"context": "CI %d" % i, "state": "success"} for i in range(100)]
+        gate_status = {"context": "Review gate", "state": "success"}
+        # name, the commit's statuses newest first, whether the status is written, pages read
+        rows = [
+            ("the gate's status beside another", [others[0], gate_status], True, 1),
+            ("99 others and the gate's fill one short page", others[:99] + [gate_status], True, 1),
+            ("the gate's status on page 2 after a full page", others + [gate_status], True, 2),
+            ("a full page of others ends on an empty page", others, False, 2),
+        ]
+        for name, statuses, written, pages in rows:
+            with self.subTest(name):
+                self.calls, self.existing, gate._HAS_STATUS = [], [], {}
+                self.ready, self.statuses = False, statuses
+                out = gate.upsert("o/r", self.SHA, triage="reviewable", routine="block", order="6.1.1")
+                states = [body["state"] for _, path, body in self.calls if "/statuses/" in path]
+                lookups = [path for _, path, _ in self.calls if "/statuses?" in path]
+                self.assertEqual((out["conclusion"], states[-1:], len(lookups)),
+                                 ("failure", ["failure"] if written else [], pages))
 
     def test_a_failed_status_lookup_leaves_the_status_and_writes_the_check(self):
         # name, the lookup's error, warnings printed across two writes
