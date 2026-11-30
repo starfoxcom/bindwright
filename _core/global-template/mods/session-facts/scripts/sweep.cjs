@@ -7,8 +7,8 @@
 const fs = require('fs')
 const path = require('path')
 
-// A session's own files, named by its id: its memory and its compaction marker.
-const SESSION_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.compact)?\.json$/i
+// A session's own files, named by its id: its memory, its compaction marker and its growth readings.
+const SESSION_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.compact|\.fresh)?\.json$/i
 const MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000
 
 /** Whether the sweep removes a file once it is old: another session's own file. */

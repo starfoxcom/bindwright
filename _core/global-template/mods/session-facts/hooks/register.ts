@@ -16,6 +16,15 @@ import {
   READ_CACHE_LINES,
   writtenLifetime,
 } from './cache'
+import {
+  dueLevels,
+  GROWTH_SCRIPT,
+  isBreak,
+  NOTHING_SHOWN,
+  noticeText,
+  parseFreshStart,
+  parseGrowth,
+} from './freshstart'
 import type { SharedPlan } from './plan'
 import { parseSharedPlan, planPart, SHARED_PLAN_FILE, sharedPlanText, wakePart } from './plan'
 import { givenDir, applyFile, register as settings, SETTINGS_PANE } from './settings'
@@ -420,6 +429,36 @@ async function saveMemory($: EngineInterface): Promise<void> {
   await $.fs.write(memoryFile, text).catch(() => undefined)
 }
 
+// Written here and drawn by budgets.tsx: the card suggesting a fresh session, until it is dismissed.
+const freshStart = atom({ plugin: 'session-facts', key: 'freshStart' } as const, null)
+
+/**
+ * Reads how far the session has grown since the last reading and, once a new level is crossed and the
+ * work is at a break, puts up the card. A level crossed mid-work waits for a later turn's end.
+ */
+async function checkFreshStart($: EngineInterface, transcript: string): Promise<void> {
+  if (!dataDir) return
+  const id = await $.session.id()
+  const file = `${dataDir}/${id}.fresh.json`
+  const saved = parseFreshStart(String(await $.fs.read(file).catch(() => '')))
+  const from = [String(saved?.growth.offset ?? 0), String(saved?.growth.compactions ?? 0)]
+  const reader = ['node', `${$.plugin.root}/${GROWTH_SCRIPT}`, transcript, ...from]
+  const run = await $.process.run(reader, { timeoutMs: 60_000 })
+  const growth = run.exitCode === 0 ? parseGrowth(run.stdout) : undefined
+  if (!growth) return
+  const shown = saved?.shown ?? NOTHING_SHOWN
+  const due = dueLevels(growth, shown)
+  // Each mod keeps its session files in its own folder beside this one.
+  const modsData = dataDir.slice(0, dataDir.lastIndexOf('/'))
+  const other = (mod: string) => $.fs.read(`${modsData}/${mod}/${id}.json`).then(String, () => '')
+  const isShowing = due !== undefined && isBreak(await other('ci-watch'), await other('tasks'))
+  if (isShowing) {
+    const text = noticeText(growth, await $.clock.now())
+    await update($, freshStart, () => text)
+  }
+  await $.fs.write(file, JSON.stringify({ growth, shown: isShowing ? due : shown })).catch(() => undefined)
+}
+
 // A hot reload starts the module over without a new session.start, so the
 // first prompt after one sets up too.
 async function setUp($: EngineInterface): Promise<void> {
@@ -500,7 +539,10 @@ export const register: Register = (on, options) => {
   // The main conversation's turn is over and written down; a subagent stops through SubagentStop.
   on('classic.Stop', async ($, e, next) => {
     const result = await next(e)
-    if (e.transcript_path) void readLifetime($, e.transcript_path)
+    if (e.transcript_path) {
+      void readLifetime($, e.transcript_path)
+      void checkFreshStart($, e.transcript_path).catch(() => undefined)
+    }
     return result
   })
 

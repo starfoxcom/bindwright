@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Added
+
+- **A long session suggests a fresh one (session-facts 1.4.0).** A session that runs for weeks keeps working on a summary of summaries, and Claude Code reads its whole transcript each time it opens, but nothing said when a fresh start would serve better. The budgets band now shows a blue card once per level crossed: at 10, 20, 40, 80 and 160 compactions, since what a summary drops grows with every round, and at a transcript of 250 MB, 500 MB, 1 GB and 2 GB, since opening one took over a second and half a gigabyte of memory at 250 MB and nearly 9 seconds and 2 GB at 1.3 GB. The card names the compactions, the days and the size, waits for a break in the work (no PR of the session still watched by ci-watch, and no task in progress, or one just finished), and stays until dismissed. It never stops work and never closes the session. The transcript is read only as it grows, so even a 1.3 GB file is read in full once, in about a second.
+
 ## [v7.22.0] — 2026-11-30
 
 ### Changed

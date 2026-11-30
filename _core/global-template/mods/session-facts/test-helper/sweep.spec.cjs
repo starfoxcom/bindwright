@@ -25,9 +25,10 @@ function folderWith(names, recent = []) {
 
 const run = (dir, id) => execFileSync(process.execPath, [SWEEP, dir, id], { encoding: 'utf8' })
 
-test("the sweep removes only other sessions' old memory and marker files", () => {
-  const kept = ['settings.json', 'plan.json', `${ID}.json`, `${ID}.compact.json`, 'notes.txt', `${OTHER}.json.bak`]
-  const dir = folderWith([...kept, `${OTHER}.json`, `${OTHER}.compact.json`], [`${RECENT}.json`])
+test("the sweep removes only other sessions' old memory, marker and growth files", () => {
+  const own = [`${ID}.json`, `${ID}.compact.json`, `${ID}.fresh.json`]
+  const kept = ['settings.json', 'plan.json', ...own, 'notes.txt', `${OTHER}.json.bak`]
+  const dir = folderWith([...kept, `${OTHER}.json`, `${OTHER}.compact.json`, `${OTHER}.fresh.json`], [`${RECENT}.json`])
   run(dir, ID)
   assert.deepStrictEqual(fs.readdirSync(dir).sort(), [...kept, `${RECENT}.json`].sort())
 })
