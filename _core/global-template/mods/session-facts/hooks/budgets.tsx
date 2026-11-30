@@ -161,15 +161,24 @@ export function phoneText(b: Budgets, now: number): string {
   return [...lines, ...plans, phoneCacheLine(b, now)].join('\n')
 }
 
-// The fresh-session card: information, so blue, staying in the band until the person dismisses it.
-function drawFreshStart(ui: Ui, text: string, onDismiss: () => unknown) {
+// The fresh-session card: information, so blue, staying in the band until the person dismisses it. It takes
+// the other mods' card look, 30 to 64 columns wide, on the band's left edge under every row.
+function drawFreshStart(ui: Ui, text: string, bodyColumns: number, onDismiss: () => unknown) {
   const { Box, Button, Text } = ui
   return (
-    <Box key="session-facts-fresh" flexDirection="column" borderStyle="double" borderColor="blue" paddingX={1}>
+    <Box
+      key="session-facts-fresh"
+      width={Math.max(30, Math.min(64, bodyColumns - 2))}
+      flexDirection="column"
+      borderStyle="double"
+      borderColor="blue"
+      backgroundColor="black"
+      paddingX={1}
+    >
       <Text bold color="black" backgroundColor="blue">
         {' SESSION FACTS '}
       </Text>
-      <Text color="blue" wrap="wrap">
+      <Text bold color="blue" wrap="wrap">
         {text}
       </Text>
       <Box key="session-facts-fresh-buttons">
@@ -189,11 +198,11 @@ export function registerBudgetsView(on: On): void {
     if (!shown && !notice) return inner
     const ui = $.ui.resolve(e)
     const { Box, Text } = ui
-    const card = notice ? drawFreshStart(ui, notice, () => update($, freshStart, () => null)) : null
+    const dismiss = () => update($, freshStart, () => null)
+    const card = notice ? drawFreshStart(ui, notice, e.props.bodyColumns, dismiss) : null
     const chips = shown ? chipsOf(shown, await $.clock.now()) : []
     return (
       <Box flexDirection="column">
-        {card}
         {inner}
         {shown ? (
           <Box key="session-facts-row" flexWrap="wrap">
@@ -215,6 +224,7 @@ export function registerBudgetsView(on: On): void {
             ))}
           </Box>
         ) : null}
+        {card}
       </Box>
     )
   })

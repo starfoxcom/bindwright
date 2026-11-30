@@ -81,7 +81,7 @@ export function noticeText(growth: Growth, now: number): string {
   const times = growth.compactions === 1 ? 'once' : `${growth.compactions} times`
   return (
     `This session has compacted ${times}${span}, and its transcript is ${sizeText(growth.bytes)}. ` +
-    'Each compaction summarizes the one before, so older details fade, and opening the session reads the ' +
+    'Each compaction summarizes the one before, so older details fade, and re-opening the session reads the ' +
     'whole file. A fresh session would start from a clean context. Closing stays your call.'
   )
 }
