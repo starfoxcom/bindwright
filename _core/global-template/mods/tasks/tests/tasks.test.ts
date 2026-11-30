@@ -597,7 +597,7 @@ test('the own list tools stand in only where the built-in task tools are missing
     return { value: { tool: `mcp__tasks__${e.name}` } }
   })
   // A user's own MCP server named `tasks`: its tools are never the mod's to answer.
-  on('tool.call', { tool: 'mcp__tasks__create' }, () => ({ result: 'from the server' }) as never)
+  on('tool.call', { tool: /^mcp__tasks__create$/ }, () => ({ result: 'from the server' }) as never)
   await $.session.start({ cwd: 'C:/Repos/x' } as never)
   expect(registered).toEqual(['taskmod_create', 'taskmod_update', 'taskmod_list', 'taskmod_get'])
   await turn($)
