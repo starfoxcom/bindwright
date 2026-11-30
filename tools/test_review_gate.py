@@ -493,6 +493,8 @@ class Upsert(unittest.TestCase):
         # `refuse_description` stands for GitHub refusing any status that carries one.
         self.calls, self.existing, self.wipes, self.status_error, self.overwrite = [], [], 0, None, None
         self.refuse_description = False
+        # The commit's statuses as GitHub lists them, and the error its lookup raises instead.
+        self.statuses, self.status_lookup_error = [], None
         real, settle = gate._gh, gate.SETTLE_SECONDS
 
         def fake(path, method="GET", body=None):
@@ -500,6 +502,10 @@ class Upsert(unittest.TestCase):
             refused = method != "GET" and github_writes.refusal(method, path, body)
             if refused:
                 raise gate.GateError("gh api %s %s failed: gh: Validation failed: %s" % (method, path, refused))
+            if method == "GET" and "/statuses?" in path:
+                if self.status_lookup_error:
+                    raise gate.GateError(self.status_lookup_error)
+                return self.statuses
             if "/statuses/" in path:
                 if self.status_error:
                     raise gate.GateError(self.status_error)
@@ -599,6 +605,23 @@ class Upsert(unittest.TestCase):
         out = gate.upsert("o/r", self.SHA, triage="reviewable", routine="pass", order="5.1.1")
         self.assertEqual([path for _, path, _ in self.calls if "/statuses/" in path], [])
         self.assertEqual((out["conclusion"], self.existing[0]["conclusion"]), ("success", "success"))
+
+    def test_a_status_an_earlier_ready_run_wrote_follows_a_run_no_longer_ready(self):
+        self.ready = False
+        self.statuses = [{"context": "CI", "state": "success"}, {"context": "Review gate", "state": "success"}]
+        out = gate.upsert("o/r", self.SHA, triage="reviewable", routine="block", order="6.1.1")
+        states = [body["state"] for _, path, body in self.calls if "/statuses/" in path]
+        self.assertEqual((out["conclusion"], states[-1]), ("failure", "failure"))
+
+    def test_a_status_lookup_the_job_may_not_make_leaves_the_status_and_writes_the_check(self):
+        self.ready = False
+        self.status_lookup_error = "gh api GET statuses failed: Resource not accessible by integration (HTTP 403)"
+        warning = io.StringIO()
+        with contextlib.redirect_stderr(warning):
+            out = gate.upsert("o/r", self.SHA, triage="reviewable", routine="pass", order="5.1.1")
+        self.assertEqual([path for _, path, _ in self.calls if "/statuses/" in path], [])
+        self.assertEqual((out["conclusion"], self.existing[0]["conclusion"]), ("success", "success"))
+        self.assertIn("Review gate status is left as it is", warning.getvalue())
 
     def test_the_workflows_read_decides_whether_statuses_are_written(self):
         granted, missing = "    permissions:\n      statuses: write\n", "      # statuses: write\n"
