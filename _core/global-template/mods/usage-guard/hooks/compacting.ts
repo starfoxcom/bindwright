@@ -97,11 +97,12 @@ async function compactOwed($: EngineInterface, owed: Pause | undefined, isAsked:
 // by then (compacted by another path); only a turn running leaves it for the next turn's end.
 async function payOwedAfterWake($: EngineInterface): Promise<void> {
   const pause = await readPause($)
-  if (!pause || pause.status === 'cancelled') return
+  if (!pause) return
   const key = resetKey(pause)
   const session = await $.session.id()
   const saved = await readSavedPauseArm($, key)
   if (!saved || saved.isDeclined || saved.compactOwedIn !== session) return
+  // A cancelled pause resumes no session, so it leaves no resume claim either.
   if (!(await hasClaim($, `resume-${key}-${session}`))) return
   if (isPastSetting(await readFill($), live.compactAbovePercent)) {
     const outcome = await compactNow($, () => undefined)

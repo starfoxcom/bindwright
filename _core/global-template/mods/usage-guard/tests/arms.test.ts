@@ -188,15 +188,18 @@ test('a compaction owed to the wake runs from a timer when an early reset ends t
     expect(resumes(seen)).toHaveLength(1)
   })
 
-test('a resume cancelled before the wake owes no compaction after it', LONG, async ($, on) => {
-  const seen = world(on)
-  await refusedAtPause($, seen)
-  await $.command.run({ command: 'usage-guard', args: 'disarm' } as never)
-  await seen.clock.advance(WAKE - NOW)
-  await endTurn($)
-  await seen.clock.advance(1_000)
-  expect(seen.compactions).toHaveLength(1)
-})
+test('a resume cancelled before the wake owes no compaction, even when an arm set by hand resumes it', LONG,
+  async ($, on) => {
+    const seen = world(on)
+    await refusedAtPause($, seen)
+    await $.command.run({ command: 'usage-guard', args: 'disarm' } as never)
+    await $.command.run({ command: 'usage-guard', args: 'arm 5h "check CI"' } as never)
+    await seen.clock.advance(WAKE - NOW)
+    expect(resumes(seen)).toHaveLength(1)
+    await endTurn($)
+    await seen.clock.advance(1_000)
+    expect(seen.compactions).toHaveLength(1)
+  })
 
 // The wake resumes, its turn ends, and a second turn ends past the compaction setting.
 async function twoTurnsAfterWake($: Engine, seen: World): Promise<void> {
@@ -217,6 +220,20 @@ test('a compaction owed to the wake is settled untried when the context is under
     seen.context = { ...seen.context, tokens: 100_000 }
     await twoTurnsAfterWake($, seen)
     expect(seen.compactions).toHaveLength(1)
+  })
+
+test('a compaction owed to the wake waits out a turn that starts before it, and runs after it', LONG,
+  async ($, on) => {
+    const seen = world(on)
+    await refusedAtPause($, seen)
+    await seen.clock.advance(WAKE - NOW)
+    await endTurn($)
+    await $.turn.start({ turnId: 't2', prompt: 'next' } as never)
+    await seen.clock.advance(1_000)
+    expect(seen.compactions).toHaveLength(1)
+    await endTurn($)
+    await seen.clock.advance(1_000)
+    expect(seen.compactions).toHaveLength(2)
   })
 
 test('a compaction owed to the wake is tried once: a refusal there is not retried', LONG, async ($, on) => {
