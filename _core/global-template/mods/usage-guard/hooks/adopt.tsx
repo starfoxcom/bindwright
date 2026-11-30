@@ -4,9 +4,10 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { AdoptOffer, SavedOffer, SavedWork } from '../types'
 import { ADOPT_GRACE_MS, adoptReason, offerText, parseSavedArm, pickOffer } from './arms'
 import { readMark } from './armstore'
-import { isPauseResumeDeclined } from './pausearm'
+import { isOpenToTake, savedNote } from './pausearm'
 import { drawCards } from './cards'
 import type { Pause } from './plan'
+import { submitPrompt } from './wakestate'
 import { armClaim, armFor, CLAIM, resumePrompt } from './plan'
 import { dataDir, readPause } from './files'
 import { keptReason, parseSaved, pickSaved, resumeClaim, SAVED_FILE, savedOfferText } from './saved'
@@ -51,7 +52,7 @@ async function savedRecords($: EngineInterface, isOwn: boolean) {
   for (const { name, owner } of workClaims([...names])) {
     if ((owner === me) !== isOwn) continue
     const record = parseSaved(String(await $.fs.read(`${dir}/${name}/${SAVED_FILE}`).catch(() => '')))
-    if (!record || (!isOwn && (await isPauseResumeDeclined($, record.key, record.session)))) continue
+    if (!record || (!isOwn && !(await isOpenToTake($, record)))) continue
     records.push(record)
   }
   return { records, names }
@@ -125,7 +126,7 @@ async function claimOnce($: EngineInterface, claim: string): Promise<boolean | n
 // From a timer: a prompt submitted inside the command's own run never arrives.
 function submitLater($: EngineInterface, reason: string): void {
   const text = resumePrompt(reason)
-  $.clock.after(0, () => void $.prompt.submit({ text }).catch(() => undefined))
+  $.clock.after(0, () => void submitPrompt($, text))
 }
 
 // This session's own saved work, kept for it while it was closed: opened again, it resumes it.
@@ -136,7 +137,7 @@ async function resumeOwnKept($: EngineInterface): Promise<void> {
   const kept = records.find(record => shouldResumeOwn(record, pause, now))
   if (!kept || (await claimOnce($, resumeClaim(kept))) !== true) return
   await $.fs.write(await savedPath($, kept), 'null').catch(() => undefined)
-  submitLater($, keptReason(await timeText($, kept.wakeAt)))
+  submitLater($, keptReason(await timeText($, kept.wakeAt), await savedNote($, kept.key, kept.session)))
 }
 
 // The offer may be a minute old: its session may have come back and set the arm again, or moved it to a
@@ -179,7 +180,7 @@ async function answerSaved($: EngineInterface, offer: SavedOffer, choice: Choice
   if (won === false) return 'Another session already resumed that work.'
   if (won === null) return 'Could not confirm no other session resumed it, so it was not taken over here.'
   await $.fs.write(file, 'null').catch(() => undefined)
-  submitLater($, takeOverReason(now, await timeText($, offer.dueAt)))
+  submitLater($, takeOverReason(now, await timeText($, offer.dueAt), await savedNote($, now.key, now.session)))
   return 'Taking the closed session’s work over here.'
 }
 

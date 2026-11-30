@@ -47,10 +47,9 @@ function contextChip({ percent, justCompacted }) {
 }
 
 // A plan window's chip. Past its warning level it shows its reset time, yellow until the
-// wrap-up level and red from it. A usage-guard pause replaces the reset with the pause.
-function planChip(label, percent, { reset, pausedUntil }) {
+// wrap-up level and red from it.
+function planChip(label, percent, { reset }) {
   const text = `${label} ${percent}%`;
-  if (pausedUntil) return `${text} ${tone("badt", `PAUSED → ${pausedUntil}`)}`;
   if (!reset || percent < WARN_PLAN) return text;
   return tone(percent >= WRAP_UP_PLAN ? "badt" : "warnt", `${text} → resets ${reset}`);
 }
@@ -252,7 +251,7 @@ export const SCENES = {
     ["say", "mods.scene.usage-guard.near"],
     ["wait", 1200],
     ["out", "mods.scene.usage-guard.save", "okt"],
-    ["band", [usage, budgets({ percent: 58, fiveHour: 94, pausedUntil: "15:10" })]],
+    ["band", [usage, budgets({ percent: 58, fiveHour: 94, reset: "15:10" })]],
     ["wait", 1800],
     ["band", [budgets({ percent: 58, fiveHour: 4 })]],
     ["say", "mods.scene.usage-guard.resume"],

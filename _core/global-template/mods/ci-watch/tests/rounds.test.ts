@@ -242,6 +242,7 @@ test("a step back holds only work on the red PR's branch", async ($, on) => {
   const passes = [
     'git commit -m "fix the other PR"', 'git commit -m b && git push',
     'git commit -m "fix #12, don\'t hold" ; git push -u origin feature/y',
+    'git add CHANGELOG.md .bindwright/pristine.json && git commit -q --no-edit && git push -q && git log --oneline -1',
   ]
   const refusal = expect.objectContaining({ deny: expect.any(String) })
   const denied = (command: string) => expect.arrayContaining([command, refusal])
@@ -269,7 +270,7 @@ test("a step back holds only work on the red PR's branch", async ($, on) => {
     'cd C:/other && git commit -m b && git push', 'git -C C:/other commit -m b', 'git commit -m x\r\ngit push',
     // Pushes that may send the red branch without naming it plainly.
     'git push origin HEAD:feat"ure"/x', 'git push --all', 'git push origin :',
-    "git push origin 'refs/heads/*:refs/heads/*'",
+    "git push origin 'refs/heads/*:refs/heads/*'", 'git show --output=.git/config HEAD && git push',
   ]
   for (const command of waits) expect([command, await bash(command)]).toEqual(denied(command))
   // Only a config that sends each pushed name to itself lifts a push; a valueless key counts as set.
@@ -465,7 +466,7 @@ const ROUTINE = '## Code Review\n<!-- review-run: 11-1 review -->\n\n🟢 LGTM\n
 const REQUEST = '@claude review this PR — depth pass.\n\n<!-- review-run: 11-1 request -->\n'
 const DEEP = '## Deep review\n<!-- deep-run: 12-1 review -->\n\n- a finding\n\n**Verdict:** 🔴 Blocking\n'
 // The review workflow's early jobs, which a cancel during triage leaves cancelled.
-const EARLY = ['Diff triage', 'Project triggers', 'Project pre-screen']
+const EARLY = ['Diff triage', 'Project triggers', 'Project pre-screen', 'Template check']
 type VerdictRow = {
   name: string
   state?: string
@@ -474,6 +475,8 @@ type VerdictRow = {
   build: string
   // Review workflow jobs a cancel left in the cancelled bucket, beside the failed gate.
   cancelled?: string[]
+  // Review workflow jobs that failed beside the gate.
+  failed?: string[]
   counted: boolean
 }
 const VERDICT_ROWS: VerdictRow[] = [
@@ -482,6 +485,14 @@ const VERDICT_ROWS: VerdictRow[] = [
     state: 'routine=pass;escalated=yes;deep=error',
     comments: [{ body: ROUTINE }],
     build: 'pass',
+    counted: false,
+  },
+  {
+    name: 'a deep run that errored in its verdict job after the routine 🟢',
+    state: 'routine=pass;escalated=yes;deep=error',
+    comments: [{ body: ROUTINE }],
+    build: 'pass',
+    failed: ['Evaluate the deep verdict'],
     counted: false,
   },
   {
@@ -558,7 +569,9 @@ for (const row of VERDICT_ROWS) {
     seed(seen, reds(2))
     seen.bucket = row.build
     const early = (row.cancelled ?? []).map(name => ({ name, bucket: 'cancel' }))
-    seen.rows = [{ name: 'Review gate', bucket: 'fail' }, { name: 'Claude On-Demand', bucket: 'fail' }, ...early]
+    const jobs = (row.failed ?? []).map(name => ({ name, bucket: 'fail' }))
+    const gate = [{ name: 'Review gate', bucket: 'fail' }, { name: 'Claude On-Demand', bucket: 'fail' }]
+    seen.rows = [...gate, ...early, ...jobs]
     seen.gateState = row.state
     seen.comments = row.comments
     seen.deepWorkflow = row.deepWorkflow

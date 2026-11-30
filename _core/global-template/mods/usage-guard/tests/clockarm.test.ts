@@ -14,6 +14,7 @@ import {
   tools,
   WAKE,
   world,
+  wrapUps,
 } from './world'
 
 // Arms set for a time of day, the quoted reason a wake hands on, and the arm tool. NOW is Fri 10:00 in Phoenix.
@@ -146,5 +147,5 @@ test('a session that only set an arm with the tool has no work to wrap up at a p
   await $.tool.call({ tool: 'mcp__usage-guard__arm', at: '11:00' } as never)
   seen.limits = [{ kind: 'five_hour', percentUsed: 96, resetsAt: RESET }]
   await endTurn($)
-  expect(seen.commands).toEqual([])
+  expect(wrapUps(seen)).toEqual([])
 })

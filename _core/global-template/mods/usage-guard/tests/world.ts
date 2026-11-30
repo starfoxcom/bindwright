@@ -27,7 +27,7 @@ export const ARMS_DIR = 'C:/Users/me/.claude/mods-data/usage-guard/arms'
 export const ARM_FILE = `${ARMS_DIR}/sess-a.json`
 export const CLAIMS_DIR = 'C:/Users/me/.claude/mods-data/usage-guard/claims'
 export const KEY = String(Date.parse(RESET))
-export const SUMMARY = [{ role: 'user' as const, text: 'summary', toolUses: [] }]
+export const SUMMARY =[{ role: 'user' as const, text: 'summary', toolUses: [] }]
 
 export type World = {
   files: Map<string, string>
@@ -46,14 +46,20 @@ export type World = {
   context: SessionContextUsage
   /** The instructions of each compaction asked for. */
   compactions: (string | undefined)[]
-  /** What a compaction answers; an Error makes the engine refuse it. */
-  compactResult: SessionCompactResult | Error
+  /** What a compaction answers; an Error makes the engine refuse it, and a promise keeps it running until settled. */
+  compactResult: SessionCompactResult | Error | Promise<SessionCompactResult>
+  /** A main turn has started and not completed: the engine refuses a compaction meanwhile. */
+  isTurnOpen?: boolean
   /** Every text the status line was given, undefined for a cleared one. */
   statuses: (string | undefined)[]
+  /** The notes the mod put in the transcript, and the notifications it raised. */
+  notices: string[]
+  notified: string[]
+  /** The published next wake, and what it was at each prompt the mod submitted, in order. */
+  wake?: unknown
+  wakesAtPrompt: unknown[]
   /** The engine refuses the command's registration, as it may after a reload. */
   refuseRegister?: boolean
-  /** The project's own commands; the session skills under their current names when unset. */
-  projectCommands?: string[]
   /** The tasks mod keeps its lists here; without it the folder cannot be listed. */
   hasTasksMod?: boolean
   /** How many of the next attempts to make the arms folder fail; a write into it fails until one works. */
@@ -99,6 +105,9 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
     compactions: [],
     compactResult: { messages: SUMMARY, tokensBefore: 400_000, tokensAfter: 30_000 },
     statuses: [],
+    notices: [],
+    notified: [],
+    wakesAtPrompt: [],
   }
   mock.env(on, { USERPROFILE: 'C:/Users/me' })
   const key = (path: string) => path.replaceAll('\\', '/')
@@ -135,20 +144,18 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
   on('session.root', () => {
     return { value: root }
   })
-  on('turn.start', ($, e) => ({ turnId: e.turnId }))
+  on('turn.start', ($, e) => {
+    if (e.agentId === undefined) seen.isTurnOpen = true
+    return { turnId: e.turnId }
+  })
   on('session.usage', () => ({ value: { startedAt: 0, context: seen.context, rateLimits: seen.limits } }))
   on('session.compact', ($, e) => {
+    if (seen.isTurnOpen) throw new Error('a turn is running')
+    if (isInTurnHook) throw new Error("not from a turn's own hook")
     seen.compactions.push(e.instructions)
     if (seen.compactResult instanceof Error) throw seen.compactResult
     return seen.compactResult
   })
-  on('command.list', () => ({
-    value: (seen.projectCommands ?? ['close-session', 'start-session']).map(name => ({
-      name,
-      description: '',
-      source: 'user',
-    })),
-  }))
   on('command.register', ($, e) => {
     if (seen.refuseRegister) throw new Error('already registered')
     registered.push(e)
@@ -162,10 +169,28 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
     tools.push(e.name)
     return { value: { tool: `mcp__usage-guard__${e.name}` } as never }
   })
-  on('prompt.submit', ($, e) => {
+  on('prompt.submit', async ($, e) => {
     seen.prompts.push(e.text)
+    // The next wake as another mod reads it while the prompt goes out, as session-facts builds its line then.
+    seen.wakesAtPrompt.push(seen.wake)
     return { text: e.text }
   })
+  recordSays(on, seen)
+  // What core draws above the prompt; the card draws above it.
+  on('ui.render', () => ({ type: 'Box', children: [] }) as never)
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('turn.complete', ($, e) => {
+    if (e.agentId === undefined) seen.isTurnOpen = false
+    return { text: '' }
+  })
+  // Core's shape: an edit carries no read-only mark; a read carries isReadOnly: true.
+  on('tool.call', { tool: 'Edit' }, () => ({ result: {} as never }) as never)
+  on('tool.call', { tool: 'Read' }, () => ({ result: {} as never, isReadOnly: true }) as never)
+  return seen
+}
+
+// What the mod tells the person: the status line, its notes in the transcript and its notifications.
+function recordSays(on: On, seen: World): void {
   on('ui.toast', () => {
     throw new Error('usage-guard must not use the toast')
   })
@@ -173,14 +198,20 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
     seen.statuses.push(e.text)
     return { value: undefined }
   })
-  // What core draws above the prompt; the card draws above it.
-  on('ui.render', () => ({ type: 'Box', children: [] }) as never)
-  on('session.start', ($, e) => ({ cwd: e.cwd }))
-  on('turn.complete', () => ({ text: '' }))
-  // Core's shape: an edit carries no read-only mark; a read carries isReadOnly: true.
-  on('tool.call', { tool: 'Edit' }, () => ({ result: {} as never }) as never)
-  on('tool.call', { tool: 'Read' }, () => ({ result: {} as never, isReadOnly: true }) as never)
-  return seen
+  on('session.append', ($, e, next) => {
+    const [part] = e.message.content as { text?: string }[]
+    if (e.message.type === 'system' && part?.text) seen.notices.push(part.text)
+    return next(e)
+  })
+  // The next wake as published, which another mod reads while a prompt goes out (session-facts builds its line then).
+  on('state.set', { plugin: 'usage-guard', key: 'wake' }, ($, e, next) => {
+    seen.wake = e.value
+    return next(e)
+  })
+  on('ui.notify', ($, e) => {
+    seen.notified.push(e.text)
+    return { value: { isSent: true, channel: 'terminal_bell' } as never }
+  })
 }
 
 // The engine's process runner as the mod uses it: the time zone, the claim helper and the arms folder.
@@ -217,8 +248,16 @@ export async function doWork($: Engine): Promise<void> {
   await $.tool.call({ tool: 'Edit', file_path: 'C:/Repos/my-game/a.txt', old_string: 'a', new_string: 'b' } as never)
 }
 
+// The engine refuses a compaction asked for inside a turn's own hook: only one asked for from a timer runs.
+let isInTurnHook = false
+
 export async function endTurn($: Engine): Promise<void> {
-  await $.turn.complete({ turnId: 't1', answer: '', durationMs: 1, isAborted: false, reason: 'answer' })
+  isInTurnHook = true
+  try {
+    await $.turn.complete({ turnId: 't1', answer: '', durationMs: 1, isAborted: false, reason: 'answer' })
+  } finally {
+    isInTurnHook = false
+  }
 }
 
 export function pauseOf(seen: World): Pause | undefined {
@@ -230,6 +269,11 @@ export function pauseOf(seen: World): Pause | undefined {
 // An armed wake with nothing pending: one line, no work started.
 export function quietWakes(seen: World): string[] {
   return seen.prompts.filter(text => text.startsWith('[usage-guard] ') && text.includes('wait for the person'))
+}
+
+// The wrap-ups this session asked the model for: the one-line note, never a skill.
+export function wrapUps(seen: World): string[] {
+  return seen.prompts.filter(text => text.startsWith('[usage-guard] ') && text.includes('call mcp__usage-guard__note'))
 }
 
 export function resumes(seen: World): string[] {

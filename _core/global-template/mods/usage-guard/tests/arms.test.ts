@@ -2,17 +2,19 @@ import type { Engine } from 'claude-code/testing'
 import { expect, test } from 'claude-code/testing'
 import { catchUpOf, parseSavedArm } from '../hooks/arms'
 import { CACHE_LIFE_MS, measured, outcomeOf, outcomeText, shouldCompactAtPause } from '../hooks/compact'
-import { countOpenTasks, EMPTY_ARM_NOTE, WRAP_UP_ARGS } from '../hooks/plan'
+import { countOpenTasks, EMPTY_ARM_NOTE } from '../hooks/plan'
 import type { World } from './world'
 import {
   ARM_FILE,
   cardOf,
   doWork,
   endTurn,
+  KEY,
   moment,
   mountCard,
   NOW,
   PAUSE_FILE,
+  pauseOf,
   quietWakes,
   RESET,
   resumes,
@@ -20,6 +22,7 @@ import {
   TASKS_DIR,
   WAKE,
   world,
+  wrapUps,
 } from './world'
 
 // Compaction at a pause and on an armed resume, arms with nothing pending, saved arms, and the phone view.
@@ -28,13 +31,17 @@ import {
 // a slower machine.
 const LONG = { timeoutMs: 15_000 }
 
-// A working session crosses the line at a turn's end, so the wrap-up (/close-session) runs as the next turn.
+// The colour the slim line was drawn in, or undefined when it was not drawn.
+const lineColor = (found: unknown) => (found as { props?: { color?: string } } | undefined)?.props?.color
+
+// A working session crosses the line at a turn's end, so the wrap-up note runs as the next turn.
 async function crossAndWrapUp($: Engine, seen: World, resetsAt = RESET): Promise<void> {
   await start($)
   await doWork($)
   seen.limits = [{ kind: 'five_hour', percentUsed: 96, resetsAt }]
   await endTurn($)
-  expect(seen.commands).toEqual([{ command: 'close-session', args: WRAP_UP_ARGS }])
+  await seen.clock.settle()
+  expect(wrapUps(seen)).toHaveLength(1)
 }
 
 test('a session that resumes by itself compacts once its wrap-up turn ends, and says what it freed', async ($, on) => {
@@ -58,6 +65,22 @@ test('a session that resumes by itself compacts once its wrap-up turn ends, and 
   expect(seen.compactions).toHaveLength(1)
 })
 
+test("a compaction owed by the wrap-up waits out another plugin's turn and runs after it", async ($, on) => {
+  const seen = world(on)
+  seen.context = { ...seen.context, tokens: 400_000 }
+  await crossAndWrapUp($, seen)
+  await endTurn($)
+  // Another plugin's prompt starts a turn before the owed compaction comes due.
+  await $.turn.start({ turnId: 't2', prompt: 'a plugin prompt' } as never)
+  await seen.clock.advance(1_000)
+  expect(seen.compactions).toEqual([])
+  await endTurn($)
+  await seen.clock.advance(1_000)
+
+  expect(seen.compactions).toHaveLength(1)
+  expect(seen.statuses.at(-1)).toMatch(/· compacted$/)
+})
+
 test('a fill just under the compaction setting is not rounded up past it', async ($, on) => {
   const seen = world(on)
   // 34.8% of a 500k compaction window, under the default 35%.
@@ -76,7 +99,7 @@ test('after a reload in a pause, a wrap-up begun at a turn end compacts after it
   // No session.start: the module reloaded mid-turn, and the turn changed something after it.
   await doWork($)
   await endTurn($)
-  expect(seen.commands).toEqual([{ command: 'close-session', args: WRAP_UP_ARGS }])
+  expect(wrapUps(seen)).toHaveLength(1)
   await seen.clock.advance(1_000)
   expect(seen.compactions).toEqual([])
   await endTurn($)
@@ -124,6 +147,145 @@ test('a compaction at the pause that freed nothing says so instead of claiming i
   expect(seen.statuses.at(-1)).toContain('compaction freed nothing')
 })
 
+// The engine refuses the pause's compaction for the limit the pause is for; the next window pays for it at the wake.
+async function refusedAtPause($: Engine, seen: World): Promise<void> {
+  seen.context = { ...seen.context, tokens: 400_000 }
+  await crossAndWrapUp($, seen)
+  const granted = seen.compactResult
+  seen.compactResult = new Error("You've hit your 5-hour limit")
+  await endTurn($)
+  await seen.clock.advance(1_000)
+  expect(seen.compactions).toHaveLength(1)
+  seen.compactResult = granted
+}
+
+test('a compaction the pause was refused runs once, after the resume turn ends', LONG, async ($, on) => {
+  const seen = world(on)
+  await refusedAtPause($, seen)
+  expect(seen.notices.join('\n')).toContain('It is tried again once this session resumes')
+  await seen.clock.advance(WAKE - NOW)
+  expect(resumes(seen)).toHaveLength(1)
+  // The resume goes on as before; the turn it starts ends, and the compaction follows on a warm cache.
+  expect(seen.compactions).toHaveLength(1)
+  await endTurn($)
+  await seen.clock.advance(1_000)
+  expect(seen.compactions).toHaveLength(2)
+  expect(seen.compactions[1]).toContain('The session resumed')
+  // Settled: later turn ends compact nothing more, even past the setting.
+  await endTurn($)
+  await seen.clock.advance(1_000)
+  expect(seen.compactions).toHaveLength(2)
+})
+
+test('a compaction owed to the wake runs from a timer when an early reset ends the pause at a turn end', LONG,
+  async ($, on) => {
+    const seen = world(on)
+    await refusedAtPause($, seen)
+    // Every paused limit reads low in a new window: the turn's end brings the wake forward, inside its own hook.
+    const nextWindow = new Date(Date.parse(RESET) + 5 * 3_600_000).toISOString()
+    seen.limits = [{ kind: 'five_hour', percentUsed: 10, resetsAt: nextWindow }]
+    await endTurn($)
+    await seen.clock.advance(2_000)
+    expect(seen.compactions).toHaveLength(2)
+    expect(resumes(seen)).toHaveLength(1)
+  })
+
+test('a resume cancelled before the wake owes no compaction, even when an arm set by hand resumes it', LONG,
+  async ($, on) => {
+    const seen = world(on)
+    await refusedAtPause($, seen)
+    await $.command.run({ command: 'usage-guard', args: 'disarm' } as never)
+    await $.command.run({ command: 'usage-guard', args: 'arm 5h "check CI"' } as never)
+    await seen.clock.advance(WAKE - NOW)
+    expect(resumes(seen)).toHaveLength(1)
+    await endTurn($)
+    await seen.clock.advance(1_000)
+    expect(seen.compactions).toHaveLength(1)
+  })
+
+// The wake resumes, its turn ends, and a second turn ends past the compaction setting.
+async function twoTurnsAfterWake($: Engine, seen: World): Promise<void> {
+  await seen.clock.advance(WAKE - NOW)
+  expect(resumes(seen)).toHaveLength(1)
+  await endTurn($)
+  await seen.clock.advance(1_000)
+  seen.context = { ...seen.context, tokens: 400_000 }
+  await endTurn($)
+  await seen.clock.advance(1_000)
+}
+
+test('a compaction owed to the wake is settled untried when the context is under the setting by then', LONG,
+  async ($, on) => {
+    const seen = world(on)
+    await refusedAtPause($, seen)
+    // Compacted by another path since the refusal: 10% of the window, under the default 35%.
+    seen.context = { ...seen.context, tokens: 100_000 }
+    await twoTurnsAfterWake($, seen)
+    expect(seen.compactions).toHaveLength(1)
+  })
+
+test('a compaction owed to the wake runs once when another turn ends while it runs', LONG, async ($, on) => {
+  const seen = world(on)
+  await refusedAtPause($, seen)
+  await seen.clock.advance(WAKE - NOW)
+  const granted = seen.compactResult
+  let finish = (_: unknown) => {}
+  seen.compactResult = new Promise(resolve => (finish = resolve)) as never
+  await endTurn($)
+  await seen.clock.advance(1_000)
+  await endTurn($)
+  await seen.clock.advance(1_000)
+  finish(granted)
+  await seen.clock.advance(1_000)
+  expect(seen.compactions).toHaveLength(2)
+})
+
+test('a session whose work another session resumed owes no compaction after the wake', LONG, async ($, on) => {
+  const seen = world(on)
+  await refusedAtPause($, seen)
+  // Another session took this one's saved work over: it made this session's resume claim.
+  seen.claims.add(`resume-${KEY}-sess-a`)
+  await seen.clock.advance(WAKE - NOW)
+  expect(resumes(seen)).toHaveLength(0)
+  await endTurn($)
+  await seen.clock.advance(1_000)
+  expect(seen.compactions).toHaveLength(1)
+})
+
+test('a compaction owed to the wake waits out a turn that starts before it, and runs after it', LONG,
+  async ($, on) => {
+    const seen = world(on)
+    await refusedAtPause($, seen)
+    await seen.clock.advance(WAKE - NOW)
+    await endTurn($)
+    await $.turn.start({ turnId: 't2', prompt: 'next' } as never)
+    await seen.clock.advance(1_000)
+    expect(seen.compactions).toHaveLength(1)
+    await endTurn($)
+    await seen.clock.advance(1_000)
+    expect(seen.compactions).toHaveLength(2)
+  })
+
+test('a compaction owed to the wake is tried once: a refusal there is not retried', LONG, async ($, on) => {
+  const seen = world(on)
+  await refusedAtPause($, seen)
+  seen.compactResult = { skip: 'blocked by a hook' } as never
+  await twoTurnsAfterWake($, seen)
+  expect(seen.compactions).toHaveLength(2)
+})
+
+test('a compaction owed to the wake is dropped by a /clear, which emptied that context', LONG, async ($, on) => {
+  const seen = world(on)
+  await refusedAtPause($, seen)
+  seen.sessionId = 'sess-b'
+  // Work after the /clear saves the arm, debt and all, under the new id too.
+  await doWork($)
+  await endTurn($)
+  await seen.clock.advance(1_000)
+  await twoTurnsAfterWake($, seen)
+  expect(seen.compactions).toHaveLength(1)
+})
+
 const status = async ($: Engine) =>
   ((await $.command.run({ command: 'usage-guard', args: '' } as never)) as { text: string }).text
 
@@ -162,6 +324,20 @@ test('arm with compact that the engine refuses or a hook vetoes still arms, and 
   await $.command.run({ command: 'usage-guard', args: 'arm 5h compact' } as never)
   await seen.clock.advance(1_000)
   expect(await status($)).toContain('Not compacted: blocked by a hook')
+})
+
+test('arm with compact waits out a turn that starts before it comes due, and runs after it', async ($, on) => {
+  const seen = world(on)
+  await start($)
+  await $.command.run({ command: 'usage-guard', args: 'arm 5h compact' } as never)
+  await $.turn.start({ turnId: 't2', prompt: 'a plugin prompt' } as never)
+  await seen.clock.advance(1_000)
+  expect(seen.compactions).toEqual([])
+  await endTurn($)
+  await seen.clock.advance(1_000)
+
+  expect(seen.compactions).toHaveLength(1)
+  expect(await status($)).not.toContain('Not compacted')
 })
 
 test('arm with an unquoted word arms nothing and shows the quoted form', LONG, async ($, on) => {
@@ -251,7 +427,7 @@ test('a standing arm shows a slim line with its wake, and its Disarm drops the a
   await arm5h($)
   await ui.redraw()
   const line = /^⏰ resumes Fri 12:02 · after the 5-hour reset · used 5-hour 40%/
-  expect(await ui.find({ type: 'Text', text: line })).toBeDefined()
+  expect(lineColor(await ui.find({ type: 'Text', text: line }))).toBe('blue')
   await ui.press({ key: 'usage-arm-disarm' })
   expect(await ui.find({ key: 'usage-arm-line' })).toBeUndefined()
   // The press answers as the card's cancel does.
@@ -267,6 +443,81 @@ test('the slim line gives way to the pause card, which already says when work re
   const ui = await mountCard($)
   expect(await ui.find({ key: 'usage-card' })).toBeDefined()
   expect(await ui.find({ key: 'usage-arm-line' })).toBeUndefined()
+})
+
+test("with the pause card dismissed, the slim line names the pause's resume of the saved work", async ($, on) => {
+  const seen = world(on)
+  await crossAndWrapUp($, seen)
+  const ui = await mountCard($)
+  await ui.press({ key: 'usage-dismiss' })
+  await ui.redraw()
+  const line = /^⏰ resumes Fri 12:02 · after the 5-hour reset · used 5-hour 96%/
+  // The usage limit set this wake, so the line is red, apart from an arm the person set.
+  expect(lineColor(await ui.find({ type: 'Text', text: line }))).toBe('red')
+})
+
+// A weekly pause until 12:02 over a 5-hour arm due at 11:02, at 10:00.
+async function armInsidePause($: Engine, seen: World): Promise<void> {
+  await start($)
+  await doWork($)
+  const fiveHourReset = new Date(NOW + 60 * 60_000).toISOString()
+  seen.limits = [
+    { kind: 'five_hour', percentUsed: 40, resetsAt: fiveHourReset },
+    { kind: 'seven_day', percentUsed: 97, resetsAt: RESET },
+  ]
+  await endTurn($)
+  await $.command.run({ command: 'usage-guard', args: 'arm 5h' } as never)
+}
+
+test('an arm set by hand due inside a pause says so, notifies, and resumes with the pause', LONG, async ($, on) => {
+  const seen = world(on)
+  await armInsidePause($, seen)
+  // Before it comes due, the line already names when the session resumes: the pause's wake.
+  const early = await mountCard($)
+  await early.press({ key: 'usage-dismiss' })
+  await early.redraw()
+  expect(await early.find({ type: 'Text', text: /^⏰ resumes Fri 12:02 · with the pause/ })).toBeDefined()
+  for (let step = 0; step < 7; step++) await seen.clock.advance(10 * 60_000)
+  const said =
+    'The wake you armed for Fri 2026-10-02 11:02 (America/Phoenix), after the 5-hour reset, came while a usage ' +
+    'pause still holds on this account, until Fri 2026-10-02 12:02 (America/Phoenix). This session resumes ' +
+    'then, with the pause.'
+  expect(seen.notified).toEqual([said])
+  expect(seen.notices).toContain(said)
+  const ui = await mountCard($)
+  // Still the person's own arm, moved onto the pause's wake: it keeps their colour.
+  expect(lineColor(await ui.find({ type: 'Text', text: /^⏰ resumes Fri 12:02 · with the pause/ }))).toBe('blue')
+})
+
+test('a resume another session brought forward goes out with no wake still named', LONG, async ($, on) => {
+  const seen = world(on)
+  await crossAndWrapUp($, seen)
+  await seen.clock.advance(10 * 60_000)
+  // Another session saw an early reset: the shared pause now wakes at once.
+  seen.files.set(PAUSE_FILE, JSON.stringify({ ...pauseOf(seen), wakeAt: NOW + 10 * 60_000 }))
+  await seen.clock.advance(60_000)
+  expect(resumes(seen)).toHaveLength(1)
+  expect(seen.wakesAtPrompt.at(-1)).toBeNull()
+})
+
+test('an arm held by a pause that is extended again is not announced twice', LONG, async ($, on) => {
+  const seen = world(on)
+  await armInsidePause($, seen)
+  for (let step = 0; step < 7; step++) await seen.clock.advance(10 * 60_000)
+  expect(seen.notified).toHaveLength(1)
+  // Another session extends the pause past the moved arm's wake.
+  seen.files.set(PAUSE_FILE, JSON.stringify({ ...pauseOf(seen), wakeAt: WAKE + 3 * 60 * 60_000 }))
+  for (let step = 0; step < 3; step++) await seen.clock.advance(10 * 60_000)
+  expect(seen.notified).toHaveLength(1)
+})
+
+test('of two instances of the mod, only the one that wins the claim announces a held arm', LONG, async ($, on) => {
+  const seen = world(on)
+  await armInsidePause($, seen)
+  // The instance a hot reload left behind already announced it.
+  seen.claims.add(`held-${NOW + 2 * 60_000 + 60 * 60_000}-sess-a`)
+  for (let step = 0; step < 7; step++) await seen.clock.advance(10 * 60_000)
+  expect(seen.notified).toEqual([])
 })
 
 test("the pause card's buttons wrap, so none runs off a narrow card", async ($, on) => {
@@ -524,10 +775,10 @@ test('an idle session takes a new wrap-up line from the settings file at the nex
   await start($)
   await doWork($)
   await endTurn($)
-  expect(seen.commands).toEqual([])
+  expect(wrapUps(seen)).toEqual([])
   settingsFile(seen, { wrapUpAt: 35 })
   await seen.clock.advance(60_000)
-  expect(seen.commands).toEqual([{ command: 'close-session', args: WRAP_UP_ARGS }])
+  expect(wrapUps(seen)).toHaveLength(1)
 })
 
 test('/usage-guard set after an idle hot reload still restarts the saved arm and its timer', LONG, async ($, on) => {

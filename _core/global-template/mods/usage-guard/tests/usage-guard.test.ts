@@ -2,10 +2,12 @@ import type { SessionRateLimit } from 'claude-code'
 import { type Engine, expect, test } from 'claude-code/testing'
 import type { Pause } from '../hooks/plan'
 import { bringForward, type Fence, fenceAfter, fenceWith, isResetEarly, NO_WORK_REST, planArm } from '../hooks/plan'
-import { unfenced, WRAP_UP_ARGS } from '../hooks/plan'
+import { unfenced } from '../hooks/plan'
 import { stopCommandsFor } from '../hooks/rules'
 import {
+  ARM_FILE,
   cardOf,
+  CLAIMS_DIR,
   doWork,
   endTurn,
   KEY,
@@ -21,6 +23,7 @@ import {
   WAKE,
   world,
   type World,
+  wrapUps,
 } from './world'
 
 
@@ -33,18 +36,69 @@ test('below the line nothing happens', async ($, on) => {
   await endTurn($)
 
   expect(pauseOf(seen)).toBeUndefined()
-  expect(seen.commands).toEqual([])
+  expect(wrapUps(seen)).toEqual([])
 })
 
-test('a project set up before the skills were renamed wraps up with its /session-close', async ($, on) => {
+test('the wrap-up runs no skill and asks the model only for a one-line note', async ($, on) => {
   const seen = world(on)
-  seen.projectCommands = ['session-close', 'session-start']
+  await start($)
+  await doWork($)
+  seen.limits = [{ kind: 'seven_day', percentUsed: 96, resetsAt: RESET }]
+  await endTurn($)
+  await seen.clock.settle()
+
+  expect(seen.commands.length).toBe(0)
+  expect(wrapUps(seen)).toHaveLength(1)
+  expect(wrapUps(seen)[0]).toContain('No commits, no summary, nothing else')
+})
+
+test("the wrap-up's one-line note comes back with the resume, once", LONG, async ($, on) => {
+  const seen = world(on)
   await start($)
   await doWork($)
   seen.limits = [{ kind: 'five_hour', percentUsed: 96, resetsAt: RESET }]
   await endTurn($)
+  await seen.clock.settle()
+  // The note turn: the one call the request asks the model for.
+  await $.tool.call({ tool: 'mcp__usage-guard__note', note: 'fix the parser test, then push' } as never)
+  await endTurn($)
+  for (let left = WAKE - NOW; left > 0; left -= 10 * 60_000) await seen.clock.advance(Math.min(10 * 60_000, left))
 
-  expect(seen.commands).toEqual([{ command: 'session-close', args: WRAP_UP_ARGS }])
+  expect(resumes(seen)).toHaveLength(1)
+  expect(resumes(seen)[0]).toContain('fix the parser test, then push')
+})
+
+test("an arm's reason and the wrap-up's note both come back at the same reset's wake", LONG, async ($, on) => {
+  const seen = world(on)
+  await start($)
+  await endTurn($)
+  await $.command.run({ command: 'usage-guard', args: 'arm 5h "read the trial results"' } as never)
+  await doWork($)
+  seen.limits = [{ kind: 'five_hour', percentUsed: 96, resetsAt: RESET }]
+  await endTurn($)
+  await seen.clock.settle()
+  await $.tool.call({ tool: 'mcp__usage-guard__note', note: 'fix the parser test, then push' } as never)
+  await endTurn($)
+  for (let left = WAKE - NOW; left > 0; left -= 10 * 60_000) await seen.clock.advance(Math.min(10 * 60_000, left))
+
+  expect(resumes(seen)).toHaveLength(1)
+  expect(resumes(seen)[0]).toContain('read the trial results')
+  expect(resumes(seen)[0]).toContain('fix the parser test, then push')
+})
+
+test("the wrap-up's note leaves an arm the person set as it was", LONG, async ($, on) => {
+  const seen = world(on)
+  await start($)
+  await doWork($)
+  await $.tool.call({ tool: 'mcp__usage-guard__arm', at: '23:30', reason: 'read the trial results' } as never)
+  const before = seen.files.get(ARM_FILE)
+  seen.limits = [{ kind: 'five_hour', percentUsed: 96, resetsAt: RESET }]
+  await endTurn($)
+  await seen.clock.settle()
+  await $.tool.call({ tool: 'mcp__usage-guard__note', note: 'fix the parser test, then push' } as never)
+
+  expect(before).toContain('read the trial results')
+  expect(seen.files.get(ARM_FILE)).toBe(before)
 })
 
 test('crossing the line wraps up, stops background work and resumes after the reset', LONG, async ($, on) => {
@@ -53,6 +107,7 @@ test('crossing the line wraps up, stops background work and resumes after the re
   await doWork($)
   seen.limits = [{ kind: 'five_hour', percentUsed: 96, resetsAt: RESET }]
   await endTurn($)
+  await seen.clock.settle()
 
   const pause = pauseOf(seen)
   expect(pause?.status).toBe('active')
@@ -62,7 +117,7 @@ test('crossing the line wraps up, stops background work and resumes after the re
     new Set([`pause-${KEY}`, `${KEY}-sess-a`, `stop-${KEY}-c__repos_my-game`, `work-${KEY}-sess-a`]),
   )
   expect(stopsRun(seen)).toEqual(stopCommandsFor('C:/Repos/my-game').map(argv => [...argv]))
-  expect(seen.commands).toEqual([{ command: 'close-session', args: WRAP_UP_ARGS }])
+  expect(wrapUps(seen)).toHaveLength(1)
   expect(cardOf(seen)?.text).toContain('Fri 2026-10-02 12:02 (America/Phoenix)')
 
   // In 10-minute steps: one two-hour jump (thousands of 2-second ticks) stopped short of the wake on a slow
@@ -74,7 +129,7 @@ test('crossing the line wraps up, stops background work and resumes after the re
   // Only the plan approval is waived: the steps a project keeps for the person still wait for them.
   expect(resumes(seen)[0]).toContain("Every step the project's rules keep for the person")
   expect(resumes(seen)[0]).toContain('still stops and waits for them')
-  expect(seen.commands.map(c => c.command)).toEqual(['close-session'])
+  expect(wrapUps(seen)).toHaveLength(1)
   expect(pauseOf(seen)?.status).toBe('done')
 })
 
@@ -96,7 +151,7 @@ test('another session in the same project wraps up once and leaves the stop comm
   await seen.clock.advance(60_000)
   await endTurn($)
 
-  expect(seen.commands).toEqual([{ command: 'close-session', args: WRAP_UP_ARGS }])
+  expect(wrapUps(seen)).toHaveLength(1)
   expect(seen.claims).toEqual(new Set([`stop-${KEY}-c__repos_my-game`, `${KEY}-sess-a`, `work-${KEY}-sess-a`]))
   expect(pauseOf(seen)).toEqual(other)
 })
@@ -163,7 +218,7 @@ test('a pause another session wrote for an earlier reset is extended; each wraps
   // Claims stay keyed on the first reset: the next checks wrap up nothing more.
   expect(seen.claims.has(`${KEY}-sess-a`)).toBe(true)
   await seen.clock.advance(5 * 60_000)
-  expect(seen.commands.filter(c => c.command === 'close-session')).toHaveLength(1)
+  expect(wrapUps(seen)).toHaveLength(1)
 })
 
 test('a pause another session wrote for a later reset is kept, and this session wraps up once', async ($, on) => {
@@ -186,7 +241,7 @@ test('a pause another session wrote for a later reset is kept, and this session 
   await endTurn($)
   expect(pauseOf(seen)).toEqual(other)
   await seen.clock.advance(5 * 60_000)
-  expect(seen.commands.filter(c => c.command === 'close-session')).toHaveLength(1)
+  expect(wrapUps(seen)).toHaveLength(1)
 })
 
 test(
@@ -205,7 +260,7 @@ test(
   seen.files.set(PAUSE_FILE, JSON.stringify(pause))
   await start($)
 
-  expect(seen.commands).toEqual([])
+  expect(wrapUps(seen)).toEqual([])
   expect(cardOf(seen)?.text).toContain('Work resumes on its own at Fri 2026-10-02 12:02')
   await seen.clock.advance(WAKE - NOW)
   // Another session carries the saved work; this one only learns the limits reset.
@@ -322,6 +377,21 @@ test('an early reset resumes an active pause at once, and its old wake does not 
   expect(pauseOf(seen)?.status).toBe('done')
   expect(resumes(seen)).toHaveLength(1)
   await advanceToWake(seen)
+  expect(resumes(seen)).toHaveLength(1)
+})
+
+test('an early reset resumes a session whose arm recorded work, with no work claim', LONG, async ($, on) => {
+  const seen = world(on)
+  const window = { kinds: ['five_hour'], resetsAt: RESET, wakeAt: WAKE }
+  const arm = { key: KEY, resetsAt: RESET, wakeAt: WAKE, setAt: NOW, hasWork: true,
+    session: 'sess-a', workedIn: ['sess-a'] }
+  seen.files.set(PAUSE_FILE, JSON.stringify({ ...window, status: 'active', percentUsed: 99, triggeredBy: 'sess-a' }))
+  seen.files.set(`${CLAIMS_DIR}/${KEY}-sess-a/arm.json`, JSON.stringify(arm))
+  seen.claims.add(`${KEY}-sess-a`)
+  await start($)
+  seen.limits = [fresh(2, NEW_WINDOW)]
+  await seen.clock.advance(60_000)
+
   expect(resumes(seen)).toHaveLength(1)
 })
 
@@ -567,7 +637,7 @@ test(
   await endTurn($)
 
   expect(pauseOf(seen)?.status).toBe('active')
-  expect(seen.commands).toEqual([])
+  expect(wrapUps(seen)).toEqual([])
   expect(cardOf(seen)?.id).toBe(`paused:${RESET}`)
   await seen.clock.advance(WAKE - NOW)
   // Another session carries the saved work; this one only learns the limits reset.
@@ -639,7 +709,7 @@ test('a session whose entry in the shared pause was overwritten does not wrap up
   await seen.clock.advance(60_000)
   await endTurn($)
 
-  expect(seen.commands).toEqual([{ command: 'close-session', args: WRAP_UP_ARGS }])
+  expect(wrapUps(seen)).toHaveLength(1)
 })
 
 test('a session that loses the pause claim still stops its own project once', LONG, async ($, on) => {
@@ -651,9 +721,10 @@ test('a session that loses the pause claim still stops its own project once', LO
   seen.claims.add(`stop-${KEY}-c__repos_other-project`)
   seen.limits = [{ kind: 'five_hour', percentUsed: 96, resetsAt: RESET }]
   await endTurn($)
+  await seen.clock.settle()
 
   expect(seen.claims.has(`stop-${KEY}-c__repos_my-game`)).toBe(true)
-  expect(seen.commands).toEqual([{ command: 'close-session', args: WRAP_UP_ARGS }])
+  expect(wrapUps(seen)).toHaveLength(1)
   await seen.clock.advance(WAKE - NOW)
   expect(resumes(seen)).toHaveLength(1)
 })
@@ -681,7 +752,7 @@ test('a session that loses the pause claim honours a cancel written since the wi
   await endTurn($)
 
   expect(pauseOf(seen)?.status).toBe('cancelled')
-  expect(seen.commands).toEqual([])
+  expect(wrapUps(seen)).toEqual([])
   expect(seen.claims.has(`${KEY}-sess-a`)).toBe(false)
   await seen.clock.advance(WAKE - NOW)
   expect(resumes(seen)).toEqual([])
@@ -693,7 +764,8 @@ test('a cancel of an extended pause holds against a session still reading the ea
   await doWork($)
   seen.limits = [{ kind: 'five_hour', percentUsed: 96, resetsAt: RESET }]
   await endTurn($)
-  expect(seen.commands).toHaveLength(1)
+  await seen.clock.settle()
+  expect(wrapUps(seen)).toHaveLength(1)
   // Another session extended the pause to the weekly reset, then the person cancelled it.
   const WEEKLY = '2026-10-03T19:00:00.000Z'
   const wakeAt = Date.parse(WEEKLY) + 120_000
@@ -726,7 +798,7 @@ test('after a hot reload during a pause, the first turn arms the wake timer agai
   seen.claims.add(`work-${KEY}-sess-a`)
   await $.turn.start({ turnId: 't2' } as never)
 
-  expect(seen.commands).toEqual([])
+  expect(wrapUps(seen)).toEqual([])
   await seen.clock.advance(WAKE - NOW)
   expect(resumes(seen)).toHaveLength(1)
 })
@@ -739,7 +811,8 @@ test('work whose claim failed before a hot reload is never called no work at the
   seen.failClaims = new Set([`work-${KEY}-sess-a`])
   seen.limits = [{ kind: 'five_hour', percentUsed: 96, resetsAt: RESET }]
   await endTurn($)
-  expect(seen.commands).toEqual([{ command: 'close-session', args: WRAP_UP_ARGS }])
+  await seen.clock.settle()
+  expect(wrapUps(seen)).toHaveLength(1)
   expect(seen.claims.has(`work-${KEY}-sess-a`)).toBe(false)
 })
 
@@ -835,14 +908,14 @@ test('crossing the line mid-turn waits for the turn to end before the wrap-up ru
 
   expect(pauseOf(seen)?.status).toBe('active')
   expect(cardOf(seen)?.id).toBe(`paused:${RESET}`)
-  expect(seen.commands).toEqual([])
+  expect(wrapUps(seen)).toEqual([])
 
   await endTurn($)
-  expect(seen.commands).toEqual([{ command: 'close-session', args: WRAP_UP_ARGS }])
+  expect(wrapUps(seen)).toHaveLength(1)
   // Once only: later checks find the wrap-up done.
   await seen.clock.advance(60_000)
   await endTurn($)
-  expect(seen.commands).toEqual([{ command: 'close-session', args: WRAP_UP_ARGS }])
+  expect(wrapUps(seen)).toHaveLength(1)
 })
 
 // Since Claude Code 2.1.299 a subagent's turn fires turn.start too, with no main turn.complete after it.
@@ -855,7 +928,7 @@ test("a subagent's turn between main's turns does not hold the wrap-up", async (
   seen.limits = [{ kind: 'five_hour', percentUsed: 96, resetsAt: RESET }]
   await seen.clock.advance(60_000)
 
-  expect(seen.commands).toEqual([{ command: 'close-session', args: WRAP_UP_ARGS }])
+  expect(wrapUps(seen)).toHaveLength(1)
 })
 
 test("a subagent's turn ending mid-turn does not start the wrap-up beside main's turn", async ($, on) => {
@@ -874,10 +947,10 @@ test("a subagent's turn ending mid-turn does not start the wrap-up beside main's
     isAborted: false,
     reason: 'answer',
   } as never)
-  expect(seen.commands).toEqual([])
+  expect(wrapUps(seen)).toEqual([])
 
   await endTurn($)
-  expect(seen.commands).toEqual([{ command: 'close-session', args: WRAP_UP_ARGS }])
+  expect(wrapUps(seen)).toHaveLength(1)
 })
 
 test('a wrap-up owed by a running turn still runs when another session extends the pause', async ($, on) => {
@@ -893,9 +966,9 @@ test('a wrap-up owed by a running turn still runs when another session extends t
   seen.files.set(PAUSE_FILE, JSON.stringify({ ...pauseOf(seen), resetsAt: WEEKLY, wakeAt, episode: RESET }))
   await endTurn($)
 
-  expect(seen.commands).toEqual([{ command: 'close-session', args: WRAP_UP_ARGS }])
+  expect(wrapUps(seen)).toHaveLength(1)
   await seen.clock.advance(60_000)
-  expect(seen.commands).toHaveLength(1)
+  expect(wrapUps(seen)).toHaveLength(1)
 })
 
 test('a wrap-up owed by a running turn is dropped when the pause is cancelled before it ends', async ($, on) => {
@@ -908,7 +981,7 @@ test('a wrap-up owed by a running turn is dropped when the pause is cancelled be
   await $.command.run({ command: 'usage-guard', args: 'cancel' } as never)
   await endTurn($)
 
-  expect(seen.commands.filter(c => c.command === 'close-session')).toEqual([])
+  expect(wrapUps(seen)).toEqual([])
 })
 
 test('an armed session resumes after the reset it named, below the line and without a pause', LONG, async ($, on) => {
@@ -923,7 +996,7 @@ test('an armed session resumes after the reset it named, below the line and with
   expect(resumes(seen)).toHaveLength(1)
   // Nothing is shared: no pause, no wrap-up, no card for the other sessions.
   expect(pauseOf(seen)).toBeUndefined()
-  expect(seen.commands.filter(c => c.command === 'close-session')).toEqual([])
+  expect(wrapUps(seen)).toEqual([])
 })
 
 test('disarm drops the armed wake', LONG, async ($, on) => {
@@ -1108,7 +1181,7 @@ test('after a /clear the new session id has no work: it only waits, and is not s
   seen.sessionId = 'sess-b'
   seen.limits = [{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET }]
   await endTurn($)
-  expect(seen.commands.filter(c => c.command === 'close-session')).toEqual([])
+  expect(wrapUps(seen)).toEqual([])
   await seen.clock.advance(WAKE - NOW)
   expect(resumes(seen)).toEqual([])
 })

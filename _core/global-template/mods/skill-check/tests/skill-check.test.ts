@@ -8,21 +8,43 @@ const CONTRACTS = {
   'my-game': {
     'close-session': [
       { step: 'the board check', match: 'board_check\\.py', tools: ['Bash', 'PowerShell'] },
-      { step: 'a commit', match: 'git commit' },
+      { step: 'a commit', match: 'git commit', orCleanTree: true },
     ],
   },
 }
 
-type World = { prompts: string[]; duringSkill?: () => Promise<unknown> }
+/** What `git status --porcelain` answers in the project: an exit code and its output. */
+type Status = { exitCode: number; stdout: string }
+
+const ROOT = 'C:/Repos/my-game'
+const DIRTY: Status = { exitCode: 0, stdout: ' M src/game.ts\n' }
+const CLEAN: Status = { exitCode: 0, stdout: '' }
+const STATUS_ARGS = 'status --porcelain --untracked-files=normal --ignore-submodules=none'
+
+type World = {
+  prompts: string[]
+  duringSkill?: () => Promise<unknown>
+  /** The folder the shell's last `cd` left the session in. */
+  cwd: string
+  /** Each folder's answer; a folder with none is not a repository. */
+  status: Record<string, Status>
+}
 
 function world(on: On, env: Record<string, string> = {}): World {
-  const seen: World = { prompts: [] }
+  const seen: World = { prompts: [], cwd: ROOT, status: { [ROOT]: DIRTY } }
+  on('process.run', ($, e) => {
+    const [git, flag, folder, ...rest] = e.argv
+    if (git !== 'git' || flag !== '-C' || rest.join(' ') !== STATUS_ARGS) throw new Error(`unexpected: ${e.argv}`)
+    const status = seen.status[folder ?? ''] ?? { exitCode: 128, stdout: '' }
+    return { value: { ...status, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+  })
+  on('session.cwd', () => ({ value: seen.cwd }))
   mock.env(on, { USERPROFILE: 'C:/Users/me', ...env })
   on('fs.read', ($, e) => {
     if (e.path.replaceAll('\\', '/') !== 'C:/Users/me/.claude/skill-contracts.json') throw new Error('ENOENT')
     return { value: JSON.stringify(CONTRACTS) }
   })
-  on('session.root', () => ({ value: 'C:/Repos/my-game' }))
+  on('session.root', () => ({ value: ROOT }))
   on('skill.prompt', ($, e) => ({ text: e.text }))
   // The Skill tool expands the skill's prompt inside its own call, as the engine does.
   on('tool.call', { tool: 'Skill' }, async () => {
@@ -69,6 +91,48 @@ test('a run with a missing step gets one follow-up naming it', async ($, on) => 
   await endTurn($)
   expect(seen.prompts.length).toBe(1)
 })
+
+// A close whose work all landed through merged pull requests has nothing to commit.
+const WORKTREE = 'C:/Repos/my-game-fix'
+const TREES: { name: string; status: Record<string, Status>; cwd?: string; followUp?: string }[] = [
+  { name: 'a clean tree settles the commit step', status: { [ROOT]: CLEAN } },
+  {
+    name: 'uncommitted changes still owe the commit',
+    status: { [ROOT]: DIRTY },
+    followUp: 'no sign of a commit (the working tree still has uncommitted changes)',
+  },
+  {
+    name: 'an untracked file still owes the commit',
+    status: { [ROOT]: { exitCode: 0, stdout: '?? notes.md\n' } },
+    followUp: 'still has uncommitted changes',
+  },
+  {
+    name: 'a tree git cannot read still owes the commit',
+    status: {},
+    followUp: 'no sign of a commit (the working tree could not be read)',
+  },
+  {
+    name: 'changes in the worktree the shell is in still owe the commit, with the root clean',
+    status: { [ROOT]: CLEAN, [WORKTREE]: DIRTY },
+    cwd: WORKTREE,
+    followUp: 'still has uncommitted changes',
+  },
+  { name: 'a clean root and a clean worktree settle it', status: { [ROOT]: CLEAN, [WORKTREE]: CLEAN }, cwd: WORKTREE },
+]
+
+for (const row of TREES) {
+  test(`at a run's end, ${row.name}`, async ($, on) => {
+    const seen = world(on)
+    seen.status = row.status
+    seen.cwd = row.cwd ?? ROOT
+    await runSkill($)
+    await shell($, 'python tools/board/board_check.py')
+    await endTurn($)
+    if (!row.followUp) return expect(seen.prompts).toEqual([])
+    expect(seen.prompts.length).toBe(1)
+    expect(seen.prompts[0]).toContain(row.followUp)
+  })
+}
 
 test('an empty CLAUDE_CONFIG_DIR reads the contracts from ~/.claude', async ($, on) => {
   const seen = world(on, { CLAUDE_CONFIG_DIR: '' })

@@ -12,9 +12,10 @@ import { FAILED } from './settle'
 export const GATE = 'Review gate'
 // The review workflows' own jobs, which fail beside the gate when a review cannot run.
 export const REVIEW_JOBS = new Set([
-  GATE, 'Init review gate', 'Diff triage', 'Project triggers', 'Project pre-screen', 'Auto review', 'Post review',
-  'Evaluate review outcome', 'Claude On-Demand',
-  'Check who asked for the deep review', 'On-demand deep review (@claude)',
+  GATE, 'Init review gate', 'Diff triage', 'Project triggers', 'Project pre-screen', 'Template check',
+  'Auto review', 'Post review', 'Evaluate review outcome', 'Claude On-Demand',
+  'Check who asked for the deep review', 'Hold the Review gate for the deep review',
+  'On-demand deep review (@claude)', 'Evaluate the deep verdict',
 ])
 // Each tier's result in the gate's state, as the gate script writes it: `routine=block;deep=error;…`.
 const TIER = /(?:^|;)(routine|deep)=(\w+)/g

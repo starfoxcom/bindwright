@@ -177,6 +177,44 @@ test('dropping saved work clears it without a resume', LONG, async ($, on) => {
   expect(seen.prompts).toEqual([])
 })
 
+// The closed session's note sits in its saved resume, beside its saved work.
+const NOTED = { key: KEY, resetsAt: RESET, wakeAt: SAVED.wakeAt, setAt: NOW - 60_000, note: 'finish the parser fix' }
+const NOTE_CASES: [string, 'take' | 'kept', boolean, string][] = [
+  ['taken over hands back its note', 'take', true, 'The note written at the wrap-up: "finish the parser fix".'],
+  ['taken over with no note says so', 'take', false, 'No note was written at the wrap-up.'],
+  ['kept and reopened hands back its note', 'kept', true, 'The note written at the wrap-up: "finish the parser fix".'],
+  ['kept and reopened with no note says so', 'kept', false, 'No note was written at the wrap-up.'],
+]
+for (const [label, path, isNoted, said] of NOTE_CASES)
+  test(`saved work ${label}`, LONG, async ($, on) => {
+    const seen = world(on)
+    if (path === 'kept') seen.sessionId = 'sess-old'
+    leaveSaved(seen, path === 'kept' ? { ...SAVED, isKept: true } : SAVED)
+    if (isNoted) seen.files.set(`${CLAIMS_DIR}/${KEY}-sess-old/arm.json`, JSON.stringify(NOTED))
+    await start($)
+    if (path === 'take') await (await offered($, seen)).press({ key: 'usage-adopt-take' })
+    await seen.clock.advance(1_000)
+
+    const [prompt] = path === 'take' ? takeOvers(seen) : keptResumes(seen)
+    expect(prompt).toContain(said)
+  })
+
+// The rows above read the note from the closed session's saved resume; this one puts it there through a /clear.
+test('a note written after a /clear lands where a take-over of the saved work reads it', LONG, async ($, on) => {
+  const seen = world(on)
+  seen.sessionId = 'sess-old'
+  await start($)
+  await doWork($)
+  seen.limits = [{ kind: 'five_hour', percentUsed: 96, resetsAt: RESET }]
+  await endTurn($)
+  seen.sessionId = 'sess-b'
+  await seen.clock.advance(60_000)
+  await $.tool.call({ tool: 'mcp__usage-guard__note', note: 'finish the parser fix' } as never)
+
+  const saved = JSON.parse(seen.files.get(`${CLAIMS_DIR}/${KEY}-sess-old/arm.json`) ?? 'null')
+  expect(saved?.note).toBe('finish the parser fix')
+})
+
 test('saved work of a session that cancelled its resume is never offered', LONG, async ($, on) => {
   const seen = world(on)
   leaveSaved(seen)

@@ -32,8 +32,6 @@ export type Budgets = {
   idleCompactAt?: number
   /** The last prompt's cache check. */
   cacheCheck?: CacheCheck
-  /** Set while usage-guard holds the session until a plan reset. */
-  pausedUntil?: number
   /** The host's UTC offset, as `Date.getTimezoneOffset` gives it. */
   offsetMinutes: number
   planWarnAt: number
@@ -44,8 +42,12 @@ export type Budgets = {
 /** The settings pane's own state: the last refusal per field. */
 export type SettingsView = { errors: Record<string, string>; saved?: Record<string, string> }
 
+/** usage-guard's next wake for this session, as usage-guard publishes it: the part the facts line reads. */
+export type UsageGuardWake = { wakeAt: number; isWithPause: boolean }
+
 declare module 'claude-code' {
   interface PluginState {
     'session-facts': { budgets: Budgets | null; settings: SettingsView | null }
+    'usage-guard': { wake: UsageGuardWake | null }
   }
 }

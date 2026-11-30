@@ -57,9 +57,11 @@ export type ArmedWake = {
 
 /**
  * `switch`: `key` is the claim key (`resetKey`) of the pause the switch ended, so a later pause of the same window is
- * not it. `pause`: its own time came while a pause held, so it fires at that pause's wake, whatever ends the pause.
+ * not it, and `noteIn` the session whose own resume the switch ended, where that resume's wrap-up note is saved, so a
+ * /clear before the lift still finds it. `pause`: its own time came while a pause held, so it fires at that pause's
+ * wake, whatever ends the pause.
  */
-export type ArmOverride = { by: 'switch'; key: string } | { by: 'lift' } | { by: 'pause' }
+export type ArmOverride = { by: 'switch'; key: string; noteIn?: string } | { by: 'lift' } | { by: 'pause' }
 
 /** This session's own resume at a pause's wake (hooks/pausearm.ts), kept apart from the arm set by hand. */
 export type PauseArm = {
@@ -71,10 +73,31 @@ export type PauseArm = {
   setAt: number
   /** The session saved work at the wrap-up, so its wake resumes something. */
   hasWork?: boolean
+  /** The ids of the sessions that recorded their own work under this arm: after a /clear, the work done here. */
+  workedIn?: string[]
+  /** The line this session's model wrote at the wrap-up: what it was doing and its next step. */
+  note?: string
   /** The person cancelled this session's resume: the pause never arms it again. */
   isDeclined?: boolean
   /** The session id it was first filed under, which its saved work is filed under too: a /clear does not change it. */
   session?: string
+  /** The session id whose compaction at the pause the engine refused: that context compacts at the wake instead. */
+  compactOwedIn?: string
+}
+
+/**
+ * This session's next wake, as its row and session-facts' line name it: the arm set by hand, or the pause's resume
+ * of the work this session saved, whichever comes first. Published for other mods to read; never written by them.
+ */
+export type NextWake = {
+  wakeAt: number
+  /** What it waits for, as the row says it: `at the time you set`, `after the 5-hour reset`, `with the pause`. */
+  waitsFor: string
+  /** It resumes with the pause: the pause's own resume, an arm for the pause's reset, or one moved onto its wake. */
+  isWithPause: boolean
+  /** The pause set it, for the work this session saved; false for an arm the person set, moved or not. */
+  isSetByPause: boolean
+  reason?: string
 }
 
 /** Another session's arm in this project whose wake passed while that session was closed. */
@@ -115,6 +138,7 @@ declare module 'claude-code' {
       settings: SettingsView | null
       armed: ArmedWake | null
       pauseArm: PauseArm | null
+      wake: NextWake | null
       /** The card about an arm set by hand that a switch held back, until answered. */
       account: { card: { label: string; wakeAt: number } | null } | null
       /** What the last press on the arm card did, shown in its place until dismissed. */
