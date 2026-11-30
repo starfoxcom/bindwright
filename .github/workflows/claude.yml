@@ -1228,9 +1228,6 @@ jobs:
           READ_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Every GitHub call in this step gets a limit, so a stalled one fails
-          # into the handling below instead of holding the job.
-          gh() { timeout -k 10 120 gh "$@"; }
           if [ -z "$ANTHROPIC_API_KEY" ]; then
             echo "::notice::No ANTHROPIC_API_KEY secret: the deep review runs on the subscription"
             exit 1
@@ -1253,7 +1250,6 @@ jobs:
             rm -rf "${wt:?}/$p"
             git -C "$wt" checkout "$BASE_SHA" -- "$p" 2>/dev/null || true
           done
-
 
           out="$RUNNER_TEMP/claude-credits-output.json"
           status=0
@@ -1353,8 +1349,6 @@ jobs:
           anthropic_api_key: ${{ steps.payer.outputs.main_on_key == 'yes' && secrets.ANTHROPIC_API_KEY || '' }}
           claude_args: '--setting-sources user,project --permission-mode default --allowedTools "Bash(gh pr view *),Bash(gh pr diff *),Bash(gh pr checks *),Bash(gh issue view *),Bash(gh run view *),Bash(gh run list *),Read${{ steps.gate.outputs.tools_suffix }}" --disallowedTools "Agent,Task,ScheduleWakeup,SendMessage,ListAgents,Edit,Write,MultiEdit,NotebookEdit,Bash(git add*),Bash(git commit*),Bash(git push*),Bash(git rm*),Bash(/*)" --max-turns ${{ steps.gate.outputs.deep_max_turns }} --model ${{ steps.gate.outputs.deep_model }} --effort ${{ steps.gate.outputs.deep_effort }} --json-schema ''${{ env.DEEP_SCHEMA }}'''
           show_full_output: false
-          additional_permissions: |
-            actions: read
           # Allow the routine review's `claude[bot]` to trigger this workflow: the
           # routine tier is the caller for deep-review escalations.
           allowed_bots: "claude"
@@ -1455,8 +1449,6 @@ jobs:
           anthropic_api_key: ${{ steps.payer.outputs.main_on_key == 'yes' && secrets.ANTHROPIC_API_KEY || '' }}
           claude_args: '--setting-sources user,project --permission-mode default --allowedTools "Bash(gh pr view *),Bash(gh pr diff *),Bash(gh pr checks *),Bash(gh issue view *),Bash(gh run view *),Bash(gh run list *),Read${{ steps.gate.outputs.tools_suffix }}" --disallowedTools "Agent,Task,ScheduleWakeup,SendMessage,ListAgents,Edit,Write,MultiEdit,NotebookEdit,Bash(git add*),Bash(git commit*),Bash(git push*),Bash(git rm*),Bash(/*)" --max-turns ${{ steps.gate.outputs.deep_max_turns }} --model ${{ steps.gate.outputs.deep_model }} --effort ${{ steps.gate.outputs.deep_effort }} --json-schema ''${{ env.DEEP_SCHEMA }}'''
           show_full_output: false
-          additional_permissions: |
-            actions: read
           allowed_bots: "claude"
           # The PR's base, where the action restores the config files from:
           # on a comment event it would otherwise take the default branch.
@@ -1525,8 +1517,6 @@ jobs:
           anthropic_api_key: ${{ steps.payer.outputs.key_only == 'yes' && secrets.ANTHROPIC_API_KEY || '' }}
           claude_args: '--setting-sources user,project --permission-mode default --allowedTools "Bash(gh pr view *),Bash(gh pr diff *),Bash(gh pr checks *),Bash(gh issue view *),Bash(gh run view *),Bash(gh run list *),Read${{ steps.gate.outputs.tools_suffix }}" --disallowedTools "Agent,Task,ScheduleWakeup,SendMessage,ListAgents,Edit,Write,MultiEdit,NotebookEdit,Bash(git add*),Bash(git commit*),Bash(git push*),Bash(git rm*),Bash(/*)" --max-turns ${{ steps.gate.outputs.deep_max_turns }} --model ${{ steps.gate.outputs.deep_fallback_model }} --effort ${{ steps.gate.outputs.deep_fallback_effort }} --json-schema ''${{ env.DEEP_SCHEMA }}'''
           show_full_output: false
-          additional_permissions: |
-            actions: read
           allowed_bots: "claude"
           # The PR's base, where the action restores the config files from:
           # on a comment event it would otherwise take the default branch.
