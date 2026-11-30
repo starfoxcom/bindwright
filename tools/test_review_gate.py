@@ -528,6 +528,8 @@ class Upsert(unittest.TestCase):
         self.ready, ready = True, gate._statuses_ready
         gate._gh, gate.SETTLE_SECONDS, gate._statuses_ready = fake, (0, 0), lambda repo, sha: self.ready
         self.addCleanup(setattr, gate, "_statuses_ready", ready)
+        self.addCleanup(setattr, gate, "_HAS_STATUS", gate._HAS_STATUS)
+        gate._HAS_STATUS = {}
         self.addCleanup(setattr, gate, "_gh", real)
         self.addCleanup(setattr, gate, "SETTLE_SECONDS", settle)
 
@@ -613,15 +615,24 @@ class Upsert(unittest.TestCase):
         states = [body["state"] for _, path, body in self.calls if "/statuses/" in path]
         self.assertEqual((out["conclusion"], states[-1]), ("failure", "failure"))
 
-    def test_a_status_lookup_the_job_may_not_make_leaves_the_status_and_writes_the_check(self):
-        self.ready = False
-        self.status_lookup_error = "gh api GET statuses failed: Resource not accessible by integration (HTTP 403)"
-        warning = io.StringIO()
-        with contextlib.redirect_stderr(warning):
-            out = gate.upsert("o/r", self.SHA, triage="reviewable", routine="pass", order="5.1.1")
-        self.assertEqual([path for _, path, _ in self.calls if "/statuses/" in path], [])
-        self.assertEqual((out["conclusion"], self.existing[0]["conclusion"]), ("success", "success"))
-        self.assertIn("Review gate status is left as it is", warning.getvalue())
+    def test_a_failed_status_lookup_leaves_the_status_and_writes_the_check(self):
+        # name, the lookup's error, warnings printed across two writes
+        rows = [
+            ("a job without the statuses permission stays quiet",
+             "gh api GET statuses failed: Resource not accessible by integration (HTTP 403)", 0),
+            ("any other failure warns once", "gh api GET statuses failed: Server Error (HTTP 500)", 1),
+        ]
+        for name, error, warnings in rows:
+            with self.subTest(name):
+                self.calls, self.existing, gate._HAS_STATUS = [], [], {}
+                self.ready, self.status_lookup_error = False, error
+                printed = io.StringIO()
+                with contextlib.redirect_stderr(printed):
+                    gate.upsert("o/r", self.SHA, "Set up by the routine workflow.")
+                    out = gate.upsert("o/r", self.SHA, triage="reviewable", routine="pass", order="5.1.1")
+                self.assertEqual([path for _, path, _ in self.calls if "/statuses/" in path], [])
+                self.assertEqual(out["conclusion"], "success")
+                self.assertEqual(printed.getvalue().count("Review gate status is left as it is"), warnings)
 
     def test_the_workflows_read_decides_whether_statuses_are_written(self):
         granted, missing = "    permissions:\n      statuses: write\n", "      # statuses: write\n"
