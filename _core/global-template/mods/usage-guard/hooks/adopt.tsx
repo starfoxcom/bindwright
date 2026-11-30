@@ -5,7 +5,6 @@ import type { AdoptOffer, SavedOffer, SavedWork } from '../types'
 import { ADOPT_GRACE_MS, adoptReason, offerText, parseSavedArm, pickOffer } from './arms'
 import { readMark } from './armstore'
 import { isOpenToTake, savedNote } from './pausearm'
-import { drawCards } from './cards'
 import type { Pause } from './plan'
 import { submitPrompt } from './wakestate'
 import { armClaim, armFor, CLAIM, resumePrompt } from './plan'
@@ -197,7 +196,8 @@ async function answer($: EngineInterface, choice: Choice): Promise<string> {
   return note
 }
 
-async function cards($: EngineInterface): Promise<Card[]> {
+/** The adopt cards, drawn with the mod's other cards under every row of the band. */
+export async function adoptCards($: EngineInterface): Promise<Card[]> {
   const now = await read($, state)
   if (now?.note) {
     // The next offer, if any, shows once this answer is dismissed.
@@ -217,21 +217,6 @@ async function cards($: EngineInterface): Promise<Card[]> {
 }
 
 export const register: Register = on => {
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const inner = await next(e)
-    if (e.props.hasSurvey) return inner
-    const shown = await cards($)
-    if (shown.length === 0) return inner
-    const ui = $.ui.resolve(e)
-    const width = Math.max(30, Math.min(64, e.props.bodyColumns - 2))
-    return (
-      <ui.Box flexDirection="column">
-        {drawCards(ui, shown, width)}
-        {inner}
-      </ui.Box>
-    )
-  })
-
   on('session.start', { isInteractive: true }, async ($, e, next) => {
     const result = await next(e)
     startScans($)

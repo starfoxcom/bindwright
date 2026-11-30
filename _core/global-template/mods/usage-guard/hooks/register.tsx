@@ -19,7 +19,7 @@ import { publishWake, submitPrompt } from './wakestate'
 import { stopCommandsFor } from './rules'
 import { dataDir, pausePath, readFence, readJson, readPause, writeFence, writePause } from './files'
 import { drawArmLine, drawCards } from './cards'
-import { register as adopt } from './adopt'
+import { adoptCards, register as adopt } from './adopt'
 import { register as phone } from './phone'
 import { applyFile, register as settings, SETTINGS_PANE } from './settings'
 import type { Card, CardButton } from './texts'
@@ -620,6 +620,29 @@ async function armLine($: EngineInterface): Promise<{ text: string; isSetByPause
   return { text: armLineText(next, live.zone, limits), isSetByPause: next.isSetByPause }
 }
 
+async function allCards($: EngineInterface): Promise<Card[]> {
+  return [...(await cardsAbove($)), ...(await adoptCards($))]
+}
+
+const cardWidth = (bodyColumns: number) => Math.max(30, Math.min(64, bodyColumns - 2))
+
+// Each card draws in one place: under every row (AbovePromptList) from Claude Code 2.1.330, the first
+// build known to ask it, and in the mod's own row before that or when the build cannot say its version.
+// The row and list hooks read the same check, so an earlier build that asks the list still draws it once.
+/** Whether a Claude Code release (`2.1.330`, `2.1.330-dev`) draws the cards under every row. */
+export function isBandListedOn(base: string): boolean {
+  const [major = 0, minor = 0, patch = 0] = base.split(/[.-]/).map(Number)
+  return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 330)))
+}
+
+async function hasBandList($: EngineInterface): Promise<boolean> {
+  try {
+    return isBandListedOn((await $.session.version()).base ?? '')
+  } catch {
+    return false
+  }
+}
+
 // The wrap-up's note goes onto this session's own resume, never onto an arm the person set.
 function answerNote(on: Parameters<Register>[0]): void {
   on('tool.call', { tool: NOTE_TOOL_NAME }, async ($, e) => {
@@ -651,23 +674,35 @@ export const register: Register = (on, options) => {
     return result
   })
 
-  // The cards, drawn above whatever the other mods draw there, each staying until it is answered or
-  // dismissed; then, under those mods' rows, the slim line of a standing arm.
+  // The mod's row: the slim line of a standing arm, and the cards too on a build without the band list.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const inner = await next(e)
     if (e.props.hasSurvey) return inner
-    const cards = await cardsAbove($)
     const line = await armLine($)
-    if (cards.length === 0 && !line) return inner
+    const cards = (await hasBandList($)) ? [] : await allCards($)
+    if (!line && cards.length === 0) return inner
     const ui = $.ui.resolve(e)
-    const { Box } = ui
-    const width = Math.max(30, Math.min(64, e.props.bodyColumns - 2))
     return (
-      <Box flexDirection="column">
-        {drawCards(ui, cards, width)}
+      <ui.Box flexDirection="column">
         {inner}
         {line ? drawArmLine(ui, line.text, line.isSetByPause, () => cancelFromArmCard($)) : null}
-      </Box>
+        {drawCards(ui, cards, cardWidth(e.props.bodyColumns))}
+      </ui.Box>
+    )
+  })
+
+  // The cards, under every mod's row, each staying until it is answered or dismissed.
+  on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
+    const band = await next(e)
+    if (e.props.hasSurvey || !(await hasBandList($))) return band
+    const cards = await allCards($)
+    if (cards.length === 0) return band
+    const ui = $.ui.resolve(e)
+    return (
+      <ui.Box flexDirection="column">
+        {band}
+        {drawCards(ui, cards, cardWidth(e.props.bodyColumns))}
+      </ui.Box>
     )
   })
 

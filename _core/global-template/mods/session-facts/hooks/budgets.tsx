@@ -188,44 +188,76 @@ function drawFreshStart(ui: Ui, text: string, bodyColumns: number, onDismiss: ()
   )
 }
 
+// Each card draws in one place: under every row (AbovePromptList) from Claude Code 2.1.330, the first
+// build known to ask it, and in the mod's own row before that or when the build cannot say its version.
+// The row and list hooks read the same check, so an earlier build that asks the list still draws it once.
+/** Whether a Claude Code release (`2.1.330`, `2.1.330-dev`) draws the cards under every row. */
+function isBandListedOn(base: string): boolean {
+  const [major = 0, minor = 0, patch = 0] = base.split(/[.-]/).map(Number)
+  return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 330)))
+}
+
+async function hasBandList($: EngineInterface): Promise<boolean> {
+  try {
+    return isBandListedOn((await $.session.version()).base ?? '')
+  } catch {
+    return false
+  }
+}
+
 // In a narrow band (a side pane takes room) the row wraps by whole chips: a chip that does not fit moves
 // to the next line in one piece. Only a chip wider than the band alone shrinks, cut short with an ellipsis.
+function drawChips(ui: Ui, chips: Chip[]) {
+  const { Box, Text } = ui
+  return (
+    <Box key="session-facts-row" flexWrap="wrap">
+      {chips.map((chip, index) => (
+        <Box key={`session-facts-chip-${index}`} flexShrink={1} minWidth={0}>
+          <Text color={chip.color}>{index > 0 ? ' · ' : ''}</Text>
+          {(chip.parts ?? [{ text: chip.text }])
+            .filter(part => part.text)
+            .map((part, at) => (
+              <Text key={`session-facts-chip-${index}-${at}`} color={part.color ?? chip.color} wrap="truncate-end">
+                {part.text}
+              </Text>
+            ))}
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
 export function registerBudgetsView(on: On): void {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const inner = await next(e)
     if (e.props.hasSurvey) return inner
-    const [shown, notice] = [await read($, budgets), await read($, freshStart)]
+    const shown = await read($, budgets)
+    const notice = (await hasBandList($)) ? null : await read($, freshStart)
     if (!shown && !notice) return inner
     const ui = $.ui.resolve(e)
-    const { Box, Text } = ui
     const dismiss = () => update($, freshStart, () => null)
-    const card = notice ? drawFreshStart(ui, notice, e.props.bodyColumns, dismiss) : null
-    const chips = shown ? chipsOf(shown, await $.clock.now()) : []
     return (
-      <Box flexDirection="column">
+      <ui.Box flexDirection="column">
         {inner}
-        {shown ? (
-          <Box key="session-facts-row" flexWrap="wrap">
-            {chips.map((chip, index) => (
-              <Box key={`session-facts-chip-${index}`} flexShrink={1} minWidth={0}>
-                <Text color={chip.color}>{index > 0 ? ' · ' : ''}</Text>
-                {(chip.parts ?? [{ text: chip.text }])
-                  .filter(part => part.text)
-                  .map((part, at) => (
-                    <Text
-                      key={`session-facts-chip-${index}-${at}`}
-                      color={part.color ?? chip.color}
-                      wrap="truncate-end"
-                    >
-                      {part.text}
-                    </Text>
-                  ))}
-              </Box>
-            ))}
-          </Box>
-        ) : null}
-        {card}
-      </Box>
+        {shown ? drawChips(ui, chipsOf(shown, await $.clock.now())) : null}
+        {notice ? drawFreshStart(ui, notice, e.props.bodyColumns, dismiss) : null}
+      </ui.Box>
+    )
+  })
+
+  // The fresh-session card, under every mod's row.
+  on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
+    const rows = await next(e)
+    if (e.props.hasSurvey || !(await hasBandList($))) return rows
+    const notice = await read($, freshStart)
+    if (!notice) return rows
+    const ui = $.ui.resolve(e)
+    const dismiss = () => update($, freshStart, () => null)
+    return (
+      <ui.Box flexDirection="column">
+        {rows}
+        {drawFreshStart(ui, notice, e.props.bodyColumns, dismiss)}
+      </ui.Box>
     )
   })
 }

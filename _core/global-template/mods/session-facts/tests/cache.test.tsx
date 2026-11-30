@@ -235,6 +235,21 @@ test('writtenLifetime: the newest main-conversation write names the lifetime', (
 
 const STOP = { transcript_path: 'C:/t/s1.jsonl', stop_hook_active: false } as never
 
+declare function setTimeout(callback: () => void, ms: number): unknown
+
+type Mounted = Awaited<ReturnType<typeof row>>
+
+// The transcript is read in the background once the turn ends, so the row shows what it found a moment
+// later: look again for up to two seconds.
+async function findSoon(ui: Mounted, query: Parameters<Mounted['find']>[0]) {
+  for (let tries = 0; tries < 200; tries++) {
+    const found = await ui.find(query)
+    if (found) return found
+    await new Promise<void>(resolve => setTimeout(resolve, 10))
+  }
+  return undefined
+}
+
 test('the countdown runs on the lifetime the transcript shows, not the setting', async ($, on) => {
   const { transcript } = world(on)
   transcript.lines = FIVE_MINUTES
@@ -244,7 +259,7 @@ test('the countdown runs on the lifetime the transcript shows, not the setting',
   expect(transcript.reads).toEqual(['C:/t/s1.jsonl'])
   const ui = await row($)
   const text = /^cache 5m left · cold start 250k$/
-  expect(await ui.find({ type: 'Text', text, color: 'yellow' } as never)).toBeDefined()
+  expect(await findSoon(ui, { type: 'Text', text, color: 'yellow' } as never)).toBeDefined()
 })
 
 test('an unreadable transcript keeps the setting', async ($, on) => {

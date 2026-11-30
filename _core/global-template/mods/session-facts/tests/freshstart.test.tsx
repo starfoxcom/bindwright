@@ -87,7 +87,8 @@ const PROPS = { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 10
 const STOP = { transcript_path: 'C:/t/s1.jsonl', stop_hook_active: false } as never
 
 // A session whose growth reader answers with `growth`, and whose ci-watch and tasks files are `files`.
-function world(on: On) {
+// `version` is the Claude Code release the session reports; `null` for a build that cannot say.
+function world(on: On, version: string | null = '2.1.330') {
   const clock = mock.clock(on, { now: NOW })
   mock.env(on, { USERPROFILE: 'C:/Users/me' })
   const growth = { now: grown(0, 1) as Growth }
@@ -103,6 +104,10 @@ function world(on: On) {
   on('settings.read', () => ({ value: { pluginConfigs: {} } }) as never)
   const files = new Map<string, string>()
   on('session.id', () => ({ value: 's1' }))
+  on('session.version', () => {
+    if (version === null) throw new TypeError('$.session.version is not a function')
+    return { value: { version, base: version, builtAt: '2026-11-01T00:00:00Z' } } as never
+  })
   on('fs.read', ($, e) => {
     const text = files.get(e.path.replaceAll('\\', '/'))
     if (text === undefined) throw new Error('ENOENT')
@@ -161,6 +166,19 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(reads.at(-1)).toEqual(['C:/t/s1.jsonl', String(30 * MB), '10'])
     const text = /compacted 11 times over 2 days, and its transcript is 31 MB/
     expect(await ui.find({ type: 'Text', text })).toBeDefined()
+    expect(await ui.findAll({ key: 'session-facts-fresh-dismiss' })).toHaveLength(1)
+    // On the band, the card draws under every row, on the left edge.
+    const other = { plugin: 'usage-guard', tree: { type: 'Box', props: { key: 'other-row' }, children: [] } }
+    const list = await $.ui.mount({
+      plugin: 'session-facts',
+      surface,
+      component: 'AbovePromptList',
+      props: { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 100, rows: [other] } as never,
+    })
+    const keys = (await list.findAll({ type: 'Box' })).map(found => found.key)
+    expect(keys.indexOf('other-row')).toBeGreaterThanOrEqual(0)
+    expect(keys.indexOf('session-facts-fresh')).toBeGreaterThan(keys.indexOf('other-row'))
+    await list.unmount()
 
     await ui.press({ key: 'session-facts-fresh-dismiss' })
     expect(await ui.find({ key: 'session-facts-fresh-dismiss' })).toBeUndefined()
@@ -168,6 +186,26 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await stop($, files)
     expect(await ui.find({ key: 'session-facts-fresh-dismiss' })).toBeUndefined()
   })
+}
+
+// Before 2.1.330, or with no version, the card stays in the mod's own row.
+for (const surface of ['terminal', 'desktop'] as const) {
+  for (const [name, version] of [['before 2.1.330', '2.1.329'], ['with no version', null]] as const) {
+    test(`${surface}: ${name} the fresh-session card draws once, in the row`, async ($, on) => {
+      const { clock, growth, files } = world(on, version)
+      await $.session.start({ cwd: 'C:/repo', surface, isInteractive: true })
+      await $.turn.start({ turnId: 't1', prompt: 'work' } as never)
+      await clock.advance(60_000)
+      files.set(`${DATA}/tasks/s1.json`, tasks([doneAt(NOW + 60_000), doing]))
+      growth.now = { ...grown(11, 31), firstAt: NOW - 2 * DAY }
+      await stop($, files)
+      const dismiss = { key: 'session-facts-fresh-dismiss' }
+      expect(await (await band($, surface)).findAll(dismiss)).toHaveLength(1)
+      const props = { ...(PROPS as object), rows: [] } as never
+      const list = await $.ui.mount({ plugin: 'session-facts', surface, component: 'AbovePromptList', props })
+      expect(await list.findAll(dismiss)).toHaveLength(0)
+    })
+  }
 }
 
 test('a prompt queued mid-turn leaves the turn start: a task done the turn before is no break', async ($, on) => {
