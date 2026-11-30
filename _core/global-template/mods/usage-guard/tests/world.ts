@@ -141,6 +141,7 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
   })
   on('process.run', ($, e) => processRun(seen, e.argv))
   on('session.id', () => ({ value: seen.sessionId }))
+  on('session.version', () => ({ value: { version: '2.1.330', base: '2.1.330', builtAt: '2026-11-01T00:00:00Z' } }) as never)
   on('session.root', () => {
     return { value: root }
   })

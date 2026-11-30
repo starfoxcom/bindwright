@@ -70,6 +70,7 @@ function host(on: On) {
     return { value: undefined }
   })
   on('session.id', () => ({ value: 'sess-b' }))
+  on('session.version', () => ({ value: { version: '2.1.330', base: '2.1.330', builtAt: '2026-11-01T00:00:00Z' } }) as never)
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('command.register', ($, e) => ({ value: { command: e.name } as never }))
   on('turn.complete', () => ({ text: '' }))

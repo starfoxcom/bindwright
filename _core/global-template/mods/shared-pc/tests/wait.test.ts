@@ -9,6 +9,7 @@ const DATA = 'C:/fake/mods-data'
 function fakeHost(on: any, waitOutput: string) {
   const calls: string[][] = []
   on('session.id', () => ({ value: 'me-session-id' }))
+  on('session.version', () => ({ value: { version: '2.1.330', base: '2.1.330', builtAt: '2026-11-01T00:00:00Z' } }) as never)
   on('session.root', () => ({ value: ROOT }))
   on('process.run', (_$: unknown, e: { argv: readonly string[] }) => {
     calls.push([...e.argv])

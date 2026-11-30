@@ -138,17 +138,19 @@ export const register: Register = on => {
     text: await commandAction($, e.args.trim() || (e.origin?.kind === 'bridge' ? 'phone' : '')),
   }))
 
-  // The mod's row: who holds the seat.
+  // The mod's row: who holds the seat, and the card too on a build without the band list.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const inner = await next(e)
-    if (e.props.hasSurvey || ctx.offReason) return inner
-    const shown = await read($, band)
-    if (!shown) return inner
+    if (e.props.hasSurvey) return inner
     const ui = $.ui.resolve(e)
+    const shown = ctx.offReason ? null : await read($, band)
+    const card = (await hasBandList($)) ? null : await cardOf($, ui, e.props.bodyColumns)
+    if (!shown && !card) return inner
     return (
       <ui.Box flexDirection="column">
         {inner}
-        {seatLine(ui, $, shown)}
+        {shown ? seatLine(ui, $, shown) : null}
+        {card}
       </ui.Box>
     )
   })
@@ -158,14 +160,7 @@ export const register: Register = on => {
     const rows = await next(e)
     if (e.props.hasSurvey) return rows
     const ui = $.ui.resolve(e)
-    const cardWidth = Math.max(30, Math.min(64, e.props.bodyColumns - 2))
-    let card = null
-    if (ctx.offReason) {
-      if (!ctx.isOffDismissed) card = offCard(ui, cardWidth)
-    } else {
-      const shown = await read($, band)
-      if (shown) card = cardBox(ui, $, shown, cardWidth)
-    }
+    const card = await cardOf($, ui, e.props.bodyColumns)
     if (!card) return rows
     return (
       <ui.Box flexDirection="column">
@@ -174,6 +169,30 @@ export const register: Register = on => {
       </ui.Box>
     )
   })
+}
+
+// The card to show now: the one saying the mod is off, or the newest request or notice.
+async function cardOf($: Engine, ui: Ui, bodyColumns: number) {
+  const width = Math.max(30, Math.min(64, bodyColumns - 2))
+  if (ctx.offReason) return ctx.isOffDismissed ? null : offCard(ui, width)
+  const shown = await read($, band)
+  return shown ? cardBox(ui, $, shown, width) : null
+}
+
+// Claude Code asks the band as a whole (AbovePromptList) from 2.1.323; on an older build, or one that cannot
+// say its version, the card stays in the mod's own row.
+/** Whether a Claude Code release (`2.1.330`, `2.1.330-dev`) asks AbovePromptList: from 2.1.323. */
+export function isBandListedOn(base: string): boolean {
+  const [major = 0, minor = 0, patch = 0] = base.split(/[.-]/).map(Number)
+  return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 323)))
+}
+
+async function hasBandList($: Engine): Promise<boolean> {
+  try {
+    return isBandListedOn((await $.session.version()).base ?? '')
+  } catch {
+    return false
+  }
 }
 
 type Ui = ReturnType<Engine['ui']['resolve']>

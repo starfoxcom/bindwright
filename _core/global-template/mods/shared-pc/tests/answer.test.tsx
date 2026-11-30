@@ -16,6 +16,7 @@ test('an answer that lands mid-turn is submitted as a prompt, never appended', {
   const prompts: string[] = []
   const appended: unknown[] = []
   on('session.id', () => ({ value: ME }))
+  on('session.version', () => ({ value: { version: '2.1.330', base: '2.1.330', builtAt: '2026-11-01T00:00:00Z' } }) as never)
   on('session.root', () => ({ value: 'C:/Repos/app' }))
   on('process.run', (_$, e) => {
     const argv = (e as { argv: string[] }).argv

@@ -103,6 +103,7 @@ function world(on: On) {
   on('settings.read', () => ({ value: { pluginConfigs: {} } }) as never)
   const files = new Map<string, string>()
   on('session.id', () => ({ value: 's1' }))
+  on('session.version', () => ({ value: { version: '2.1.330', base: '2.1.330', builtAt: '2026-11-01T00:00:00Z' } }) as never)
   on('fs.read', ($, e) => {
     const text = files.get(e.path.replaceAll('\\', '/'))
     if (text === undefined) throw new Error('ENOENT')

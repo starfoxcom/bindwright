@@ -188,6 +188,22 @@ function drawFreshStart(ui: Ui, text: string, bodyColumns: number, onDismiss: ()
   )
 }
 
+// Claude Code asks the band as a whole (AbovePromptList) from 2.1.323; on an older build, or one that cannot
+// say its version, the card stays in the mod's own row.
+/** Whether a Claude Code release (`2.1.330`, `2.1.330-dev`) asks AbovePromptList: from 2.1.323. */
+export function isBandListedOn(base: string): boolean {
+  const [major = 0, minor = 0, patch = 0] = base.split(/[.-]/).map(Number)
+  return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 323)))
+}
+
+async function hasBandList($: EngineInterface): Promise<boolean> {
+  try {
+    return isBandListedOn((await $.session.version()).base ?? '')
+  } catch {
+    return false
+  }
+}
+
 // In a narrow band (a side pane takes room) the row wraps by whole chips: a chip that does not fit moves
 // to the next line in one piece. Only a chip wider than the band alone shrinks, cut short with an ellipsis.
 export function registerBudgetsView(on: On): void {
@@ -195,26 +211,32 @@ export function registerBudgetsView(on: On): void {
     const inner = await next(e)
     if (e.props.hasSurvey) return inner
     const shown = await read($, budgets)
-    if (!shown) return inner
-    const { Box, Text } = $.ui.resolve(e)
-    const chips = chipsOf(shown, await $.clock.now())
+    const notice = (await hasBandList($)) ? null : await read($, freshStart)
+    if (!shown && !notice) return inner
+    const ui = $.ui.resolve(e)
+    const { Box, Text } = ui
+    const dismiss = () => update($, freshStart, () => null)
+    const chips = shown ? chipsOf(shown, await $.clock.now()) : []
     return (
       <Box flexDirection="column">
         {inner}
-        <Box key="session-facts-row" flexWrap="wrap">
-          {chips.map((chip, index) => (
-            <Box key={`session-facts-chip-${index}`} flexShrink={1} minWidth={0}>
-              <Text color={chip.color}>{index > 0 ? ' · ' : ''}</Text>
-              {(chip.parts ?? [{ text: chip.text }])
-                .filter(part => part.text)
-                .map((part, at) => (
-                  <Text key={`session-facts-chip-${index}-${at}`} color={part.color ?? chip.color} wrap="truncate-end">
-                    {part.text}
-                  </Text>
-                ))}
-            </Box>
-          ))}
-        </Box>
+        {shown ? (
+          <Box key="session-facts-row" flexWrap="wrap">
+            {chips.map((chip, index) => (
+              <Box key={`session-facts-chip-${index}`} flexShrink={1} minWidth={0}>
+                <Text color={chip.color}>{index > 0 ? ' · ' : ''}</Text>
+                {(chip.parts ?? [{ text: chip.text }])
+                  .filter(part => part.text)
+                  .map((part, at) => (
+                    <Text key={`session-facts-chip-${index}-${at}`} color={part.color ?? chip.color} wrap="truncate-end">
+                      {part.text}
+                    </Text>
+                  ))}
+              </Box>
+            ))}
+          </Box>
+        ) : null}
+        {notice ? drawFreshStart(ui, notice, e.props.bodyColumns, dismiss) : null}
       </Box>
     )
   })

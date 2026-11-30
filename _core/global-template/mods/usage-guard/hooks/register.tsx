@@ -620,6 +620,28 @@ async function armLine($: EngineInterface): Promise<{ text: string; isSetByPause
   return { text: armLineText(next, live.zone, limits), isSetByPause: next.isSetByPause }
 }
 
+async function allCards($: EngineInterface): Promise<Card[]> {
+  return [...(await cardsAbove($)), ...(await adoptCards($))]
+}
+
+const cardWidth = (bodyColumns: number) => Math.max(30, Math.min(64, bodyColumns - 2))
+
+// Claude Code asks the band as a whole (AbovePromptList) from 2.1.323; on an older build, or one that cannot
+// say its version, the cards stay in the mod's own row.
+/** Whether a Claude Code release (`2.1.330`, `2.1.330-dev`) asks AbovePromptList: from 2.1.323. */
+export function isBandListedOn(base: string): boolean {
+  const [major = 0, minor = 0, patch = 0] = base.split(/[.-]/).map(Number)
+  return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 323)))
+}
+
+async function hasBandList($: EngineInterface): Promise<boolean> {
+  try {
+    return isBandListedOn((await $.session.version()).base ?? '')
+  } catch {
+    return false
+  }
+}
+
 // The wrap-up's note goes onto this session's own resume, never onto an arm the person set.
 function answerNote(on: Parameters<Register>[0]): void {
   on('tool.call', { tool: NOTE_TOOL_NAME }, async ($, e) => {
@@ -652,16 +674,19 @@ export const register: Register = (on, options) => {
   })
 
   // The mod's row: the slim line of a standing arm.
+  // The mod's row: the slim line of a standing arm, and the cards too on a build without the band list.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const inner = await next(e)
     if (e.props.hasSurvey) return inner
     const line = await armLine($)
-    if (!line) return inner
+    const cards = (await hasBandList($)) ? [] : await allCards($)
+    if (!line && cards.length === 0) return inner
     const ui = $.ui.resolve(e)
     return (
       <ui.Box flexDirection="column">
         {inner}
-        {drawArmLine(ui, line.text, line.isSetByPause, () => cancelFromArmCard($))}
+        {line ? drawArmLine(ui, line.text, line.isSetByPause, () => cancelFromArmCard($)) : null}
+        {drawCards(ui, cards, cardWidth(e.props.bodyColumns))}
       </ui.Box>
     )
   })
@@ -670,14 +695,13 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
     const band = await next(e)
     if (e.props.hasSurvey) return band
-    const cards = [...(await cardsAbove($)), ...(await adoptCards($))]
+    const cards = await allCards($)
     if (cards.length === 0) return band
     const ui = $.ui.resolve(e)
-    const width = Math.max(30, Math.min(64, e.props.bodyColumns - 2))
     return (
       <ui.Box flexDirection="column">
         {band}
-        {drawCards(ui, cards, width)}
+        {drawCards(ui, cards, cardWidth(e.props.bodyColumns))}
       </ui.Box>
     )
   })
