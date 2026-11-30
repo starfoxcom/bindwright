@@ -5,7 +5,7 @@ import type { CompactOutcome, Fill } from './compact'
 import { measured, outcomeMark, outcomeOf, outcomeText, PAUSE_INSTRUCTIONS, shouldCompactAtPause } from './compact'
 import { readPause } from './files'
 import { live } from './live'
-import { owePauseCompaction } from './pausearm'
+import { owePauseCompaction, readSavedPauseArm } from './pausearm'
 import { type Pause, resetKey } from './plan'
 import { localTime, notice, setStatus } from './say'
 
@@ -82,12 +82,20 @@ async function compactOwed($: EngineInterface, owed: Pause | undefined, isAsked:
   }
 }
 
-/** The compaction a pause owed this session, run at the wake before the resume prompt, when the new window has
- * room. Only in the context it was owed for (a /clear since then emptied it), and never beside a running turn:
- * the person is back, and that turn has read the context already. */
-export async function compactAtWake($: EngineInterface, arm: PauseArm | undefined): Promise<void> {
-  if (!arm?.compactOwedIn || arm.compactOwedIn !== (await $.session.id())) return
-  await compactNow($, () => undefined)
+/** Whether this session owes `pause`'s wake a compaction, in the context it was owed for (a /clear since then
+ * emptied it). Read from the resume in state, or from its saved copy, which outlives every hand-off that ends the
+ * resume in state, such as a switch that holds it for an arm set by hand. */
+export async function isCompactOwedAt($: EngineInterface, pause: Pause, arm?: PauseArm): Promise<boolean> {
+  const owedIn = arm?.compactOwedIn ?? (await readSavedPauseArm($, resetKey(pause)))?.compactOwedIn
+  return owedIn !== undefined && owedIn === (await $.session.id())
+}
+
+/** Runs the owed compaction, then `resume`, from a timer: a resume may start inside a turn's hook, where the
+ * engine refuses a compaction. A turn running by then skips it, since the person is back and that turn has read
+ * the context already; the resume still goes on. */
+export function compactThenResume($: EngineInterface, resume: () => Promise<void>): void {
+  const run = () => compactNow($, () => undefined).then(resume)
+  $.clock.after(COMPACT_DELAY_MS, () => void run().catch(() => undefined))
 }
 
 // Owed again for the next turn's end. A compaction a wrap-up started meanwhile owes stands, being the newer.

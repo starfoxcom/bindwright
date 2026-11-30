@@ -21,9 +21,9 @@ async function pauseArmPath($: EngineInterface, key: string, session?: string): 
   return `${await dataDir($)}/claims/${key}-${session ?? (await $.session.id())}/arm.json`
 }
 
-// The saved copy: undefined when there is none (never armed, or met under an earlier version), null when it cannot
-// be read, which leaves the session un-armed, as a saved hand arm that cannot be read does.
-async function readSavedPauseArm($: EngineInterface, key: string, session?: string) {
+/** The saved copy: undefined when there is none (never armed, or met under an earlier version), null when it cannot
+ * be read, which leaves the session un-armed, as a saved hand arm that cannot be read does. */
+export async function readSavedPauseArm($: EngineInterface, key: string, session?: string) {
   const text = await $.fs.read(await pauseArmPath($, key, session)).catch(() => undefined)
   if (text === undefined) return undefined
   try {

@@ -8,7 +8,13 @@ import { switchCardText } from './account'
 import { clearSwitchCard, endIfSwitched, isLiftAsked } from './switch'
 import { armClaim, armWaitedFor, endedBy, isArmFor, isSwitchedAway, movedOntoPause, NO_WORK_REST } from './plan'
 import { raiseSwitchCard, seeLogin } from './switch'
-import { compactAtWake, compactSoon, measureCompaction, scheduleOwedCompaction } from './compacting'
+import {
+  compactSoon,
+  compactThenResume,
+  isCompactOwedAt,
+  measureCompaction,
+  scheduleOwedCompaction,
+} from './compacting'
 import { limitName, noteRequest, type Pause, REASON_MAX } from './plan'
 import { armFor, bringForward, countOpenTasks, covers, EMPTY_ARM_NOTE, hotLimits, isResetEarly } from './plan'
 import { fenceAfter, fenceWith, joinPause, unfenced } from './plan'
@@ -176,21 +182,36 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false, wor
   // would rebuild the same work and the same tasks beside it, with nobody watching either.
   const claimed = await hadWork($, pause)
   const ownArm = workArm ?? (await pauseArmFor($, pause))
-  // Before any resume prompt: a refused compaction at the pause owed it here, so the resume reads the summary.
-  await compactAtWake($, ownArm)
-  const work = (await ownsArmWork($, pause, ownArm)) || claimed
-  const text = `${opening}: resuming the saved work.`
+  const handOn = () => resumeHere($, pause, { held, isArmedHere, ownArm, claimed, opening, armedFor })
+  // A compaction the pause was refused runs first, so the resume reads the summary.
+  if (await isCompactOwedAt($, pause, ownArm)) return compactThenResume($, handOn)
+  await handOn()
+}
+
+/** What a resume that won its claim knows by the time it hands the work back. */
+type Resuming = {
+  held: ArmedWake | null
+  isArmedHere: boolean
+  ownArm: PauseArm | undefined
+  claimed: boolean | null
+  opening: string
+  armedFor: string
+}
+
+async function resumeHere($: EngineInterface, pause: Pause, r: Resuming): Promise<void> {
+  const work = (await ownsArmWork($, pause, r.ownArm)) || r.claimed
+  const text = `${r.opening}: resuming the saved work.`
   // Read from disk when a switch already ended the resume in state: under the session the switch ended it in,
   // which an arm held for the lift names, since a /clear since then moved this session to a new id.
-  const noteIn = held?.override?.by === 'switch' ? held.override.noteIn : undefined
-  const note = ownArm?.note ?? (await savedNote($, resetKey(pause), noteIn))
-  const handed = { reason: isArmedHere ? held?.reason : undefined, note }
+  const noteIn = r.held?.override?.by === 'switch' ? r.held.override.noteIn : undefined
+  const note = r.ownArm?.note ?? (await savedNote($, resetKey(pause), noteIn))
+  const handed = { reason: r.isArmedHere ? r.held?.reason : undefined, note }
   if (work === true) return resumeWork($, text, handed)
-  if (isArmedHere) return resumeArmed($, armedFor, text, held?.armedIn, handed)
+  if (r.isArmedHere) return resumeArmed($, r.armedFor, text, r.held?.armedIn, handed)
   if (work === null) return notice($, UNCONFIRMED_NOTICE)
   // Worded as what is on record, not what happened: work saved under another session id, with no arm
   // carried here, left no record this session can read.
-  return notice($, `${opening}. ${NO_WORK_REST}`)
+  return notice($, `${r.opening}. ${NO_WORK_REST}`)
 }
 
 /** What a resume hands back beside its opening line: the person's reason for an arm, and the wrap-up's note. */

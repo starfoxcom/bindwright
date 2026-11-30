@@ -218,6 +218,35 @@ for (const [label, cleared] of CLEARS)
       expect(resumes(seen)[0]).toContain('finish the parser fix')
     })
 
+test('a compaction the pause was refused runs before the resume of an arm a switch held for a lift', LONG,
+  async ($, on) => {
+    const seen = world(on)
+    seen.context = { ...seen.context, tokens: 400_000 }
+    signIn(seen, 'acct-ultra')
+    await start($)
+    await endTurn($)
+    await $.command.run({ command: 'usage-guard', args: 'arm 5h "check CI"' } as never)
+    await doWork($)
+    seen.limits = HOT
+    await endTurn($)
+    const granted = seen.compactResult
+    seen.compactResult = new Error("You've hit your 5-hour limit")
+    // The wrap-up's turn ends, and the plan limit refuses its compaction.
+    await endTurn($)
+    await seen.clock.advance(1_000)
+    expect(seen.compactions).toHaveLength(1)
+    seen.compactResult = granted
+    signIn(seen, 'acct-max', 'Max')
+    seen.limits = ROOMY
+    await endTurn($)
+    await seen.clock.advance(61_000)
+    await (await mountCard($)).press({ key: 'usage-lift-here' })
+    await seen.clock.advance(2_000)
+
+    expect(seen.compactions).toHaveLength(2)
+    expect(resumes(seen)).toHaveLength(1)
+  })
+
 // 10:05 in the world's zone, five minutes from now: the arm comes due while the pause holds, and moves onto its wake.
 async function armDueInPause($: Engine, seen: World, hot = HOT): Promise<void> {
   signIn(seen, 'acct-ultra')

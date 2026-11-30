@@ -154,6 +154,7 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
   on('session.usage', () => ({ value: { startedAt: 0, context: seen.context, rateLimits: seen.limits } }))
   on('session.compact', ($, e) => {
     if (seen.isTurnOpen) throw new Error('a turn is running')
+    if (isInTurnHook) throw new Error("not from a turn's own hook")
     seen.compactions.push(e.instructions)
     seen.promptsAtCompaction.push(seen.prompts.length)
     if (seen.compactResult instanceof Error) throw seen.compactResult
@@ -251,8 +252,16 @@ export async function doWork($: Engine): Promise<void> {
   await $.tool.call({ tool: 'Edit', file_path: 'C:/Repos/my-game/a.txt', old_string: 'a', new_string: 'b' } as never)
 }
 
+// The engine refuses a compaction asked for inside a turn's own hook: only one asked for from a timer runs.
+let isInTurnHook = false
+
 export async function endTurn($: Engine): Promise<void> {
-  await $.turn.complete({ turnId: 't1', answer: '', durationMs: 1, isAborted: false, reason: 'answer' })
+  isInTurnHook = true
+  try {
+    await $.turn.complete({ turnId: 't1', answer: '', durationMs: 1, isAborted: false, reason: 'answer' })
+  } finally {
+    isInTurnHook = false
+  }
 }
 
 export function pauseOf(seen: World): Pause | undefined {

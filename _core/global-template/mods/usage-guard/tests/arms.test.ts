@@ -169,6 +169,19 @@ test('a compaction the pause was refused runs at the wake, before the resume pro
   expect(seen.promptsAtCompaction[1]).toBe(seen.promptsAtCompaction[0])
 })
 
+test('a compaction owed to the wake runs from a timer when an early reset ends the pause at a turn end', LONG,
+  async ($, on) => {
+    const seen = world(on)
+    await refusedAtPause($, seen)
+    // Every paused limit reads low in a new window: the turn's end brings the wake forward, inside its own hook.
+    const nextWindow = new Date(Date.parse(RESET) + 5 * 3_600_000).toISOString()
+    seen.limits = [{ kind: 'five_hour', percentUsed: 10, resetsAt: nextWindow }]
+    await endTurn($)
+    await seen.clock.advance(2_000)
+    expect(seen.compactions).toHaveLength(2)
+    expect(resumes(seen)).toHaveLength(1)
+  })
+
 test('a compaction owed to the wake is dropped by a /clear, which emptied that context', LONG, async ($, on) => {
   const seen = world(on)
   await refusedAtPause($, seen)
