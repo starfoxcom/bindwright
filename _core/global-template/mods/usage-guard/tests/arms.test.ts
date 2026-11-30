@@ -202,6 +202,21 @@ test("nothing that brings the session back is used up while the wake's compactio
   expect(resumes(seen)).toHaveLength(1)
 })
 
+test("a disarm while the wake's compaction runs cancels the resume it was paying for", LONG, async ($, on) => {
+  const seen = world(on)
+  await refusedAtPause($, seen)
+  let finish: (result: SessionCompactResult) => void = () => undefined
+  seen.compactResult = new Promise(done => {
+    finish = done
+  })
+  await seen.clock.advance(WAKE - NOW)
+  const answer = await $.command.run({ command: 'usage-guard', args: 'disarm' } as never)
+  expect((answer as { text: string }).text).not.toContain('Nothing was armed')
+  finish({ messages: SUMMARY, tokensBefore: 400_000, tokensAfter: 30_000 })
+  await seen.clock.advance(60_000)
+  expect(resumes(seen)).toEqual([])
+})
+
 test('a compaction owed to the wake is skipped when the context is under the setting by then', LONG, async ($, on) => {
   const seen = world(on)
   await refusedAtPause($, seen)

@@ -13,7 +13,7 @@ import { limitName, noteRequest, type Pause, REASON_MAX } from './plan'
 import { armFor, bringForward, countOpenTasks, covers, EMPTY_ARM_NOTE, hotLimits, isResetEarly } from './plan'
 import { fenceAfter, fenceWith, joinPause, unfenced } from './plan'
 import { armForPause, declinePauseArm, ownsArmWork, pauseArmFor, readPauseArm, takePauseArm } from './pausearm'
-import { notePauseArm, savedNote } from './pausearm'
+import { isPauseResumeCancelled, notePauseArm, savedNote } from './pausearm'
 import { noteText, planPause, projectOf, reasonText, resetKey, resumePrompt } from './plan'
 import { publishWake, submitPrompt } from './wakestate'
 import { stopCommandsFor } from './rules'
@@ -163,7 +163,7 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false, wor
   const ownArm = workArm ?? (await pauseArmFor($, pause))
   // Before the claim and the `done` below, so the summary is what the resume reads, and a session closed during
   // the compaction still meets its wake when it starts again.
-  if (await compactBeforeWake($, pause, ownArm, () => resume($, resetsAt, isArmed, workArm))) return
+  if (await compactBeforeWake($, pause, ownArm, () => resumeIfNotCancelled($, resetsAt, isArmed, workArm))) return
   const isArmedHere = isArmed || (held !== null && isArmFor(held, pause))
   // Each session resumes once per reset, even when an instance left by a hot reload still runs its own
   // timer beside this one. The shared `done` status cannot be the claim: every session resumes.
@@ -192,6 +192,14 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false, wor
   // Worded as what is on record, not what happened: work saved under another session id, with no arm
   // carried here, left no record this session can read.
   return notice($, `${opening}. ${NO_WORK_REST}`)
+}
+
+// The wake again after its compaction, which ran with this session's resume out of state: a cancel made meanwhile
+// was saved on disk, so it is read from there before anything resumes.
+async function resumeIfNotCancelled($: EngineInterface, resetsAt: string, isArmed: boolean, workArm?: PauseArm) {
+  const pause = await readPause($)
+  if (pause && workArm && (await isPauseResumeCancelled($, pause, workArm))) return
+  await resume($, resetsAt, isArmed, workArm)
 }
 
 /** What a resume hands back beside its opening line: the person's reason for an arm, and the wrap-up's note. */
