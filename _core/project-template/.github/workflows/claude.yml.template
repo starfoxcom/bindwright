@@ -882,7 +882,10 @@ jobs:
           if (cd "$tree" && env -i PATH="$PATH" HOME="$(mktemp -d "$RUNNER_TEMP/home.XXXXXX")" LANG=C.UTF-8 \
               timeout 240 python3 -I "$script" \
               "$RUNNER_TEMP/template-files.txt" "$RUNNER_TEMP/template-pr.diff" < /dev/null) > "$out.new" 2>&1; then
-            head -c 4000 "$out.new" > "$out"
+            # Past 4000 bytes, cut on a whole character and end at the cut with a
+            # marker, so a cut line never reads as a whole one.
+            python3 -I -c 'import sys; b = open(sys.argv[1], "rb").read(4001); m = b"(cut at 4000 bytes)\n"; n = 4000 - len(m); sys.stdout.buffer.write(b if len(b) <= 4000 else b[:next((i for i in range(n, n - 4, -1) if b[i] & 192 != 128), n)] + m)' \
+              "$out.new" > "$out"
             cat "$out"
           fi
           rm -f "$out.new"
