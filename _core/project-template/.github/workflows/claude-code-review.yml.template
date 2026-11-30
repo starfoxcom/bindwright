@@ -448,7 +448,10 @@ jobs:
             env -i PATH="$PATH" HOME="$(mktemp -d "$RUNNER_TEMP/home.XXXXXX")" LANG=C.UTF-8 RUNNER_TRACKING_ID="${RUNNER_TRACKING_ID:-}" \
               timeout 300 "${run[@]}" "$gate/files.txt" "$gate/pr.diff" < /dev/null > "$gate/out/run" 2>&1 || status=$?
             printf '%s\t%s\n' "$status" "${check##*/}" >> "$gate/checks.txt"
-            head -c 4000 "$gate/out/run" > "$gate/out/${check##*/}"
+            # Past 4000 bytes, cut on a whole character and end at the cut with a
+            # marker, so a cut line never reads as a whole one.
+            python3 -I -c 'import sys; b = open(sys.argv[1], "rb").read(4001); m = b"(cut at 4000 bytes)\n"; n = 4000 - len(m); sys.stdout.buffer.write(b if len(b) <= 4000 else b[:next((i for i in range(n, n - 4, -1) if b[i] & 192 != 128), n)] + m)' \
+              "$gate/out/run" > "$gate/out/${check##*/}"
           done < "$gate/list"
           python3 -I - "$gate" <<'PYEOF'
           import os, sys
@@ -546,9 +549,15 @@ jobs:
           env -i PATH="$PATH" HOME="$(mktemp -d "$RUNNER_TEMP/home.XXXXXX")" LANG=C.UTF-8 \
             timeout 240 python3 -I "$script" "$gate/files.txt" "$gate/pr.diff" \
             < /dev/null > "$gate/out" 2>&1 || exit 0
-          python3 -I - "$gate/out" <<'PYEOF'
+          # Outside $gate, where the check folder is unpacked under any name.
+          trimmed=$(mktemp "$RUNNER_TEMP/template-list.XXXXXX")
+          # Past 4000 bytes, cut on a whole character and end at the cut with a
+          # marker, so a cut line never reads as a whole one.
+          python3 -I -c 'import sys; b = open(sys.argv[1], "rb").read(4001); m = b"(cut at 4000 bytes)\n"; n = 4000 - len(m); sys.stdout.buffer.write(b if len(b) <= 4000 else b[:next((i for i in range(n, n - 4, -1) if b[i] & 192 != 128), n)] + m)' \
+            "$gate/out" > "$trimmed"
+          python3 -I - "$trimmed" <<'PYEOF'
           import os, sys
-          text = open(sys.argv[1], encoding='utf-8', errors='replace').read()[:4000]
+          text = open(sys.argv[1], encoding='utf-8', errors='replace').read()
           # Indented code, so nothing in the check's output reads as markup.
           block = ''.join('    ' + ln + '\n' for ln in text.splitlines())
           if block.strip():
