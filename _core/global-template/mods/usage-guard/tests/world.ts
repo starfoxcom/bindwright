@@ -69,6 +69,14 @@ export type World = {
   isArmsDirMissing?: boolean
   /** Runs inside each file read, before it returns: something else acting while the mod waits on it. */
   duringRead?: (path: string) => unknown
+  /** The Claude Code release the session reports, 2.1.330 by default; `null` for a build that cannot say. */
+  version?: string | null
+}
+
+function versionOf(seen: World) {
+  if (seen.version === null) throw new TypeError('$.session.version is not a function')
+  const base = seen.version ?? '2.1.330'
+  return { value: { version: base, base, builtAt: '2026-11-01T00:00:00Z' } } as never
 }
 
 // The fake clock fires the card's 2-second refresh 30 times a simulated minute, so a jump of hours takes
@@ -141,9 +149,7 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
   })
   on('process.run', ($, e) => processRun(seen, e.argv))
   on('session.id', () => ({ value: seen.sessionId }))
-  on('session.version', () =>
-    ({ value: { version: '2.1.330', base: '2.1.330', builtAt: '2026-11-01T00:00:00Z' } }) as never,
-  )
+  on('session.version', () => versionOf(seen))
   on('session.root', () => ({ value: root }))
   on('turn.start', ($, e) => {
     if (e.agentId === undefined) seen.isTurnOpen = true

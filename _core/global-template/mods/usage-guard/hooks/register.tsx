@@ -626,12 +626,13 @@ async function allCards($: EngineInterface): Promise<Card[]> {
 
 const cardWidth = (bodyColumns: number) => Math.max(30, Math.min(64, bodyColumns - 2))
 
-// Claude Code asks the band as a whole (AbovePromptList) from 2.1.323; on an older build, or one that cannot
-// say its version, the cards stay in the mod's own row.
-/** Whether a Claude Code release (`2.1.330`, `2.1.330-dev`) asks AbovePromptList: from 2.1.323. */
+// Each card draws in one place: under every row (AbovePromptList) from Claude Code 2.1.330, the first
+// build known to ask it, and in the mod's own row before that or when the build cannot say its version.
+// The row and list hooks read the same check, so an earlier build that asks the list still draws it once.
+/** Whether a Claude Code release (`2.1.330`, `2.1.330-dev`) draws the cards under every row. */
 export function isBandListedOn(base: string): boolean {
   const [major = 0, minor = 0, patch = 0] = base.split(/[.-]/).map(Number)
-  return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 323)))
+  return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 330)))
 }
 
 async function hasBandList($: EngineInterface): Promise<boolean> {
@@ -693,7 +694,7 @@ export const register: Register = (on, options) => {
   // The cards, under every mod's row, each staying until it is answered or dismissed.
   on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
     const band = await next(e)
-    if (e.props.hasSurvey) return band
+    if (e.props.hasSurvey || !(await hasBandList($))) return band
     const cards = await allCards($)
     if (cards.length === 0) return band
     const ui = $.ui.resolve(e)
