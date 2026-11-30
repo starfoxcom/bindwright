@@ -82,14 +82,27 @@ async function contractsFor($: EngineInterface, skill: string): Promise<Step[] |
 }
 
 // Read at the turn's end, not from a `git status` the run made: the tree may change after that call. Untracked files
-// count as changes; ignored ones, like a hand-off file, do not.
-async function readTree($: EngineInterface): Promise<Tree> {
+// and changed submodules count as changes whatever the person's git config hides; ignored files, like a hand-off
+// file, do not.
+const STATUS = ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none']
+
+async function readTreeIn($: EngineInterface, folder: string): Promise<Tree> {
   try {
-    const root = await $.session.root()
-    const argv = ['git', '-C', root, 'status', '--porcelain']
-    const run = await $.process.run(argv, { cwd: root, timeoutMs: 10_000 })
+    const run = await $.process.run(['git', '-C', folder, ...STATUS], { cwd: folder, timeoutMs: 10_000 })
     if (run.exitCode !== 0) return 'unread'
     return run.stdout.trim() === '' && !run.isStdoutTruncated ? 'clean' : 'dirty'
+  } catch {
+    return 'unread'
+  }
+}
+
+// The project's root, and the folder the shell's last `cd` left the session in, which may be a worktree of its own:
+// clean only when every one of them is.
+async function readTree($: EngineInterface): Promise<Tree> {
+  try {
+    const folders = new Set([await $.session.root(), await $.session.cwd()])
+    const trees = await Promise.all([...folders].map(folder => readTreeIn($, folder)))
+    return trees.find(tree => tree === 'dirty') ?? trees.find(tree => tree === 'unread') ?? 'clean'
   } catch {
     return 'unread'
   }
