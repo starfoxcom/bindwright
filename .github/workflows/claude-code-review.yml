@@ -22,19 +22,18 @@
 #
 # Requires: CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY or one of the later
 # tokens below in repo secrets. With the first token and the key, the key's
-# monthly credits pay for the routine review first and the
-# subscription takes over when that run leaves no review; with the key alone,
-# every attempt runs on the key. Optional: CLAUDE_CODE_OAUTH_TOKEN_2 to
-# CLAUDE_CODE_OAUTH_TOKEN_5, more accounts' tokens
-# (`claude setup-token` on each) for when the first account has no room
-# left; with the key and only these, the main review runs on the key, and
-# with only these, on the first of them. Optional too: the repo variable
-# REVIEW_ACCOUNT_CEILING, a percent from 1 to 100, which moves the review to
-# the next account once an account's plan use reaches it (the share a local
-# usage guard keeps back for its sessions); unset, only a spent plan does.
-# Each account has a secret of its own, named here one by one: a
-# value taken out of a combined secret is no longer hidden in the logs, and a
-# secret name built at run time sends every secret of the repo to the runner.
+# monthly credits pay for the routine review first and the subscription takes
+# over when that run leaves no review; with the key alone, every attempt runs
+# on the key. Optional: CLAUDE_CODE_OAUTH_TOKEN_2 to CLAUDE_CODE_OAUTH_TOKEN_5,
+# more accounts' tokens (`claude setup-token` on each) for when the first
+# account has no room left; with the key and only these, the main review runs
+# on the key, and with only these, on the first of them. Optional too: the repo
+# variable REVIEW_ACCOUNT_CEILING, a percent from 1 to 100, which moves the
+# review to the next account once an account's plan use reaches it (the share a
+# local usage guard keeps back for its sessions); unset, only a spent plan
+# does. Each account has a secret of its own, named here one by one: a value
+# taken out of a combined secret is no longer hidden in the logs, and a secret
+# name built at run time sends every secret of the repo to the runner.
 #
 # PERMANENT LIMITATION — claude-code-review.yml edits get no AI review:
 #   The Anthropic Claude Code GitHub App validates that the workflow file on a PR's
@@ -234,13 +233,13 @@ jobs:
           # moving a file out of a reviewable path is reviewed. A listing that
           # fails is passed on as incomplete, which the script reviews; so is
           # one that reaches the API's 3,000-file cap. Which files count, and
-          # why this workflow never does, is in the script. A carriage
-          # return or newline in a name becomes a space, so one name stays one
-          # line: split, "docs/a.md<LF>.github/workflows/claude-code-review.yml",
-          # one .yml file, would read as a Markdown file and this workflow,
-          # and skip the review. A space, unlike an escape, keeps "x.py<LF>" ending in .py
-          # once the script strips the line. Leading whitespace (anything
-          # Python's strip() removes) becomes "_", so
+          # why this workflow never does, is in the script. A carriage return
+          # or newline in a name becomes a space, so one name stays one line:
+          # split, "docs/a.md<LF>.github/workflows/claude-code-review.yml", one
+          # .yml file, would read as a Markdown file and this workflow, and
+          # skip the review. A space, unlike an escape, keeps "x.py<LF>" ending
+          # in .py once the script strips the line. Leading whitespace
+          # (anything Python's strip() removes) becomes "_", so
           # " .github/workflows/claude-code-review.yml", a file in a folder
           # named " .github", can't strip down to this workflow's path.
           INCOMPLETE=""
@@ -369,18 +368,18 @@ jobs:
     needs: [triage, init-gate]
     if: needs.triage.outputs.run_review == 'true'
     runs-on: ${{ fromJSON(needs.init-gate.outputs.runner_labels || '["ubuntu-latest"]') }}
-    # The project's own pre-screen checks (prescreen.dir in the gate
-    # settings). The checks come from Init's commit (the base, or the
-    # default branch's tip when the base predates the gate), and they run here, in
-    # a job with no secrets and a read-only token, under an empty
-    # environment with a home folder of its own: a check that runs the PR's
-    # code reaches no review token and cannot set variables for the review
-    # job's steps, though it can still rewrite this job's own report. On a
-    # self-hosted runner that is not wiped between jobs, such a check can
-    # also leave files or processes behind for the jobs that run there next,
-    # the review included; keep checks that run the PR's code on hosted or
-    # one-job runners. A failure here, a folder that commit does not have
-    # included, skips the review, which fails the gate.
+    # The project's own pre-screen checks (prescreen.dir in the gate settings).
+    # The checks come from Init's commit (the base, or the default branch's tip
+    # when the base predates the gate), and they run here, in a job with no
+    # secrets and a read-only token, under an empty environment with a home
+    # folder of its own: a check that runs the PR's code reaches no review
+    # token and cannot set variables for the review job's steps, though it can
+    # still rewrite this job's own report. On a self-hosted runner that is not
+    # wiped between jobs, such a check can also leave files or processes behind
+    # for the jobs that run there next, the review included; keep checks that
+    # run the PR's code on hosted or one-job runners. A failure here, a folder
+    # that commit does not have included, skips the review, which fails the
+    # gate.
     permissions:
       contents: read
     outputs:
@@ -579,12 +578,12 @@ jobs:
       reviewer: ${{ steps.credits-answer.outputs.ok == 'yes' && format('{0} {1} (API credits)', needs.init-gate.outputs.routine_model, needs.init-gate.outputs.routine_effort) || steps.main-answer.outputs.ok == 'yes' && format('{0} {1}{2}', needs.init-gate.outputs.routine_model, needs.init-gate.outputs.routine_effort, steps.payer.outputs.main_on_key == 'yes' && ' (API credits)' || (steps.main-account.outputs.index || steps.payer.outputs.first_index) != '' && (steps.main-account.outputs.index || steps.payer.outputs.first_index) != '1' && format(' (account {0})', (steps.main-account.outputs.index || steps.payer.outputs.first_index)) || '') || steps.backup-answer.outputs.ok == 'yes' && format('{0} {1} (backup{2}{3})', needs.init-gate.outputs.routine_fallback_model, needs.init-gate.outputs.routine_fallback_effort, (steps.backup-move.outputs.index || steps.account.outputs.index || steps.main-account.outputs.index || steps.payer.outputs.first_index) != '' && (steps.backup-move.outputs.index || steps.account.outputs.index || steps.main-account.outputs.index || steps.payer.outputs.first_index) != '1' && format(', account {0}', (steps.backup-move.outputs.index || steps.account.outputs.index || steps.main-account.outputs.index || steps.payer.outputs.first_index)) || '', steps.payer.outputs.key_only == 'yes' && ', API credits' || '') || 'none' }}
     env:
       # Every curl in this workflow starts with -q, and npm reads neither its
-      # user config nor its global one (the step "Keep npm and Bun off the
-      # runner's own config" points that at an empty file of this job's
-      # own), so on a self-hosted runner reused
-      # between jobs, a ~/.curlrc, a ~/.npmrc or the Node folder's
-      # etc/npmrc that an earlier job left cannot change a download or the
-      # CLI install.
+      # user config nor its global one (the step
+      # "Keep npm and Bun off the runner's own config"
+      # points that at an empty file of this job's own), so on a self-hosted
+      # runner reused between jobs, a ~/.curlrc, a ~/.npmrc or the Node
+      # folder's etc/npmrc that an earlier job left cannot change a download or
+      # the CLI install.
       NPM_CONFIG_USERCONFIG: /dev/null
       # What every review attempt returns (Step 3): the comment to post, and
       # the deep-review request ("" when it did not escalate).
@@ -805,13 +804,12 @@ jobs:
           python-version: "3.11"
 
       # ── Pre-screen: deterministic Python checks over the diff ────────────────
-      # Catches mechanical rule violations before the reviewer sees them. The reviewer then
-      # trusts the report and spends turns on judgment work — NOT re-discovering
-      # grep-able patterns. This is what makes the allowlist (a few `gh pr` read
-      # commands, `git diff`, `git log`, `git show` and Read)
-      # the right size: the reviewer doesn't need
-      # `cat`/`grep`/`wc` because the pre-
-      # screen already did that work.
+      # Catches mechanical rule violations before the reviewer sees them. The
+      # reviewer then trusts the report and spends turns on judgment work — NOT
+      # re-discovering grep-able patterns. This is what makes the allowlist (a
+      # few `gh pr` read commands, `git diff`, `git log`, `git show` and Read)
+      # the right size: the reviewer doesn't need `cat`/`grep`/`wc` because the
+      # pre-screen already did that work.
       - name: Pre-screen PR diff
         id: pre-screen
         env:
@@ -1353,14 +1351,14 @@ jobs:
       # action's review falls back to the CLI it bundles. The backup runs on
       # the stable release (see below). npm installs it into a folder of the
       # job's own, so two runners under one account never share it mid-install.
-      # npm runs on the Node "Bring a Linux Node for the CLI install" brought, or
-      # else on the runner's
-      # own. With no usable Node and npm there is no job copy: the review
-      # runs on the action's own CLI, with no credits run and no backup review. npm starts in the job's
-      # temp folder, never the PR's checkout, keeps its cache there, and runs
-      # in global mode, so no file of the PR (an .npmrc, a package.json a
-      # version manager reads) can pick the npm, the version or the registry
-      # its own review uses, and the job leaves nothing in the runner's home.
+      # npm runs on the Node "Bring a Linux Node for the CLI install" brought,
+      # or else on the runner's own. With no usable Node and npm there is no
+      # job copy: the review runs on the action's own CLI, with no credits run
+      # and no backup review. npm starts in the job's temp folder, never the
+      # PR's checkout, keeps its cache there, and runs in global mode, so no
+      # file of the PR (an .npmrc, a package.json a version manager reads) can
+      # pick the npm, the version or the registry its own review uses, and the
+      # job leaves nothing in the runner's home.
       - name: Install Claude Code
         id: claude-cli
         working-directory: ${{ runner.temp }}
@@ -1517,9 +1515,10 @@ jobs:
       # The backup's CLI: the stable channel's release, one that has had time
       # in the field, so a newest release that installs but then breaks does
       # not take out the backup too. Installed before any review runs, so the
-      # backup's account is probed with it too. When the stable release is the newest one, the job's copy is
-      # reused: no older release is known to be good. So is it when the stable
-      # lookup or install fails, so this step never costs the backup its run.
+      # backup's account is probed with it too. When the stable release is the
+      # newest one, the job's copy is reused: no older release is known to be
+      # good. So is it when the stable lookup or install fails, so this step
+      # never costs the backup its run.
       - name: Install the stable Claude Code for the backup
         id: claude-cli-stable
         working-directory: ${{ runner.temp }}
@@ -1599,12 +1598,11 @@ jobs:
       # one, on the backup's model and the stable CLI copy, before any review
       # runs, for the same reason. The first account still answers when only
       # the main model's cap was hit, so the backup stays where it ran before.
-      # A main review that uses up its account's plan while it runs moves
-      # the backup on ("Move the backup off an account the main review used
-      # up"). The script comes from
-      # the same place; neither the gate's commit nor the default branch
-      # holding it, or a failed pick, leaves the account the main review ran
-      # on.
+      # A main review that uses up its account's plan while it runs moves the
+      # backup on ("Move the backup off an account the main review used up").
+      # The script comes from the same place; neither the gate's commit nor the
+      # default branch holding it, or a failed pick, leaves the account the
+      # main review ran on.
       - name: Pick the backup's account
         id: account
         if: steps.claude-cli-stable.outcome == 'success'
@@ -1854,11 +1852,10 @@ jobs:
           # plain `git diff`, `git log` and `git show` and refuses the options
           # that run a command or write a file, quoted or not. A `git diff *`
           # allow would override that check. `Bash(/*)` refuses any program run
-          # by absolute path,
-          # which covers the push wrapper the action allows in tag mode.
-          # `--permission-mode default` refuses anything not on the allow list
-          # (tag mode's `acceptEdits` would approve file changes; see the deep
-          # workflow).
+          # by absolute path, which covers the push wrapper the action allows
+          # in tag mode. `--permission-mode default` refuses anything not on
+          # the allow list (tag mode's `acceptEdits` would approve file
+          # changes; see the deep workflow).
           claude_args: '--setting-sources user,project --permission-mode default --allowedTools "Bash(gh pr view *),Bash(gh pr diff *),Bash(gh pr checks *),Bash(gh issue view *),Bash(gh run view *),Bash(gh run list *),Read${{ needs.init-gate.outputs.allowed_tools }}" --disallowedTools "Agent,Task,ScheduleWakeup,SendMessage,ListAgents,Edit,Write,MultiEdit,NotebookEdit,Bash(git add*),Bash(git commit*),Bash(git push*),Bash(git rm*),Bash(/*)" --max-turns ${{ needs.init-gate.outputs.routine_max_turns }} --model ${{ needs.init-gate.outputs.routine_model }} --effort ${{ needs.init-gate.outputs.routine_effort }} --json-schema ''${{ env.REVIEW_SCHEMA }}'''
           prompt: |
             Review context file: ${{ runner.temp }}/review_context.md
@@ -2421,13 +2418,12 @@ jobs:
 
       # ── Escalation: repair the label, resolve Claude On-Demand ───────────
       # Runs AFTER the post step so it sees the label it applied, and after a
-      # review job that returned no review too. The
-      # Evaluate job reads that label as "a deep review was asked for".
-      # A trigger comment from this run counts as escalation even when its
-      # label is missing: the step applies the label. So does a diff on the
-      # trigger list, whatever the reviewer returned.
-      # With `checks: two`, the older Claude On-Demand check (created at
-      # in_progress by init-gate) then moves to one of two states:
+      # review job that returned no review too. The Evaluate job reads that
+      # label as "a deep review was asked for". A trigger comment from this run
+      # counts as escalation even when its label is missing: the step applies
+      # the label. So does a diff on the trigger list, whatever the reviewer
+      # returned. With `checks: two`, the older Claude On-Demand check (created
+      # at in_progress by init-gate) then moves to one of two states:
       #   • No needs-deep-review label → conclusion=skipped (passes branch
       #     protection; visually clear "this didn't run").
       #   • Label applied → status=in_progress with updated title "Deep
@@ -2551,14 +2547,14 @@ jobs:
           # ── Terminal-state guard ──────────────────────────────────────────
           # If claude.yml's Evaluate step already PATCHed the check to a
           # terminal state (success or failure), do NOT overwrite. Scenarios:
-          # (a) maintainer manually @claude-triggered before routine
-          # completed and the deep review finished first; (b) "Re-run all jobs" on the
-          # routine workflow after the deep review has set a terminal state. The
-          # `skipped` and `in_progress` states ARE safe to overwrite —
+          # (a) maintainer manually @claude-triggered before routine completed
+          # and the deep review finished first; (b) "Re-run all jobs" on the
+          # routine workflow after the deep review has set a terminal state.
+          # The `skipped` and `in_progress` states ARE safe to overwrite —
           # they're set by this routine workflow, not by claude.yml's
-          # authoritative Evaluate step.
-          # One read for status, conclusion and title: separate reads could
-          # straddle the deep run's final write and see none of its marks.
+          # authoritative Evaluate step. One read for status, conclusion and
+          # title: separate reads could straddle the deep run's final write and
+          # see none of its marks.
           EXISTING=$(gh api "repos/$REPO/check-runs/$CHECK_ID")
           EXISTING_STATUS=$(printf '%s' "$EXISTING" | jq -r '.status')
           EXISTING_CONCLUSION=$(printf '%s' "$EXISTING" | jq -r '.conclusion // ""')
