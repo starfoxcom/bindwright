@@ -1,8 +1,9 @@
 // A Bash commit or push read word by word under a grammar small enough that the shell reads it the same
 // way: bare words of path characters, whole quoted words holding plain ASCII with nothing that expands
-// or escapes, and steps joined by `&&`, `;` or newlines, each a `git commit` or `git push` with no folder
-// of its own. It acts in the shell's folder, so no path is ever worked out from the text. Anything outside
-// the grammar is not plain: it may act in another folder or on another branch.
+// or escapes, and steps joined by `&&`, `;` or newlines, each a `git commit` or `git push`, or a git step
+// that moves to no other folder or branch, with no folder of its own. It acts in the shell's folder, so no
+// path is ever worked out from the text. Anything outside the grammar is not plain: it may act in another
+// folder or on another branch.
 
 type Word = { text: string; isQuoted: boolean }
 
@@ -16,6 +17,14 @@ const WORD = new RegExp(String.raw`[ \t]*(?:${SINGLE_QUOTED}|${DOUBLE_QUOTED}|([
 
 const PUSH_OPTION = /^(?:-[quv]+|--(?:quiet|verbose|set-upstream))$/
 const PUSH_NAME = /^\w[\w./-]*$/
+// Git steps that stage or read in the shell's folder and leave the branch where it is.
+const STAYS_PUT = new Set(['add', 'status', 'log', 'diff', 'show'])
+
+// `--output`, or a prefix git takes for it, makes log, diff or show write any file, its config included.
+function isOutputOption(word: string): boolean {
+  const name = word.split('=', 1)[0]!
+  return name.length > 3 && '--output'.startsWith(name)
+}
 
 // The command's steps as words, or null when any part of it falls outside the grammar.
 function stepsOf(command: string): Word[][] | null {
@@ -48,15 +57,18 @@ const isBare = (w: Word | undefined, text: string) => w !== undefined && !w.isQu
 function isPlainStep([git, verb, ...args]: Word[]): boolean {
   if (!isBare(git, 'git')) return false
   if (isBare(verb, 'commit')) return true
+  if (verb && !verb.isQuoted && STAYS_PUT.has(verb.text)) return !args.some(a => isOutputOption(a.text))
   return isBare(verb, 'push') && args.every(a => !a.isQuoted && (PUSH_OPTION.test(a.text) || PUSH_NAME.test(a.text)))
 }
 
+const isCommitOrPush = (step: Word[]) => isBare(step[1], 'commit') || isBare(step[1], 'push')
+
 /**
- * For a plain Bash command, whether it pushes (false for commits only); null for any other command, whose
- * folder or branch cannot be read from it.
+ * For a plain Bash command that commits or pushes, whether it pushes (false for commits only); null for
+ * any other command, whose folder or branch cannot be read from it.
  */
 export function plainPush(command: string): boolean | null {
   const steps = stepsOf(command)
-  if (!steps || steps.length === 0 || !steps.every(isPlainStep)) return null
+  if (!steps || !steps.some(isCommitOrPush) || !steps.every(isPlainStep)) return null
   return steps.some(step => isBare(step[1], 'push'))
 }

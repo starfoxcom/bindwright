@@ -242,6 +242,7 @@ test("a step back holds only work on the red PR's branch", async ($, on) => {
   const passes = [
     'git commit -m "fix the other PR"', 'git commit -m b && git push',
     'git commit -m "fix #12, don\'t hold" ; git push -u origin feature/y',
+    'git add CHANGELOG.md .bindwright/pristine.json && git commit -q --no-edit && git push -q && git log --oneline -1',
   ]
   const refusal = expect.objectContaining({ deny: expect.any(String) })
   const denied = (command: string) => expect.arrayContaining([command, refusal])
@@ -269,7 +270,7 @@ test("a step back holds only work on the red PR's branch", async ($, on) => {
     'cd C:/other && git commit -m b && git push', 'git -C C:/other commit -m b', 'git commit -m x\r\ngit push',
     // Pushes that may send the red branch without naming it plainly.
     'git push origin HEAD:feat"ure"/x', 'git push --all', 'git push origin :',
-    "git push origin 'refs/heads/*:refs/heads/*'",
+    "git push origin 'refs/heads/*:refs/heads/*'", 'git show --output=.git/config HEAD && git push',
   ]
   for (const command of waits) expect([command, await bash(command)]).toEqual(denied(command))
   // Only a config that sends each pushed name to itself lifts a push; a valueless key counts as set.

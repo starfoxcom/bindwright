@@ -914,6 +914,10 @@ test('a plain commit or push is read word by word, and anything else is not plai
     ["git commit -m 'a' 'b'c", null], ['git commit -m a\\ b', null], ['cd a && git commit -m x', null],
     ['git -C a commit -m x', null], ['git push origin HEAD:x', null], ['git push --all', null],
     ['git commit -m x &', null], ['git commit -m x\r', null], ['git status', null], ['', null],
+    ['git add a.md b.json && git commit -q --no-edit && git push -q && git log --oneline -1', true],
+    ['git status && git diff --stat && git commit -am x', false], ['git add -A && git status', null],
+    ['git stash && git commit -m x', null], ['git log --output=x && git commit -m y', null],
+    ["git show '--outp=.git/config' && git push", null], ['git log --oneline -1 && git commit -m y', false],
   ]
   for (const [command, isPush] of cases) expect([command, plainPush(command)]).toEqual([command, isPush])
 })
