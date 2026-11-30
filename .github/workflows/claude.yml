@@ -345,10 +345,10 @@ jobs:
       stamp: ${{ steps.pr-head.outputs.stamp }}
       floor: ${{ steps.floor.outputs.at }}
       checks: ${{ steps.gate.outputs.checks }}
-      # The checked review, base64 so no runner mask or output delimiter can
-      # change a byte, and the attempt that wrote it. Empty when no attempt
-      # returned a review the gate can read.
-      review: ${{ steps.post.outputs.review }}
+      # "yes" once the checked review is uploaded for the post job, and the
+      # attempt that wrote it. Empty when no attempt returned a review the
+      # gate can read.
+      handed: ${{ steps.handoff.outcome == 'success' && 'yes' || '' }}
       stage: ${{ steps.post.outputs.stage }}
       # The run attempt the answer check stamped into the review's mark.
       attempt: ${{ github.run_attempt }}
@@ -1570,10 +1570,25 @@ jobs:
           set -euo pipefail
           review="$RUNNER_TEMP/$STAGE-deep-review.md"
           [ -s "$review" ]
-          echo "review=$(base64 -w0 "$review")" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/deep-handoff"
+          cp "$review" "$RUNNER_TEMP/deep-handoff/review.md"
           echo "stage=$STAGE" >> "$GITHUB_OUTPUT"
 
-      # Whatever happened: the review action leaves its revoked token in the
+      # The review travels as a file, never as text in the post job's script
+      # or environment: a value written here is data there, whatever it holds,
+      # and one environment value past 128 KiB would stop the step.
+      - name: Upload the review for the post job
+        id: handoff
+        if: steps.post.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4 (v4.6.2)
+        with:
+          name: deep-review-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/deep-handoff/review.md
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+      # Whatever happened: the review action leaves the job's token in the
       # origin URL, and a self-hosted runner keeps the workspace for later jobs.
       - name: Point origin back at GitHub
         if: always() && steps.pr-checkout.outcome == 'success'
@@ -1584,12 +1599,14 @@ jobs:
   post:
     name: Post the deep review
     needs: [authorize, hold, claude]
-    if: always() && needs.claude.result != 'cancelled' && needs.claude.outputs.review != ''
+    if: always() && needs.claude.result != 'cancelled' && needs.claude.outputs.handed == 'yes'
     runs-on: ${{ fromJSON(needs.authorize.outputs.runner_labels || '["ubuntu-latest"]') }}
     permissions:
       contents: read
       pull-requests: write
       issues: write
+      # Reads the Review gate's stored order before posting.
+      checks: read
       # Exchanged for the review app's token, which posts as claude[bot].
       id-token: write
     outputs:
@@ -1603,6 +1620,14 @@ jobs:
         working-directory: ${{ github.workspace }}
         shell: bash
         run: echo "::warning title=Self-hosted review runner::Post the deep review ran on a self-hosted runner. It holds the run's GitHub token and the review app's token, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
+
+      # The model job's attempt names the file, also when only this job is
+      # re-run.
+      - name: Download the review
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4 (v4.3.0)
+        with:
+          name: deep-review-${{ needs.claude.outputs.attempt }}
+          path: ${{ runner.temp }}/deep-handoff
 
       - name: Post the deep review
         id: post
@@ -1619,8 +1644,6 @@ jobs:
           # also when only this job is re-run.
           STAMP: ${{ needs.claude.outputs.stamp }}
           MODEL_ATTEMPT: ${{ needs.claude.outputs.attempt }}
-        # The review comes in through the script, not the environment, where
-        # one value past 128 KiB stops the step.
         run: |
           set -euo pipefail
           gh() { timeout -k 10 120 gh "$@"; }
@@ -1632,20 +1655,30 @@ jobs:
             done
             return 1
           }
-          review="$RUNNER_TEMP/deep-review.md"
-          printf '%s' '${{ needs.claude.outputs.review }}' | base64 -d > "$review"
-          # A newer deep run on this PR holds the gate under a later order:
+          review="$RUNNER_TEMP/deep-handoff/review.md"
+          if [ ! -s "$review" ] || [[ ! "$STAMP" =~ ^[0-9]+$ ]]; then
+            echo "::error::The review file or this run's stamp is missing, so the deep review cannot be posted"
+            echo "posted=no" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          # A newer deep run on this PR holds the gate under a later stamp:
           # this run's review is then stale, and the newer run's own review
-          # is the one its verdict must read.
+          # is the one its verdict must read. Only the stamp counts, since
+          # this run's own re-runs share it. A gate that cannot be read posts
+          # nothing, so the verdict fails the gate closed.
           gate_order() {
             local out
             out=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=Review%20gate&per_page=100" \
               --jq '[.check_runs[] | select(.name == "Review gate")] | max_by(.id) | .external_id // ""') || return 1
             printf '%s' "$out" | sed -n 's/.*deep_by=\([0-9.]*\).*/\1/p'
           }
-          held=$(retry gate_order) || held=""
-          mine="$STAMP.$MODEL_ATTEMPT.1"
-          if [ -n "$held" ] && [ "$(printf '%s\n%s\n' "$mine" "$held" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)" != "$mine" ]; then
+          if ! held=$(retry gate_order); then
+            echo "::error::Could not read the Review gate, so whether a newer deep run holds it is unknown; re-run this job"
+            echo "posted=no" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          held_stamp=${held%%.*}
+          if [[ "$held_stamp" =~ ^[0-9]+$ ]] && (( 10#$held_stamp > 10#$STAMP )); then
             echo "::notice::A newer deep run holds the Review gate ($held): this run's review is not posted"
             echo "posted=no" >> "$GITHUB_OUTPUT"
             exit 0
