@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import "./quiet-git.js";
 
 const ROOT = new URL("../../", import.meta.url);
 const WORKFLOWS = [".github/workflows/claude-code-review.yml", ".github/workflows/claude.yml"];
@@ -29,7 +30,7 @@ for (const workflow of WORKFLOWS) {
       assert.ok(pathspec, `${workflow} has no git archive lookup of the template check`);
       const listing = execFileSync("git", ["-C", repo, "archive", "HEAD", "--",
         pathspec.replace("$PRESCREEN_DIR", folder)]);
-      const names = execFileSync("tar", ["-t"], { input: listing, encoding: "utf8" }).split("\n");
+      const names = execFileSync("tar", ["-t", "-f", "-"], { input: listing, encoding: "utf8" }).split("\n");
       assert.ok(names.includes(".github/review-checks/bindwright_templates.py"), names.join(", "));
     });
   }
