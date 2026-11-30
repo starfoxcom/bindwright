@@ -34,8 +34,12 @@ export function shouldCompactAtPause(
   wakeAt: number,
   now: number,
 ): boolean {
-  if (abovePercent <= 0 || !fill) return false
-  return fill.percent >= abovePercent && wakeAt - now > CACHE_LIFE_MS
+  return isPastSetting(fill, abovePercent) && wakeAt - now > CACHE_LIFE_MS
+}
+
+/** Whether the context has reached the compaction setting, which is on (above 0). */
+export function isPastSetting(fill: Fill | undefined, abovePercent: number): boolean {
+  return abovePercent > 0 && fill !== undefined && fill.percent >= abovePercent
 }
 
 /** A compaction's result, with the context's size just before it as the meter read it. */

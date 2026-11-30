@@ -2,7 +2,15 @@ import type { EngineInterface } from 'claude-code'
 
 import type { PauseArm } from '../types'
 import type { CompactOutcome, Fill } from './compact'
-import { measured, outcomeMark, outcomeOf, outcomeText, PAUSE_INSTRUCTIONS, shouldCompactAtPause } from './compact'
+import {
+  isPastSetting,
+  measured,
+  outcomeMark,
+  outcomeOf,
+  outcomeText,
+  PAUSE_INSTRUCTIONS,
+  shouldCompactAtPause,
+} from './compact'
 import { readPause } from './files'
 import { live } from './live'
 import { owePauseCompaction, readSavedPauseArm } from './pausearm'
@@ -91,10 +99,14 @@ export async function isCompactOwedAt($: EngineInterface, pause: Pause, arm?: Pa
 }
 
 /** Runs the owed compaction, then `resume`, from a timer: a resume may start inside a turn's hook, where the
- * engine refuses a compaction. A turn running by then skips it, since the person is back and that turn has read
- * the context already; the resume still goes on. */
+ * engine refuses a compaction. Only while the context is still past the setting: one compacted since the
+ * refusal, by any path, owes nothing. A turn running by then skips it, since the person is back and that turn
+ * has read the context already; the resume still goes on. */
 export function compactThenResume($: EngineInterface, resume: () => Promise<void>): void {
-  const run = () => compactNow($, () => undefined).then(resume)
+  const run = async () => {
+    if (isPastSetting(await readFill($), live.compactAbovePercent)) await compactNow($, () => undefined)
+    await resume()
+  }
   $.clock.after(COMPACT_DELAY_MS, () => void run().catch(() => undefined))
 }
 

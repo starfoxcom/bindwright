@@ -182,6 +182,16 @@ test('a compaction owed to the wake runs from a timer when an early reset ends t
     expect(resumes(seen)).toHaveLength(1)
   })
 
+test('a compaction owed to the wake is skipped when the context is under the setting by then', LONG, async ($, on) => {
+  const seen = world(on)
+  await refusedAtPause($, seen)
+  // Compacted by another path since the refusal: 10% of the window, under the default 35%.
+  seen.context = { ...seen.context, tokens: 100_000 }
+  await seen.clock.advance(WAKE - NOW)
+  expect(seen.compactions).toHaveLength(1)
+  expect(resumes(seen)).toHaveLength(1)
+})
+
 test('a compaction owed to the wake is dropped by a /clear, which emptied that context', LONG, async ($, on) => {
   const seen = world(on)
   await refusedAtPause($, seen)
