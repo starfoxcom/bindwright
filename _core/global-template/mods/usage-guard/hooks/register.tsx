@@ -8,7 +8,7 @@ import { switchCardText } from './account'
 import { clearSwitchCard, endIfSwitched, isLiftAsked } from './switch'
 import { armClaim, armWaitedFor, endedBy, isArmFor, isSwitchedAway, movedOntoPause, NO_WORK_REST } from './plan'
 import { raiseSwitchCard, seeLogin } from './switch'
-import { compactSoon, measureCompaction, scheduleOwedCompaction } from './compacting'
+import { compactAtWake, compactSoon, measureCompaction, scheduleOwedCompaction } from './compacting'
 import { limitName, noteRequest, type Pause, REASON_MAX } from './plan'
 import { armFor, bringForward, countOpenTasks, covers, EMPTY_ARM_NOTE, hotLimits, isResetEarly } from './plan'
 import { fenceAfter, fenceWith, joinPause, unfenced } from './plan'
@@ -176,6 +176,8 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false, wor
   // would rebuild the same work and the same tasks beside it, with nobody watching either.
   const claimed = await hadWork($, pause)
   const ownArm = workArm ?? (await pauseArmFor($, pause))
+  // Before any resume prompt: a refused compaction at the pause owed it here, so the resume reads the summary.
+  await compactAtWake($, ownArm)
   const work = (await ownsArmWork($, pause, ownArm)) || claimed
   const text = `${opening}: resuming the saved work.`
   // Read from disk when a switch already ended the resume in state: under the session the switch ended it in,

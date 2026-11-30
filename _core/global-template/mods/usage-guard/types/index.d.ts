@@ -81,6 +81,8 @@ export type PauseArm = {
   isDeclined?: boolean
   /** The session id it was first filed under, which its saved work is filed under too: a /clear does not change it. */
   session?: string
+  /** The session id whose compaction at the pause the engine refused: that context compacts at the wake instead. */
+  compactOwedIn?: string
 }
 
 /**

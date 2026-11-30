@@ -176,6 +176,14 @@ export async function notePauseArm($: EngineInterface, note: string): Promise<bo
   return true
 }
 
+/** Owes this session's compaction to `pause`'s wake, where the new window pays for it; false when no resume stands. */
+export async function owePauseCompaction($: EngineInterface, pause: Pause): Promise<boolean> {
+  const current = await read($, pauseArm)
+  if (!current || current.isDeclined || current.key !== resetKey(pause)) return false
+  await savePauseArm($, { ...current, compactOwedIn: await $.session.id() })
+  return true
+}
+
 /** Cancels this session's resume at the pause's wake; the arm it declines, or undefined when none stood. */
 export async function declinePauseArm($: EngineInterface): Promise<PauseArm | undefined> {
   const current = await read($, pauseArm)

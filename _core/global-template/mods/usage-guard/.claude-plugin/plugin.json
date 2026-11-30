@@ -1,6 +1,6 @@
 {
   "name": "usage-guard",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Near a plan usage limit, every session saves its work and stops background jobs, then work resumes on its own after the limit resets.",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -19,7 +19,7 @@
     "compactAbovePercent": {
       "type": "number",
       "title": "Compact before a pause above (% context)",
-      "description": "A session that will resume on its own compacts after its wrap-up when its context is above this share and the reset is more than an hour away, so the resume starts from a summary instead of reading the whole context with a cold cache. 0 turns it off.",
+      "description": "A session that will resume on its own compacts after its wrap-up when its context is above this share and the reset is more than an hour away, so the resume starts from a summary instead of reading the whole context with a cold cache. A compaction the plan limit refuses runs at the wake instead, before the resume. 0 turns it off.",
       "default": 35
     },
     "catchUpMinutes": {

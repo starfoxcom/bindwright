@@ -1,14 +1,16 @@
 import type { EngineInterface } from 'claude-code'
 
+import type { PauseArm } from '../types'
 import type { CompactOutcome, Fill } from './compact'
 import { measured, outcomeMark, outcomeOf, outcomeText, PAUSE_INSTRUCTIONS, shouldCompactAtPause } from './compact'
 import { readPause } from './files'
 import { live } from './live'
+import { owePauseCompaction } from './pausearm'
 import { type Pause, resetKey } from './plan'
 import { localTime, notice, setStatus } from './say'
 
-// Compacting the session: after a wrap-up's turn when the pause calls for it, when the arm tool asks, and
-// measuring what the first reply after it shows.
+// Compacting the session: after a wrap-up's turn when the pause calls for it, at the wake when that one was
+// refused, when the arm tool asks, and measuring what the first reply after it shows.
 
 // A beat after a command or the wrap-up's turn ends before compacting, so the engine is between turns.
 const COMPACT_DELAY_MS = 1_000
@@ -74,6 +76,18 @@ async function compactOwed($: EngineInterface, owed: Pause | undefined, isAsked:
   const pausedUntil = pause && localTime(pause.wakeAt)
   const outcome = await compactNow($, () => keepOwed(owed, isAsked), pausedUntil)
   if (outcome && pausedUntil) setStatus($, `Plan limit near: paused until ${pausedUntil} · ${outcomeMark(outcome)}`)
+  // Refused, as for the very limit the pause is for, which the share above the wrap-up line may not cover.
+  if (pause && isWorth && outcome?.kind === 'not-run' && (await owePauseCompaction($, pause))) {
+    await notice($, `It compacts at the wake, ${pausedUntil}, before the resume.`)
+  }
+}
+
+/** The compaction a pause owed this session, run at the wake before the resume prompt, when the new window has
+ * room. Only in the context it was owed for (a /clear since then emptied it), and never beside a running turn:
+ * the person is back, and that turn has read the context already. */
+export async function compactAtWake($: EngineInterface, arm: PauseArm | undefined): Promise<void> {
+  if (!arm?.compactOwedIn || arm.compactOwedIn !== (await $.session.id())) return
+  await compactNow($, () => undefined)
 }
 
 // Owed again for the next turn's end. A compaction a wrap-up started meanwhile owes stands, being the newer.

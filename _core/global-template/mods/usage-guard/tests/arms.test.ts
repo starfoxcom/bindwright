@@ -146,6 +146,37 @@ test('a compaction at the pause that freed nothing says so instead of claiming i
   expect(seen.statuses.at(-1)).toContain('compaction freed nothing')
 })
 
+// The engine refuses the pause's compaction for the limit the pause is for; the next window pays for it at the wake.
+async function refusedAtPause($: Engine, seen: World): Promise<void> {
+  seen.context = { ...seen.context, tokens: 400_000 }
+  await crossAndWrapUp($, seen)
+  const granted = seen.compactResult
+  seen.compactResult = new Error("You've hit your 5-hour limit")
+  await endTurn($)
+  await seen.clock.advance(1_000)
+  expect(seen.compactions).toHaveLength(1)
+  seen.compactResult = granted
+}
+
+test('a compaction the pause was refused runs at the wake, before the resume prompt', LONG, async ($, on) => {
+  const seen = world(on)
+  await refusedAtPause($, seen)
+  expect(seen.notices.join('\n')).toContain('It compacts at the wake')
+  await seen.clock.advance(WAKE - NOW)
+  expect(seen.compactions).toHaveLength(2)
+  expect(resumes(seen)).toHaveLength(1)
+  // No prompt went out between the refusal and the wake's compaction: the resume came after it.
+  expect(seen.promptsAtCompaction[1]).toBe(seen.promptsAtCompaction[0])
+})
+
+test('a compaction owed to the wake is dropped by a /clear, which emptied that context', LONG, async ($, on) => {
+  const seen = world(on)
+  await refusedAtPause($, seen)
+  seen.sessionId = 'sess-b'
+  await seen.clock.advance(WAKE - NOW)
+  expect(seen.compactions).toHaveLength(1)
+})
+
 const status = async ($: Engine) =>
   ((await $.command.run({ command: 'usage-guard', args: '' } as never)) as { text: string }).text
 
