@@ -1,11 +1,14 @@
-import { atom, read } from 'claude-code'
-import type { On } from 'claude-code'
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, On } from 'claude-code'
 
 import type { Budgets, PlanWindow } from '../types'
 import { shortLocal } from './plan'
 
 // Written by register.ts; each file names the state with its own literal reference.
 const budgets = atom({ plugin: 'session-facts', key: 'budgets' } as const, null)
+const freshStart = atom({ plugin: 'session-facts', key: 'freshStart' } as const, null)
+
+type Ui = ReturnType<EngineInterface['ui']['resolve']>
 
 export type Tone = 'red' | 'yellow' | 'green'
 /** A piece of a chip drawn in its own color; one without takes the chip's. */
@@ -158,32 +161,70 @@ export function phoneText(b: Budgets, now: number): string {
   return [...lines, ...plans, phoneCacheLine(b, now)].join('\n')
 }
 
+// The fresh-session card: information, so blue, staying in the band until the person dismisses it. It takes
+// the other mods' card look, 30 to 64 columns wide, on the band's left edge under every row.
+function drawFreshStart(ui: Ui, text: string, bodyColumns: number, onDismiss: () => unknown) {
+  const { Box, Button, Text } = ui
+  return (
+    <Box
+      key="session-facts-fresh"
+      width={Math.max(30, Math.min(64, bodyColumns - 2))}
+      flexDirection="column"
+      borderStyle="double"
+      borderColor="blue"
+      backgroundColor="black"
+      paddingX={1}
+    >
+      <Text bold color="black" backgroundColor="blue">
+        {' SESSION FACTS '}
+      </Text>
+      <Text bold color="blue" wrap="wrap">
+        {text}
+      </Text>
+      <Box key="session-facts-fresh-buttons">
+        <Button key="session-facts-fresh-dismiss" label="Dismiss" variant="primary" onPress={onDismiss} />
+      </Box>
+    </Box>
+  )
+}
+
 // In a narrow band (a side pane takes room) the row wraps by whole chips: a chip that does not fit moves
 // to the next line in one piece. Only a chip wider than the band alone shrinks, cut short with an ellipsis.
 export function registerBudgetsView(on: On): void {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const inner = await next(e)
-    const shown = await read($, budgets)
-    if (e.props.hasSurvey || !shown) return inner
-    const { Box, Text } = $.ui.resolve(e)
-    const chips = chipsOf(shown, await $.clock.now())
+    if (e.props.hasSurvey) return inner
+    const [shown, notice] = [await read($, budgets), await read($, freshStart)]
+    if (!shown && !notice) return inner
+    const ui = $.ui.resolve(e)
+    const { Box, Text } = ui
+    const dismiss = () => update($, freshStart, () => null)
+    const card = notice ? drawFreshStart(ui, notice, e.props.bodyColumns, dismiss) : null
+    const chips = shown ? chipsOf(shown, await $.clock.now()) : []
     return (
       <Box flexDirection="column">
         {inner}
-        <Box key="session-facts-row" flexWrap="wrap">
-          {chips.map((chip, index) => (
-            <Box key={`session-facts-chip-${index}`} flexShrink={1} minWidth={0}>
-              <Text color={chip.color}>{index > 0 ? ' · ' : ''}</Text>
-              {(chip.parts ?? [{ text: chip.text }])
-                .filter(part => part.text)
-                .map((part, at) => (
-                  <Text key={`session-facts-chip-${index}-${at}`} color={part.color ?? chip.color} wrap="truncate-end">
-                    {part.text}
-                  </Text>
-                ))}
-            </Box>
-          ))}
-        </Box>
+        {shown ? (
+          <Box key="session-facts-row" flexWrap="wrap">
+            {chips.map((chip, index) => (
+              <Box key={`session-facts-chip-${index}`} flexShrink={1} minWidth={0}>
+                <Text color={chip.color}>{index > 0 ? ' · ' : ''}</Text>
+                {(chip.parts ?? [{ text: chip.text }])
+                  .filter(part => part.text)
+                  .map((part, at) => (
+                    <Text
+                      key={`session-facts-chip-${index}-${at}`}
+                      color={part.color ?? chip.color}
+                      wrap="truncate-end"
+                    >
+                      {part.text}
+                    </Text>
+                  ))}
+              </Box>
+            ))}
+          </Box>
+        ) : null}
+        {card}
       </Box>
     )
   })

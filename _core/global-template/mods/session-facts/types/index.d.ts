@@ -47,7 +47,8 @@ export type UsageGuardWake = { wakeAt: number; isWithPause: boolean }
 
 declare module 'claude-code' {
   interface PluginState {
-    'session-facts': { budgets: Budgets | null; settings: SettingsView | null }
+    /** `freshStart`: the words of the card suggesting a fresh session, until the person dismisses it. */
+    'session-facts': { budgets: Budgets | null; settings: SettingsView | null; freshStart: string | null }
     'usage-guard': { wake: UsageGuardWake | null }
   }
 }
