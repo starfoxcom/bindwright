@@ -545,10 +545,9 @@ jobs:
             printf '%s\n' "$out" | sed -n 's/^fallback_\(model\|effort\)=/deep_fallback_\1=/p' >> "$GITHUB_OUTPUT"
           fi
 
-      # Comments older than this moment cannot be this run's verdict: a run
-      # this one cancelled is gone by now (the checkout above alone takes
-      # seconds after this job joined the group), and every review attempt
-      # starts after it.
+      # Comments older than this moment cannot be this run's verdict, since
+      # every review attempt starts after it. A later comment counts only
+      # when it carries this run's mark (see "Evaluate deep-tier verdict").
       - name: Mark the start of the review
         id: floor
         if: steps.pr-head.outputs.head_sha != ''
@@ -1792,11 +1791,11 @@ jobs:
         #
         # The deep verdict comment is the one "Post the deep review" posted,
         # headed "## Deep review"; the script never mistakes a routine comment
-        # for one. Stale-comment floor: only comments posted at or after this
-        # run's review started (the "Mark the start of the review" step) count,
-        # so neither a prior push's 🟢 nor one from a run this one cancelled
-        # can stand in for this run. No review posted by this run is an error;
-        # a comment without a 🔴/🟢 line is a missing verdict. Both fail closed.
+        # for one. Only comments carrying this run's mark on their second
+        # line, posted at or after this run's review started, count: another
+        # run's review never stands in for this run's, however late it lands.
+        # No review posted by this run is an error; a comment without a 🔴/🟢
+        # line is a missing verdict. Both fail closed.
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.hold.outputs.pr_number }}
@@ -1808,6 +1807,8 @@ jobs:
           REPO_NAME: ${{ github.repository }}
           CHECKS: ${{ needs.claude.outputs.checks || needs.hold.outputs.checks }}
           FLOOR: ${{ needs.claude.outputs.floor }}
+          # The review's mark carries the attempt that ran the model job.
+          MODEL_ATTEMPT: ${{ needs.claude.outputs.attempt }}
           # The model whose review was posted, for the check summaries: the job
           # name and a green first step cannot tell (every attempt continues on
           # error).
@@ -1829,14 +1830,16 @@ jobs:
           fi
 
           # No review posted by this run means no verdict of this run's,
-          # whatever the comments say: a run this one cancelled can post its
-          # own just as it dies.
+          # whatever the comments say: another run's review may still land.
           DEEP=error
+          mark="<!-- deep-run: $GITHUB_RUN_ID-$MODEL_ATTEMPT review -->"
           if [ "$REVIEWER" = "none" ]; then
             echo "::error::This run posted no deep review"
           elif [ -z "$FLOOR" ]; then
             echo "::error::The review's start time is unknown — refusing to evaluate the verdict without a stale-comment floor"
-          elif gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" > "$RUNNER_TEMP/deep-comments.json"; then
+          elif gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" > "$RUNNER_TEMP/all-comments.json" \
+              && jq -s --arg m "$mark" '[add[] | select(((.body // "") | gsub("\r"; "") | split("\n") | .[1]) == $m)]' \
+                "$RUNNER_TEMP/all-comments.json" > "$RUNNER_TEMP/deep-comments.json"; then
             if READ=$(python3 -I "$GATE" verdict --since "$FLOOR" --tier deep < "$RUNNER_TEMP/deep-comments.json"); then
               DEEP=$(printf '%s' "$READ" | jq -r .verdict) || DEEP=error
               RECOVERED=$(printf '%s' "$READ" | jq -r '.recovered // empty') || RECOVERED=""
@@ -1858,8 +1861,8 @@ jobs:
                 --order "$ORDER" --note "Deep reviewer: $REVIEWER."); then
               # Read the gate as it stands now, not this write's own result
               # (upsert accepts a newer stamp as holding): when a deep run
-              # that started later owns the deep result, it cancelled this one,
-              # so this verdict does not count and must not move Claude
+              # that started later owns the deep result, this verdict is stale,
+              # so it does not count and must not move Claude
               # On-Demand either; the later run moves it. It does so only after
               # its own gate write's read-back, seconds after that write.
               if ! NOW=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=Review%20gate&per_page=100" \
