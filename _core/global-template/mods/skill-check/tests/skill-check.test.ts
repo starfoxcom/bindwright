@@ -8,15 +8,24 @@ const CONTRACTS = {
   'my-game': {
     'close-session': [
       { step: 'the board check', match: 'board_check\\.py', tools: ['Bash', 'PowerShell'] },
-      { step: 'a commit', match: 'git commit' },
+      { step: 'a commit', match: 'git commit', orCleanTree: true },
     ],
   },
 }
 
-type World = { prompts: string[]; duringSkill?: () => Promise<unknown> }
+/** What `git status --porcelain` answers in the project: an exit code and its output. */
+type Status = { exitCode: number; stdout: string }
+
+type World = { prompts: string[]; duringSkill?: () => Promise<unknown>; status: Status }
 
 function world(on: On, env: Record<string, string> = {}): World {
-  const seen: World = { prompts: [] }
+  const seen: World = { prompts: [], status: { exitCode: 0, stdout: ' M src/game.ts\n' } }
+  on('process.run', ($, e) => {
+    if (e.argv.join(' ') !== 'git -C C:/Repos/my-game status --porcelain') throw new Error(`unexpected: ${e.argv}`)
+    return {
+      value: { ...seen.status, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+    } as never
+  })
   mock.env(on, { USERPROFILE: 'C:/Users/me', ...env })
   on('fs.read', ($, e) => {
     if (e.path.replaceAll('\\', '/') !== 'C:/Users/me/.claude/skill-contracts.json') throw new Error('ENOENT')
@@ -69,6 +78,39 @@ test('a run with a missing step gets one follow-up naming it', async ($, on) => 
   await endTurn($)
   expect(seen.prompts.length).toBe(1)
 })
+
+// A close whose work all landed through merged pull requests has nothing to commit.
+const TREES: { name: string; status: Status; followUp?: string }[] = [
+  { name: 'a clean tree settles the commit step', status: { exitCode: 0, stdout: '' } },
+  {
+    name: 'uncommitted changes still owe the commit',
+    status: { exitCode: 0, stdout: ' M src/game.ts\n' },
+    followUp: 'no sign of a commit (the working tree still has uncommitted changes)',
+  },
+  {
+    name: 'an untracked file still owes the commit',
+    status: { exitCode: 0, stdout: '?? notes.md\n' },
+    followUp: 'still has uncommitted changes',
+  },
+  {
+    name: 'a tree git cannot read still owes the commit',
+    status: { exitCode: 128, stdout: '' },
+    followUp: 'no sign of a commit (the working tree could not be read)',
+  },
+]
+
+for (const row of TREES) {
+  test(`at a run's end, ${row.name}`, async ($, on) => {
+    const seen = world(on)
+    seen.status = row.status
+    await runSkill($)
+    await shell($, 'python tools/board/board_check.py')
+    await endTurn($)
+    if (!row.followUp) return expect(seen.prompts).toEqual([])
+    expect(seen.prompts.length).toBe(1)
+    expect(seen.prompts[0]).toContain(row.followUp)
+  })
+}
 
 test('an empty CLAUDE_CONFIG_DIR reads the contracts from ~/.claude', async ($, on) => {
   const seen = world(on, { CLAUDE_CONFIG_DIR: '' })

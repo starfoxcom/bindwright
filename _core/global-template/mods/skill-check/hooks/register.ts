@@ -1,16 +1,21 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 // A skill can declare the steps its run must show, in `~/.claude/skill-contracts.json`:
-//   { "<project folder>" | "*": { "<skill>": [ { "step", "match", "tools"? } ] } }
+//   { "<project folder>" | "*": { "<skill>": [ { "step", "match", "tools"?, "orCleanTree"? } ] } }
 // `match` is a regex tested against a successful tool call's input (as JSON); `tools`
-// limits which tools count. When the turn that ran the skill ends with steps unseen,
-// the session gets ONE follow-up turn naming them, to do them or say why they do
+// limits which tools count. `orCleanTree` also counts the step as done when the project's
+// git working tree is clean as the turn ends: a commit step, for a run whose work already
+// landed through merged pull requests. When the turn that ran the skill ends with steps
+// unseen, the session gets ONE follow-up turn naming them, to do them or say why they do
 // not apply. Skills with no contract are left alone.
 
-export type Step = { step: string; match: string; tools?: string[] }
+export type Step = { step: string; match: string; tools?: string[]; orCleanTree?: boolean }
 export type Contracts = Record<string, Record<string, Step[]>>
 
-type Run = { skill: string; steps: Step[]; seen: Set<number>; isFollowedUp: boolean }
+/** What `git status` showed of the project's working tree as the turn ended. */
+type Tree = 'clean' | 'dirty' | 'unread'
+
+type Run = { skill: string; steps: Step[]; seen: Set<number>; isFollowedUp: boolean; tree?: Tree }
 
 // The skills of the Skill tool calls in flight, the main session's and its subagents' kept apart.
 type InFlight = { main: string[]; agent: string[] }
@@ -44,8 +49,15 @@ export function markSeen(run: Run, tool: string, input: string): void {
   })
 }
 
+const TREE_NOTE: Record<Tree, string> = {
+  clean: '',
+  dirty: ' (the working tree still has uncommitted changes)',
+  unread: ' (the working tree could not be read)',
+}
+
 export function followUpText(run: Run): string {
-  const steps = missingSteps(run).map(step => step.step)
+  const note = (step: Step) => (step.orCleanTree && run.tree ? TREE_NOTE[run.tree] : '')
+  const steps = missingSteps(run).map(step => step.step + note(step))
   return (
     `[skill-check] /${run.skill} is not finished: no sign of ${steps.join('; ')}. Do these now, or say ` +
     `plainly why each one does not apply this time.`
@@ -67,6 +79,29 @@ async function contractsFor($: EngineInterface, skill: string): Promise<Step[] |
   } catch {
     return undefined
   }
+}
+
+// Read at the turn's end, not from a `git status` the run made: the tree may change after that call. Untracked files
+// count as changes; ignored ones, like a hand-off file, do not.
+async function readTree($: EngineInterface): Promise<Tree> {
+  try {
+    const root = await $.session.root()
+    const argv = ['git', '-C', root, 'status', '--porcelain']
+    const run = await $.process.run(argv, { cwd: root, timeoutMs: 10_000 })
+    if (run.exitCode !== 0) return 'unread'
+    return run.stdout.trim() === '' && !run.isStdoutTruncated ? 'clean' : 'dirty'
+  } catch {
+    return 'unread'
+  }
+}
+
+async function settleByTree($: EngineInterface, run: Run): Promise<void> {
+  if (!missingSteps(run).some(step => step.orCleanTree)) return
+  run.tree = await readTree($)
+  if (run.tree !== 'clean') return
+  run.steps.forEach((step, index) => {
+    if (step.orCleanTree) run.seen.add(index)
+  })
 }
 
 async function startRun($: EngineInterface, skill: string): Promise<void> {
@@ -109,6 +144,7 @@ export const register: Register = on => {
     const run = live.run
     // A subagent's turn ends inside main's: the skill's run goes on.
     if (!run || e.isAborted || e.agentId !== undefined) return result
+    await settleByTree($, run)
     if (missingSteps(run).length === 0 || run.isFollowedUp) {
       live.run = undefined
       return result
