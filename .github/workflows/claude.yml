@@ -332,12 +332,15 @@ jobs:
     # The review attempts run here, with a job token that can only read and
     # no way to mint the review app's token: the reviewer processes never
     # share a job that can write checks, statuses or comments. The review
-    # goes on to "Post the deep review", a job of its own.
+    # goes on to "Post the deep review", a job of its own. checks and statuses
+    # let the reviewer's `gh pr checks` read a private repo's checks.
     permissions:
       contents: read
       pull-requests: read
       issues: read
       actions: read
+      checks: read
+      statuses: read
     # What "Evaluate the deep verdict" reads: the review's start, the model
     # whose review was posted, and how each attempt ended.
     outputs:
