@@ -200,6 +200,14 @@ jobs:
       run:
         working-directory: .review-gate
     steps:
+      # As in the routine review: a self-hosted machine keeps files and
+      # processes between jobs, and this job holds a token, so it is safe
+      # only on a fresh VM or container removed after the job.
+      - name: Warn on a self-hosted runner
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: echo "::warning title=Self-hosted review runner::Diff triage ran on a self-hosted runner. It holds the run's GitHub token, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
+
       # A PR checked out earlier in this workspace can leave `.review-gate`
       # behind, even as a link to another folder, which the checkout below
       # would then empty. Removing it takes the link, never its target.
@@ -275,6 +283,14 @@ jobs:
       escalate: ${{ steps.triggers.outputs.escalate }}
       context: ${{ steps.triggers.outputs.context }}
     steps:
+      # As in the routine review: a self-hosted machine keeps files and
+      # processes between jobs, and this job holds a token, so it is safe
+      # only on a fresh VM or container removed after the job.
+      - name: Warn on a self-hosted runner
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: echo "::warning title=Self-hosted review runner::Project triggers ran on a self-hosted runner. It holds the run's GitHub token, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
+
       # A self-hosted runner shares one workspace between jobs and workflows.
       # The light jobs here check out into a folder of their own, but a
       # sparse or partial clone can still sit in the workspace (left by an
@@ -385,6 +401,14 @@ jobs:
     outputs:
       context: ${{ steps.checks.outputs.context }}
     steps:
+      # As in the routine review: a self-hosted machine keeps files and
+      # processes between jobs, and this job holds a token, so it is safe
+      # only on a fresh VM or container removed after the job.
+      - name: Warn on a self-hosted runner
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: echo "::warning title=Self-hosted review runner::Project pre-screen ran on a self-hosted runner. It holds the run's GitHub token, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
+
       # As in Project triggers: a full checkout starts from a fresh clone.
       - name: Drop a partial clone left by an earlier job
         if: needs.init-gate.outputs.prescreen_dir != ''
@@ -494,6 +518,14 @@ jobs:
     outputs:
       context: ${{ steps.list.outputs.context }}
     steps:
+      # As in the routine review: a self-hosted machine keeps files and
+      # processes between jobs, and this job holds a token, so it is safe
+      # only on a fresh VM or container removed after the job.
+      - name: Warn on a self-hosted runner
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: echo "::warning title=Self-hosted review runner::Template check ran on a self-hosted runner. It holds the run's GitHub token, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
+
       # As in Project triggers: a full checkout starts from a fresh clone.
       - name: Drop a partial clone left by an earlier job
         if: needs.init-gate.outputs.prescreen_dir != ''
@@ -2174,6 +2206,14 @@ jobs:
       # in_progress when routine auto-escalates.
       checks: write
     steps:
+      # As in the routine review: a self-hosted machine keeps files and
+      # processes between jobs, and this job holds a token, so it is safe
+      # only on a fresh VM or container removed after the job.
+      - name: Warn on a self-hosted runner
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: echo "::warning title=Self-hosted review runner::Post review ran on a self-hosted runner. It holds the run's GitHub token and the review app's token, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
+
       - name: Set up Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6 (v6.3.0)
         with:
@@ -2654,6 +2694,14 @@ jobs:
       run:
         working-directory: .review-gate
     steps:
+      # As in the routine review: a self-hosted machine keeps files and
+      # processes between jobs, and this job holds a token, so it is safe
+      # only on a fresh VM or container removed after the job.
+      - name: Warn on a self-hosted runner
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: echo "::warning title=Self-hosted review runner::Evaluate review outcome ran on a self-hosted runner. It holds the run's GitHub token, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
+
       # As in Diff triage: a `.review-gate` a PR left behind goes first.
       - name: Start the gate folder fresh
         working-directory: ${{ github.workspace }}
