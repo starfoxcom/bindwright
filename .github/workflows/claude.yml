@@ -424,12 +424,11 @@ jobs:
             rm -rf "$GITHUB_WORKSPACE/.git"
           fi
 
-      # The workflow token is not left in .git/config:
-      # the credits reviewer reads files next to it while acting on PR
-      # content. Fetches pass the token per command. The review action steps
-      # later write the token they are given into the origin URL before their one
-      # fetch (the base branch, for their config restore); that is the
-      # action's own setup and predates this file.
+      # The checkout leaves no credentials in .git/config, and fetches pass
+      # the token per command. The only GitHub token a reviewer holds is
+      # this job's, which only reads. The review action steps later set git
+      # up with it for their one fetch (the base branch, for their config
+      # restore); that is the action's own setup.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6 (v6.1.0)
         with:
           fetch-depth: 0
@@ -493,8 +492,8 @@ jobs:
       # code, and on review events the checkout already is the PR's. Read
       # from local history (the checkout has every branch). This step also
       # fetches the base and head commits when they are not local yet (pushed
-      # after the checkout), so the credits review below needs no token of
-      # its own for git: the reviewer it starts can read its environment.
+      # after the checkout), so the credits review below runs no git command
+      # that needs a token.
       # A base commit from before the gate (an old release line) has no
       # script; its PRs take the gate from the default branch's tip, which a
       # PR cannot change either, as the routine review does.
