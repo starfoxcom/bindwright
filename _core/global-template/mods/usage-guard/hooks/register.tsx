@@ -673,7 +673,6 @@ export const register: Register = (on, options) => {
     return result
   })
 
-  // The mod's row: the slim line of a standing arm.
   // The mod's row: the slim line of a standing arm, and the cards too on a build without the band list.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const inner = await next(e)

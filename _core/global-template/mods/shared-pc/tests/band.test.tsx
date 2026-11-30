@@ -15,7 +15,9 @@ const STATE = {
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`band draws the request card on ${surface}`, { timeoutMs: 15_000 }, async ($, on) => {
     on('session.id', () => ({ value: ME }))
-    on('session.version', () => ({ value: { version: '2.1.330', base: '2.1.330', builtAt: '2026-11-01T00:00:00Z' } }) as never)
+    on('session.version', () =>
+      ({ value: { version: '2.1.330', base: '2.1.330', builtAt: '2026-11-01T00:00:00Z' } }) as never,
+    )
     on('session.root', () => ({ value: 'C:/Repos/app' }))
     on('process.run', (_$, e) => {
       const argv = (e as { argv: string[] }).argv
@@ -67,7 +69,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
 
 test('a session where the mod cannot start shows a card until dismissed', { timeoutMs: 15_000 }, async ($, on) => {
   on('session.id', () => ({ value: ME }))
-  on('session.version', () => ({ value: { version: '2.1.330', base: '2.1.330', builtAt: '2026-11-01T00:00:00Z' } }) as never)
+  on('session.version', () =>
+    ({ value: { version: '2.1.330', base: '2.1.330', builtAt: '2026-11-01T00:00:00Z' } }) as never,
+  )
   on('session.root', () => ({ value: 'C:/Repos/app' }))
   on('process.run', () => ({
     value: { exitCode: 1, stdout: '', stderr: 'node missing', isStdoutTruncated: false, isStderrTruncated: false },
@@ -93,7 +97,9 @@ test('a session where the mod cannot start shows a card until dismissed', { time
 test('declining a request answers with a card saying so', { timeoutMs: 15_000 }, async ($, on) => {
   let state: typeof STATE = STATE
   on('session.id', () => ({ value: ME }))
-  on('session.version', () => ({ value: { version: '2.1.330', base: '2.1.330', builtAt: '2026-11-01T00:00:00Z' } }) as never)
+  on('session.version', () =>
+    ({ value: { version: '2.1.330', base: '2.1.330', builtAt: '2026-11-01T00:00:00Z' } }) as never,
+  )
   on('session.root', () => ({ value: 'C:/Repos/app' }))
   on('process.run', (_$, e) => {
     const argv = (e as { argv: string[] }).argv

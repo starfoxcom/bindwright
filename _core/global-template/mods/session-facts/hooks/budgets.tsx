@@ -206,6 +206,26 @@ async function hasBandList($: EngineInterface): Promise<boolean> {
 
 // In a narrow band (a side pane takes room) the row wraps by whole chips: a chip that does not fit moves
 // to the next line in one piece. Only a chip wider than the band alone shrinks, cut short with an ellipsis.
+function drawChips(ui: Ui, chips: Chip[]) {
+  const { Box, Text } = ui
+  return (
+    <Box key="session-facts-row" flexWrap="wrap">
+      {chips.map((chip, index) => (
+        <Box key={`session-facts-chip-${index}`} flexShrink={1} minWidth={0}>
+          <Text color={chip.color}>{index > 0 ? ' · ' : ''}</Text>
+          {(chip.parts ?? [{ text: chip.text }])
+            .filter(part => part.text)
+            .map((part, at) => (
+              <Text key={`session-facts-chip-${index}-${at}`} color={part.color ?? chip.color} wrap="truncate-end">
+                {part.text}
+              </Text>
+            ))}
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
 export function registerBudgetsView(on: On): void {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const inner = await next(e)
@@ -214,30 +234,13 @@ export function registerBudgetsView(on: On): void {
     const notice = (await hasBandList($)) ? null : await read($, freshStart)
     if (!shown && !notice) return inner
     const ui = $.ui.resolve(e)
-    const { Box, Text } = ui
     const dismiss = () => update($, freshStart, () => null)
-    const chips = shown ? chipsOf(shown, await $.clock.now()) : []
     return (
-      <Box flexDirection="column">
+      <ui.Box flexDirection="column">
         {inner}
-        {shown ? (
-          <Box key="session-facts-row" flexWrap="wrap">
-            {chips.map((chip, index) => (
-              <Box key={`session-facts-chip-${index}`} flexShrink={1} minWidth={0}>
-                <Text color={chip.color}>{index > 0 ? ' · ' : ''}</Text>
-                {(chip.parts ?? [{ text: chip.text }])
-                  .filter(part => part.text)
-                  .map((part, at) => (
-                    <Text key={`session-facts-chip-${index}-${at}`} color={part.color ?? chip.color} wrap="truncate-end">
-                      {part.text}
-                    </Text>
-                  ))}
-              </Box>
-            ))}
-          </Box>
-        ) : null}
+        {shown ? drawChips(ui, chipsOf(shown, await $.clock.now())) : null}
         {notice ? drawFreshStart(ui, notice, e.props.bodyColumns, dismiss) : null}
-      </Box>
+      </ui.Box>
     )
   })
 

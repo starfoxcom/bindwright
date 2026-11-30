@@ -8,7 +8,9 @@ const ME = 'me-session-id'
 
 function fakeHost(on: any, ops: string[][], replies: Record<string, object>) {
   on('session.id', () => ({ value: ME }))
-  on('session.version', () => ({ value: { version: '2.1.330', base: '2.1.330', builtAt: '2026-11-01T00:00:00Z' } }) as never)
+  on('session.version', () =>
+    ({ value: { version: '2.1.330', base: '2.1.330', builtAt: '2026-11-01T00:00:00Z' } }) as never,
+  )
   on('session.root', () => ({ value: 'C:/Repos/app' }))
   on('process.run', (_$: unknown, e: { argv: readonly string[] }) => {
     const op = e.argv.slice(e.argv.findIndex(a => a.endsWith('pcctl.cjs')) + 1)
