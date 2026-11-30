@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v7.22.0] — 2026-11-30
+
 ### Changed
 
 - **A session names one next wake, in one place (usage-guard 1.3.0, session-facts 1.3.0).** usage-guard's slim line showed only an arm set by hand, while session-facts drew its own pause chip on the budgets row and a pause field on its line, so the two could name different times for the same session. usage-guard's slim line now shows the session's next wake, the arm set by hand or the pause's resume of its saved work, whichever comes first, in red when the usage limit set it and blue for an arm the person set, and publishes it for session-facts, whose line carries that one wake field (`armed: resumes <day time>`, with `with the pause` when the pause's reset resumes it); the pause chip and the phone text's pause line are gone, and the plan figures keep their reset time during a pause. Each wake still fires at its own time. An arm set by hand that comes due while a pause still holds moves onto the pause's wake as before, which the row names from the start, and now says so once, in the transcript and as a notification, where it used to move without a word while its row kept saying "at the time you set".
