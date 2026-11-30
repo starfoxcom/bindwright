@@ -2805,33 +2805,79 @@ jobs:
             -f context="Review gate" -f "description=The review gate's files could not be checked out" > /dev/null; then
             echo "::warning::Could not mark the Review gate status as failed"
           fi
+          # The newest gate check on the commit, as "<id><tab><stored facts>".
+          newest() {
+            local found
+            found=$(lookup "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=Review%20gate&per_page=100" \
+              '.check_runs[] | select(.name == "Review gate") | [.id, (.external_id // "")] | @tsv') || return 1
+            printf '%s\n' "$found" | sort -n | tail -n 1
+          }
+          # The check's stored facts, as the gate script reads them, with this
+          # run's routine verdict set to error and the diff to reviewable, under
+          # the order the verdict step would have used, unless a newer run wrote
+          # the routine facts. A later deep review then reads the error and keeps
+          # the gate failed, since a stored skip would pass it whatever the error.
+          merged() {
+            jq -rn --arg stored "$1" --arg order "$ORDER" '
+              def nums: split(".") | map(tonumber);
+              {triage: "reviewable", routine: "pending", escalated: "no", deep: "none",
+               routine_by: "0.0.0", deep_by: "0.0.0"}
+              + ([$stored | split(";")[] | select(length > 0) | split("=") | {(.[0]): .[1]}] | add // {})
+              | if (.routine_by | nums) <= ($order | nums)
+                then .triage = "reviewable" | .routine = "error" | .routine_by = $order else . end
+              | "triage=\(.triage);routine=\(.routine);escalated=\(.escalated);deep=\(.deep);routine_by=\(.routine_by);deep_by=\(.deep_by)"'
+          }
+          # Whether stored facts still hold this run's error, or a newer run's routine facts.
+          holds() {
+            jq -en --arg stored "$1" --arg order "$ORDER" '
+              def nums: split(".") | map(tonumber);
+              ({routine_by: "0.0.0"} + ([$stored | split(";")[] | select(length > 0) | split("=") | {(.[0]): .[1]}] | add // {}))
+              | (.routine_by | nums) as $by | ($order | nums) as $mine
+              | $by > $mine or ($by == $mine and .routine == "error" and .triage == "reviewable")' > /dev/null
+          }
+          fail_check() {
+            gh api -X PATCH "repos/$REPO/check-runs/$1" \
+              -f status=completed -f conclusion=failure ${2:+-f "external_id=$2"} \
+              -f "output[title]=🔴 The review gate's files could not be checked out" \
+              -f "output[summary]=Evaluate review outcome could not check out the gate script, so it could not read the routine verdict. Re-run the workflow." > /dev/null
+          }
           id= state=
-          if found=$(lookup "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=Review%20gate&per_page=100" \
-            '.check_runs[] | select(.name == "Review gate") | [.id, (.external_id // "")] | @tsv'); then
-            newest=$(printf '%s\n' "$found" | sort -n | tail -n 1)
-            id=${newest%%$'\t'*}
-            current=${newest#*$'\t'}
-            # The check's stored facts, as the gate script reads them, with this
-            # run's routine verdict set to error under the order the verdict step
-            # would have used, unless a newer run wrote the routine facts. A
-            # later deep review then reads the error and keeps the gate failed.
-            if ! state=$(jq -rn --arg stored "$current" --arg order "$ORDER" '
-                def nums: split(".") | map(tonumber);
-                {triage: "reviewable", routine: "pending", escalated: "no", deep: "none",
-                 routine_by: "0.0.0", deep_by: "0.0.0"}
-                + ([$stored | split(";")[] | select(length > 0) | split("=") | {(.[0]): .[1]}] | add // {})
-                | if (.routine_by | nums) <= ($order | nums) then .routine = "error" | .routine_by = $order else . end
-                | "triage=\(.triage);routine=\(.routine);escalated=\(.escalated);deep=\(.deep);routine_by=\(.routine_by);deep_by=\(.deep_by)"'); then
+          if row=$(newest) && [ -n "$row" ]; then
+            id=${row%%$'\t'*}
+            if ! state=$(merged "${row#*$'\t'}"); then
               state=
               echo "::warning::Could not read the Review gate check's stored facts, so they are left as they are"
             fi
           fi
-          if [ -z "$id" ] || ! gh api -X PATCH "repos/$REPO/check-runs/$id" \
-            -f status=completed -f conclusion=failure ${state:+-f "external_id=$state"} \
-            -f "output[title]=🔴 The review gate's files could not be checked out" \
-            -f "output[summary]=Evaluate review outcome could not check out the gate script, so it could not read the routine verdict. Re-run the workflow." > /dev/null; then
+          if [ -z "$id" ] || ! fail_check "$id" "$state"; then
             echo "::warning::Could not mark the Review gate check as failed; it stays unresolved, which also blocks the merge"
+            exit 1
           fi
+          [ -n "$state" ] || exit 1
+          # A deep verdict that read the facts before this write and writes after
+          # it wipes the error. As the gate script does, read them back after 3
+          # and 10 seconds, and write them again from what is stored then while
+          # they are gone, three writes in all.
+          for round in 1 2 3; do
+            wiped=
+            for delay in 3 10; do
+              sleep "$delay"
+              if ! row=$(newest) || [ -z "$row" ]; then
+                echo "::warning::Could not read the Review gate check back, so its facts are not confirmed"
+                exit 1
+              fi
+              if ! holds "${row#*$'\t'}"; then
+                wiped=yes
+                break
+              fi
+            done
+            [ -n "$wiped" ] || exit 1
+            [ "$round" != 3 ] || break
+            if ! state=$(merged "${row#*$'\t'}") || ! fail_check "${row%%$'\t'*}" "$state"; then
+              break
+            fi
+          done
+          echo "::warning::Another workflow kept overwriting the Review gate's facts; re-run this job"
           exit 1
 
       # Gathers the facts; never fails on a verdict, so the next two steps
