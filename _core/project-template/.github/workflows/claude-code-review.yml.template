@@ -470,13 +470,27 @@ jobs:
             echo "::error::prescreen.dir '$PRESCREEN_DIR' holds no *.py or *.sh checks at the gate's commit $GATE_SHA"
             exit 1
           fi
+          # Keeps the first 4001 bytes of a check's output and reads the rest
+          # without keeping it, so a check that prints more still ends with its
+          # own exit status. It writes each chunk as it reads it, so what came
+          # stays on disk when its own time limit stops it: a process the check
+          # leaves running can hold the pipe open.
+          keep_head='import os
+          left = 4001
+          while True:
+              chunk = os.read(0, 65536)
+              if not chunk:
+                  break
+              if left > 0:
+                  left -= os.write(1, chunk[:left])'
           while IFS= read -r -d '' check; do
             case "$check" in *.py) run=(python3 -I "$check") ;; *) run=(bash "$check") ;; esac
             status=0
             # RUNNER_TRACKING_ID lets the runner end what a check leaves
             # running when the job ends.
             env -i PATH="$PATH" HOME="$(mktemp -d "$RUNNER_TEMP/home.XXXXXX")" LANG=C.UTF-8 RUNNER_TRACKING_ID="${RUNNER_TRACKING_ID:-}" \
-              timeout 300 "${run[@]}" "$gate/files.txt" "$gate/pr.diff" < /dev/null > "$gate/out/run" 2>&1 || status=$?
+              timeout 300 "${run[@]}" "$gate/files.txt" "$gate/pr.diff" < /dev/null 2>&1 \
+              | timeout 310 python3 -I -c "$keep_head" > "$gate/out/run" || status=${PIPESTATUS[0]}
             printf '%s\t%s\n' "$status" "${check##*/}" >> "$gate/checks.txt"
             # Past 4000 bytes, cut on a whole character and end at the cut with a
             # marker, so a cut line never reads as a whole one.
@@ -574,22 +588,34 @@ jobs:
         run: |
           set -euo pipefail
           gate="$RUNNER_TEMP/template-check"
-          mkdir -p "$gate"
+          # The check folder is unpacked under checks/, so no prescreen.dir can
+          # land on this step's own working files.
+          mkdir -p "$gate/checks"
           # A pathspec, as Project pre-screen reads the folder, so a prescreen.dir
           # written `dir/` or `dir//` still finds the check.
           git archive "$GATE_SHA" -- "$PRESCREEN_DIR/bindwright_templates.py" 2>/dev/null \
-            | tar -x -C "$gate" 2>/dev/null || exit 0
-          script=$(find "$gate" -type f -name bindwright_templates.py | head -n 1)
+            | tar -x -C "$gate/checks" 2>/dev/null || exit 0
+          script=$(find "$gate/checks" -type f -name bindwright_templates.py | head -n 1)
           [ -n "$script" ] || exit 0
           git -c core.quotePath=false diff --text --no-ext-diff --no-textconv \
             --ignore-submodules=none "origin/$BASE...HEAD" > "$gate/pr.diff"
           git diff -z --no-renames --name-only --ignore-submodules=none "origin/$BASE...HEAD" \
             | python3 -I -c 'import sys; sys.stdout.buffer.write(b"".join(n.decode("utf-8", "backslashreplace").replace("\r", " ").replace("\n", " ").encode() + b"\n" for n in sys.stdin.buffer.read().split(b"\0") if n))' \
             > "$gate/files.txt"
+          # As in Project pre-screen: only the first 4001 bytes of the output
+          # reach the disk, written as they are read, and the reader has its
+          # own time limit.
+          keep_head='import os
+          left = 4001
+          while True:
+              chunk = os.read(0, 65536)
+              if not chunk:
+                  break
+              if left > 0:
+                  left -= os.write(1, chunk[:left])'
           env -i PATH="$PATH" HOME="$(mktemp -d "$RUNNER_TEMP/home.XXXXXX")" LANG=C.UTF-8 \
-            timeout 240 python3 -I "$script" "$gate/files.txt" "$gate/pr.diff" \
-            < /dev/null > "$gate/out" 2>&1 || exit 0
-          # Outside $gate, where the check folder is unpacked under any name.
+            timeout 240 python3 -I "$script" "$gate/files.txt" "$gate/pr.diff" < /dev/null 2>&1 \
+            | timeout 250 python3 -I -c "$keep_head" > "$gate/out" || exit 0
           trimmed=$(mktemp "$RUNNER_TEMP/template-list.XXXXXX")
           # Past 4000 bytes, cut on a whole character and end at the cut with a
           # marker, so a cut line never reads as a whole one.
