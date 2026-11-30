@@ -184,25 +184,19 @@ export async function owePauseCompaction($: EngineInterface, pause: Pause): Prom
   return true
 }
 
-// While a wake pays its owed compaction (compacting.ts), its resume is out of state and waits on disk.
-const wakeCompact = atom({ plugin: 'usage-guard', key: 'wakeCompact' } as const, null)
-
-async function resumeBeingPaid($: EngineInterface): Promise<PauseArm | null | undefined> {
-  const lease = await read($, wakeCompact)
-  return lease && !lease.isPaid ? readSavedPauseArm($, lease.key) : undefined
+/** Settles the compaction a pause owed this session, paid or no longer needed, on the saved copy that carries it once
+ * the wake has ended the resume in state. */
+export async function settlePauseCompaction($: EngineInterface, key: string): Promise<void> {
+  const saved = await readSavedPauseArm($, key)
+  if (!saved?.compactOwedIn) return
+  const settled = { ...saved }
+  delete settled.compactOwedIn
+  await $.fs.write(await pauseArmPath($, key), JSON.stringify(settled, null, 2)).catch(() => undefined)
 }
 
-/** Whether the person cancelled this session's resume at `pause`'s wake, here or for every session, read from disk:
- * what a wake checks again after its compaction, before it resumes anything. */
-export async function isPauseResumeCancelled($: EngineInterface, pause: Pause, arm: PauseArm): Promise<boolean> {
-  if (await isPauseResumeDeclined($, resetKey(pause), await $.session.id())) return true
-  return isDisarmedByAll(arm, await readMark($, 'disarm'))
-}
-
-/** Cancels this session's resume at the pause's wake, also while the wake pays its compaction; the arm it declines,
- * or undefined when none stood. */
+/** Cancels this session's resume at the pause's wake; the arm it declines, or undefined when none stood. */
 export async function declinePauseArm($: EngineInterface): Promise<PauseArm | undefined> {
-  const current = (await read($, pauseArm)) ?? (await resumeBeingPaid($))
+  const current = await read($, pauseArm)
   if (!current || current.isDeclined) return undefined
   live.wakeTimer?.cancel()
   live.wakeTimer = undefined

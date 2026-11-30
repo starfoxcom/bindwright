@@ -139,8 +139,6 @@ declare module 'claude-code' {
       armed: ArmedWake | null
       pauseArm: PauseArm | null
       wake: NextWake | null
-      /** The wake's owed compaction an instance is paying, by the pause's reset key, so it runs once. */
-      wakeCompact: { key: string; startedAt: number; isPaid?: boolean } | null
       /** The card about an arm set by hand that a switch held back, until answered. */
       account: { card: { label: string; wakeAt: number } | null } | null
       /** What the last press on the arm card did, shown in its place until dismissed. */

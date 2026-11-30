@@ -8,12 +8,12 @@ import { switchCardText } from './account'
 import { clearSwitchCard, endIfSwitched, isLiftAsked } from './switch'
 import { armClaim, armWaitedFor, endedBy, isArmFor, isSwitchedAway, movedOntoPause, NO_WORK_REST } from './plan'
 import { raiseSwitchCard, seeLogin } from './switch'
-import { compactBeforeWake, compactSoon, measureCompaction, scheduleOwedCompaction } from './compacting'
+import { compactSoon, measureCompaction, scheduleOwedCompaction } from './compacting'
 import { limitName, noteRequest, type Pause, REASON_MAX } from './plan'
 import { armFor, bringForward, countOpenTasks, covers, EMPTY_ARM_NOTE, hotLimits, isResetEarly } from './plan'
 import { fenceAfter, fenceWith, joinPause, unfenced } from './plan'
 import { armForPause, declinePauseArm, ownsArmWork, pauseArmFor, readPauseArm, takePauseArm } from './pausearm'
-import { isPauseResumeCancelled, notePauseArm, savedNote } from './pausearm'
+import { notePauseArm, savedNote } from './pausearm'
 import { noteText, planPause, projectOf, reasonText, resetKey, resumePrompt } from './plan'
 import { publishWake, submitPrompt } from './wakestate'
 import { stopCommandsFor } from './rules'
@@ -160,10 +160,6 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false, wor
   const held = await read($, armedWake)
   const pause = await readPause($)
   if (!pause || pause.resetsAt !== resetsAt || pause.status === 'cancelled') return
-  const ownArm = workArm ?? (await pauseArmFor($, pause))
-  // Before the claim and the `done` below, so the summary is what the resume reads, and a session closed during
-  // the compaction still meets its wake when it starts again.
-  if (await compactBeforeWake($, pause, ownArm, () => resumeIfNotCancelled($, resetsAt, isArmed, workArm))) return
   const isArmedHere = isArmed || (held !== null && isArmFor(held, pause))
   // Each session resumes once per reset, even when an instance left by a hot reload still runs its own
   // timer beside this one. The shared `done` status cannot be the claim: every session resumes.
@@ -179,6 +175,7 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false, wor
   // Only a session that saved work, or one armed, goes on by itself. Another session in the project
   // would rebuild the same work and the same tasks beside it, with nobody watching either.
   const claimed = await hadWork($, pause)
+  const ownArm = workArm ?? (await pauseArmFor($, pause))
   const work = (await ownsArmWork($, pause, ownArm)) || claimed
   const text = `${opening}: resuming the saved work.`
   // Read from disk when a switch already ended the resume in state: under the session the switch ended it in,
@@ -192,14 +189,6 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false, wor
   // Worded as what is on record, not what happened: work saved under another session id, with no arm
   // carried here, left no record this session can read.
   return notice($, `${opening}. ${NO_WORK_REST}`)
-}
-
-// The wake again after its compaction, which ran with this session's resume out of state: a cancel made meanwhile
-// was saved on disk, so it is read from there before anything resumes.
-async function resumeIfNotCancelled($: EngineInterface, resetsAt: string, isArmed: boolean, workArm?: PauseArm) {
-  const pause = await readPause($)
-  if (pause && workArm && (await isPauseResumeCancelled($, pause, workArm))) return
-  await resume($, resetsAt, isArmed, workArm)
 }
 
 /** What a resume hands back beside its opening line: the person's reason for an arm, and the wrap-up's note. */
@@ -287,11 +276,6 @@ async function wakeArmed($: EngineInterface, arm: ArmedWake): Promise<void> {
     await sayHeldByPause($, current, pause)
     return
   }
-  const isPauseReset = pause && isArmFor(current, pause) && pause.status !== 'cancelled'
-  // The compaction that pause owes is paid before this arm's claim, as on the pause's own wake.
-  if (isPauseReset && (await compactBeforeWake($, pause, await pauseArmFor($, pause), () => wakeArmed($, arm)))) {
-    return
-  }
   // An instance left by a hot reload may fire the same arm beside this one: one wins the claim. With no
   // claim on disk the other could win it too, so a failed helper resumes nothing (fails closed).
   // Under the id the arm is filed under, the one an adopting session claims (a /clear may lag behind).
@@ -302,6 +286,7 @@ async function wakeArmed($: EngineInterface, arm: ArmedWake): Promise<void> {
   const copy = won === false && parseSavedArm(String(await $.fs.read(await armPath($, filedAs)).catch(() => '')))
   if (won === false) return void (copy ? undefined : await update($, armedWake, () => null))
   // The arm stays set until the resume has run, so the pause's own timer, firing beside this one, sees it.
+  const isPauseReset = pause && isArmFor(current, pause) && pause.status !== 'cancelled'
   if (won === null) await notice($, UNCONFIRMED_NOTICE)
   else if (isPauseReset) await resume($, pause.resetsAt, true)
   else {

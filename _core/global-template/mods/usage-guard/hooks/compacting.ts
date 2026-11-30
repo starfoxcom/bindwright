@@ -1,7 +1,5 @@
-import { atom, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { PauseArm } from '../types'
 import type { CompactOutcome, Fill } from './compact'
 import {
   isPastSetting,
@@ -14,11 +12,11 @@ import {
 } from './compact'
 import { readPause } from './files'
 import { live } from './live'
-import { owePauseCompaction, readSavedPauseArm } from './pausearm'
+import { owePauseCompaction, readSavedPauseArm, settlePauseCompaction } from './pausearm'
 import { type Pause, resetKey } from './plan'
 import { localTime, notice, setStatus } from './say'
 
-// Compacting the session: after a wrap-up's turn when the pause calls for it, at the wake when that one was
+// Compacting the session: after a wrap-up's turn when the pause calls for it, after the wake when that one was
 // refused, when the arm tool asks, and measuring what the first reply after it shows.
 
 // A beat after a command or the wrap-up's turn ends before compacting, so the engine is between turns.
@@ -87,86 +85,26 @@ async function compactOwed($: EngineInterface, owed: Pause | undefined, isAsked:
   if (outcome && pausedUntil) setStatus($, `Plan limit near: paused until ${pausedUntil} · ${outcomeMark(outcome)}`)
   // Refused, as for the very limit the pause is for, which the share above the wrap-up line may not cover.
   if (pause && isWorth && outcome?.kind === 'not-run' && (await owePauseCompaction($, pause))) {
-    await notice($, `It compacts at the wake, ${pausedUntil}, before the resume.`)
+    await notice($, `It compacts after the first turn once the wake at ${pausedUntil} has come.`)
   }
 }
 
-/** Whether this session owes `pause`'s wake a compaction, in the context it was owed for (a /clear since then
- * emptied it). Read from the resume in state, or from its saved copy, which outlives every hand-off that ends the
- * resume in state, such as a switch that holds it for an arm set by hand. */
-async function isCompactOwedAt($: EngineInterface, pause: Pause, arm?: PauseArm): Promise<boolean> {
-  const owedIn = arm?.compactOwedIn ?? (await readSavedPauseArm($, resetKey(pause)))?.compactOwedIn
-  return owedIn !== undefined && owedIn === (await $.session.id())
-}
-
-// A wake's compaction that outlasts this, from when its lease was taken, is given up and the wake goes on without it.
-const WAKE_COMPACT_LIMIT_MS = 10 * 60_000
-// A lease is taken over only this long after its holder gave up, so two compactions never run side by side.
-const LEASE_MS = WAKE_COMPACT_LIMIT_MS + 60_000
-
-// Which instance pays a wake's compaction. In plugin state, so the instances a hot reload leaves running side by side
-// share it, and gone after a restart, so a compaction a closed session never finished is tried again.
-const wakeCompact = atom({ plugin: 'usage-guard', key: 'wakeCompact' } as const, null)
-
-type Lease = 'mine' | 'another' | 'paid'
-
-// The lease taken is named by its start, which only its holder may mark paid.
-async function takeLease($: EngineInterface, key: string): Promise<{ lease: Lease; startedAt: number }> {
-  const now = await $.clock.now()
-  let lease: Lease = 'mine'
-  await update($, wakeCompact, held => {
-    if (held?.key !== key) return { key, startedAt: now }
-    if (held.isPaid) lease = 'paid'
-    else if (now - held.startedAt < LEASE_MS) lease = 'another'
-    else return { key, startedAt: now }
-    return held
-  })
-  return { lease, startedAt: now }
-}
-
-// How often a wake waiting on another instance's compaction looks again.
-const LEASE_POLL_MS = 5_000
-
-/**
- * Pays the compaction `pause` owes this session before its wake takes any claim or clears any record, then runs
- * `wake` again: a session closed meanwhile meets its wake as if it never came. A wake that finds another instance
- * paying (a hot reload's twin, or another wake of this session) runs again once that is paid, and its claims
- * decide from there. True when this took the wake over.
- */
-export async function compactBeforeWake(
-  $: EngineInterface,
-  pause: Pause,
-  arm: PauseArm | undefined,
-  wake: () => Promise<void>,
-): Promise<boolean> {
-  if (!(await isCompactOwedAt($, pause, arm))) return false
+// The compaction a refused pause owed, paid after the first turn that ends once its wake has come, so the resume
+// itself goes on as it always does and the turns after it read the summary. Owed only in the context it was owed
+// for (a /clear since then emptied it) and while the resume was not cancelled; settled at that turn's end, paid or,
+// when the context is under the setting by then (compacted by another path), owing nothing. A turn running by
+// then, or a refusal, leaves it for the next turn's end.
+async function payOwedAfterWake($: EngineInterface): Promise<void> {
+  const pause = await readPause($)
+  if (!pause || pause.status === 'cancelled' || pause.wakeAt > (await $.clock.now())) return
   const key = resetKey(pause)
-  const { lease, startedAt } = await takeLease($, key)
-  if (lease === 'paid') return false
-  const again = () => void wake().catch(() => undefined)
-  if (lease === 'another') {
-    $.clock.after(LEASE_POLL_MS, again)
-    return true
+  const saved = await readSavedPauseArm($, key)
+  if (!saved || saved.isDeclined || saved.compactOwedIn !== (await $.session.id())) return
+  if (isPastSetting(await readFill($), live.compactAbovePercent)) {
+    const outcome = await compactNow($, () => undefined)
+    if (!outcome || outcome.kind === 'not-run') return
   }
-  // From a timer: a wake can come inside a turn's hook, where the engine refuses a compaction.
-  $.clock.after(COMPACT_DELAY_MS, () => void payAtWake($, key, startedAt).catch(() => undefined).then(again))
-  return true
-}
-
-// Only while the context is still past the setting: one compacted since the refusal, by any path, owes nothing. A
-// turn running by then skips it, since the person is back and that turn has read the context already.
-async function payAtWake($: EngineInterface, key: string, startedAt: number): Promise<void> {
-  try {
-    if (!isPastSetting(await readFill($), live.compactAbovePercent)) return
-    const left = Math.max(0, startedAt + WAKE_COMPACT_LIMIT_MS - (await $.clock.now()))
-    const limit = new Promise<void>(done => $.clock.after(left, () => done()))
-    await Promise.race([compactNow($, () => undefined), limit])
-  } finally {
-    // Only its own lease: one taken over after this gave up is the new holder's to mark.
-    await update($, wakeCompact, held =>
-      held?.key === key && held.startedAt === startedAt ? { ...held, isPaid: true } : held,
-    )
-  }
+  await settlePauseCompaction($, key)
 }
 
 // Owed again for the next turn's end. A compaction a wrap-up started meanwhile owes stands, being the newer.
@@ -187,6 +125,6 @@ export function scheduleOwedCompaction($: EngineInterface): void {
   const isArmOwed = live.isArmCompactOwed === true
   live.compactAfterTurn = undefined
   live.isArmCompactOwed = false
-  const run = owed || isArmOwed ? () => compactOwed($, owed, isArmOwed) : undefined
-  if (run) $.clock.after(COMPACT_DELAY_MS, () => void run().catch(() => undefined))
+  const run = owed || isArmOwed ? () => compactOwed($, owed, isArmOwed) : () => payOwedAfterWake($)
+  $.clock.after(COMPACT_DELAY_MS, () => void run().catch(() => undefined))
 }
