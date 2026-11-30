@@ -239,9 +239,9 @@ jobs:
           # .yml file, would read as a Markdown file and this workflow, and
           # skip the review. A space, unlike an escape, keeps "x.py<LF>" ending
           # in .py once the script strips the line. Leading whitespace
-          # (anything Python's strip() removes) becomes "_", so "
-          # .github/workflows/claude-code-review.yml", a file in a folder named
-          # " .github", can't strip down to this workflow's path.
+          # (anything Python's strip() removes) becomes "_", so
+          # " .github/workflows/claude-code-review.yml", a file in a folder
+          # named " .github", can't strip down to this workflow's path.
           INCOMPLETE=""
           if ! gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
               --jq '.[] | .filename, (.previous_filename // empty) | gsub("[\r\n]"; " ") | sub("^[\t\u000b\f\u001c-\u001f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+"; "_")' > "$RUNNER_TEMP/changed_files.txt"; then
@@ -578,11 +578,12 @@ jobs:
       reviewer: ${{ steps.credits-answer.outputs.ok == 'yes' && format('{0} {1} (API credits)', needs.init-gate.outputs.routine_model, needs.init-gate.outputs.routine_effort) || steps.main-answer.outputs.ok == 'yes' && format('{0} {1}{2}', needs.init-gate.outputs.routine_model, needs.init-gate.outputs.routine_effort, steps.payer.outputs.main_on_key == 'yes' && ' (API credits)' || (steps.main-account.outputs.index || steps.payer.outputs.first_index) != '' && (steps.main-account.outputs.index || steps.payer.outputs.first_index) != '1' && format(' (account {0})', (steps.main-account.outputs.index || steps.payer.outputs.first_index)) || '') || steps.backup-answer.outputs.ok == 'yes' && format('{0} {1} (backup{2}{3})', needs.init-gate.outputs.routine_fallback_model, needs.init-gate.outputs.routine_fallback_effort, (steps.backup-move.outputs.index || steps.account.outputs.index || steps.main-account.outputs.index || steps.payer.outputs.first_index) != '' && (steps.backup-move.outputs.index || steps.account.outputs.index || steps.main-account.outputs.index || steps.payer.outputs.first_index) != '1' && format(', account {0}', (steps.backup-move.outputs.index || steps.account.outputs.index || steps.main-account.outputs.index || steps.payer.outputs.first_index)) || '', steps.payer.outputs.key_only == 'yes' && ', API credits' || '') || 'none' }}
     env:
       # Every curl in this workflow starts with -q, and npm reads neither its
-      # user config nor its global one (the step "Keep npm and Bun off the
-      # runner's own config" points that at an empty file of this job's own),
-      # so on a self-hosted runner reused between jobs, a ~/.curlrc, a ~/.npmrc
-      # or the Node folder's etc/npmrc that an earlier job left cannot change a
-      # download or the CLI install.
+      # user config nor its global one (the step
+      # "Keep npm and Bun off the runner's own config"
+      # points that at an empty file of this job's own), so on a self-hosted
+      # runner reused between jobs, a ~/.curlrc, a ~/.npmrc or the Node
+      # folder's etc/npmrc that an earlier job left cannot change a download or
+      # the CLI install.
       NPM_CONFIG_USERCONFIG: /dev/null
       # What every review attempt returns (Step 3): the comment to post, and
       # the deep-review request ("" when it did not escalate).
@@ -808,7 +809,7 @@ jobs:
       # re-discovering grep-able patterns. This is what makes the allowlist (a
       # few `gh pr` read commands, `git diff`, `git log`, `git show` and Read)
       # the right size: the reviewer doesn't need `cat`/`grep`/`wc` because the
-      # pre- screen already did that work.
+      # pre-screen already did that work.
       - name: Pre-screen PR diff
         id: pre-screen
         env:
