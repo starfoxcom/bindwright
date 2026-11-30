@@ -451,6 +451,7 @@ STATUS_STATE = {"success": "success", "failure": "failure", None: "pending"}
 
 WORKFLOWS = (".github/workflows/claude-code-review.yml", ".github/workflows/claude.yml")
 _READY = {}
+_HAS_STATUS = {}
 # Seconds before each retry of a workflows read that failed for a reason other than a missing file.
 LOOKUP_RETRY_SECONDS = (2, 5)
 
@@ -510,11 +511,41 @@ def _status_description(title):
     return " ".join("".join(c for c in title if ord(c) <= 0xFFFF).split())[:140]
 
 
+def _has_gate_status(repo, sha):
+    """Whether the commit already carries a status of the gate's name, on any page,
+    read once per commit. A lookup this job may not make counts as none without a
+    word, since a job without the statuses permission never wrote one; any other
+    failed lookup also counts as none, with a warning. Either way the status is left
+    as it is, and the check still carries the verdict."""
+    if (repo, sha) not in _HAS_STATUS:
+        _HAS_STATUS[repo, sha] = _read_has_gate_status(repo, sha)
+    return _HAS_STATUS[repo, sha]
+
+
+def _read_has_gate_status(repo, sha):
+    page = 1
+    try:
+        while True:
+            batch = _gh("repos/%s/commits/%s/statuses?per_page=100&page=%d" % (repo, sha, page))
+            if any(status.get("context") == GATE for status in batch):
+                return True
+            if len(batch) < 100:
+                return False
+            page += 1
+    except (GateError, AttributeError, TypeError) as error:
+        if "Resource not accessible by integration" in str(error):
+            return False
+        print("::warning::Could not read the commit's statuses, so the Review gate status is left as it is: %s"
+              % error, file=sys.stderr)
+        return False
+
+
 def _set_status(repo, sha, check):
     """Sets the commit status of the gate's name to the check's result, once
-    both review workflows may. A job without statuses: write all the same gets a
-    warning instead of a failed gate."""
-    if not _statuses_ready(repo, sha):
+    both review workflows may, or whenever one is already there, so a status an
+    earlier run wrote never keeps a result this run did not reach. A job without
+    statuses: write all the same gets a warning instead of a failed gate."""
+    if not _statuses_ready(repo, sha) and not _has_gate_status(repo, sha):
         return
     body = {"state": STATUS_STATE[check["conclusion"]], "context": GATE,
             "description": _status_description(check["title"])}
