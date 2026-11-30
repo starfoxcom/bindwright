@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import runpy
 import subprocess
 import sys
@@ -493,6 +494,8 @@ class Upsert(unittest.TestCase):
         # `refuse_description` stands for GitHub refusing any status that carries one.
         self.calls, self.existing, self.wipes, self.status_error, self.overwrite = [], [], 0, None, None
         self.refuse_description = False
+        # The commit's statuses as GitHub lists them, and the error its lookup raises instead.
+        self.statuses, self.status_lookup_error = [], None
         real, settle = gate._gh, gate.SETTLE_SECONDS
 
         def fake(path, method="GET", body=None):
@@ -500,6 +503,11 @@ class Upsert(unittest.TestCase):
             refused = method != "GET" and github_writes.refusal(method, path, body)
             if refused:
                 raise gate.GateError("gh api %s %s failed: gh: Validation failed: %s" % (method, path, refused))
+            if method == "GET" and "/statuses?" in path:
+                if self.status_lookup_error:
+                    raise gate.GateError(self.status_lookup_error)
+                page = int(re.search(r"[?&]page=(\d+)", path).group(1))
+                return self.statuses[(page - 1) * 100:page * 100]
             if "/statuses/" in path:
                 if self.status_error:
                     raise gate.GateError(self.status_error)
@@ -522,6 +530,8 @@ class Upsert(unittest.TestCase):
         self.ready, ready = True, gate._statuses_ready
         gate._gh, gate.SETTLE_SECONDS, gate._statuses_ready = fake, (0, 0), lambda repo, sha: self.ready
         self.addCleanup(setattr, gate, "_statuses_ready", ready)
+        self.addCleanup(setattr, gate, "_HAS_STATUS", gate._HAS_STATUS)
+        gate._HAS_STATUS = {}
         self.addCleanup(setattr, gate, "_gh", real)
         self.addCleanup(setattr, gate, "SETTLE_SECONDS", settle)
 
@@ -599,6 +609,45 @@ class Upsert(unittest.TestCase):
         out = gate.upsert("o/r", self.SHA, triage="reviewable", routine="pass", order="5.1.1")
         self.assertEqual([path for _, path, _ in self.calls if "/statuses/" in path], [])
         self.assertEqual((out["conclusion"], self.existing[0]["conclusion"]), ("success", "success"))
+
+    def test_a_status_an_earlier_ready_run_wrote_follows_a_run_no_longer_ready(self):
+        others = [{"context": "CI %d" % i, "state": "success"} for i in range(100)]
+        gate_status = {"context": "Review gate", "state": "success"}
+        # name, the commit's statuses newest first, whether the status is written, pages read
+        rows = [
+            ("the gate's status beside another", [others[0], gate_status], True, 1),
+            ("99 others and the gate's fill one short page", others[:99] + [gate_status], True, 1),
+            ("the gate's status on page 2 after a full page", others + [gate_status], True, 2),
+            ("a full page of others ends on an empty page", others, False, 2),
+        ]
+        for name, statuses, written, pages in rows:
+            with self.subTest(name):
+                self.calls, self.existing, gate._HAS_STATUS = [], [], {}
+                self.ready, self.statuses = False, statuses
+                out = gate.upsert("o/r", self.SHA, triage="reviewable", routine="block", order="6.1.1")
+                states = [body["state"] for _, path, body in self.calls if "/statuses/" in path]
+                lookups = [path for _, path, _ in self.calls if "/statuses?" in path]
+                self.assertEqual((out["conclusion"], states[-1:], len(lookups)),
+                                 ("failure", ["failure"] if written else [], pages))
+
+    def test_a_failed_status_lookup_leaves_the_status_and_writes_the_check(self):
+        # name, the lookup's error, warnings printed across two writes
+        rows = [
+            ("a job without the statuses permission stays quiet",
+             "gh api GET statuses failed: Resource not accessible by integration (HTTP 403)", 0),
+            ("any other failure warns once", "gh api GET statuses failed: Server Error (HTTP 500)", 1),
+        ]
+        for name, error, warnings in rows:
+            with self.subTest(name):
+                self.calls, self.existing, gate._HAS_STATUS = [], [], {}
+                self.ready, self.status_lookup_error = False, error
+                printed = io.StringIO()
+                with contextlib.redirect_stderr(printed):
+                    gate.upsert("o/r", self.SHA, "Set up by the routine workflow.")
+                    out = gate.upsert("o/r", self.SHA, triage="reviewable", routine="pass", order="5.1.1")
+                self.assertEqual([path for _, path, _ in self.calls if "/statuses/" in path], [])
+                self.assertEqual(out["conclusion"], "success")
+                self.assertEqual(printed.getvalue().count("Review gate status is left as it is"), warnings)
 
     def test_the_workflows_read_decides_whether_statuses_are_written(self):
         granted, missing = "    permissions:\n      statuses: write\n", "      # statuses: write\n"
