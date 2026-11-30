@@ -22,6 +22,8 @@ export type Live = {
   pendingWrapUp?: Pause
   /** A wrap-up started: once its turn ends, the session may compact before the pause. */
   compactAfterTurn?: Pause
+  /** This module's own resume went out for the pause with this key: a compaction its refusal owed may follow. */
+  resumedForKey?: string
   /** The arm tool asked to compact: it runs once the turn that called the tool ends. */
   isArmCompactOwed?: boolean
   /** How this session's last compaction went, with its time, for /usage-guard to repeat. */

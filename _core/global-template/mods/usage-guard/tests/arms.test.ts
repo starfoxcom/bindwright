@@ -9,6 +9,7 @@ import {
   cardOf,
   doWork,
   endTurn,
+  KEY,
   moment,
   mountCard,
   NOW,
@@ -169,6 +170,7 @@ test('a compaction the pause was refused runs once, after the resume turn ends',
   await endTurn($)
   await seen.clock.advance(1_000)
   expect(seen.compactions).toHaveLength(2)
+  expect(seen.compactions[1]).toContain('The session resumed')
   // Settled: later turn ends compact nothing more, even past the setting.
   await endTurn($)
   await seen.clock.advance(1_000)
@@ -221,6 +223,34 @@ test('a compaction owed to the wake is settled untried when the context is under
     await twoTurnsAfterWake($, seen)
     expect(seen.compactions).toHaveLength(1)
   })
+
+test('a compaction owed to the wake runs once when another turn ends while it runs', LONG, async ($, on) => {
+  const seen = world(on)
+  await refusedAtPause($, seen)
+  await seen.clock.advance(WAKE - NOW)
+  const granted = seen.compactResult
+  let finish = (_: unknown) => {}
+  seen.compactResult = new Promise(resolve => (finish = resolve)) as never
+  await endTurn($)
+  await seen.clock.advance(1_000)
+  await endTurn($)
+  await seen.clock.advance(1_000)
+  finish(granted)
+  await seen.clock.advance(1_000)
+  expect(seen.compactions).toHaveLength(2)
+})
+
+test('a session whose work another session resumed owes no compaction after the wake', LONG, async ($, on) => {
+  const seen = world(on)
+  await refusedAtPause($, seen)
+  // Another session took this one's saved work over: it made this session's resume claim.
+  seen.claims.add(`resume-${KEY}-sess-a`)
+  await seen.clock.advance(WAKE - NOW)
+  expect(resumes(seen)).toHaveLength(0)
+  await endTurn($)
+  await seen.clock.advance(1_000)
+  expect(seen.compactions).toHaveLength(1)
+})
 
 test('a compaction owed to the wake waits out a turn that starts before it, and runs after it', LONG,
   async ($, on) => {

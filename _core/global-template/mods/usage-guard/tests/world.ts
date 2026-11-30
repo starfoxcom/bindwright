@@ -46,8 +46,8 @@ export type World = {
   context: SessionContextUsage
   /** The instructions of each compaction asked for. */
   compactions: (string | undefined)[]
-  /** What a compaction answers; an Error makes the engine refuse it. */
-  compactResult: SessionCompactResult | Error
+  /** What a compaction answers; an Error makes the engine refuse it, and a promise keeps it running until settled. */
+  compactResult: SessionCompactResult | Error | Promise<SessionCompactResult>
   /** A main turn has started and not completed: the engine refuses a compaction meanwhile. */
   isTurnOpen?: boolean
   /** Every text the status line was given, undefined for a cleared one. */

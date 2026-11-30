@@ -1,6 +1,5 @@
 import type { EngineInterface } from 'claude-code'
 
-import { hasClaim } from './claims'
 import type { CompactOutcome, Fill } from './compact'
 import {
   isPastSetting,
@@ -9,6 +8,7 @@ import {
   outcomeOf,
   outcomeText,
   PAUSE_INSTRUCTIONS,
+  RESUMED_INSTRUCTIONS,
   shouldCompactAtPause,
 } from './compact'
 import { readPause } from './files'
@@ -41,11 +41,16 @@ async function readFill($: EngineInterface): Promise<Fill | undefined> {
 // engine also refuses while a turn runs: that refusal is handed to `owe`, which keeps the compaction for the
 // turn's end, and undefined comes back. Any other refusal, like a hook's veto, is reported. How it went is a
 // note in the transcript, and /usage-guard repeats it, since a note may not reach every surface.
-async function compactNow($: EngineInterface, owe: () => void, pausedUntil?: string) {
+async function compactNow(
+  $: EngineInterface,
+  owe: () => void,
+  pausedUntil?: string,
+  instructions = PAUSE_INSTRUCTIONS,
+) {
   const before = (await readFill($))?.tokens
   let outcome: CompactOutcome
   try {
-    outcome = outcomeOf(await $.session.compact({ instructions: PAUSE_INSTRUCTIONS }), before)
+    outcome = outcomeOf(await $.session.compact({ instructions }), before)
   } catch (err) {
     if (live.isTurnRunning) return void owe()
     outcome = { kind: 'not-run', reason: err instanceof Error ? err.message : String(err) }
@@ -90,23 +95,23 @@ async function compactOwed($: EngineInterface, owed: Pause | undefined, isAsked:
   }
 }
 
-// The compaction a refused pause owed, tried once at the first turn end after this session's resume has gone out
-// (its resume claim is on disk), so the resume itself goes on as it always does and the turns after it read the
-// summary. Owed only in the context it was owed for (a /clear since then emptied it) and while the resume was not
-// cancelled. Settled after that one try, whatever it brought, or with no try when the context is under the setting
-// by then (compacted by another path); only a turn running leaves it for the next turn's end.
+// The compaction a refused pause owed, tried once at the first turn end after this session's own resume went out,
+// so the resume itself goes on as it always does and the turns after it read the summary. Only that resume sets the
+// mark: another session taking this one's work over, or this one reopened after the wake, never does. Owed only in
+// the context it was owed for (a /clear since then emptied it) and while the resume was not cancelled. Settled after
+// that one try, whatever it brought, or with no try when the context is under the setting by then (compacted by
+// another path); only a turn running leaves it for the next turn's end.
 async function payOwedAfterWake($: EngineInterface): Promise<void> {
-  const pause = await readPause($)
-  if (!pause) return
-  const key = resetKey(pause)
-  const session = await $.session.id()
+  // Taken before the first await, so a turn end while this one runs finds nothing to pay.
+  const key = live.resumedForKey
+  live.resumedForKey = undefined
+  if (key === undefined) return
   const saved = await readSavedPauseArm($, key)
-  if (!saved || saved.isDeclined || saved.compactOwedIn !== session) return
-  // A cancelled pause resumes no session, so it leaves no resume claim either.
-  if (!(await hasClaim($, `resume-${key}-${session}`))) return
+  if (!saved || saved.isDeclined || saved.compactOwedIn !== (await $.session.id())) return
   if (isPastSetting(await readFill($), live.compactAbovePercent)) {
-    const outcome = await compactNow($, () => undefined)
-    if (!outcome) return
+    const outcome = await compactNow($, () => undefined, undefined, RESUMED_INSTRUCTIONS)
+    // A newer resume's own mark stands.
+    if (!outcome) return void (live.resumedForKey ??= key)
   }
   await settlePauseCompaction($, key)
 }

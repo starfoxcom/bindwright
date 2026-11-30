@@ -10,6 +10,12 @@ export const PAUSE_INSTRUCTIONS =
   'The session pauses for a plan limit and resumes its saved work on its own after the reset. Keep what ' +
   'that resume needs: the task in progress, its next step, and what waits on the person.'
 
+// What the summary keeps for a session that has resumed after the reset, compacted then because the plan limit
+// refused the compaction before the pause.
+export const RESUMED_INSTRUCTIONS =
+  'The session resumed its saved work after a plan limit reset. Keep what that work needs: the task in ' +
+  'progress, its next step, and what waits on the person.'
+
 /** The context's fill: tokens, and their unrounded share of the compaction window the meter measures against. */
 export type Fill = { tokens: number; percent: number }
 

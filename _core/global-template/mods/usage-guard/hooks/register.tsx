@@ -172,6 +172,7 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false, wor
   // Fails closed: with no resume claim on disk, an instance a hot reload left beside this one could
   // win it too, and find the work claim this one's question made.
   if (won === null) return notice($, UNCONFIRMED_NOTICE)
+  live.resumedForKey = resetKey(pause)
   // Only a session that saved work, or one armed, goes on by itself. Another session in the project
   // would rebuild the same work and the same tasks beside it, with nobody watching either.
   const claimed = await hadWork($, pause)
