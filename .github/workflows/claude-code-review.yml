@@ -443,8 +443,9 @@ jobs:
             env -i PATH="$PATH" HOME="$(mktemp -d "$RUNNER_TEMP/home.XXXXXX")" LANG=C.UTF-8 RUNNER_TRACKING_ID="${RUNNER_TRACKING_ID:-}" \
               timeout 300 "${run[@]}" "$gate/files.txt" "$gate/pr.diff" < /dev/null > "$gate/out/run" 2>&1 || status=$?
             printf '%s\t%s\n' "$status" "${check##*/}" >> "$gate/checks.txt"
-            # Past 4000 bytes, cut on a line break and say so in a last line.
-            python3 -I -c 'import sys; b = open(sys.argv[1], "rb").read(4001); m = b"(cut at 4000 bytes)\n"; n = 4000 - len(m); sys.stdout.buffer.write(b if len(b) <= 4000 else b[:b.rfind(b"\n", 0, n) + 1 or next((i for i in range(n - 1, n - 5, -1) if b[i] & 192 != 128), n - 1)].rstrip(b"\n") + b"\n" + m)' \
+            # Past 4000 bytes, cut on a whole character and end at the cut with a
+            # marker, so a cut line never reads as a whole one.
+            python3 -I -c 'import sys; b = open(sys.argv[1], "rb").read(4001); m = b"(cut at 4000 bytes)\n"; n = 4000 - len(m); sys.stdout.buffer.write(b if len(b) <= 4000 else b[:next((i for i in range(n, n - 4, -1) if b[i] & 192 != 128), n)] + m)' \
               "$gate/out/run" > "$gate/out/${check##*/}"
           done < "$gate/list"
           python3 -I - "$gate" <<'PYEOF'
@@ -543,8 +544,9 @@ jobs:
           env -i PATH="$PATH" HOME="$(mktemp -d "$RUNNER_TEMP/home.XXXXXX")" LANG=C.UTF-8 \
             timeout 240 python3 -I "$script" "$gate/files.txt" "$gate/pr.diff" \
             < /dev/null > "$gate/out" 2>&1 || exit 0
-          # Past 4000 bytes, cut on a line break and say so in a last line.
-          python3 -I -c 'import sys; b = open(sys.argv[1], "rb").read(4001); m = b"(cut at 4000 bytes)\n"; n = 4000 - len(m); sys.stdout.buffer.write(b if len(b) <= 4000 else b[:b.rfind(b"\n", 0, n) + 1 or next((i for i in range(n - 1, n - 5, -1) if b[i] & 192 != 128), n - 1)].rstrip(b"\n") + b"\n" + m)' \
+          # Past 4000 bytes, cut on a whole character and end at the cut with a
+          # marker, so a cut line never reads as a whole one.
+          python3 -I -c 'import sys; b = open(sys.argv[1], "rb").read(4001); m = b"(cut at 4000 bytes)\n"; n = 4000 - len(m); sys.stdout.buffer.write(b if len(b) <= 4000 else b[:next((i for i in range(n, n - 4, -1) if b[i] & 192 != 128), n)] + m)' \
             "$gate/out" > "$gate/cut"
           python3 -I - "$gate/cut" <<'PYEOF'
           import os, sys
