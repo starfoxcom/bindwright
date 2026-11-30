@@ -202,9 +202,11 @@ jobs:
     steps:
       # As in the routine review: a self-hosted machine keeps files and
       # processes between jobs, and this job holds a token, so it is safe
-      # only on a fresh VM or container removed after the job.
+      # only on a fresh VM or container removed after the job. It runs from
+      # the workspace, since a job's default folder is made by a later step.
       - name: Warn on a self-hosted runner
         if: runner.environment == 'self-hosted'
+        working-directory: ${{ github.workspace }}
         shell: bash
         run: echo "::warning title=Self-hosted review runner::Diff triage ran on a self-hosted runner. It holds the run's GitHub token, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
 
@@ -285,9 +287,11 @@ jobs:
     steps:
       # As in the routine review: a self-hosted machine keeps files and
       # processes between jobs, and this job holds a token, so it is safe
-      # only on a fresh VM or container removed after the job.
+      # only on a fresh VM or container removed after the job. It runs from
+      # the workspace, since a job's default folder is made by a later step.
       - name: Warn on a self-hosted runner
         if: runner.environment == 'self-hosted'
+        working-directory: ${{ github.workspace }}
         shell: bash
         run: echo "::warning title=Self-hosted review runner::Project triggers ran on a self-hosted runner. It holds the run's GitHub token, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
 
@@ -403,9 +407,11 @@ jobs:
     steps:
       # As in the routine review: a self-hosted machine keeps files and
       # processes between jobs, and this job holds a token, so it is safe
-      # only on a fresh VM or container removed after the job.
+      # only on a fresh VM or container removed after the job. It runs from
+      # the workspace, since a job's default folder is made by a later step.
       - name: Warn on a self-hosted runner
         if: runner.environment == 'self-hosted'
+        working-directory: ${{ github.workspace }}
         shell: bash
         run: echo "::warning title=Self-hosted review runner::Project pre-screen ran on a self-hosted runner. It holds the run's GitHub token, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
 
@@ -520,9 +526,11 @@ jobs:
     steps:
       # As in the routine review: a self-hosted machine keeps files and
       # processes between jobs, and this job holds a token, so it is safe
-      # only on a fresh VM or container removed after the job.
+      # only on a fresh VM or container removed after the job. It runs from
+      # the workspace, since a job's default folder is made by a later step.
       - name: Warn on a self-hosted runner
         if: runner.environment == 'self-hosted'
+        working-directory: ${{ github.workspace }}
         shell: bash
         run: echo "::warning title=Self-hosted review runner::Template check ran on a self-hosted runner. It holds the run's GitHub token, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
 
@@ -2208,9 +2216,11 @@ jobs:
     steps:
       # As in the routine review: a self-hosted machine keeps files and
       # processes between jobs, and this job holds a token, so it is safe
-      # only on a fresh VM or container removed after the job.
+      # only on a fresh VM or container removed after the job. It runs from
+      # the workspace, since a job's default folder is made by a later step.
       - name: Warn on a self-hosted runner
         if: runner.environment == 'self-hosted'
+        working-directory: ${{ github.workspace }}
         shell: bash
         run: echo "::warning title=Self-hosted review runner::Post review ran on a self-hosted runner. It holds the run's GitHub token and the review app's token, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
 
@@ -2696,9 +2706,11 @@ jobs:
     steps:
       # As in the routine review: a self-hosted machine keeps files and
       # processes between jobs, and this job holds a token, so it is safe
-      # only on a fresh VM or container removed after the job.
+      # only on a fresh VM or container removed after the job. It runs from
+      # the workspace, since a job's default folder is made by a later step.
       - name: Warn on a self-hosted runner
         if: runner.environment == 'self-hosted'
+        working-directory: ${{ github.workspace }}
         shell: bash
         run: echo "::warning title=Self-hosted review runner::Evaluate review outcome ran on a self-hosted runner. It holds the run's GitHub token, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
 
