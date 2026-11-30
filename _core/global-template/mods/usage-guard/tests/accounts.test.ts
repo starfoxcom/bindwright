@@ -218,7 +218,7 @@ for (const [label, cleared] of CLEARS)
       expect(resumes(seen)[0]).toContain('finish the parser fix')
     })
 
-test('a compaction the pause was refused runs before the resume of an arm a switch held for a lift', LONG,
+test('a compaction the pause was refused waits for the resume of an arm a switch held for a lift', LONG,
   async ($, on) => {
     const seen = world(on)
     seen.context = { ...seen.context, tokens: 400_000 }
@@ -240,11 +240,17 @@ test('a compaction the pause was refused runs before the resume of an arm a swit
     seen.limits = ROOMY
     await endTurn($)
     await seen.clock.advance(61_000)
+    // Held for the lift: turns that end meanwhile owe nothing yet.
+    await endTurn($)
+    await seen.clock.advance(1_000)
+    expect(seen.compactions).toHaveLength(1)
     await (await mountCard($)).press({ key: 'usage-lift-here' })
     await seen.clock.advance(2_000)
+    expect(resumes(seen)).toHaveLength(1)
+    await endTurn($)
+    await seen.clock.advance(1_000)
 
     expect(seen.compactions).toHaveLength(2)
-    expect(resumes(seen)).toHaveLength(1)
   })
 
 // 10:05 in the world's zone, five minutes from now: the arm comes due while the pause holds, and moves onto its wake.

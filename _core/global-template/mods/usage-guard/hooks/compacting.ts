@@ -1,5 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
+import { hasClaim } from './claims'
 import type { CompactOutcome, Fill } from './compact'
 import {
   isPastSetting,
@@ -85,24 +86,26 @@ async function compactOwed($: EngineInterface, owed: Pause | undefined, isAsked:
   if (outcome && pausedUntil) setStatus($, `Plan limit near: paused until ${pausedUntil} · ${outcomeMark(outcome)}`)
   // Refused, as for the very limit the pause is for, which the share above the wrap-up line may not cover.
   if (pause && isWorth && outcome?.kind === 'not-run' && (await owePauseCompaction($, pause))) {
-    await notice($, `It compacts after the first turn once the wake at ${pausedUntil} has come.`)
+    await notice($, `It is tried again once this session resumes at ${pausedUntil}.`)
   }
 }
 
-// The compaction a refused pause owed, paid after the first turn that ends once its wake has come, so the resume
-// itself goes on as it always does and the turns after it read the summary. Owed only in the context it was owed
-// for (a /clear since then emptied it) and while the resume was not cancelled; settled at that turn's end, paid or,
-// when the context is under the setting by then (compacted by another path), owing nothing. A turn running by
-// then, or a refusal, leaves it for the next turn's end.
+// The compaction a refused pause owed, tried once at the first turn end after this session's resume has gone out
+// (its resume claim is on disk), so the resume itself goes on as it always does and the turns after it read the
+// summary. Owed only in the context it was owed for (a /clear since then emptied it) and while the resume was not
+// cancelled. Settled after that one try, whatever it brought, or with no try when the context is under the setting
+// by then (compacted by another path); only a turn running leaves it for the next turn's end.
 async function payOwedAfterWake($: EngineInterface): Promise<void> {
   const pause = await readPause($)
-  if (!pause || pause.status === 'cancelled' || pause.wakeAt > (await $.clock.now())) return
+  if (!pause || pause.status === 'cancelled') return
   const key = resetKey(pause)
+  const session = await $.session.id()
   const saved = await readSavedPauseArm($, key)
-  if (!saved || saved.isDeclined || saved.compactOwedIn !== (await $.session.id())) return
+  if (!saved || saved.isDeclined || saved.compactOwedIn !== session) return
+  if (!(await hasClaim($, `resume-${key}-${session}`))) return
   if (isPastSetting(await readFill($), live.compactAbovePercent)) {
     const outcome = await compactNow($, () => undefined)
-    if (!outcome || outcome.kind === 'not-run') return
+    if (!outcome) return
   }
   await settlePauseCompaction($, key)
 }

@@ -46,10 +46,8 @@ export type World = {
   context: SessionContextUsage
   /** The instructions of each compaction asked for. */
   compactions: (string | undefined)[]
-  /** How many prompts the mod had submitted when each compaction was asked for. */
-  promptsAtCompaction: number[]
-  /** What a compaction answers; an Error makes the engine refuse it, and a promise keeps it running until settled. */
-  compactResult: SessionCompactResult | Error | Promise<SessionCompactResult>
+  /** What a compaction answers; an Error makes the engine refuse it. */
+  compactResult: SessionCompactResult | Error
   /** A main turn has started and not completed: the engine refuses a compaction meanwhile. */
   isTurnOpen?: boolean
   /** Every text the status line was given, undefined for a cleared one. */
@@ -105,7 +103,6 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
     // 10% of a 1M compaction window: below the default 35%.
     context: { window: 1_000_000, tokens: 100_000, breakdown: { rawMaxTokens: 1_000_000 } as never },
     compactions: [],
-    promptsAtCompaction: [],
     compactResult: { messages: SUMMARY, tokensBefore: 400_000, tokensAfter: 30_000 },
     statuses: [],
     notices: [],
@@ -156,7 +153,6 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
     if (seen.isTurnOpen) throw new Error('a turn is running')
     if (isInTurnHook) throw new Error("not from a turn's own hook")
     seen.compactions.push(e.instructions)
-    seen.promptsAtCompaction.push(seen.prompts.length)
     if (seen.compactResult instanceof Error) throw seen.compactResult
     return seen.compactResult
   })

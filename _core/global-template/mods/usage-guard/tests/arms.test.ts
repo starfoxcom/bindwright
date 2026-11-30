@@ -161,7 +161,7 @@ async function refusedAtPause($: Engine, seen: World): Promise<void> {
 test('a compaction the pause was refused runs once, after the resume turn ends', LONG, async ($, on) => {
   const seen = world(on)
   await refusedAtPause($, seen)
-  expect(seen.notices.join('\n')).toContain('It compacts after the first turn')
+  expect(seen.notices.join('\n')).toContain('It is tried again once this session resumes')
   await seen.clock.advance(WAKE - NOW)
   expect(resumes(seen)).toHaveLength(1)
   // The resume goes on as before; the turn it starts ends, and the compaction follows on a warm cache.
@@ -198,21 +198,44 @@ test('a resume cancelled before the wake owes no compaction after it', LONG, asy
   expect(seen.compactions).toHaveLength(1)
 })
 
-test('a compaction owed to the wake is skipped when the context is under the setting by then', LONG, async ($, on) => {
+// The wake resumes, its turn ends, and a second turn ends past the compaction setting.
+async function twoTurnsAfterWake($: Engine, seen: World): Promise<void> {
+  await seen.clock.advance(WAKE - NOW)
+  expect(resumes(seen)).toHaveLength(1)
+  await endTurn($)
+  await seen.clock.advance(1_000)
+  seen.context = { ...seen.context, tokens: 400_000 }
+  await endTurn($)
+  await seen.clock.advance(1_000)
+}
+
+test('a compaction owed to the wake is settled untried when the context is under the setting by then', LONG,
+  async ($, on) => {
+    const seen = world(on)
+    await refusedAtPause($, seen)
+    // Compacted by another path since the refusal: 10% of the window, under the default 35%.
+    seen.context = { ...seen.context, tokens: 100_000 }
+    await twoTurnsAfterWake($, seen)
+    expect(seen.compactions).toHaveLength(1)
+  })
+
+test('a compaction owed to the wake is tried once: a refusal there is not retried', LONG, async ($, on) => {
   const seen = world(on)
   await refusedAtPause($, seen)
-  // Compacted by another path since the refusal: 10% of the window, under the default 35%.
-  seen.context = { ...seen.context, tokens: 100_000 }
-  await seen.clock.advance(WAKE - NOW)
-  expect(seen.compactions).toHaveLength(1)
-  expect(resumes(seen)).toHaveLength(1)
+  seen.compactResult = { skip: 'blocked by a hook' } as never
+  await twoTurnsAfterWake($, seen)
+  expect(seen.compactions).toHaveLength(2)
 })
 
 test('a compaction owed to the wake is dropped by a /clear, which emptied that context', LONG, async ($, on) => {
   const seen = world(on)
   await refusedAtPause($, seen)
   seen.sessionId = 'sess-b'
-  await seen.clock.advance(WAKE - NOW)
+  // Work after the /clear saves the arm, debt and all, under the new id too.
+  await doWork($)
+  await endTurn($)
+  await seen.clock.advance(1_000)
+  await twoTurnsAfterWake($, seen)
   expect(seen.compactions).toHaveLength(1)
 })
 
