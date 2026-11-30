@@ -53,20 +53,22 @@ function parsed(text: string): Record<string, unknown> | undefined {
   }
 }
 
-type TaskRow = { status?: unknown; doneTurn?: unknown }
+type TaskRow = { status?: unknown; hold?: unknown; droppedAt?: unknown; doneAt?: unknown }
 
 /**
- * Whether the work is at a break: no PR of the session in flight in ci-watch's watch list, and no task
- * in progress in the tasks mod's list, or one finished in the turn the list last recorded. A mod that is
- * not installed leaves no file, which counts as nothing in flight.
+ * Whether the work is at a break: no PR of the session in flight in ci-watch's watch list, and no task in
+ * progress in the tasks mod's list (by that mod's rule: neither on hold nor deleted), or one finished since
+ * `turnStartedAt`, the start of the turn now ending. A mod that is not installed leaves no file, which
+ * counts as nothing in flight.
  */
-export function isBreak(ciWatchText: string, tasksText: string): boolean {
+export function isBreak(ciWatchText: string, tasksText: string, turnStartedAt?: number): boolean {
   const watches = parsed(ciWatchText)?.watches
   if (Array.isArray(watches) && watches.length > 0) return false
   const list = parsed(tasksText)
   const tasks = Array.isArray(list?.tasks) ? (list.tasks as TaskRow[]) : []
-  if (!tasks.some(task => task.status === 'in_progress')) return true
-  return tasks.some(task => task.status === 'completed' && task.doneTurn === list?.turn)
+  if (!tasks.some(task => task.status === 'in_progress' && !task.hold && !task.droppedAt)) return true
+  if (turnStartedAt === undefined) return false
+  return tasks.some(task => task.status === 'completed' && isCount(task.doneAt) && task.doneAt >= turnStartedAt)
 }
 
 function sizeText(bytes: number): string {

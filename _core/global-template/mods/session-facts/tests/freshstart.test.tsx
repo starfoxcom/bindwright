@@ -36,23 +36,34 @@ for (const { name, growth, shown, due } of LEVEL_CASES) {
 
 const watching = JSON.stringify({ watches: [{ repo: 'o/r', number: 7 }], isTurnRunning: false })
 const noWatch = JSON.stringify({ watches: [], isTurnRunning: false })
-const tasks = (turn: number, rows: object[]) => JSON.stringify({ turn, tasks: rows })
-const working = tasks(5, [{ status: 'completed', doneTurn: 3 }, { status: 'in_progress' }])
-const justDone = tasks(5, [{ status: 'completed', doneTurn: 5 }, { status: 'in_progress' }])
-const allDone = tasks(5, [{ status: 'completed', doneTurn: 3 }, { status: 'pending' }])
+// The turn now ending began at TURN; the tasks file keeps the turn it was last saved in, which can be stale.
+const TURN = NOW - 60_000
+const tasks = (rows: object[]) => JSON.stringify({ turn: 5, tasks: rows })
+const doneAt = (at: number) => ({ status: 'completed', doneTurn: 5, doneAt: at })
+const doing = { status: 'in_progress' }
+const working = tasks([doneAt(TURN - 1), doing])
+const justDone = tasks([doneAt(TURN), doing])
+const allDone = tasks([doneAt(TURN - 1), { status: 'pending' }])
+const held = tasks([doneAt(TURN - 1), { ...doing, hold: 'waits on a review' }])
+const deleted = tasks([doneAt(TURN - 1), { ...doing, droppedAt: TURN - 5 }])
 
-const BREAK_CASES: { name: string; ciWatch: string; tasks: string; isBreak: boolean }[] = [
+const BREAK_CASES: { name: string; ciWatch: string; tasks: string; turnStartedAt?: number; isBreak: boolean }[] = [
   { name: 'neither mod installed', ciWatch: '', tasks: '', isBreak: true },
   { name: 'a PR in flight', ciWatch: watching, tasks: allDone, isBreak: false },
-  { name: 'a task in progress', ciWatch: noWatch, tasks: working, isBreak: false },
-  { name: 'a task finished in the last turn', ciWatch: noWatch, tasks: justDone, isBreak: true },
+  { name: 'a task in progress', ciWatch: noWatch, tasks: working, turnStartedAt: TURN, isBreak: false },
+  { name: 'a task finished as the turn began', ciWatch: noWatch, tasks: justDone, turnStartedAt: TURN, isBreak: true },
+  { name: 'a task finished in an earlier turn of the same saved list', ciWatch: noWatch, tasks: justDone,
+    turnStartedAt: TURN + 1, isBreak: false },
+  { name: 'a task finished, the turn start unknown', ciWatch: noWatch, tasks: justDone, isBreak: false },
   { name: 'nothing in progress', ciWatch: noWatch, tasks: allDone, isBreak: true },
+  { name: 'the task in progress is on hold', ciWatch: noWatch, tasks: held, turnStartedAt: TURN, isBreak: true },
+  { name: 'the task in progress was deleted', ciWatch: noWatch, tasks: deleted, turnStartedAt: TURN, isBreak: true },
   { name: 'an unreadable file counts as nothing in flight', ciWatch: '{"watch', tasks: 'x', isBreak: true },
 ]
 
 for (const c of BREAK_CASES) {
   test(`isBreak: ${c.name}`, () => {
-    expect(isBreak(c.ciWatch, c.tasks)).toBe(c.isBreak)
+    expect(isBreak(c.ciWatch, c.tasks, c.turnStartedAt)).toBe(c.isBreak)
   })
 }
 
@@ -103,6 +114,7 @@ function world(on: On) {
   })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('command.register', ($, e) => ({ value: { command: e.name } as never }))
+  on('prompt.submit', ($, e) => ({ text: e.text, context: e.context }))
   on('classic.Stop', () => ({}) as never)
   on('ui.render', () => ({ type: 'Box', children: [] }) as never)
   return { growth, files, reads }
@@ -132,14 +144,16 @@ for (const surface of ['terminal', 'desktop'] as const) {
   test(`${surface}: a level crossed mid-work waits for a break, shows once, stays until dismissed`, async ($, on) => {
     const { growth, files, reads } = world(on)
     await $.session.start({ cwd: 'C:/repo', surface, isInteractive: true })
+    await $.prompt.submit({ text: 'go on' } as never)
     files.set(`${DATA}/tasks/s1.json`, working)
     growth.now = { ...grown(10, 30), firstAt: NOW - 2 * DAY }
     await stop($, files)
     const ui = await band($, surface)
     expect(await ui.find({ key: 'session-facts-fresh-dismiss' })).toBeUndefined()
 
-    // The next reading picks up where the last one stopped.
-    files.set(`${DATA}/tasks/s1.json`, justDone)
+    // The next reading picks up where the last one stopped; a task finished in this turn makes a break.
+    await $.prompt.submit({ text: 'next' } as never)
+    files.set(`${DATA}/tasks/s1.json`, tasks([doneAt(NOW), doing]))
     growth.now = { ...grown(11, 31), firstAt: NOW - 2 * DAY }
     await stop($, files)
     expect(reads.at(-1)).toEqual(['C:/t/s1.jsonl', String(30 * MB), '10'])

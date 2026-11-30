@@ -25,12 +25,25 @@ function folderWith(names, recent = []) {
 
 const run = (dir, id) => execFileSync(process.execPath, [SWEEP, dir, id], { encoding: 'utf8' })
 
-test("the sweep removes only other sessions' old memory, marker and growth files", () => {
+test("the sweep removes only other sessions' old memory and marker files", () => {
   const own = [`${ID}.json`, `${ID}.compact.json`, `${ID}.fresh.json`]
   const kept = ['settings.json', 'plan.json', ...own, 'notes.txt', `${OTHER}.json.bak`]
-  const dir = folderWith([...kept, `${OTHER}.json`, `${OTHER}.compact.json`, `${OTHER}.fresh.json`], [`${RECENT}.json`])
+  const dir = folderWith([...kept, `${OTHER}.json`, `${OTHER}.compact.json`], [`${RECENT}.json`])
   run(dir, ID)
   assert.deepStrictEqual(fs.readdirSync(dir).sort(), [...kept, `${RECENT}.json`].sort())
+})
+
+// The growth readings hold the levels a card was already shown for, so they live 90 days, not two.
+test("another session's growth readings are kept 90 days", () => {
+  const dir = folderWith([`${OTHER}.fresh.json`, `${RECENT}.fresh.json`])
+  const ageDays = (name, days) => {
+    const at = (Date.now() - days * 24 * 60 * 60 * 1000) / 1000
+    fs.utimesSync(path.join(dir, name), at, at)
+  }
+  ageDays(`${OTHER}.fresh.json`, 91)
+  ageDays(`${RECENT}.fresh.json`, 89)
+  run(dir, ID)
+  assert.deepStrictEqual(fs.readdirSync(dir), [`${RECENT}.fresh.json`])
 })
 
 test('the sweep makes a missing data folder, nested', () => {

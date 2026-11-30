@@ -432,6 +432,9 @@ async function saveMemory($: EngineInterface): Promise<void> {
 // Written here and drawn by budgets.tsx: the card suggesting a fresh session, until it is dismissed.
 const freshStart = atom({ plugin: 'session-facts', key: 'freshStart' } as const, null)
 
+// When the main conversation's current turn began: a task finished since then makes its end a break.
+let turnStartedAt: number | undefined
+
 /**
  * Reads how far the session has grown since the last reading and, once a new level is crossed and the
  * work is at a break, puts up the card. A level crossed mid-work waits for a later turn's end.
@@ -451,7 +454,7 @@ async function checkFreshStart($: EngineInterface, transcript: string): Promise<
   // Each mod keeps its session files in its own folder beside this one.
   const modsData = dataDir.slice(0, dataDir.lastIndexOf('/'))
   const other = (mod: string) => $.fs.read(`${modsData}/${mod}/${id}.json`).then(String, () => '')
-  const isShowing = due !== undefined && isBreak(await other('ci-watch'), await other('tasks'))
+  const isShowing = due !== undefined && isBreak(await other('ci-watch'), await other('tasks'), turnStartedAt)
   if (isShowing) {
     const text = noticeText(growth, await $.clock.now())
     await update($, freshStart, () => text)
@@ -574,6 +577,7 @@ export const register: Register = (on, options) => {
   })
 
   on('prompt.submit', async ($, e, next) => {
+    turnStartedAt = await $.clock.now()
     if (!live.isSetUp) await setUp($)
     // Settings can change mid-session; the fresh reading lands next prompt.
     void readWindow($).then(read => {
