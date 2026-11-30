@@ -82,7 +82,7 @@ Options are `userConfig` fields in each mod's `.claude-plugin/plugin.json`: thos
 
 `/bindwright:update` brings each list current like the mod's other files (its step 5 has the rule), with one exception: on a mod installed before Bindwright kept an install record, the list is kept either way, and the newer shipped copy goes beside it as `rules.ts.new`.
 
-`skill-check` reads its contracts from `~/.claude/skill-contracts.json`, keyed by project folder name. `/bindwright:setup` writes each project's key from `skill-check/skill-contracts.example.json`, keeping only the steps of the features that project turned on, and `/bindwright:update` refreshes it when the session skills change. A project folder that is renamed needs a setup or update run to move its key.
+`skill-check` reads its contracts from `~/.claude/skill-contracts.json`, keyed by project folder name. `/bindwright:setup` writes each project's key from `skill-check/skill-contracts.example.json`, keeping only the steps of the features that project turned on, and `/bindwright:update` refreshes it when the session skills change. A project folder that is renamed needs a setup or update run to move its key. A step with `"orCleanTree": true` also counts as done when the project's git working tree is clean as the turn ends (in the project root and in the folder the shell is in, untracked files and changed submodules included), so the close's commit step is not owed when the session's work already landed through merged pull requests.
 
 ---
 
