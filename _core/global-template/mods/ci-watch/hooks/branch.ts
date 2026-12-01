@@ -17,17 +17,20 @@ const NO_ANSWER: GitAnswer = { exitCode: -1, out: '' }
 
 // What git answers in `folder`, or in the shell's folder when undefined: the one its last `cd` left it in,
 // which the session's folder follows, read again on every call. Replace refs are ignored, so history reads
-// as stored. Output cut at the engine's limit, a timeout or a failure to start is no answer.
+// as stored. Output cut at the engine's limit, a timeout or a failure to start is no answer. The output is
+// trimmed unless `isRaw`, which NUL-separated output needs, since a name may start or end with a space.
 export async function gitIn(
   $: EngineInterface,
   folder: string | undefined,
   args: readonly string[],
+  { globals = [], input, isRaw = false }: { globals?: readonly string[]; input?: string; isRaw?: boolean } = {},
 ): Promise<GitAnswer> {
   try {
     const cwd = await $.session.cwd()
-    const argv = ['git', '--no-replace-objects', '-C', folder ?? cwd, ...args]
-    const run = await $.process.run(argv, { cwd, timeoutMs: 10_000 })
-    return run.isStdoutTruncated ? NO_ANSWER : { exitCode: run.exitCode, out: run.stdout.trim() }
+    const argv = ['git', '--no-replace-objects', '-C', folder ?? cwd, ...globals, ...args]
+    const run = await $.process.run(argv, { cwd, timeoutMs: 10_000, stdin: input })
+    const out = isRaw ? run.stdout : run.stdout.trim()
+    return run.isStdoutTruncated ? NO_ANSWER : { exitCode: run.exitCode, out }
   } catch {
     return NO_ANSWER
   }

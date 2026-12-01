@@ -2,15 +2,18 @@ import type { EngineInterface } from 'claude-code'
 
 import { gitIn } from './branch'
 
-// Whether a PR from the session's branch brings nothing new (a cascade or a back-merge of a gated branch), and
-// the `gh pr create` that opens exactly that branch. GitHub answers every question about history: the ids of
-// its protected branches, the commits its compare lists against each one, and each merge's trees. Git only
-// rebuilds a merge's tree from its parents' trees, so no local history, graft, replace ref or commit graph can
-// change the answer. Any answer that is not a clean yes counts as no.
+// Whether a PR from a named branch of a named GitHub repo brings nothing new to that repo's gated branches (a
+// cascade or a back-merge), and the commit id that proves it. Every question about history goes to GitHub: the
+// ids of its protected branches, the commits each compare lists, and each merge's trees. Git only rebuilds a
+// merge's tree from its parents' trees, with the first parent's tree as the only source of attributes and
+// git's own merge drivers, so a path with a custom driver is no proof. No local history, graft, replace ref or
+// commit graph can change the answer, and any answer that is not a clean yes counts as no.
 
 const HEX40 = /^[0-9a-f]{40}$/
 // A branch with more own commits than this has work of its own, and its GitHub calls stay bounded by it.
 const MAX_OWN_COMMITS = 10
+// The merge attribute values git's own drivers answer to, as `git check-attr merge` prints them.
+const GIT_DRIVERS = new Set(['unspecified', 'set', 'unset', 'text', 'binary', 'union'])
 
 type GitHubBranch = { name: string; sha: string }
 // A commit as GitHub lists it: its id first, then its parents' ids.
@@ -30,17 +33,6 @@ async function ghApi($: EngineInterface, path: string, jq: string, isPaged = fal
   } catch {
     return undefined
   }
-}
-
-// The GitHub repo `origin` points at, as `owner/repo`, read from an https, ssh:// or scp-style URL on
-// github.com. Any other host or form is none.
-const GITHUB_PREFIX = String.raw`(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)`
-const GITHUB_REMOTE = new RegExp(String.raw`^${GITHUB_PREFIX}([\w.-]+)/([\w.-]+?)(?:\.git)?/?$`)
-
-async function originRepo($: EngineInterface): Promise<string | undefined> {
-  const origin = await gitIn($, undefined, ['remote', 'get-url', 'origin'])
-  const match = origin.exitCode === 0 ? GITHUB_REMOTE.exec(origin.out) : null
-  return match ? `${match[1]}/${match[2]}` : undefined
 }
 
 // The protected branches of the repo, each with the commit id GitHub reports for it. Any failure, or a line that
@@ -67,8 +59,7 @@ async function requiresPullRequest($: EngineInterface, repo: string, branch: str
 }
 
 // The protected branches whose commits are compared with the branch's tip: those with a rule requiring a pull
-// request, and not the branch itself, since its own commit would prove itself. Their ids are GitHub's, so no
-// local ref can stand in for them.
+// request, and not the branch itself, since its own commit would prove itself.
 async function gatedBranches($: EngineInterface, repo: string, branch: string): Promise<GitHubBranch[]> {
   const gated: GitHubBranch[] = []
   for (const found of await protectedBranches($, repo)) {
@@ -124,6 +115,54 @@ async function treeOf($: EngineInterface, repo: string, sha: string): Promise<st
   return isId(tree) ? tree : undefined
 }
 
+// The options every git call that rebuilds a merge gets, placed before its subcommand: attributes come from the
+// first parent's tree only, the user's and the repo's attribute files are off, and text is the default driver.
+function mergeGlobals(firstTree: string): string[] {
+  return [
+    `--attr-source=${firstTree}`,
+    '-c',
+    'core.attributesFile=/dev/null',
+    '-c',
+    'merge.default=text',
+    '-c',
+    'merge.renormalize=false',
+  ]
+}
+
+// Every path in the given trees, read NUL-separated so no name is quoted or trimmed. Undefined on a failure or
+// when the trees hold no path.
+async function pathsOf(
+  $: EngineInterface,
+  trees: readonly string[],
+  globals: readonly string[],
+): Promise<string[] | undefined> {
+  const paths = new Set<string>()
+  for (const tree of trees) {
+    const listed = await gitIn($, undefined, ['ls-tree', '-r', '-z', '--name-only', tree], { globals, isRaw: true })
+    if (listed.exitCode !== 0) return undefined
+    for (const path of listed.out.split('\0')) if (path !== '') paths.add(path)
+  }
+  return paths.size > 0 ? [...paths] : undefined
+}
+
+// Whether every path of the merge and its parents has one of git's own merge drivers. A custom driver would make
+// merge-tree rebuild a hand-edited merge, so one path with another driver, or no clean answer, is no.
+async function usesGitDrivers($: EngineInterface, trees: readonly string[], firstTree: string): Promise<boolean> {
+  const globals = mergeGlobals(firstTree)
+  const paths = await pathsOf($, trees, globals)
+  if (paths === undefined) return false
+  const input = paths.map(path => `${path}\0`).join('')
+  const args = ['check-attr', '-z', '--stdin', 'merge']
+  const checked = await gitIn($, undefined, args, { globals, input, isRaw: true })
+  // `-z` prints `<path> NUL merge NUL <value> NUL` for each path, in the order given.
+  const fields = checked.out.split('\0')
+  if (checked.exitCode !== 0 || fields.length !== paths.length * 3 + 1) return false
+  return paths.every((path, index) => {
+    const [named, attribute, value = ''] = fields.slice(index * 3, index * 3 + 3)
+    return named === path && attribute === 'merge' && GIT_DRIVERS.has(value)
+  })
+}
+
 // Whether git rebuilds a merge's tree from its two parents' trees and their merge base's tree, with no conflict.
 // Only trees go to git, so it walks no history; the merge base's tree comes from GitHub.
 async function isGitMerge(
@@ -138,8 +177,9 @@ async function isGitMerge(
   const secondTree = await treeOf($, repo, second)
   const baseTree = await ghApi($, `repos/${repo}/compare/${first}...${second}`, '.merge_base_commit.commit.tree.sha')
   if (!isId(mergeTree) || !isId(firstTree) || !isId(secondTree) || !isId(baseTree)) return false
+  if (!(await usesGitDrivers($, [mergeTree, firstTree, secondTree], firstTree))) return false
   const args = ['merge-tree', '--write-tree', `--merge-base=${baseTree}`, firstTree, secondTree]
-  const written = await gitIn($, undefined, args)
+  const written = await gitIn($, undefined, args, { globals: mergeGlobals(firstTree) })
   return written.exitCode === 0 && written.out.split('\n')[0] === mergeTree
 }
 
@@ -152,26 +192,17 @@ async function ownMergesAreGit($: EngineInterface, repo: string, own: CommitRow[
   return true
 }
 
-// A word for a POSIX shell that reads back as exactly this text, whatever it holds.
-const shellWord = (word: string) => `'${word.replace(/'/g, "'\\''")}'`
-
 /**
- * The `gh pr create` that opens the session's branch when it brings nothing new, or undefined. The branch is named
- * with `--repo` and `--head`, so the PR opens exactly the branch that was checked, followed by `args` (each word
- * quoted). Every commit of the branch must be one a gated branch lacks, and every such commit a merge of two
- * parents that git rebuilds; a cascade or a back-merge is that.
+ * The commit id GitHub reports for `branch` in `repo`, when every commit of the branch is one a gated branch of
+ * `repo` lacks, and every such commit is a merge of two parents that git rebuilds from GitHub's trees. Undefined
+ * otherwise. A cascade or a back-merge is that. The merge-tree run reads the trees of the session's own clone.
  */
-export async function freshPrCommand($: EngineInterface, args: readonly string[]): Promise<string | undefined> {
-  const branch = await gitIn($, undefined, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
-  if (branch.exitCode !== 0 || !branch.out) return undefined
-  const repo = await originRepo($)
-  if (repo === undefined) return undefined
-  const head = await tipOf($, repo, branch.out)
-  if (head === undefined) return undefined
-  const gated = await gatedBranches($, repo, branch.out)
+export async function freshTip($: EngineInterface, repo: string, branch: string): Promise<string | undefined> {
+  const tip = await tipOf($, repo, branch)
+  if (tip === undefined) return undefined
+  const gated = await gatedBranches($, repo, branch)
   if (gated.length === 0) return undefined
-  const own = await ownCommits($, repo, gated, head)
+  const own = await ownCommits($, repo, gated, tip)
   if (own === undefined || !(await ownMergesAreGit($, repo, own))) return undefined
-  const words = [shellWord(repo), '--head', shellWord(branch.out), ...args.map(shellWord)]
-  return ['gh', 'pr', 'create', '--repo', ...words].join(' ')
+  return tip
 }

@@ -58,8 +58,6 @@ export type Seen = {
   // Whether git's output comes back cut at the engine's limit, its exit code still 0.
   isGitCut?: boolean
   isGitDown?: boolean
-  // HEAD is detached: `symbolic-ref` exits non-zero.
-  isDetached?: boolean
   // The tree of each commit GitHub's git data reports, by id (the default tree for every commit without an entry).
   trees?: Record<string, string>
   // The tree `merge-tree --write-tree` writes (the default tree); a conflict makes it exit 1, and a clone that
@@ -67,8 +65,8 @@ export type Seen = {
   mergeTree?: string
   isMergeConflict?: boolean
   isCloneLacking?: boolean
-  // The commit ids GitHub reports for origin's protected branches, by name (main and develop by default), and
-  // whether that read fails. The read must name the repo origin points at, so a read of another repo fails.
+  // The commit ids GitHub reports for REPO's protected branches, by name (main and develop by default), and whether
+  // that read fails.
   protectedShas?: Record<string, string>
   isProtectedDown?: boolean
   // GitHub's compare of each base id with the branch's tip: the commits the tip has and the base lacks, each as
@@ -81,10 +79,10 @@ export type Seen = {
   isHeadMissing?: boolean
   // Every git call's words, in order, so a test can tell which reads happened.
   gitCalls: string[]
-  // Every command the Bash tool ran, in order.
-  ranCommands: string[]
-  // The URL `git remote get-url origin` prints (https://github.com/o/r.git by default).
-  originUrl?: string
+  // The paths of a merge's tree, as `git ls-tree -r` lists them (`f.txt` by default), and each path's merge
+  // attribute as `git check-attr merge` reports it (unspecified without an entry).
+  mergePaths?: string[]
+  mergeAttrs?: Record<string, string>
   // The branches whose active rules require a pull request (main and develop by default), and whether those
   // rule reads fail.
   prRuleBranches?: string[]
@@ -187,7 +185,6 @@ export function world(on: On) {
     statusReads: 0,
     ghCalls: [],
     gitCalls: [],
-    ranCommands: [],
     session: 's1',
     sizes: new Map(),
   }
@@ -232,7 +229,9 @@ export function world(on: On) {
       return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     const folderAt = e.argv.indexOf('-C')
-    if (e.argv[0] === 'git' && folderAt > 0) return { value: gitAnswer(seen, e.argv.slice(folderAt + 1)) }
+    if (e.argv[0] === 'git' && folderAt > 0) {
+      return { value: gitAnswer(seen, e.argv.slice(folderAt + 1), e.init?.stdin) }
+    }
     if (e.argv[0] === 'gh') seen.ghCalls.push(args)
     if (args.includes('pr checks')) seen.checksRead++
     if (args.includes('pr checks')) await seen.duringChecks?.()
@@ -278,7 +277,6 @@ export function world(on: On) {
   const answer = (_: unknown, e: object) => {
     if (seen.toolAnswer !== undefined) return seen.toolAnswer as never
     const command = (e as { command?: string }).command ?? ''
-    if (command !== '') seen.ranCommands.push(command)
     const isCreate = command.includes('pr create')
     const preview = 'Would have created a Pull Request with:\nbody:\nhttps://github.com/o/r/pull/1420\n'
     const stdout = !isCreate ? ''
@@ -316,20 +314,21 @@ function ruleAnswer(seen: Seen, args: string) {
   return { ...answer, isStdoutTruncated: false, isStderrTruncated: false }
 }
 
-// The owner and repo of a github.com URL in the forms git prints for origin (https, ssh:// or scp-style).
-function repoOf(url = 'https://github.com/o/r.git'): string {
-  const match = /([^/:]+)\/([^/]+?)(?:\.git)?\/?$/.exec(url)
-  return match ? `${match[1]}/${match[2]}` : ''
-}
+// The repo every GitHub read below names: the one a `gh pr create --repo` in these tests names.
+export const REPO = 'o/r'
+const isOwnRepo = (args: string) => args.includes(`repos/${REPO}/`)
 
-// The answer to a read of origin's repo on GitHub, or undefined for any other gh call.
+// The answer to a read of REPO's data on GitHub, or undefined for any other gh call. A read of another repo, or of
+// a path with no rule here, fails, as the real service does.
 function repoAnswer(seen: Seen, args: string) {
-  if (args.includes('branches?protected=true')) return protectedAnswer(seen, args)
+  const isRead = /branches\?protected=true|rules\/branches\/|\/compare\/|\/git\/commits\/|\/branches\//.test(args)
+  if (!isRead) return undefined
+  if (!isOwnRepo(args)) return ghAnswer(false, '')
+  if (args.includes('branches?protected=true')) return protectedAnswer(seen)
   if (args.includes('rules/branches/')) return ruleAnswer(seen, args)
   if (args.includes('/compare/')) return compareAnswer(seen, args)
   if (args.includes('/git/commits/')) return treeAnswer(seen, args)
-  if (args.includes('/branches/')) return headAnswer(seen, args)
-  return undefined
+  return headAnswer(seen)
 }
 
 // The answer of a gh call: its output, or a failure with nothing on stdout.
@@ -339,10 +338,9 @@ function ghAnswer(isOk: boolean, stdout: string) {
   return { exitCode, stdout: isOk ? stdout : '', stderr, isStdoutTruncated: false, isStderrTruncated: false }
 }
 
-// The tip GitHub reports for the branch in the path. Only origin's repo has branches; a missing one fails.
-function headAnswer(seen: Seen, args: string) {
-  const isOwnRepo = args.includes(`repos/${repoOf(seen.originUrl)}/branches/`)
-  return ghAnswer(!seen.isHeadMissing && isOwnRepo, `${seen.headSha ?? HEAD_SHA}\n`)
+// The tip GitHub reports for the branch in the path. A branch GitHub does not have fails.
+function headAnswer(seen: Seen) {
+  return ghAnswer(!seen.isHeadMissing, `${seen.headSha ?? HEAD_SHA}\n`)
 }
 
 // GitHub's compare of a base with the branch's tip: the commit list as the jq prints it (total, then each commit
@@ -364,37 +362,43 @@ function treeAnswer(seen: Seen, args: string) {
   return sha === undefined ? ghAnswer(false, '') : ghAnswer(true, `${seen.trees?.[sha] ?? TREE}\n`)
 }
 
-// GitHub's list of the repo's protected branches with each one's commit id, as the exemption from the first
-// round's research reads it. The read answers only for the repo origin points at, so a read of any other path fails.
-function protectedAnswer(seen: Seen, args: string) {
+// GitHub's protected branches of REPO, each with its commit id.
+function protectedAnswer(seen: Seen) {
   const shas = seen.protectedShas ?? { main: MAIN_SHA, develop: DEVELOP_SHA }
-  const isOwnRepo = args.includes(`repos/${repoOf(seen.originUrl)}/branches?protected=true`)
   const lines = Object.entries(shas).map(([name, sha]) => `${name} ${sha}\n`).join('')
-  const up = { exitCode: 0, stdout: lines, stderr: '' }
-  const answer = seen.isProtectedDown || !isOwnRepo ? { exitCode: 1, stdout: '', stderr: 'HTTP 502' } : up
-  return { ...answer, isStdoutTruncated: false, isStderrTruncated: false }
+  return seen.isProtectedDown ? ghAnswer(false, '') : ghAnswer(true, lines)
 }
 
-// git in a folder, as the hold asks it: the branch checked out, whether the clone is shallow, whether the
-// history holds one of the red PR's commits, the local branches that hold its work, and the config. It also
-// answers a new PR's check with the symbolic ref, the origin URL and the merge of trees, and nothing about history.
-function gitAnswer(seen: Seen, [folder = '', ...args]: readonly string[]) {
+// The words from the subcommand on: `gitIn` puts its global options (`-c <setting>`, `--attr-source=<tree>`) first.
+function subcommandOf(args: readonly string[]): readonly string[] {
+  let at = 0
+  while (args[at] === '-c' || args[at]?.startsWith('--attr-source=')) at += args[at] === '-c' ? 2 : 1
+  return args.slice(at)
+}
+
+// git in a folder, as the hold asks it: the branch checked out, whether the clone is shallow, the local branches
+// that hold the red PR's work, and the config. It also answers a new PR's check: a merge's paths and their merge
+// attributes (`input` is what the check reads), the trees merge-tree rebuilds, and nothing about history.
+function gitAnswer(seen: Seen, [folder = '', ...args]: readonly string[], input = '') {
   const answer = (exitCode: number, stdout = '') =>
     ({ exitCode, stdout, stderr: '', isStdoutTruncated: seen.isGitCut === true, isStderrTruncated: false })
   seen.gitCalls.push(args.join(' '))
   if (seen.isGitDown) return answer(128)
-  const [verb] = args
+  const words = subcommandOf(args)
+  const [verb] = words
   if (verb === 'rev-parse') return answer(0, `${seen.shallow?.includes(folder) === true}\n`)
   if (verb === 'merge-tree') {
     if (seen.isCloneLacking) return answer(128)
     return answer(seen.isMergeConflict ? 1 : 0, `${seen.mergeTree ?? TREE}\n`)
   }
-  if (verb === 'remote') return answer(0, `${seen.originUrl ?? 'https://github.com/o/r.git'}\n`)
-  if (verb === 'symbolic-ref') {
-    return seen.isDetached ? answer(1) : answer(0, `${seen.checkedOut?.[folder] ?? 'feature/x'}\n`)
+  if (verb === 'ls-tree') return answer(0, (seen.mergePaths ?? ['f.txt']).map(path => `${path}\0`).join(''))
+  if (verb === 'check-attr') {
+    const paths = input.split('\0').filter(path => path !== '')
+    const value = (path: string) => seen.mergeAttrs?.[path] ?? 'unspecified'
+    return answer(0, paths.map(path => `${path}\0merge\0${value(path)}\0`).join(''))
   }
   const held = seen.history?.[folder]
-  if (verb === 'merge-base') return answer(held === undefined || held.includes(args[2] ?? '') ? 0 : 1)
+  if (verb === 'merge-base') return answer(held === undefined || held.includes(words[2] ?? '') ? 0 : 1)
   if (verb === 'for-each-ref') return answer(0, `${seen.redRefs?.[folder] ?? 'refs/heads/feature/x'}\n`)
   if (verb === 'config') return answer(0, seen.gitConfig?.[folder] ?? 'core.bare\nfalse\0')
   return answer(0, `${seen.checkedOut?.[folder] ?? 'feature/x'}\n`)
