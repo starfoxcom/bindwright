@@ -146,7 +146,8 @@ export function prCreateRefusal(topics: readonly string[]): string {
     `others solved this problem (${SOURCES_NEEDED - topics.length} more to go; each WebSearch, WebFetch or ` +
     'web-fetch agent call on a new topic since the last PR opened counts once), compare them, build the ' +
     'change on the simplest one that removes the whole class, tell the user which one won and why, then ' +
-    'open the PR. Where web tools cannot run in this session, the user opens it.'
+    'open the PR. Where web tools cannot run in this session, the user opens it. A PR that brings nothing new, ' +
+    'such as a cascade, opens without the lookups when written `gh pr create --repo <owner/repo> --head <branch>`.'
   )
 }
 

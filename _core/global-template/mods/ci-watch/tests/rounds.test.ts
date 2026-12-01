@@ -4,7 +4,20 @@ import { followId, type Memory } from '../hooks/owner'
 import { wakeText } from '../hooks/register'
 import { mayBeRound, type PrRounds, recordRound, redStreak, roundOf, roundsText, withTopic } from '../hooks/rounds'
 import type { Watch } from '../types'
-import { LONG, type Seen, world } from './world'
+import {
+  cascadeCompares,
+  DEVELOP_ONLY_SHA,
+  DEVELOP_SHA,
+  LONG,
+  MAIN_ONLY_SHA,
+  MAIN_SHA,
+  MERGE_SHA,
+  ownCompares,
+  SCRATCH_SHA,
+  type Seen,
+  TREE,
+  world,
+} from './world'
 
 const RED = 'FAILURE'
 const reds = (n: number) => Array.from({ length: n }, () => RED)
@@ -607,3 +620,287 @@ test('opening a PR waits for five distinct lookups since the last PR opened', as
   expect(await $.tool.call(helper as never)).not.toHaveProperty('deny')
   expect(await $.tool.call({ tool: 'Bash', command: 'git push origin feature/x' } as never)).not.toHaveProperty('deny')
 })
+
+const OPEN = 'gh pr create --repo o/r --head feature/x --base develop --title t --body-file b.md'
+// The cascade's state: GitHub's compares of it, so no commit of its own, and the merge git rebuilds.
+const CASCADE: Partial<Seen> = { compares: cascadeCompares() }
+// `count` merges of develop and main, each with a distinct id, for the ten-commit bound.
+const manyMerges = (count: number) =>
+  Array.from({ length: count }, (_, i) => [i.toString(16).padStart(40, '0'), DEVELOP_SHA, MAIN_SHA])
+type OpeningRow = {
+  name: string
+  /** The branch's state in git and GitHub, set before the PR opens. */
+  state?: Partial<Seen>
+  command?: string
+  tool?: 'Bash' | 'PowerShell'
+  /** Distinct lookups run before the PR opens. */
+  lookups?: number
+  refused: boolean
+}
+const OPENING_ROWS: OpeningRow[] = [
+  {
+    name: 'a cascade opens, since each commit one gated branch lacks is one the other holds',
+    state: CASCADE,
+    refused: false,
+  },
+  { name: 'a cascade keeps the lookups gathered before it', state: CASCADE, lookups: 3, refused: false },
+  {
+    name: 'a plain commit that both gated compares list is refused',
+    state: { compares: ownCompares() },
+    refused: true,
+  },
+  {
+    name: 'a plain commit that only a branch without a pull request rule holds is refused',
+    state: {
+      protectedShas: { main: MAIN_SHA, develop: DEVELOP_SHA, scratch: SCRATCH_SHA },
+      compares: {
+        ...ownCompares(),
+        [SCRATCH_SHA]: [
+          [MERGE_SHA, DEVELOP_SHA, MAIN_SHA],
+          [MAIN_ONLY_SHA, MAIN_SHA],
+          [DEVELOP_ONLY_SHA, DEVELOP_SHA],
+        ],
+      },
+    },
+    refused: true,
+  },
+  {
+    name: 'a merge driver configured in the repo is refused',
+    state: { ...CASCADE, mergeDriverConfig: 'merge.mine.driver mydriver' },
+    refused: true,
+  },
+  {
+    name: 'a line in the clone info attributes file is refused',
+    state: { ...CASCADE, infoAttributes: 'f.txt merge=union\n' },
+    refused: true,
+  },
+  {
+    name: 'a clone info attributes file that cannot be read is refused',
+    state: { ...CASCADE, infoAttributes: '', isInfoUnreadable: true },
+    refused: true,
+  },
+  {
+    name: 'a blank clone info attributes file opens',
+    state: { ...CASCADE, infoAttributes: '\n' },
+    refused: false,
+  },
+  {
+    name: 'a clone whose git folder cannot be listed is refused',
+    state: { ...CASCADE, isGitDirUnlistable: true },
+    refused: true,
+  },
+  {
+    name: 'an unreadable info attributes file in a folder that cannot be listed is refused',
+    state: { ...CASCADE, isInfoUnreadable: true, isInfoUnlistable: true, infoNames: { gitDir: ['info'], info: [] } },
+    refused: true,
+  },
+  {
+    name: 'an info attributes file stored as INFO/ATTRIBUTES is read by its path and refused',
+    state: { ...CASCADE, infoAttributes: 'f.txt merge=union\n', infoNames: { gitDir: ['INFO'], info: ['ATTRIBUTES'] } },
+    refused: true,
+  },
+  {
+    name: 'an unreadable info attributes file listed in other letters is refused',
+    state: { ...CASCADE, isInfoUnreadable: true, infoNames: { gitDir: ['INFO'], info: ['Attributes'] } },
+    refused: true,
+  },
+  { name: 'a clone with no info folder opens', state: CASCADE, refused: false },
+  { name: 'a truncated compare is refused', state: { ...CASCADE, isCompareCut: true }, refused: true },
+  { name: 'a head branch GitHub does not have is refused', state: { ...CASCADE, isHeadMissing: true }, refused: true },
+  {
+    name: 'a malformed commit id in a compare is refused',
+    state: {
+      compares: {
+        ...cascadeCompares(),
+        [DEVELOP_SHA]: [
+          [MERGE_SHA, DEVELOP_SHA, MAIN_SHA],
+          ['not-a-sha', MAIN_SHA],
+        ],
+      },
+    },
+    refused: true,
+  },
+  {
+    name: 'a merge whose tree git does not rebuild is refused',
+    state: { ...CASCADE, trees: { [MERGE_SHA]: 'b'.repeat(40) } },
+    refused: true,
+  },
+  { name: 'a merge that conflicts is refused', state: { ...CASCADE, isMergeConflict: true }, refused: true },
+  {
+    name: 'a merge with three parents is refused',
+    state: {
+      compares: {
+        [DEVELOP_SHA]: [
+          [MERGE_SHA, DEVELOP_SHA, MAIN_SHA, SCRATCH_SHA],
+          [MAIN_ONLY_SHA, MAIN_SHA],
+        ],
+        [MAIN_SHA]: [
+          [MERGE_SHA, DEVELOP_SHA, MAIN_SHA, SCRATCH_SHA],
+          [DEVELOP_ONLY_SHA, DEVELOP_SHA],
+        ],
+      },
+    },
+    refused: true,
+  },
+  {
+    name: 'more than ten own commits are refused',
+    state: { compares: { [DEVELOP_SHA]: manyMerges(11), [MAIN_SHA]: manyMerges(11) } },
+    refused: true,
+  },
+  { name: 'a clone that lacks the merge trees is refused', state: { ...CASCADE, isCloneLacking: true }, refused: true },
+  {
+    name: 'a create without --repo is refused',
+    state: CASCADE,
+    command: 'gh pr create --head feature/x --base develop --title t --body-file b.md',
+    refused: true,
+  },
+  {
+    name: 'a create without --head is refused',
+    state: CASCADE,
+    command: 'gh pr create --repo o/r --base develop --title t --body-file b.md',
+    refused: true,
+  },
+  {
+    name: 'a create with --repo written as --repo=value is refused',
+    state: CASCADE,
+    command: 'gh pr create --repo=o/r --head feature/x --base develop --title t --body-file b.md',
+    refused: true,
+  },
+  {
+    name: 'a create with --head written as --head=value is refused',
+    state: CASCADE,
+    command: 'gh pr create --repo o/r --head=feature/x --base develop --title t --body-file b.md',
+    refused: true,
+  },
+  {
+    name: 'a create naming two heads is refused',
+    state: CASCADE,
+    command: `${OPEN} --head other`,
+    refused: true,
+  },
+  {
+    name: 'a head written with a colon, as a fork, is refused',
+    state: CASCADE,
+    command: 'gh pr create --repo o/r --head user:feature/x --base develop --title t --body-file b.md',
+    refused: true,
+  },
+  {
+    name: 'a head that starts with a dash is refused',
+    state: CASCADE,
+    command: 'gh pr create --repo o/r --head -x --base develop --title t --body-file b.md',
+    refused: true,
+  },
+  {
+    name: 'a -H with an attached branch is refused',
+    state: CASCADE,
+    command: 'gh pr create --repo o/r -Hfeature/x',
+    refused: true,
+  },
+  {
+    name: 'a -R with an attached repo is refused',
+    state: CASCADE,
+    command: 'gh pr create -Rowner/other --head feature/x',
+    refused: true,
+  },
+  {
+    name: 'a grouped -dH with a branch is refused',
+    state: CASCADE,
+    command: 'gh pr create --repo o/r -dH feature/x',
+    refused: true,
+  },
+  {
+    name: 'a create after a semicolon is refused',
+    state: CASCADE,
+    command: `${OPEN}; git switch x && gh pr create --fill`,
+    refused: true,
+  },
+  {
+    name: 'a create after a newline is refused',
+    state: CASCADE,
+    command: `${OPEN}\ngit switch x && gh pr create --fill`,
+    refused: true,
+  },
+  {
+    name: 'a create with a command substitution in its title is refused',
+    state: CASCADE,
+    command: 'gh pr create --repo o/r --head feature/x --title "t$(git switch -q x)"',
+    refused: true,
+  },
+  {
+    name: 'a create with a backtick in its title is refused',
+    state: CASCADE,
+    command: 'gh pr create --repo o/r --head feature/x --title "t`git switch -q x`"',
+    refused: true,
+  },
+  {
+    name: 'the PowerShell tool is refused',
+    state: CASCADE,
+    tool: 'PowerShell',
+    refused: true,
+  },
+  { name: 'a cd before gh is refused', state: CASCADE, command: `cd x && ${OPEN}`, refused: true },
+  { name: 'a failing protected-branch read is refused', state: { ...CASCADE, isProtectedDown: true }, refused: true },
+  { name: 'no protected branch is refused', state: { ...CASCADE, protectedShas: {} }, refused: true },
+  {
+    name: 'commits only on a protected branch without a pull request rule are refused',
+    state: { ...CASCADE, prRuleBranches: [] },
+    refused: true,
+  },
+  { name: 'a failing rules read is refused', state: { ...CASCADE, isRulesDown: true }, refused: true },
+  { name: 'git being down is refused', state: { ...CASCADE, isGitDown: true }, refused: true },
+]
+for (const row of OPENING_ROWS) {
+  test(`opening a PR with ${row.name}`, async ($, on) => {
+    const { seen } = world(on)
+    on('tool.call', { tool: 'WebSearch' }, async () => ({ result: 'done' }))
+    await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+    Object.assign(seen, row.state)
+    const queries = ['a', 'b', 'c', 'd', 'e'].slice(0, row.lookups ?? 0)
+    for (const query of queries) await $.tool.call({ tool: 'WebSearch', query } as never)
+    const opening = { tool: row.tool ?? 'Bash', command: row.command ?? OPEN }
+    const answer = (await $.tool.call(opening as never)) as { deny?: string }
+    // Nothing reads history from the local clone: the commits and trees come from GitHub, and only merge-tree
+    // runs on trees.
+    expect(historyReads(seen)).toEqual([])
+    if (row.refused) {
+      expect(String(answer.deny)).toContain(`${5 - queries.length} more to go`)
+      return
+    }
+    expect(answer).not.toHaveProperty('deny')
+    // The next PR, on a branch with a plain own commit, still waits for the lookups it is owed.
+    Object.assign(seen, { compares: ownCompares() })
+    const next = (await $.tool.call({ tool: 'Bash', command: OPEN } as never)) as { deny?: string }
+    expect(String(next.deny)).toContain(`${5 - queries.length} more to go`)
+  })
+}
+
+// The git calls that read history from the local clone: none may happen in an opening.
+function historyReads(seen: Seen): string[] {
+  const isHistory = (call: string) => /rev-list|rev-parse(?! --path-format)|refs\/remotes/.test(call)
+  return seen.gitCalls.filter(isHistory)
+}
+
+type On = Parameters<typeof world>[0]
+
+// Opens the cascade's PR, which passes the check without research, and returns the fake's state.
+async function openCascadePr($: Engine, on: On): Promise<Seen> {
+  const { seen } = world(on)
+  on('tool.call', { tool: 'WebSearch' }, async () => ({ result: 'done' }))
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  Object.assign(seen, CASCADE)
+  const answer = (await $.tool.call({ tool: 'Bash', command: OPEN } as never)) as { deny?: string }
+  expect(answer).not.toHaveProperty('deny')
+  return seen
+}
+
+test("merge-tree pins merge.default to built-in text and turns the system attributes off", async ($, on) => {
+  const seen = await openCascadePr($, on)
+  const merges = seen.gitCalls.filter(call => call.includes('merge-tree'))
+  expect(merges.length).toBeGreaterThan(0)
+  for (const call of merges) {
+    expect(call).toContain(`--attr-source=${TREE}`)
+    expect(call).toContain('-c merge.default=text')
+  }
+  expect(seen.mergeEnv).toEqual({ GIT_ATTR_NOSYSTEM: '1' })
+})
+
