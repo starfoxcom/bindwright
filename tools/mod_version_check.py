@@ -66,11 +66,37 @@ def _exists_at_head(mod):
     return bool(_git("ls-tree", "-d", "HEAD", "--", "%s/%s" % (MODS, mod)).strip())
 
 
+def last_release():
+    """The newest release tag (v<x.y.z>) HEAD contains, or None. A checkout that fetched no tags
+    gets them from origin first."""
+    describe = ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD"]
+    for attempt in range(2):
+        try:
+            return _git(*describe).strip()
+        except subprocess.CalledProcessError:
+            if attempt == 0:
+                subprocess.run(["git", "fetch", "--quiet", "origin", "+refs/tags/v*:refs/tags/v*"],
+                               capture_output=True)
+    return None
+
+
+def is_shipped(mod, version, release):
+    """Whether HEAD holds the mod's code exactly as `release` shipped it, under the same version,
+    as a merge that carries a release back into its integration branch does."""
+    if release is None or version_at(release, mod) != version:
+        return False
+    diff = _git("diff", "--name-only", "-z", "--no-renames", release, "HEAD", "--", "%s/%s/" % (MODS, mod))
+    rels = [name[len(MODS) + len(mod) + 2:] for name in diff.split("\0") if name]
+    return not any(_is_code(rel) for rel in rels)
+
+
 def problems(base):
-    """One line per mod whose code changed without its version moving up. A mod the change
-    deletes whole passes, since nothing of it ships."""
+    """One line per mod whose code changed without its version moving up, unless the code is what
+    the newest release HEAD contains shipped under that version. A mod the change deletes whole
+    passes, since nothing of it ships."""
     merge_base = _git("merge-base", base, "HEAD").strip()
     found = []
+    release = False
     for mod in changed_mods(base):
         before, after = version_at(merge_base, mod), version_at("HEAD", mod)
         if before is None or before == "unreadable":
@@ -79,7 +105,10 @@ def problems(base):
             continue
         if after is None or after == "unreadable":
             found.append("%s: its manifest names no x.y.z version" % mod)
-        elif after <= before:
+            continue
+        if after <= before and release is False:
+            release = last_release()
+        if after <= before and not is_shipped(mod, after, release):
             found.append("%s: its code changed, so raise its version above %s in .claude-plugin/plugin.json"
                          % (mod, ".".join(map(str, before))))
     return found
