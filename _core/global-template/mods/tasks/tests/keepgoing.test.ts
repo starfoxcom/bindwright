@@ -5,9 +5,11 @@ import { expect, mock, test } from 'claude-code/testing'
 import {
   hasEngineWake,
   hasPendingWake,
-  isNearCompaction,
+  isPast,
   isPauseHolding,
   keepGoingText,
+  mentionsCompaction,
+  NEAR_COMPACTION,
   PUSH_RESTART_MS,
   WATCH_LIMIT_MS,
   WATCH_SILENCE_MS,
@@ -134,10 +136,15 @@ function world(on: On, tasks: MirrorTask[], files: Record<string, string> = {}) 
   return { seen, clock }
 }
 
-async function turnEnds($: Engine, clock: { advance: (ms: number) => Promise<unknown> }, reason = 'answer') {
+async function turnEnds(
+  $: Engine,
+  clock: { advance: (ms: number) => Promise<unknown> },
+  reason = 'answer',
+  answer = '',
+) {
   await $.turn.start({ turnId: 't' } as never)
   const isAborted = reason === 'aborted'
-  await $.turn.complete({ turnId: 't', answer: '', durationMs: 1, isAborted, reason } as never)
+  await $.turn.complete({ turnId: 't', answer, durationMs: 1, isAborted, reason } as never)
   await clock.advance(5_000)
 }
 
@@ -328,17 +335,31 @@ test('no prompt while background work the turn left will wake the session', asyn
   expect(seen.prompts).toHaveLength(1)
 })
 
-test('near the compaction: from 75% of the auto-compaction point, never on an unknown figure', () => {
-  const cases: [string, number | undefined, number | undefined, boolean][] = [
-    ['below the line', 74_999, 100_000, false],
-    ['on the line', 75_000, 100_000, true],
-    ['past it', 99_000, 100_000, true],
-    ['tokens unknown', undefined, 100_000, false],
-    ['point unknown', 90_000, undefined, false],
-    ['point zero', 90_000, 0, false],
+test('past a line: from the line itself, never on an unknown fill', () => {
+  const cases: [string, number | undefined, boolean][] = [
+    ['below the line', 0.74999, false],
+    ['on the line', NEAR_COMPACTION, true],
+    ['past it', 0.99, true],
+    ['fill unknown', undefined, false],
   ]
-  for (const [name, tokens, compactsAt, expected] of cases)
-    expect([name, isNearCompaction(tokens, compactsAt)]).toEqual([name, expected])
+  for (const [name, fill, expected] of cases) expect([name, isPast(fill, NEAR_COMPACTION)]).toEqual([name, expected])
+})
+
+test('a reply that stops on the compaction is told apart from one that names it in passing', () => {
+  const cases: [string, boolean][] = [
+    ["I'll pick this up after the compaction.", true],
+    ['We are near compaction, so stopping here.', true],
+    ['Close to the auto-compaction point now.', true],
+    ['I will continue once it compacts.', true],
+    ['The compaction is coming soon.', true],
+    ['The context is almost full.', true],
+    ['Running low on context, wrapping up.', true],
+    ['State: in the groove | ctx 44% · 245k to compact', false],
+    ['The compact-handoff mod wrote its summary.', false],
+    ['ctx 12% · just compacted 19:28', false],
+    ['Compaction tests pass, 100 of 100.', false],
+  ]
+  for (const [text, expected] of cases) expect([text, mentionsCompaction(text)]).toEqual([text, expected])
 })
 
 const CONFIG = 'C:/Users/me/.claude.json'
@@ -449,4 +470,91 @@ test('one compaction per state of the list', async ($, on) => {
   for (let turn = 0; turn < 5; turn++) await turnEnds($, clock)
   expect(compactions).toHaveLength(1)
   expect(seen.prompts).toHaveLength(2)
+})
+
+// The maintainer: when a turn keeps mentioning the compaction, that is the time to compact and carry on.
+const STOPS_ON_IT = "I'll pick this up after the compaction."
+
+test('a reply that stops on the compaction past half the point compacts, then gets the prompt', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 60_000 })
+  await turnEnds($, clock, 'answer', STOPS_ON_IT)
+  expect(compactions.map(c => c.promptsBefore)).toEqual([0])
+  expect(seen.prompts).toHaveLength(1)
+  expect(seen.prompts[0]).toContain('task #1 "task 1" needs no one')
+})
+
+test('under half the point a mention compacts nothing', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 40_000 })
+  await turnEnds($, clock, 'answer', STOPS_ON_IT)
+  expect(compactions).toEqual([])
+  expect(seen.prompts).toHaveLength(1)
+})
+
+// Every task on hold: no keep-going prompt would come, so the one after the compaction asks for the open step.
+test('with every task on hold, the compaction a mention asked for is followed by the open-step prompt', async (
+  $,
+  on,
+) => {
+  const { seen, clock } = world(on, [task('1', 'pending', { hold: 'CI' })], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 60_000 })
+  await turnEnds($, clock, 'answer', STOPS_ON_IT)
+  expect(compactions[0]?.instructions).toContain('the step the last turn left open')
+  expect(seen.prompts).toHaveLength(1)
+  expect(seen.prompts[0]).toContain('The session compacted, as the last turn asked')
+})
+
+const ASK = { tool: 'mcp__tasks__compact_and_continue', focus: 'the replay script path' }
+
+test('the compaction tool declines under half the point and is answered past it', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const fill = { tokens: 30_000 }
+  const compactions = compaction(on, seen.prompts, fill)
+  await $.turn.start({ turnId: 't' } as never)
+  const declined = (await $.tool.call(ASK as never)) as { deny?: string }
+  expect(declined.deny).toContain('30% of the compaction point')
+  fill.tokens = 55_000
+  const accepted = (await $.tool.call(ASK as never)) as { deny?: string; result?: unknown }
+  expect(accepted).toEqual({ result: expect.stringContaining('compacts once this turn ends') })
+  const end = { turnId: 't', answer: 'Compacting.', durationMs: 1, isAborted: false, reason: 'answer' }
+  await $.turn.complete(end as never)
+  await clock.advance(5_000)
+  expect(compactions).toHaveLength(1)
+  expect(compactions[0]?.instructions).toContain('Also keep: the replay script path')
+  expect(seen.prompts).toHaveLength(1)
+})
+
+test('an interrupted turn drops the compaction it asked for', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 60_000 })
+  await $.turn.start({ turnId: 't' } as never)
+  await $.tool.call(ASK as never)
+  await $.turn.complete({ turnId: 't', answer: '', durationMs: 1, isAborted: true, reason: 'aborted' } as never)
+  await clock.advance(5_000)
+  await turnEnds($, clock)
+  expect(compactions).toEqual([])
+})
+
+// The asked compaction reads everything again after it too: a prompt of the person's meanwhile is the next turn.
+test('a prompt the person sends while an asked compaction runs gets no open-step prompt after it', async (
+  $,
+  on,
+) => {
+  const { seen, clock } = world(on, [task('1', 'pending', { hold: 'CI' })], { [CONFIG]: '{}' })
+  const typed = () => $.prompt.submit({ text: 'wait', origin: { kind: 'composer' } } as never)
+  compaction(on, seen.prompts, { tokens: 60_000 }, { meanwhile: typed })
+  await turnEnds($, clock, 'answer', STOPS_ON_IT)
+  expect(seen.prompts).toEqual(['wait'])
+})
+
+// One compaction per state of the list holds for the tool as well, so it cannot compact every turn.
+test('the tool declines again until the list changes', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 60_000 })
+  await turnEnds($, clock, 'answer', STOPS_ON_IT)
+  expect(compactions).toHaveLength(1)
+  await $.turn.start({ turnId: 't' } as never)
+  const again = (await $.tool.call(ASK as never)) as { deny?: string }
+  expect(again.deny).toContain('already compacted since the task list last changed')
 })

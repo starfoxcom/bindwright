@@ -18,10 +18,30 @@ export const WATCH_LIMIT_MS = 65 * 60_000
  * prompted to carry on: where the session-facts row turns yellow, and where turns were seen ending early. */
 export const NEAR_COMPACTION = 0.75
 
-/** Whether the context is near the auto-compaction point. False when either figure is unknown. */
-export function isNearCompaction(tokens: number | undefined, compactsAt: number | undefined): boolean {
-  if (tokens === undefined || compactsAt === undefined || compactsAt <= 0) return false
-  return tokens / compactsAt >= NEAR_COMPACTION
+/** Context fill from which a compaction asked for, by the model's tool or by a turn that mentions the
+ * compaction, goes ahead: under it a compaction gains little, and a mention is more likely talk about one. */
+export const ASKED_FLOOR = 0.5
+
+/** Whether the context fill, a share of the auto-compaction point, is past `line`. False when unknown. */
+export function isPast(fill: number | undefined, line: number): boolean {
+  return fill !== undefined && fill >= line
+}
+
+// What a reply says when it stops on the compaction: near or before it, after it runs, the context full.
+const COMPACTION_MENTION = new RegExp(
+  [
+    String.raw`\b(near|nearing|close to|approaching|before|after|until|past) (the |an? )?(auto-?)?compaction\b`,
+    String.raw`\b(once|after|when|until|before) (it|the session|this session|the context) compacts\b`,
+    String.raw`\bcompaction (is )?(coming|close|near|imminent|soon)\b`,
+    String.raw`\b(context|context window) is (almost|nearly) full\b`,
+    String.raw`\brunning (low on|out of) context\b`,
+  ].join('|'),
+  'i',
+)
+
+/** Whether a turn's final reply mentions the coming or running compaction. */
+export function mentionsCompaction(answer: string): boolean {
+  return COMPACTION_MENTION.test(answer)
 }
 
 /** The tasks the model can work on now: open, not on hold, not waiting on another open task. */
@@ -135,12 +155,26 @@ export function keepGoingText(tasks: readonly MirrorTask[]): string {
   )
 }
 
-/** What the summary of a compaction started for the keep-going prompt must carry, so the work goes on. */
-export function compactInstructions(tasks: readonly MirrorTask[]): string {
+/**
+ * What the summary of a compaction this mod starts must carry, so the work goes on: the first workable task
+ * or, with none, the step the last turn left open, and the model's own focus when it asked for one.
+ */
+export function compactInstructions(tasks: readonly MirrorTask[], focus?: string): string {
   const [first] = tasks
+  const work = first
+    ? `task #${first.id} "${first.subject}" with its next step`
+    : 'the step the last turn left open'
+  const asked = focus?.trim() ? ` Also keep: ${focus.trim()}` : ''
   return (
-    'The session compacts so the work goes on in a fresh context. Keep task ' +
-    `#${first?.id} "${first?.subject}" with its next step, what was tried and ruled out, open PRs and ` +
-    'branches, and every promise owed to the person.'
+    `The session compacts so the work goes on in a fresh context. Keep ${work}, what was tried and ruled ` +
+    `out, open PRs and branches, and every promise owed to the person.${asked}`
+  )
+}
+
+/** The prompt after a compaction that was asked for, when no task on the list needs no one. */
+export function compactedText(): string {
+  return (
+    '[tasks] The session compacted, as the last turn asked. Carry on the step it left open now. If ' +
+    'what is left waits on a person, say so in one line and end the turn.'
   )
 }

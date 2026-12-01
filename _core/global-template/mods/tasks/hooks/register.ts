@@ -1,8 +1,9 @@
 import type { EngineInterface, Register } from 'claude-code'
 
+import { compactionFill, compactSession, isAutoCompactOff } from './compaction'
 import {
-  compactInstructions, hasEngineWake, hasPendingWake, isNearCompaction, isPauseHolding, keepGoingText,
-  MAX_IDLE_PROMPTS, silentWatches, workable,
+  ASKED_FLOOR, compactedText, compactInstructions, hasEngineWake, hasPendingWake, isPast, isPauseHolding,
+  keepGoingText, MAX_IDLE_PROMPTS, mentionsCompaction, NEAR_COMPACTION, silentWatches, workable,
 } from './keepgoing'
 import { builtInName, hasListTool, registerOwnTools } from './owntools'
 import {
@@ -10,7 +11,7 @@ import {
 } from './review'
 import { givenDir, applyFile, register as settings, SETTINGS_PANE } from './settings'
 import { PANE, phoneText } from './view'
-import type { EngineTask, Mirror, MirrorTask, TaskArgs } from './mirror'
+import type { EngineTask, Mirror, TaskArgs } from './mirror'
 import {
   ALIVE_EVERY_MS,
   answerTool,
@@ -38,6 +39,24 @@ export const HOLD_HELP =
   'To put a task ON HOLD while it waits on a decision or another task, set status "pending" and ' +
   'metadata {"hold": "<what it waits on>"}; clear it with metadata {"hold": null} (starting or ' +
   'completing the task clears it too).'
+
+// The model's way to ask for a compaction: the session compacts once the turn ends, then carries on.
+const COMPACT_TOOL = 'compact_and_continue'
+const COMPACT_SPEC = {
+  name: COMPACT_TOOL,
+  description:
+    'Compact this session as soon as the current turn ends, then get a prompt to carry on the work in the ' +
+    'fresh context. Call it when the context nears the compaction point and work is left, instead of ' +
+    'ending the turn to wait for a compaction. Declines while the context is under half the compaction ' +
+    'point. After calling it, end the turn with the next step in one line.',
+  inputSchema: {
+    type: 'object',
+    properties: { focus: { type: 'string', description: 'What the summary must keep, beyond the task list.' } },
+  },
+  isDeferred: false,
+}
+const COMPACT_ACCEPTED =
+  'The session compacts once this turn ends, and a prompt to carry on follows. End the turn now.'
 
 const KEEP_TASKS = 50
 const COMMAND = 'task-list'
@@ -85,6 +104,8 @@ const live: {
   personPrompts: number
   // The list's state (its changedAt, as text) when this mod last started a compaction: one per state.
   compactedFor?: string
+  // A compaction the running or last turn asked for, with the model's focus for the summary.
+  compactAsk?: { focus?: string }
   // The last turn's end left background work or a scheduled wake that will wake the session (Stop event).
   hasEngineWake: boolean
   // The turn a later look at a CI wake that has not come yet was armed in.
@@ -297,50 +318,64 @@ async function isOwner($: EngineInterface): Promise<boolean> {
   return owner.trim() === INSTANCE
 }
 
-// Whether the person turned automatic compaction off: `DISABLE_AUTO_COMPACT` or `DISABLE_COMPACT`, or
-// auto-compact off in /config (`autoCompactEnabled`, in the settings or the global config). An unreadable
-// global config counts as off, since it may hold the switch.
-async function isAutoCompactOff($: EngineInterface): Promise<boolean> {
-  const isSet = (value: string | undefined) => Boolean(value) && !/^(0|false)$/i.test(value ?? '')
-  if (isSet(await $.env.get('DISABLE_AUTO_COMPACT').catch(() => undefined))) return true
-  if (isSet(await $.env.get('DISABLE_COMPACT').catch(() => undefined))) return true
-  const settings = (await $.settings.read().catch(() => ({}))) as { autoCompactEnabled?: unknown }
-  if (settings.autoCompactEnabled === false) return true
-  const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? '.'
-  const configured = givenDir(await $.env.get('CLAUDE_CONFIG_DIR'))
-  const file = (configured ? `${configured}/.claude.json` : `${home}/.claude.json`).replace(/\\/g, '/')
-  try {
-    const config = JSON.parse(String(await $.fs.read(file))) as { autoCompactEnabled?: unknown }
-    return config.autoCompactEnabled === false
-  } catch {
-    return true
-  }
+// Whether the session may compact now: the context at or past `line`, with auto-compaction on.
+async function mayCompact($: EngineInterface, line: number): Promise<boolean> {
+  return isPast(await compactionFill($), line) && !(await isAutoCompactOff($))
 }
 
-// Whether the idle session compacts before its prompt: the context at or past the line, with
-// auto-compaction on. False when the engine cannot say.
-async function isNearLimit($: EngineInterface): Promise<boolean> {
-  try {
-    const { context } = await $.session.usage({ breakdown: 'summary' })
-    if (!isNearCompaction(context.tokens, context.breakdown?.autoCompactThreshold)) return false
-  } catch {
-    return false
-  }
-  return !(await isAutoCompactOff($))
-}
-
-// Compacts the idle session, then looks again from the start, whatever the compaction answered: it can take
-// a minute, so nothing read before it stands. The look runs only while this copy still owns the session and
-// no turn, prompt of the person's or switch of the setting came meanwhile. One compaction per state of the
+// Compacts the idle session, then runs `look` from the start, whatever the compaction answered: it can take
+// a minute, so nothing read before it stands. `look` runs only while this copy still owns the session and no
+// turn, prompt of the person's or switch of the setting came meanwhile. One compaction per state of the
 // list: until the list changes or the person writes, later looks go straight to the prompt and its cap.
-async function compactThenLook($: EngineInterface, state: string, tasks: readonly MirrorTask[]): Promise<void> {
+async function compactThenLook(
+  $: EngineInterface,
+  state: string,
+  instructions: string,
+  look: () => Promise<void>,
+): Promise<void> {
   const [turn, personPrompts] = [live.turn, live.personPrompts]
   live.compactedFor = state
-  const result = await $.session.compact({ instructions: compactInstructions(tasks) }).catch(() => undefined)
   // A summary is a fresh start, so the prompts count from zero; a veto or a refusal changes nothing.
-  if (result !== undefined && result.skip === undefined) live.idlePrompts = 0
+  if (await compactSession($, instructions)) live.idlePrompts = 0
   const isUnchanged = live.turn === turn && live.personPrompts === personPrompts && live.keepGoing
-  if (isUnchanged && (await isOwner($).catch(() => false))) await keepGoing($)
+  if (isUnchanged && (await isOwner($).catch(() => false))) await look()
+}
+
+// A turn's end. A compaction the turn asked for, by the model's tool or a reply that mentions the
+// compaction, goes first, once per state of the list; then the keep-going look.
+async function afterTurn($: EngineInterface): Promise<void> {
+  const ask = live.compactAsk
+  live.compactAsk = undefined
+  if (ask && !live.isTurnRunning && !(await isPauseComing($))) {
+    const mirror = await mirrorOf($)
+    const state = String(mirror.changedAt)
+    if (live.compactedFor !== state && (await mayCompact($, ASKED_FLOOR))) {
+      const instructions = compactInstructions(workable(mirror), ask.focus)
+      return compactThenLook($, state, instructions, () => lookAfterAsked($))
+    }
+  }
+  await keepGoing($)
+}
+
+// After a compaction a turn asked for: the keep-going look, or, with no task left that needs no one, a
+// prompt to carry on the step the turn left open, unless something else wakes the session.
+async function lookAfterAsked($: EngineInterface): Promise<void> {
+  if (workable(await mirrorOf($)).length > 0) return keepGoing($)
+  if (live.isTurnRunning || live.hasEngineWake || (await isPauseComing($)) || (await isWatchComing($))) return
+  await $.prompt.submit({ text: compactedText() })
+}
+
+// Why the model's compaction tool starts nothing now, or undefined when it may.
+async function compactRefusal($: EngineInterface): Promise<string | undefined> {
+  if (!live.keepGoing) return 'Keep going is turned off in the tasks settings, so this mod starts no compaction.'
+  if (await isAutoCompactOff($)) return 'Auto-compaction is turned off, so this mod starts no compaction.'
+  if (live.compactedFor === String((await mirrorOf($)).changedAt))
+    return 'The session already compacted since the task list last changed: keep working.'
+  const fill = await compactionFill($)
+  if (fill === undefined) return 'The context fill cannot be read, so this mod starts no compaction.'
+  if (fill >= ASKED_FLOOR) return undefined
+  const [now, floor] = [Math.round(fill * 100), Math.round(ASKED_FLOOR * 100)]
+  return `The context is at ${now}% of the compaction point, under the ${floor}% a compaction needs: keep working.`
 }
 
 // A turn that ended with work nobody has to wait for gets a prompt to carry on, unless something else
@@ -355,7 +390,8 @@ async function keepGoing($: EngineInterface): Promise<void> {
   if (live.hasEngineWake || tasks.length === 0 || (await isPauseComing($))) return
   if (await isWatchComing($)) return recheckLater($)
   const state = String(mirror.changedAt)
-  if (live.compactedFor !== state && (await isNearLimit($))) return compactThenLook($, state, tasks)
+  if (live.compactedFor !== state && (await mayCompact($, NEAR_COMPACTION)))
+    return compactThenLook($, state, compactInstructions(tasks), () => keepGoing($))
   const isIdle = live.idlePrompts > 0 && live.promptedAt === mirror.changedAt
   if (isIdle && live.idlePrompts >= MAX_IDLE_PROMPTS) return
   live.idlePrompts = isIdle ? live.idlePrompts + 1 : 1
@@ -450,6 +486,7 @@ function registerLifecycle(on: On): void {
     await carryOverOnce($)
     await startAlive($)
     await registerOwnTools($, HOLD_HELP).catch(() => false)
+    await $.tool.register(COMPACT_SPEC).catch(() => undefined)
     return result
   })
 
@@ -499,8 +536,11 @@ function registerTurns(on: On): void {
     // Looked at a moment after the turn ends, never from the end itself: a prompt sent there was seen lost.
     // `reason` is the engine's TurnCompleteReason ('answer' | 'aborted' | 'refusal' | 'error'): only a turn
     // the model answered goes on.
+    // A reply that stops on the compaction asks for one, as the model's tool does.
+    if (e.reason !== 'answer') live.compactAsk = undefined
+    else if (mentionsCompaction(e.answer)) live.compactAsk ??= {}
     if (live.keepGoing && e.reason === 'answer')
-      $.clock.after(KEEP_GOING_DELAY_MS, () => void keepGoing($).catch(() => undefined))
+      $.clock.after(KEEP_GOING_DELAY_MS, () => void afterTurn($).catch(() => undefined))
     return next(e)
   })
 
@@ -576,6 +616,16 @@ async function commitHold($: EngineInterface, isAmending: boolean): Promise<stri
 
 // Registers the task tools' answers, the tool-call checks and the hold description.
 function registerTools(on: On): void {
+  // A pattern: the tool's own name is known to the typings only once it has been registered.
+  on('tool.call', { tool: new RegExp(`^mcp__tasks__${COMPACT_TOOL}$`) }, async ($, e) => {
+    if (e.agentId) return { deny: 'Only the main session compacts.' } as never
+    const refusal = await compactRefusal($)
+    if (refusal) return { deny: refusal } as never
+    const focus = String((e as { focus?: unknown }).focus ?? '').trim()
+    live.compactAsk = { focus: focus || undefined }
+    return { result: COMPACT_ACCEPTED } as never
+  })
+
   on('tool.call', async ($, e, next) => {
     // The stand-ins' `taskmod_` names are this mod's alone; any other tool passes through as it is.
     const tool = builtInName(e.tool)

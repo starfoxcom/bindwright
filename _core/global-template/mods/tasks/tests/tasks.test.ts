@@ -599,7 +599,9 @@ test('the own list tools stand in only where the built-in task tools are missing
   // A user's own MCP server named `tasks`: its tools are never the mod's to answer.
   on('tool.call', { tool: /^mcp__tasks__create$/ }, () => ({ result: 'from the server' }) as never)
   await $.session.start({ cwd: 'C:/Repos/x' } as never)
-  expect(registered).toEqual(['taskmod_create', 'taskmod_update', 'taskmod_list', 'taskmod_get'])
+  // The compaction tool comes either way: no built-in tool does its job.
+  const lists = ['taskmod_create', 'taskmod_update', 'taskmod_list', 'taskmod_get']
+  expect(registered).toEqual([...lists, 'compact_and_continue'])
   await turn($)
   const made = (await $.tool.call({ tool: 'mcp__tasks__taskmod_create', subject: 'one', description: 'first' } as
     never)) as never as { result: unknown }
@@ -625,6 +627,6 @@ test('the own list tools stand in only where the built-in task tools are missing
     registered.length = 0
     offered = tools
     await $.session.start({ cwd: 'C:/Repos/x' } as never)
-    expect(registered).toEqual([])
+    expect(registered).toEqual(['compact_and_continue'])
   }
 })
