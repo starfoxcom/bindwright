@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v7.24.0] — 2026-12-01
+
 ### Changed
 
 - **`/bindwright:update` lists the project's docs that still name a workflow's old jobs, steps or permissions.** When an updated or merged workflow takes away a job, a job's or step's name or id, or a permission line, the skill searches the project's tracked files outside the workflows for each old one, as it already did for an action's old pin, so stale CI prose is fixed before the first push instead of in a review round.
