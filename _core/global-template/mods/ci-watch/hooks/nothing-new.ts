@@ -21,16 +21,21 @@ type CommitRow = string[]
 
 const isId = (text: string | undefined): text is string => text !== undefined && HEX40.test(text)
 
-/** The trimmed output of `gh api <path> --jq <jq>`, or undefined when the call fails, is cut or throws. */
-async function ghApi(
+/**
+ * The trimmed output of `gh api <path> --jq <jq>`, or undefined when the call fails, is cut or throws. `accept`
+ * names the media type to ask for, such as a file's raw content.
+ */
+export async function ghApi(
   $: EngineInterface,
   path: string,
   jq: string,
   isPaged = false,
+  accept?: string,
 ): Promise<string | undefined> {
   try {
     const paging = isPaged ? ['--paginate'] : []
-    const run = await $.process.run(['gh', 'api', path, ...paging, '--jq', jq], {
+    const media = accept === undefined ? [] : ['-H', `Accept: ${accept}`]
+    const run = await $.process.run(['gh', 'api', path, ...paging, ...media, '--jq', jq], {
       cwd: await $.session.cwd(),
       timeoutMs: 30_000,
     })
@@ -57,7 +62,7 @@ async function protectedBranches($: EngineInterface, repo: string): Promise<GitH
 // Whether a branch's active rules require a pull request, so its commits went through one. A protection that
 // only blocks force pushes lets a commit in unreviewed. Only rulesets say so: classic protection needs an admin
 // token to read, so a repo that uses only classic protection gets no exemption. Any failure is no.
-async function requiresPullRequest($: EngineInterface, repo: string, branch: string): Promise<boolean> {
+export async function requiresPullRequest($: EngineInterface, repo: string, branch: string): Promise<boolean> {
   const path = `repos/${repo}/rules/branches/${encodeURIComponent(branch)}`
   const count = await ghApi($, path, '[.[] | select(.type == "pull_request")] | length')
   return count !== undefined && /^\d+$/.test(count) && Number(count) >= 1
@@ -75,7 +80,7 @@ async function gatedBranches($: EngineInterface, repo: string, branch: string): 
 }
 
 // The commit id GitHub reports at the tip of the branch, or undefined when GitHub has no such branch.
-async function tipOf($: EngineInterface, repo: string, branch: string): Promise<string | undefined> {
+export async function tipOf($: EngineInterface, repo: string, branch: string): Promise<string | undefined> {
   const sha = await ghApi($, `repos/${repo}/branches/${encodeURIComponent(branch)}`, '.commit.sha')
   return isId(sha) ? sha : undefined
 }

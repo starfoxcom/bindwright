@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Changed
+
+- **The second PR of a split update opens without a second round of research.** When an update moves `.bindwright/helper.json` in a project with the template check, the update lands the pin in a PR of its own and the rest after it, and ci-watch asked for five fresh web lookups before the second one though the first carried them. ci-watch 1.10.0 opens that PR without them when it is written `gh pr create --repo <owner/repo> --head <branch> --base <branch>` and GitHub shows the base requires a pull request and pins the version the head's bind record moves forward to, the head holds the base's tip, and every file the PR changes, both sides of a rename, is the bind record or one the base's record names. An update that adds a file keeps the research. The update skill now names that command for the second PR.
+
 ### Fixed
 
 - **A reply kept through a compaction no longer shows its old State line as current.** A compaction keeps the last replies before it, and the chat shows them again after it, so the newest message read like a fresh status with figures from before the compaction, which a phone, drawing no budgets row, never corrects. session-facts 1.5.2 relabels a kept reply's closing `State:` line as `State before the <time> compaction:` and leaves the rest of the reply word for word.

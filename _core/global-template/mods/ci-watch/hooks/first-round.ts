@@ -1,6 +1,7 @@
 // A PR opens only after its first round's research: the distinct web lookups the main session ran since it last
 // opened one. A PR that brings nothing new opens without them when its command names its repo and head (see
-// nothing-new.ts). `counted` and `passed` live in memory, so losing them fails closed: a restarted session
+// nothing-new.ts), and so does the rest of an update whose pin already landed when it also names its base (see
+// update-pr.ts). `counted` and `passed` live in memory, so losing them fails closed: a restarted session
 // researches again.
 
 import type { EngineInterface } from 'claude-code'
@@ -9,6 +10,7 @@ import { isPrCreate } from './command'
 import { bringsNothingNew } from './nothing-new'
 import { lonePlainWords } from './plain'
 import { prCreateRefusal, SOURCES_NEEDED, withTopic } from './rounds'
+import { finishesAnUpdate } from './update-pr'
 
 const counted = { topics: [] as string[] }
 // One entry per opening whose check passed, its command, until that opening's run is noted: it keeps the lookups.
@@ -53,6 +55,23 @@ function namedRepoAndHead(words: readonly string[]): { repo: string; head: strin
   return isNamed && head !== '' && !head.startsWith('-') && !head.includes(':') ? { repo, head } : undefined
 }
 
+// The `--base` a `gh pr create` names as two words, once, or undefined; any other spelling counts as no.
+function namedBase(words: readonly string[]): string | undefined {
+  if (words.some(word => word.startsWith('--base=') || (/^-[^-]/.test(word) && word.includes('B')))) return undefined
+  const bases = words.flatMap((word, index) => (word === '--base' ? [words[index + 1] ?? ''] : []))
+  const base = bases[0] ?? ''
+  return bases.length === 1 && base !== '' && !base.startsWith('-') ? base : undefined
+}
+
+// Whether the PR opens without research: it brings nothing new, or it lands the rest of an update whose pin landed.
+async function needsNoResearch($: EngineInterface, words: readonly string[]): Promise<boolean> {
+  const named = namedRepoAndHead(words)
+  if (named === undefined) return false
+  if (await bringsNothingNew($, named.repo, named.head)) return true
+  const base = namedBase(words)
+  return base !== undefined && (await finishesAnUpdate($, named.repo, base, named.head))
+}
+
 // The words after `gh pr create` when the command is exactly one such step in the session's folder, or undefined.
 // A `cd` or other step before it, and the PowerShell tool, whose folder may differ, keep the research.
 function plainCreateWords(command: string, isPowerShell: boolean): string[] | undefined {
@@ -64,7 +83,8 @@ function plainCreateWords(command: string, isPowerShell: boolean): string[] | un
 
 /**
  * The refusal for a main-session `gh pr create` that comes before its research, or undefined. A command that
- * names its repo and head, for a branch that brings nothing new, opens without the research.
+ * names its repo and head, for a branch that brings nothing new, opens without the research, as does one that also
+ * names its base, for the rest of an update whose pin the base holds.
  */
 export async function openingRefusal(
   $: EngineInterface,
@@ -73,8 +93,7 @@ export async function openingRefusal(
   isPowerShell: boolean,
 ): Promise<string | undefined> {
   if (!isOpening(agentId, command, isPowerShell)) return undefined
-  const named = namedRepoAndHead(plainCreateWords(command, isPowerShell) ?? [])
-  if (named !== undefined && (await bringsNothingNew($, named.repo, named.head))) {
+  if (await needsNoResearch($, plainCreateWords(command, isPowerShell) ?? [])) {
     passed.push(command)
     return undefined
   }
