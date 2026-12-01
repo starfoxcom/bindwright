@@ -18,7 +18,11 @@ const NO_ANSWER: GitAnswer = { exitCode: -1, out: '' }
 // What git answers in `folder`, or in the shell's folder when undefined: the one its last `cd` left it in,
 // which the session's folder follows, read again on every call. Replace refs are ignored, so history reads
 // as stored. Output cut at the engine's limit, a timeout or a failure to start is no answer.
-async function gitIn($: EngineInterface, folder: string | undefined, args: readonly string[]): Promise<GitAnswer> {
+export async function gitIn(
+  $: EngineInterface,
+  folder: string | undefined,
+  args: readonly string[],
+): Promise<GitAnswer> {
   try {
     const cwd = await $.session.cwd()
     const argv = ['git', '--no-replace-objects', '-C', folder ?? cwd, ...args]
@@ -113,106 +117,4 @@ export async function mayBeOn(
     if (isPush && (await mayPushRedWork($, folder, red))) return true
   }
   return false
-}
-
-// The GitHub repo `origin` points at, as `owner/repo`, read from an https, ssh:// or scp-style URL on
-// github.com. Any other host or form is none.
-const GITHUB_PREFIX = String.raw`(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)`
-const GITHUB_REMOTE = new RegExp(String.raw`^${GITHUB_PREFIX}([\w.-]+)/([\w.-]+?)(?:\.git)?/?$`)
-
-async function originRepo($: EngineInterface): Promise<string | undefined> {
-  const origin = await gitIn($, undefined, ['remote', 'get-url', 'origin'])
-  const match = origin.exitCode === 0 ? GITHUB_REMOTE.exec(origin.out) : null
-  return match ? `${match[1]}/${match[2]}` : undefined
-}
-
-type GitHubBranch = { name: string; sha: string }
-
-// The protected branches of the repo on GitHub, each with the commit id GitHub reports for it. Any failure, or
-// a line that is not `name sha` with a full commit id, reads as an empty list.
-async function protectedBranches($: EngineInterface, repo: string): Promise<GitHubBranch[]> {
-  try {
-    const path = `repos/${repo}/branches?protected=true`
-    const jq = String.raw`.[] | "\(.name) \(.commit.sha)"`
-    const run = await $.process.run(['gh', 'api', path, '--paginate', '--jq', jq], {
-      cwd: await $.session.cwd(),
-      timeoutMs: 30_000,
-    })
-    if (run.exitCode !== 0 || run.isStdoutTruncated) return []
-    const branches: GitHubBranch[] = []
-    for (const line of run.stdout.trim().split('\n')) {
-      const match = /^(\S+) ([0-9a-f]{40})$/.exec(line)
-      if (!match) return []
-      branches.push({ name: match[1]!, sha: match[2]! })
-    }
-    return branches
-  } catch {
-    return []
-  }
-}
-
-// Whether a branch's active rules require a pull request, so its commits went through one. A protection that
-// only blocks force pushes lets a commit in unreviewed. Only rulesets say so: classic protection needs an admin
-// token to read, so a repo that uses only classic protection gets no exemption. Any failure is no.
-async function requiresPullRequest($: EngineInterface, repo: string, branch: string): Promise<boolean> {
-  try {
-    const path = `repos/${repo}/rules/branches/${encodeURIComponent(branch)}`
-    const jq = '[.[] | select(.type == "pull_request")] | length'
-    const run = await $.process.run(['gh', 'api', path, '--jq', jq], { cwd: await $.session.cwd(), timeoutMs: 30_000 })
-    if (run.exitCode !== 0 || run.isStdoutTruncated) return false
-    const count = run.stdout.trim()
-    return /^\d+$/.test(count) && Number(count) >= 1
-  } catch {
-    return false
-  }
-}
-
-// The branches of origin's repo that gate a PR: protected, with a rule requiring a pull request, and not the
-// branch the session is on, since its own commit would prove itself. Their commit ids are the ones GitHub
-// reports, so no local ref can stand in for them. Empty when none is known.
-async function gatedBranches($: EngineInterface, branch: string): Promise<GitHubBranch[]> {
-  const repo = await originRepo($)
-  if (repo === undefined) return []
-  const gated: GitHubBranch[] = []
-  for (const found of await protectedBranches($, repo)) {
-    if (found.name.toLowerCase() === branch.toLowerCase()) continue
-    if (await requiresPullRequest($, repo, found.name)) gated.push(found)
-  }
-  return gated
-}
-
-// Whether a `rev-list --parents` line (a merge, then its parents) is a merge git makes by itself: its tree is
-// the one `merge-tree --write-tree` gives for its two parents. A conflict makes git exit 1, which is no.
-async function isGitMerge($: EngineInterface, line: string): Promise<boolean> {
-  const [merge, ...parents] = line.split(' ')
-  if (!merge || parents.length !== 2) return false
-  const tree = await gitIn($, undefined, ['rev-parse', `${merge}^{tree}`])
-  const written = await gitIn($, undefined, ['merge-tree', '--write-tree', ...parents])
-  const writtenTree = written.out.split('\n')[0]
-  return tree.exitCode === 0 && written.exitCode === 0 && !!writtenTree && tree.out === writtenTree
-}
-
-/**
- * Whether the session's branch brings nothing new: every commit it holds is already on a branch of origin whose
- * rules require a pull request (it went through one), and each merge it holds is one git makes by itself, with
- * a tree git would give. The commits are compared with the ids GitHub reports for those branches, so no local
- * ref can stand in for them; a commit id the clone lacks fails the read, which is no. Such a PR (a cascade or a
- * back-merge) carries no design to research. Any answer from git or GitHub that is not a clean one counts as no.
- */
-export async function bringsNothingNew($: EngineInterface): Promise<boolean> {
-  const branch = await gitIn($, undefined, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
-  if (branch.exitCode !== 0 || !branch.out) return false
-  const shallow = await gitIn($, undefined, ['rev-parse', '--is-shallow-repository'])
-  if (shallow.exitCode !== 0 || shallow.out !== 'false') return false
-  const gated = await gatedBranches($, branch.out)
-  if (gated.length === 0) return false
-  const exclusions = ['--not', ...gated.map(found => found.sha)]
-  const own = await gitIn($, undefined, ['rev-list', '--no-merges', 'HEAD', ...exclusions])
-  if (own.exitCode !== 0 || own.out !== '') return false
-  const merges = await gitIn($, undefined, ['rev-list', '--merges', '--parents', 'HEAD', ...exclusions])
-  if (merges.exitCode !== 0) return false
-  for (const line of merges.out === '' ? [] : merges.out.split('\n')) {
-    if (!(await isGitMerge($, line))) return false
-  }
-  return true
 }

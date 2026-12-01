@@ -3,7 +3,7 @@ import { atom, update, type EngineInterface, type Hook, type Register } from 'cl
 import type { Watch } from '../types'
 import { commandSteps, folderOf, mayBeOn, type RedPr, type WorkStep } from './branch'
 import { isCommitOrPush, isPreview, isPushOrPr, mergedNumber, targetFolder } from './command'
-import { noteFirstRoundLookup, noteOpened, openingRefusal } from './first-round'
+import { type Opening, noteFirstRoundLookup, noteOpened, openingRefusal } from './first-round'
 import { actionsIncident, STATUS_EVERY_MS, STATUS_SCRIPT, STUCK_MS } from './incident'
 import {
   hardStopRefusal, isHardStop, lookupTopic, redStreak, researchRefusal, roundsText, stepBackOf, withTopic,
@@ -642,13 +642,12 @@ async function readSettings($: EngineInterface): Promise<void> {
   applyFile(String(file), String(await manifest('/.claude-plugin').catch(() => manifest('').catch(() => ''))))
 }
 
-// Why a shell command waits, or undefined: a commit or push owed a step back or a rebuild, or a new PR
-// owed its first round's research.
+// How a shell command runs: refused, run as another command (a new PR that brings nothing new), or as asked.
 async function shellRefusal($: EngineInterface, agentId: unknown, command: string, isPowerShell: boolean) {
   const isHeld = agentId === undefined && isCommitOrPush(command, isPowerShell)
   const steps = isHeld ? commandSteps(command, isPowerShell) : []
   const held = isHeld ? (await owedResearch($, steps, command)) ?? (await owedRebuild($)) : undefined
-  return held ?? (await openingRefusal($, agentId, command, isPowerShell))
+  return held !== undefined ? { deny: held } : openingRefusal($, agentId, command, isPowerShell)
 }
 
 // The settings come from the mod's own file over the loaded options, read again as it changes.
@@ -735,20 +734,21 @@ export const register: Register = (on, options) => {
     const isPowerShell = (e as { tool?: unknown }).tool === 'PowerShell'
     await startPolling($)
     if (await isRetired($)) return next(e)
-    const refusal = await shellRefusal($, e.agentId, command, isPowerShell)
-    if (refusal) return { deny: refusal }
-    const answered = await next(e)
+    const opening: Opening = await shellRefusal($, e.agentId, command, isPowerShell)
+    if (opening.deny !== undefined) return { deny: opening.deny }
+    const ran = opening.command ?? command
+    const answered = await next(ran === command ? e : { ...e, command: ran })
     // A finished watch rides on this result; a subagent's call or a refused one carries none.
     const notes = e.agentId !== undefined || 'deny' in answered ? [] : await takeNotes($)
     const isPlain = 'deny' in answered || notes.length === 0
     const result = isPlain ? answered : { ...answered, context: [...(answered.context ?? []), ...notes] }
     if (result.deny !== undefined || result.isError) return result
-    noteOpened(e.agentId, command, isPowerShell, hasOpenedPr(command, isPowerShell, result.result))
+    noteOpened(e.agentId, ran, isPowerShell, hasOpenedPr(ran, isPowerShell, result.result))
     await noteRun($, e, result)
     // One command can merge a PR and push or open the next: forget the one, then watch the other.
-    const merged = mergedNumber(command, isPowerShell)
+    const merged = mergedNumber(ran, isPowerShell)
     if (merged !== undefined) await forgetMerged($, merged)
-    if (isPushOrPr(command, isPowerShell)) await watchPushed($, command, isPowerShell, result.result)
+    if (isPushOrPr(ran, isPowerShell)) await watchPushed($, ran, isPowerShell, result.result)
     return result
   })
 

@@ -60,25 +60,29 @@ export type Seen = {
   isGitDown?: boolean
   // HEAD is detached: `symbolic-ref` exits non-zero.
   isDetached?: boolean
-  // The branch's own commits, as `rev-list --no-merges` lists them (one without an entry). A commit with an
-  // entry in `heldBy` is held by that commit id, and is not listed when the `--not` list names the id.
-  ownCommits?: string[]
-  heldBy?: Record<string, string>
-  // The merges, as `rev-list --merges --parents` lists them: `<merge> <parent> <parent>` (none by default).
-  merges?: string[]
-  // The tree each merge commit holds, as `rev-parse <merge>^{tree}` answers (`tree-clean` without an entry).
+  // The tree of each commit GitHub's git data reports, by id (the default tree for every commit without an entry).
   trees?: Record<string, string>
-  // The tree `merge-tree --write-tree` writes (`tree-clean` by default); a conflict makes it exit 1.
+  // The tree `merge-tree --write-tree` writes (the default tree); a conflict makes it exit 1, and a clone that
+  // lacks the trees exits 128.
   mergeTree?: string
   isMergeConflict?: boolean
+  isCloneLacking?: boolean
   // The commit ids GitHub reports for origin's protected branches, by name (main and develop by default), and
   // whether that read fails. The read must name the repo origin points at, so a read of another repo fails.
   protectedShas?: Record<string, string>
   isProtectedDown?: boolean
-  // The commit ids the clone lacks: a `rev-list` that names one exits 128.
-  missingShas?: string[]
+  // GitHub's compare of each base id with the branch's tip: the commits the tip has and the base lacks, each as
+  // its id then its parents' ids (the cascade's by default). A base without an entry fails the compare.
+  compares?: Record<string, string[][]>
+  // The compare's total is one larger than the commits it lists.
+  isCompareCut?: boolean
+  // The tip GitHub reports for the branch (HEAD_SHA by default), and whether GitHub has no such branch.
+  headSha?: string
+  isHeadMissing?: boolean
   // Every git call's words, in order, so a test can tell which reads happened.
   gitCalls: string[]
+  // Every command the Bash tool ran, in order.
+  ranCommands: string[]
   // The URL `git remote get-url origin` prints (https://github.com/o/r.git by default).
   originUrl?: string
   // The branches whose active rules require a pull request (main and develop by default), and whether those
@@ -122,10 +126,34 @@ export type Seen = {
 // The head's first gate run starts at the test clock's zero.
 const GATE_STARTED = '1970-01-01T00:00:00Z'
 export const PR_TITLE = 'fix(x): mend the thing'
-// Commit ids of origin's branches, as GitHub reports them (full 40-digit hex).
+// Commit ids, as GitHub reports them (full 40-digit hex): origin's branches, the branch's tip, the cascade's
+// merge of develop and main, the commit main has and develop lacks and the reverse, and an own plain commit.
 export const MAIN_SHA = '1'.repeat(40)
 export const DEVELOP_SHA = '2'.repeat(40)
 export const SCRATCH_SHA = '3'.repeat(40)
+export const HEAD_SHA = '4'.repeat(40)
+export const MERGE_SHA = '7'.repeat(40)
+export const MAIN_ONLY_SHA = '5'.repeat(40)
+export const DEVELOP_ONLY_SHA = '6'.repeat(40)
+export const OWN_SHA = '8'.repeat(40)
+// The tree every commit holds unless a test sets another.
+export const TREE = 'a'.repeat(40)
+
+/** GitHub's compares of a cascade: each gated base lists the merge and the commit the other base lacks. */
+export function cascadeCompares(): Record<string, string[][]> {
+  return {
+    [DEVELOP_SHA]: [[MERGE_SHA, DEVELOP_SHA, MAIN_SHA], [MAIN_ONLY_SHA, MAIN_SHA]],
+    [MAIN_SHA]: [[MERGE_SHA, DEVELOP_SHA, MAIN_SHA], [DEVELOP_ONLY_SHA, DEVELOP_SHA]],
+  }
+}
+
+/** GitHub's compares of a branch with one plain commit of its own beside the cascade's merge (the default). */
+export function ownCompares(): Record<string, string[][]> {
+  return {
+    [DEVELOP_SHA]: [[MERGE_SHA, DEVELOP_SHA, MAIN_SHA], [MAIN_ONLY_SHA, MAIN_SHA], [OWN_SHA, MAIN_ONLY_SHA]],
+    [MAIN_SHA]: [[MERGE_SHA, DEVELOP_SHA, MAIN_SHA], [DEVELOP_ONLY_SHA, DEVELOP_SHA], [OWN_SHA, MAIN_ONLY_SHA]],
+  }
+}
 const MARKING_DEEP_WORKFLOW = 'mark="<!-- deep-run: $GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT review -->"\n'
 
 /** The answer to a gh API call the review check makes, or `undefined` for any other call. */
@@ -159,6 +187,7 @@ export function world(on: On) {
     statusReads: 0,
     ghCalls: [],
     gitCalls: [],
+    ranCommands: [],
     session: 's1',
     sizes: new Map(),
   }
@@ -207,8 +236,8 @@ export function world(on: On) {
     if (e.argv[0] === 'gh') seen.ghCalls.push(args)
     if (args.includes('pr checks')) seen.checksRead++
     if (args.includes('pr checks')) await seen.duringChecks?.()
-    if (args.includes('branches?protected=true')) return { value: protectedAnswer(seen, args) }
-    if (args.includes('rules/branches/')) return { value: ruleAnswer(seen, args) }
+    const repoRead = repoAnswer(seen, args)
+    if (repoRead !== undefined) return { value: repoRead }
     if (args.includes('pr checks') && (seen.isChecksDown || seen.isCheckless)) {
       return {
         value: {
@@ -249,6 +278,7 @@ export function world(on: On) {
   const answer = (_: unknown, e: object) => {
     if (seen.toolAnswer !== undefined) return seen.toolAnswer as never
     const command = (e as { command?: string }).command ?? ''
+    if (command !== '') seen.ranCommands.push(command)
     const isCreate = command.includes('pr create')
     const preview = 'Would have created a Pull Request with:\nbody:\nhttps://github.com/o/r/pull/1420\n'
     const stdout = !isCreate ? ''
@@ -292,21 +322,46 @@ function repoOf(url = 'https://github.com/o/r.git'): string {
   return match ? `${match[1]}/${match[2]}` : ''
 }
 
-// The ids a `rev-list` names after `--not`.
-function excludedOf(args: readonly string[]): string[] {
-  const at = args.indexOf('--not')
-  return at < 0 ? [] : args.slice(at + 1)
+// The answer to a read of origin's repo on GitHub, or undefined for any other gh call.
+function repoAnswer(seen: Seen, args: string) {
+  if (args.includes('branches?protected=true')) return protectedAnswer(seen, args)
+  if (args.includes('rules/branches/')) return ruleAnswer(seen, args)
+  if (args.includes('/compare/')) return compareAnswer(seen, args)
+  if (args.includes('/git/commits/')) return treeAnswer(seen, args)
+  if (args.includes('/branches/')) return headAnswer(seen, args)
+  return undefined
 }
 
-// The commits `rev-list` lists: the merges with `--merges`, else the branch's own commits that no named id holds.
-function revList(seen: Seen, args: readonly string[]): string {
-  if (args.includes('--merges')) return (seen.merges ?? []).join('\n')
-  const named = excludedOf(args)
-  const isHeld = (commit: string) => {
-    const holder = seen.heldBy?.[commit]
-    return holder !== undefined && named.includes(holder)
-  }
-  return (seen.ownCommits ?? ['o1']).filter(commit => !isHeld(commit)).join('\n')
+// The answer of a gh call: its output, or a failure with nothing on stdout.
+function ghAnswer(isOk: boolean, stdout: string) {
+  const exitCode = isOk ? 0 : 1
+  const stderr = isOk ? '' : 'HTTP 404'
+  return { exitCode, stdout: isOk ? stdout : '', stderr, isStdoutTruncated: false, isStderrTruncated: false }
+}
+
+// The tip GitHub reports for the branch in the path. Only origin's repo has branches; a missing one fails.
+function headAnswer(seen: Seen, args: string) {
+  const isOwnRepo = args.includes(`repos/${repoOf(seen.originUrl)}/branches/`)
+  return ghAnswer(!seen.isHeadMissing && isOwnRepo, `${seen.headSha ?? HEAD_SHA}\n`)
+}
+
+// GitHub's compare of a base with the branch's tip: the commit list as the jq prints it (total, then each commit
+// with its parents), or the merge base's tree. A base without a compare, or a tip the tests do not set, fails.
+function compareAnswer(seen: Seen, args: string) {
+  const pair = /compare\/([0-9a-f]{40})\.\.\.([0-9a-f]{40})/.exec(args)
+  if (!pair) return ghAnswer(false, '')
+  const [, base = '', tip = ''] = pair
+  if (args.includes('merge_base_commit')) return ghAnswer(true, `${TREE}\n`)
+  const rows = (seen.compares ?? ownCompares())[base]
+  if (rows === undefined || tip !== (seen.headSha ?? HEAD_SHA)) return ghAnswer(false, '')
+  const total = rows.length + (seen.isCompareCut === true ? 1 : 0)
+  return ghAnswer(true, [`${total} ${rows.length}`, ...rows.map(row => row.join(' '))].join('\n') + '\n')
+}
+
+// The tree GitHub's git data reports for the commit in the path: the default tree, or one a test sets.
+function treeAnswer(seen: Seen, args: string) {
+  const sha = /git\/commits\/([0-9a-f]{40})/.exec(args)?.[1]
+  return sha === undefined ? ghAnswer(false, '') : ghAnswer(true, `${seen.trees?.[sha] ?? TREE}\n`)
 }
 
 // GitHub's list of the repo's protected branches with each one's commit id, as the exemption from the first
@@ -322,21 +377,17 @@ function protectedAnswer(seen: Seen, args: string) {
 
 // git in a folder, as the hold asks it: the branch checked out, whether the clone is shallow, whether the
 // history holds one of the red PR's commits, the local branches that hold its work, and the config. It also
-// answers as a new PR's check of a branch with nothing new asks it: the branch's commits, merges and trees.
+// answers a new PR's check with the symbolic ref, the origin URL and the merge of trees, and nothing about history.
 function gitAnswer(seen: Seen, [folder = '', ...args]: readonly string[]) {
   const answer = (exitCode: number, stdout = '') =>
     ({ exitCode, stdout, stderr: '', isStdoutTruncated: seen.isGitCut === true, isStderrTruncated: false })
   seen.gitCalls.push(args.join(' '))
   if (seen.isGitDown) return answer(128)
-  const [verb, option = ''] = args
-  if (verb === 'rev-parse' && option.endsWith('^{tree}')) {
-    return answer(0, `${seen.trees?.[option.replace(/\^\{tree\}$/, '')] ?? 'tree-clean'}\n`)
-  }
+  const [verb] = args
   if (verb === 'rev-parse') return answer(0, `${seen.shallow?.includes(folder) === true}\n`)
-  if (verb === 'merge-tree') return answer(seen.isMergeConflict ? 1 : 0, `${seen.mergeTree ?? 'tree-clean'}\n`)
-  if (verb === 'rev-list') {
-    if (excludedOf(args).some(sha => seen.missingShas?.includes(sha))) return answer(128)
-    return answer(0, revList(seen, args))
+  if (verb === 'merge-tree') {
+    if (seen.isCloneLacking) return answer(128)
+    return answer(seen.isMergeConflict ? 1 : 0, `${seen.mergeTree ?? TREE}\n`)
   }
   if (verb === 'remote') return answer(0, `${seen.originUrl ?? 'https://github.com/o/r.git'}\n`)
   if (verb === 'symbolic-ref') {

@@ -4,7 +4,19 @@ import { followId, type Memory } from '../hooks/owner'
 import { wakeText } from '../hooks/register'
 import { mayBeRound, type PrRounds, recordRound, redStreak, roundOf, roundsText, withTopic } from '../hooks/rounds'
 import type { Watch } from '../types'
-import { DEVELOP_SHA, LONG, MAIN_SHA, SCRATCH_SHA, type Seen, world } from './world'
+import {
+  cascadeCompares,
+  DEVELOP_ONLY_SHA,
+  DEVELOP_SHA,
+  LONG,
+  MAIN_ONLY_SHA,
+  MAIN_SHA,
+  MERGE_SHA,
+  ownCompares,
+  SCRATCH_SHA,
+  type Seen,
+  world,
+} from './world'
 
 const RED = 'FAILURE'
 const reds = (n: number) => Array.from({ length: n }, () => RED)
@@ -609,53 +621,140 @@ test('opening a PR waits for five distinct lookups since the last PR opened', as
 })
 
 const OPEN = 'gh pr create --base develop --title t --body-file b.md'
-// A cascade: no commit of its own, one clean merge of its two parents, as git makes it. Its gates are origin's
-// protected branches, which GitHub reports with their commit ids (main and develop by default).
-const CASCADE: Partial<Seen> = { ownCommits: [], merges: ['m1 p1 p2'] }
+// The cascade's state: GitHub's compares of it, so no commit of its own, and the merge git rebuilds.
+const CASCADE: Partial<Seen> = { compares: cascadeCompares() }
+// What a cascade runs instead: the checked branch, named, with each word quoted.
+const CASCADE_RUN = "gh pr create --repo 'o/r' --head 'feature/x' '--base' 'develop' '--title' 't' '--body-file' 'b.md'"
+// `count` merges of develop and main, each a distinct id, for the ten-commit bound.
+const manyMerges = (count: number) =>
+  Array.from({ length: count }, (_, i) => [i.toString(16).padStart(40, '0'), DEVELOP_SHA, MAIN_SHA])
 type OpeningRow = {
   name: string
-  /** The branch's state in git, set before the PR opens. */
+  /** The branch's state in git and GitHub, set before the PR opens. */
   state?: Partial<Seen>
   command?: string
   tool?: 'Bash' | 'PowerShell'
   /** Distinct lookups run before the PR opens. */
   lookups?: number
+  /** What the Bash tool runs when the PR opens, when the hook runs another command. */
+  ran?: string
   refused: boolean
 }
 const OPENING_ROWS: OpeningRow[] = [
-  { name: 'a cascade opens with no lookups', state: CASCADE, refused: false },
-  { name: 'a cascade keeps the lookups gathered before it', state: CASCADE, lookups: 3, refused: false },
-  { name: 'a branch with an own commit is refused', state: { ownCommits: ['o1'] }, refused: true },
   {
-    name: "a merge whose tree is not git's own is refused",
-    state: { ...CASCADE, trees: { m1: 'tree-hand' } },
-    refused: true,
-  },
-  { name: 'a merge that conflicts is refused', state: { ...CASCADE, isMergeConflict: true }, refused: true },
-  { name: 'a merge with three parents is refused', state: { ownCommits: [], merges: ['m1 p1 p2 p3'] }, refused: true },
-  { name: 'a detached HEAD is refused', state: { ...CASCADE, isDetached: true }, refused: true },
-  { name: 'git being down is refused', state: { ...CASCADE, isGitDown: true }, refused: true },
-  {
-    name: 'a commit held only by a branch that is not gated is refused',
-    state: { ownCommits: ['s1'], heldBy: { s1: SCRATCH_SHA } },
-    refused: true,
-  },
-  {
-    name: 'a commit that a gated branch holds opens',
-    state: { ...CASCADE, ownCommits: ['o1'], heldBy: { o1: DEVELOP_SHA } },
+    name: 'a cascade opens, since each commit one gated branch lacks is one the other holds',
+    state: CASCADE,
+    ran: CASCADE_RUN,
     refused: false,
   },
   {
-    name: 'a gated commit id the clone lacks is refused',
-    state: { ...CASCADE, missingShas: [DEVELOP_SHA] },
+    name: 'a cascade keeps the lookups gathered before it',
+    state: CASCADE,
+    lookups: 3,
+    ran: CASCADE_RUN,
+    refused: false,
+  },
+  {
+    name: 'a plain commit that both gated compares list is refused',
+    state: { compares: ownCompares() },
     refused: true,
   },
   {
-    name: 'a malformed commit id in the read is refused',
-    state: { ...CASCADE, protectedShas: { main: MAIN_SHA, develop: 'not-a-sha' } },
+    name: 'a plain commit that only a branch without a pull request rule holds is refused',
+    state: {
+      protectedShas: { main: MAIN_SHA, develop: DEVELOP_SHA, scratch: SCRATCH_SHA },
+      compares: {
+        ...ownCompares(),
+        [SCRATCH_SHA]: [
+          [MERGE_SHA, DEVELOP_SHA, MAIN_SHA],
+          [MAIN_ONLY_SHA, MAIN_SHA],
+          [DEVELOP_ONLY_SHA, DEVELOP_SHA],
+        ],
+      },
+    },
     refused: true,
   },
-  { name: 'a failing protected-branch read is refused', state: { ...CASCADE, isProtectedDown: true }, refused: true },
+  { name: 'a truncated compare is refused', state: { isCompareCut: true }, refused: true },
+  { name: 'a head branch GitHub does not have is refused', state: { isHeadMissing: true }, refused: true },
+  {
+    name: 'a malformed commit id in a compare is refused',
+    state: {
+      compares: {
+        ...cascadeCompares(),
+        [DEVELOP_SHA]: [
+          [MERGE_SHA, DEVELOP_SHA, MAIN_SHA],
+          ['not-a-sha', MAIN_SHA],
+        ],
+      },
+    },
+    refused: true,
+  },
+  {
+    name: 'a merge whose tree git does not rebuild is refused',
+    state: { ...CASCADE, trees: { [MERGE_SHA]: 'b'.repeat(40) } },
+    refused: true,
+  },
+  { name: 'a merge that conflicts is refused', state: { ...CASCADE, isMergeConflict: true }, refused: true },
+  {
+    name: 'a merge with three parents is refused',
+    state: {
+      compares: {
+        [DEVELOP_SHA]: [
+          [MERGE_SHA, DEVELOP_SHA, MAIN_SHA, SCRATCH_SHA],
+          [MAIN_ONLY_SHA, MAIN_SHA],
+        ],
+        [MAIN_SHA]: [
+          [MERGE_SHA, DEVELOP_SHA, MAIN_SHA, SCRATCH_SHA],
+          [DEVELOP_ONLY_SHA, DEVELOP_SHA],
+        ],
+      },
+    },
+    refused: true,
+  },
+  {
+    name: 'more than ten own commits are refused',
+    state: { compares: { [DEVELOP_SHA]: manyMerges(11), [MAIN_SHA]: manyMerges(11) } },
+    refused: true,
+  },
+  {
+    name: 'a clone that lacks the merge trees is refused',
+    state: { ...CASCADE, isCloneLacking: true },
+    refused: true,
+  },
+  {
+    name: 'a branch name with a quote and a dollar sign is quoted for bash',
+    state: { ...CASCADE, checkedOut: { 'C:/session': "fe'a$ture" } },
+    ran: "gh pr create --repo 'o/r' --head 'fe'\\''a$ture' '--base' 'develop' '--title' 't' '--body-file' 'b.md'",
+    refused: false,
+  },
+  {
+    name: 'an origin that is not on github.com is refused',
+    state: { ...CASCADE, originUrl: 'https://gitlab.com/o/r.git' },
+    refused: true,
+  },
+  {
+    name: 'a cascade from an scp-style origin opens',
+    state: { ...CASCADE, originUrl: 'git@github.com:o/r.git' },
+    ran: CASCADE_RUN,
+    refused: false,
+  },
+  {
+    name: 'a cascade from an ssh origin opens',
+    state: { ...CASCADE, originUrl: 'ssh://git@github.com/o/r' },
+    ran: CASCADE_RUN,
+    refused: false,
+  },
+  {
+    name: 'a cascade from an https origin with a slash opens',
+    state: { ...CASCADE, originUrl: 'https://github.com/o/r/' },
+    ran: CASCADE_RUN,
+    refused: false,
+  },
+  {
+    name: 'a failing protected-branch read is refused',
+    state: { ...CASCADE, isProtectedDown: true },
+    refused: true,
+  },
   { name: 'no protected branch is refused', state: { ...CASCADE, protectedShas: {} }, refused: true },
   {
     name: 'commits only on a protected branch without a pull request rule are refused',
@@ -663,6 +762,8 @@ const OPENING_ROWS: OpeningRow[] = [
     refused: true,
   },
   { name: 'a failing rules read is refused', state: { ...CASCADE, isRulesDown: true }, refused: true },
+  { name: 'a detached HEAD is refused', state: { ...CASCADE, isDetached: true }, refused: true },
+  { name: 'git being down is refused', state: { ...CASCADE, isGitDown: true }, refused: true },
   {
     name: 'a create after a semicolon is refused',
     state: CASCADE,
@@ -706,26 +807,6 @@ const OPENING_ROWS: OpeningRow[] = [
     refused: true,
   },
   { name: 'a --head=name is refused', state: CASCADE, command: 'gh pr create --head=x', refused: true },
-  {
-    name: 'an origin that is not on github.com is refused',
-    state: { ...CASCADE, originUrl: 'https://gitlab.com/o/r.git' },
-    refused: true,
-  },
-  {
-    name: 'a cascade from an scp-style origin opens',
-    state: { ...CASCADE, originUrl: 'git@github.com:o/r.git' },
-    refused: false,
-  },
-  {
-    name: 'a cascade from an ssh origin opens',
-    state: { ...CASCADE, originUrl: 'ssh://git@github.com/o/r' },
-    refused: false,
-  },
-  {
-    name: 'a cascade from an https origin with a slash opens',
-    state: { ...CASCADE, originUrl: 'https://github.com/o/r/' },
-    refused: false,
-  },
   { name: 'a --head name is refused', state: CASCADE, command: `${OPEN} --head x`, refused: true },
   { name: 'the PowerShell tool is refused', state: CASCADE, tool: 'PowerShell', refused: true },
   { name: 'a cd before gh is refused', state: CASCADE, command: `cd x && ${OPEN}`, refused: true },
@@ -740,15 +821,20 @@ for (const row of OPENING_ROWS) {
     for (const query of queries) await $.tool.call({ tool: 'WebSearch', query } as never)
     const opening = { tool: row.tool ?? 'Bash', command: row.command ?? OPEN }
     const answer = (await $.tool.call(opening as never)) as { deny?: string }
-    // The origin refs are never read: the commits are compared with the ids GitHub reports.
-    expect(seen.gitCalls.some(call => call.includes('refs/remotes'))).toBe(false)
+    // Nothing reads history from the local clone: the commits and trees come from GitHub, and only merge-tree
+    // runs on trees.
+    const historyReads = seen.gitCalls.filter(
+      call => call.startsWith('rev-list') || call.startsWith('rev-parse') || call.includes('refs/remotes'),
+    )
+    expect(historyReads).toEqual([])
     if (row.refused) {
       expect(String(answer.deny)).toContain(`${5 - queries.length} more to go`)
       return
     }
     expect(answer).not.toHaveProperty('deny')
-    // The next PR, on a branch with its own commits, still waits for the lookups it is owed.
-    Object.assign(seen, { ownCommits: ['o1'], merges: [], heldBy: {} })
+    expect(seen.ranCommands.at(-1)).toBe(row.ran ?? row.command ?? OPEN)
+    // The next PR, on a branch with a plain own commit, still waits for the lookups it is owed.
+    Object.assign(seen, { compares: ownCompares() })
     const next = (await $.tool.call({ tool: 'Bash', command: OPEN } as never)) as { deny?: string }
     expect(String(next.deny)).toContain(`${5 - queries.length} more to go`)
   })
