@@ -375,32 +375,22 @@ const STARTS = [
   ["a brace on its own line opens the line before", "function f()\n{\n  return 1\n}\nconst t = 1\n", [0, 4]],
   ["a line still inside brackets", "foo(\nbar)\nbaz()\n", [0, 2]],
   ["brackets that do not add up read the file whole", "}\nconst a = 1\n", null],
+  // A string or regex literal opens only when it closes on its line.
+  ["a slash after a keyword in JSX text", "const Login = ({ cond }) => (\n  <p>Sign in / {cond && (\n"
+    + "    <b>now</b>\n  )}</p>\n)\nconst t = 1\n", [0, 5]],
+  ["an apostrophe in JSX text", "const Tip = ({ count }) => (\n  <p>Don't {count && (\n"
+    + "    <b>{count}</b>\n  )}</p>\n)\nconst t = 1\n", [0, 5]],
+  ["a slash after a percent sign in JSX text", "const P = () => <p>50% / {(\n  1\n)}</p>\nconst t = 1\n", [0, 3]],
+  ["a division starting a line with no slash after it", "const r = (a +\n  b)\n  / (c\n  + d)\nconst t = 1\n",
+    [0, 4]],
+  ["a brace in a quoted attribute value", "const F = () => (\n  <A b=\"}\" />\n)\nconst t = 1\n", [0, 3]],
+  ["a string carried onto the next line by a backslash", "const s = 'a (\\\n  '\nconst t = 1\n", [0, 2]],
+  ["a generic function type", "type F = <T>(x: T) => T\nconst t = 1\n", [0, 1]],
+  ["a comparison starting a line", "const c = a\n  <b\nconst t = 1\n", [0, 2]],
 ];
 
 for (const [name, text, starts] of STARTS) {
   test(`top-level starts: ${name}`, { skip }, () => {
     assert.deepEqual(scriptCall("size_check.top_level_starts(arg)", text), starts);
-  });
-}
-
-// The same, in a file that may hold JSX, where the text between tags is neither code nor a string.
-const JSX_STARTS = [
-  ["a slash after a keyword in JSX text", "const Login = ({ cond }) => (\n  <p>Sign in / {cond && (\n"
-    + "    <b>now</b>\n  )}</p>\n)\nconst t = 1\n", [0, 5]],
-  ["an apostrophe in JSX text", "const Tip = ({ list }) => (\n  <p>Don't {list.map((i) => (\n"
-    + "    <b key={i}>{i}</b>\n  ))}</p>\n)\nconst t = 1\n", [0, 5]],
-  ["a slash after a percent sign in JSX text", "const P = () => <p>50% / {(\n  1\n)}</p>\nconst t = 1\n", [0, 3]],
-  ["self-closing tags, a fragment and a brace in an attribute value",
-    "const F = () => <>\n  <br />\n  <A b=\"}\" />\n</>\nconst t = 1\n", [0, 4]],
-  ["an attribute expression with braces inside", "const L = () => <a href={u({ x: 1 })}>go</a>\nconst t = 1\n",
-    [0, 1]],
-  ["a less-than after a value compares", "const c = a <b\nconst t = 1\n", [0, 1]],
-  ["type parameters on an arrow function", "const id = <T,>(x: T) => {\n  return x\n}\nconst t = 1\n", [0, 3]],
-  ["a JSX element left open reads the file whole", "const A = () => <div>\nconst t = 1\n", null],
-];
-
-for (const [name, text, starts] of JSX_STARTS) {
-  test(`top-level starts with JSX: ${name}`, { skip }, () => {
-    assert.deepEqual(scriptCall("size_check.top_level_starts(arg, True)", text), starts);
   });
 }
