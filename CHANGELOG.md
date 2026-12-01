@@ -6,6 +6,13 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v7.25.1] — 2026-12-01
+
+### Fixed
+
+- **The cascade recipe names the PR's repo and head.** `releases.md` opened the cascade PR with `gh pr create --base <dev> ...`, so gh took the head and repo from the clone's tracking or default-repo settings, and a session that followed the recipe never got ci-watch 1.9.0's exemption, which needs `--repo` and `--head` named in one plain command. The recipe now writes `gh pr create --repo <owner>/<repo> --head chore/cascade-<name> --base <dev> ...` and says to run it as a command of its own.
+- **The update skill says how to put the helper pin on its own PR's branch.** When an update moves `.bindwright/helper.json` and the project has the template check, `/bindwright:update` asks for that file to land first in a PR of its own, but said nothing about how to get it onto that PR's branch, and the obvious route, restoring it from a stash, is one the tool-rules guard refuses. The skill now says to cut the branch from the PR's target and copy the plugin's `helper.json` over the file there again, as the update itself did.
+
 ## [v7.25.0] — 2026-12-01
 
 ### Changed
