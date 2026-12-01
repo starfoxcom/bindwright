@@ -102,6 +102,15 @@ for (const row of UPDATE_ROWS) {
   })
 }
 
+test('a step before the command keeps the research, and the refusal says the command stands alone', async ($, on) => {
+  const { seen } = world(on)
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  Object.assign(seen, UPDATE)
+  const answer = (await $.tool.call({ tool: 'Bash', command: `cd x; ${OPEN}` } as never)) as { deny?: string }
+  expect(String(answer.deny)).toContain('5 more to go')
+  expect(String(answer.deny)).toContain('no step such as a `cd` before it')
+})
+
 test('a PR after the rest of an update still waits for its own research', async ($, on) => {
   const { seen } = world(on)
   await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
