@@ -216,7 +216,8 @@ h1 {
 .mods-more a { color: var(--accent); text-underline-offset: 4px; }
 
 /* The mods: the selected mod's card beside its terminal, the terminal between its arrows and
-   the dots under it. Below 900px the card goes on top and the block narrows to the terminal. */
+   the dots under it. Below 900px the card goes on top, the terminal takes the full row and the
+   arrows move down beside the dots, so they take no width from the terminal. */
 .stage.mods-stage { width: 100%; }
 .mods-stage {
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 727px) auto;
@@ -241,12 +242,15 @@ h1 {
 #mods-next { grid-area: 1 / 4; }
 .mods-dots { grid-area: 2 / 3; min-width: 0; }
 @media (max-width: 900px) {
-  .stage.mods-stage { width: min(100%, 835px); grid-template-columns: auto minmax(0, 1fr) auto; }
-  .mods-carousel { grid-area: 1 / 2; padding-right: 0; }
-  #mods-prev { grid-area: 2 / 1; }
-  .stage .mods-viewer .term { grid-area: 2 / 2; }
-  #mods-next { grid-area: 2 / 3; }
-  .mods-dots { grid-area: 3 / 2; }
+  .stage.mods-stage {
+    width: min(100%, 835px);
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, auto) auto minmax(0, 1fr);
+  }
+  .mods-carousel { grid-area: 1 / 1 / 2 / -1; padding-right: 0; }
+  .stage .mods-viewer .term { grid-area: 2 / 1 / 3 / -1; }
+  #mods-prev { grid-area: 3 / 2; }
+  .mods-dots { grid-area: 3 / 3; }
+  #mods-next { grid-area: 3 / 4; }
 }
 .mods-step {
   width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--rule); background: none;
@@ -455,8 +459,6 @@ footer .version a:hover { color: var(--text); }
 
 @media (max-width: 560px) {
   .changes ul { grid-template-columns: minmax(0, 1fr); }
-  .mods-stage { column-gap: 6px; }
-  .mods-step { width: 30px; height: 30px; font-size: 18px; }
   /* Phones: each project's name and count sit above a full-width bar. */
   .project {
     grid-template-columns: minmax(0, 1fr) auto;
