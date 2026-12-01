@@ -3,7 +3,7 @@ import type { EngineInterface, Register, TurnUsage } from 'claude-code'
 
 import type { Budgets, CacheCheck } from '../types'
 import { type Account, accountText, nextAccount, readAccount } from './account'
-import { compactedMark, contextText, phoneText, registerBudgetsView } from './budgets'
+import { compactedMark, contextText, phoneText, registerBudgetsView, shortLocal } from './budgets'
 import {
   checkCache,
   IDLE_COMPACT_MIN_TOKENS,
@@ -25,6 +25,7 @@ import {
   parseFreshStart,
   parseGrowth,
 } from './freshstart'
+import { withStaleState } from './kept'
 import type { SharedPlan } from './plan'
 import { parseSharedPlan, planPart, SHARED_PLAN_FILE, sharedPlanText, wakePart } from './plan'
 import { givenDir, applyFile, register as settings, SETTINGS_PANE } from './settings'
@@ -655,7 +656,9 @@ export const register: Register = (on, options) => {
     const fact =
       `[session-facts] ${line.text} | ` +
       'every figure in the summary above is from before the compaction; base the State line on THIS line'
+    const time = shortLocal(live.compaction.at, live.zone.offsetMinutes).slice(4)
     const [summary, rest] = [result.messages.slice(0, 1), result.messages.slice(1)]
-    return { ...result, messages: [...summary, { role: 'user', text: fact, toolUses: [] }, ...rest] }
+    const kept = rest.map(message => withStaleState(message, time))
+    return { ...result, messages: [...summary, { role: 'user', text: fact, toolUses: [] }, ...kept] }
   })
 }

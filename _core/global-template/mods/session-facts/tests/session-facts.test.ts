@@ -179,6 +179,38 @@ test('a compaction is followed by a fresh facts line, and later lines name it fo
   expect(seen[2]).not.toContain('just compacted')
 })
 
+// A kept message shown again after the compaction, and what the transcript holds for it afterwards.
+const FIGURES = 'confident | 2026-10-02 08:58 | ctx 🟥🟥🟥🟥🟥🟥🟥🟥🟥⬜ 90% · 16k to compact | week 68%'
+const STATE = `State: ${FIGURES}`
+const RELABELED = `State before the 09:00 compaction: ${FIGURES}`
+const TOOL_USE = { tool_use_id: 't1', tool: 'Bash', input: {} }
+const reply = (text: string) => ({ ...KEPT, text })
+const KEPT_ROWS: { name: string; kept: object; after: string }[] = [
+  {
+    name: 'a reply closing on a State line is relabeled',
+    kept: reply(`Done.\n\n${STATE}`),
+    after: `Done.\n\n${RELABELED}`,
+  },
+  {
+    name: 'a trailing line break after it is dropped',
+    kept: reply(`Done.\n\n${STATE}\n`),
+    after: `Done.\n\n${RELABELED}`,
+  },
+  { name: 'a reply that is only the line', kept: reply(STATE), after: RELABELED },
+  { name: 'a State line that is not the last stays', kept: reply(`${STATE}\nmore`), after: `${STATE}\nmore` },
+  { name: "the person's message stays", kept: { ...reply(STATE), role: 'user' }, after: STATE },
+  { name: 'a reply with a tool call stays', kept: { ...reply(STATE), toolUses: [TOOL_USE] }, after: STATE },
+]
+for (const row of KEPT_ROWS) {
+  test(`a kept message after a compaction: ${row.name}`, async ($, on) => {
+    compactingHost(on)
+    on('session.compact', () => ({ messages: [SUMMARY, row.kept], tokensAfter: 40_000 }) as never)
+    await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+    const result = await $.session.compact({ trigger: 'auto', messages: CONVERSATION } as never)
+    expect(result.messages?.[2]?.text).toBe(row.after)
+  })
+}
+
 test('a compaction with no size afterwards says the fill is unknown, not the old one', async ($, on) => {
   const { usage, seen } = compactingHost(on)
   on('session.compact', () => ({ messages: [SUMMARY] }) as never)
