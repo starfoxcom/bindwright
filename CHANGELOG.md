@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **A split update says where its changes wait while the pin lands.** When an update lands `.bindwright/helper.json` in a PR of its own first, `/bindwright:update` now says to stash the update's uncommitted changes before cutting the pin's branch, and to pop them on the update's branch once the pin has merged. Before, a session had to work out how to clear step 2's copy of the pin from its tree, and discarding it was refused as destructive.
+
 ## [v7.26.0] — 2026-12-01
 
 ### Changed
