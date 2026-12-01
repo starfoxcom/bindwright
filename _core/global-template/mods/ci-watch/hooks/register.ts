@@ -2,8 +2,8 @@ import { atom, update, type EngineInterface, type Hook, type Register } from 'cl
 
 import type { Watch } from '../types'
 import { commandSteps, folderOf, mayBeOn, type RedPr, type WorkStep } from './branch'
-import { isCommitOrPush, isPreview, isPushOrPr, targetFolder } from './command'
-import { mergeRefusal, noteFirstRoundLookup, noteMerged, noteOpened, openingRefusal } from './first-round'
+import { isCommitOrPush, isPushOrPr, targetFolder } from './command'
+import { mergeRefusal, noteFirstRoundLookup, noteMerged, noteOpened, openedPrUrl, openingRefusal } from './first-round'
 import { actionsIncident, STATUS_EVERY_MS, STATUS_SCRIPT, STUCK_MS } from './incident'
 import {
   hardStopRefusal, isHardStop, lookupTopic, redStreak, researchRefusal, roundsText, stepBackOf, withTopic,
@@ -27,14 +27,6 @@ export { wakeText } from './wake'
 export { claimWake } from './wakes'
 
 const PR_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/
-// `gh pr create` prints the new PR's address on a line of its own; one inside a body it echoes does not count.
-const PR_URL_LINE = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\s*$/m
-
-// The PR URL a command's output prints when it opened a PR, not just previewed one; undefined otherwise.
-function openedPrUrl(command: string, isPowerShell: boolean, output: unknown): string | undefined {
-  const stdout = String((output as { stdout?: unknown } | undefined)?.stdout ?? '')
-  return isPreview(command, isPowerShell) ? undefined : PR_URL_LINE.exec(stdout)?.[0].trim()
-}
 // For an hour after this session pushed to a PR (or asked to watch it), a new head on it is the session's own
 // and wakes it; later, it is someone else's push and only updates the row. Past that hour a settled watch
 // asks GitHub about its PR every RECHECK_MS instead of every poll.
@@ -648,7 +640,9 @@ async function shellRefusal($: EngineInterface, agentId: unknown, command: strin
   const isHeld = agentId === undefined && isCommitOrPush(command, isPowerShell)
   const steps = isHeld ? commandSteps(command, isPowerShell) : []
   const held = isHeld ? (await owedResearch($, steps, command)) ?? (await owedRebuild($)) : undefined
-  return held ?? await openingRefusal($, agentId, command, isPowerShell) ?? mergeRefusal(agentId, command, isPowerShell)
+  if (held !== undefined) return held
+  const opening = await openingRefusal($, agentId, command, isPowerShell)
+  return opening ?? (await mergeRefusal($, agentId, command, isPowerShell))
 }
 
 // The settings come from the mod's own file over the loaded options, read again as it changes.
@@ -738,13 +732,14 @@ export const register: Register = (on, options) => {
     const refusal = await shellRefusal($, e.agentId, command, isPowerShell)
     if (refusal) return { deny: refusal }
     const answered = await next(e)
+    // A merge that ran settles its pins, whether it won or lost; a refused command never ran.
+    const merged = 'deny' in answered ? undefined : await noteMerged($, e.agentId, command, isPowerShell)
     // A finished watch rides on this result; a subagent's call or a refused one carries none.
     const notes = e.agentId !== undefined || 'deny' in answered ? [] : await takeNotes($)
     const isPlain = 'deny' in answered || notes.length === 0
     const result = isPlain ? answered : { ...answered, context: [...(answered.context ?? []), ...notes] }
     if (result.deny !== undefined || result.isError) return result
-    noteOpened(e.agentId, command, isPowerShell, openedPrUrl(command, isPowerShell, result.result))
-    const merged = noteMerged(e.agentId, command, isPowerShell)
+    await noteOpened($, e.agentId, command, isPowerShell, openedPrUrl(command, isPowerShell, result.result))
     await noteRun($, e, result)
     // One command can merge a PR and push or open the next: forget the one, then watch the other.
     if (merged !== undefined) await forgetMerged($, merged)

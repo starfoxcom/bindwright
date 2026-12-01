@@ -79,10 +79,17 @@ export type Seen = {
   isHeadMissing?: boolean
   // Every git call's words, in order, so a test can tell which reads happened.
   gitCalls: string[]
-  // The paths of a merge's tree, as `git ls-tree -r` lists them (`f.txt` by default), and each path's merge
-  // attribute as `git check-attr merge` reports it (unspecified without an entry).
-  mergePaths?: string[]
-  mergeAttrs?: Record<string, string>
+  // The lines `git config --get-regexp` prints for a `merge.<name>.driver` (none by default), and the clone's info
+  // attributes file (none by default), or one that exists and cannot be read.
+  mergeDriverConfig?: string
+  infoAttributes?: string
+  isInfoUnreadable?: boolean
+  // The environment merge-tree last ran with.
+  mergeEnv?: Record<string, string>
+  // The state GitHub reports for each PR on its pulls route (open by default).
+  prStates?: Record<number, string>
+  // Whether a `gh pr merge <N>` the Bash tool runs closes PR N, as a merge that goes through does.
+  isMergeClosing?: boolean
   // The branches whose active rules require a pull request (main and develop by default), and whether those
   // rule reads fail.
   prRuleBranches?: string[]
@@ -207,6 +214,8 @@ export function world(on: On) {
   })
   on('fs.read', async ($, e) => {
     const path = e.path.replaceAll('\\', '/')
+    if (path === INFO_ATTRIBUTES && seen.isInfoUnreadable) throw new Error('EACCES')
+    if (path === INFO_ATTRIBUTES && seen.infoAttributes !== undefined) return { value: seen.infoAttributes }
     if (path.endsWith('/plugin.json') && seen.manifest !== undefined) return { value: seen.manifest }
     if (path.endsWith('/rounds.json')) seen.order.push(`read ${path}`)
     const text = seen.isReadable ? seen.files.get(path) : undefined
@@ -230,7 +239,7 @@ export function world(on: On) {
     }
     const folderAt = e.argv.indexOf('-C')
     if (e.argv[0] === 'git' && folderAt > 0) {
-      return { value: gitAnswer(seen, e.argv.slice(folderAt + 1), e.init?.stdin) }
+      return { value: gitAnswer(seen, e.argv.slice(folderAt + 1), e.init?.env) }
     }
     if (e.argv[0] === 'gh') seen.ghCalls.push(args)
     if (args.includes('pr checks')) seen.checksRead++
@@ -282,9 +291,20 @@ export function world(on: On) {
     const stdout = !isCreate ? ''
       : command.includes('--dry-run') ? preview
         : `https://github.com/o/r/pull/${seen.branchPr ?? 7}\n`
+    const merged = /gh pr merge #?(\d+)/.exec(command)?.[1]
+    if (seen.isMergeClosing && merged !== undefined) seen.prStates = { ...seen.prStates, [merged]: 'closed' }
     return { result: { stdout, stderr: '', interrupted: false } as never }
   }
   on('tool.call', { tool: ['Bash', 'PowerShell', 'Agent', 'TaskStop'] }, answer)
+  on('fs.list', ($, e) => {
+    const folder = e.path.replaceAll('\\', '/').replace(/\/$/, '')
+    const inFolder = [...seen.files.keys()].filter(file => file.startsWith(`${folder}/`))
+    const names = inFolder.map(file => file.slice(folder.length + 1))
+    if (folder === INFO_FOLDER && seen.infoAttributes !== undefined) names.push('attributes')
+    const direct = names.filter(name => !name.includes('/'))
+    if (direct.length === 0) throw new Error('ENOENT')
+    return { value: direct.map(name => ({ name, kind: 'file', size: 0, mtimeMs: 0, isLink: false })) as never }
+  })
   on('fs.stat', async ($, e) => {
     await seen.duringStat?.()
     const size = seen.sizes.get(e.path.replaceAll('\\', '/'))
@@ -321,13 +341,15 @@ const isOwnRepo = (args: string) => args.includes(`repos/${REPO}/`)
 // The answer to a read of REPO's data on GitHub, or undefined for any other gh call. A read of another repo, or of
 // a path with no rule here, fails, as the real service does.
 function repoAnswer(seen: Seen, args: string) {
-  const isRead = /branches\?protected=true|rules\/branches\/|\/compare\/|\/git\/commits\/|\/branches\//.test(args)
+  const routes = [/branches\?protected=true/, /rules\/branches\//, /\/compare\//, /\/git\/commits\//, /\/pulls\//]
+  const isRead = [...routes, /\/branches\//].some(route => route.test(args))
   if (!isRead) return undefined
   if (!isOwnRepo(args)) return ghAnswer(false, '')
   if (args.includes('branches?protected=true')) return protectedAnswer(seen)
   if (args.includes('rules/branches/')) return ruleAnswer(seen, args)
   if (args.includes('/compare/')) return compareAnswer(seen, args)
   if (args.includes('/git/commits/')) return treeAnswer(seen, args)
+  if (args.includes('/pulls/')) return pullAnswer(seen, args)
   return headAnswer(seen)
 }
 
@@ -336,6 +358,12 @@ function ghAnswer(isOk: boolean, stdout: string) {
   const exitCode = isOk ? 0 : 1
   const stderr = isOk ? '' : 'HTTP 404'
   return { exitCode, stdout: isOk ? stdout : '', stderr, isStdoutTruncated: false, isStderrTruncated: false }
+}
+
+// The state GitHub reports for the PR in the path: open unless a test sets it closed.
+function pullAnswer(seen: Seen, args: string) {
+  const number = Number(/\/pulls\/(\d+)/.exec(args)?.[1])
+  return ghAnswer(true, `${seen.prStates?.[number] ?? 'open'}\n`)
 }
 
 // The tip GitHub reports for the branch in the path. A branch GitHub does not have fails.
@@ -377,29 +405,31 @@ function subcommandOf(args: readonly string[]): readonly string[] {
 }
 
 // git in a folder, as the hold asks it: the branch checked out, whether the clone is shallow, the local branches
-// that hold the red PR's work, and the config. It also answers a new PR's check: a merge's paths and their merge
-// attributes (`input` is what the check reads), the trees merge-tree rebuilds, and nothing about history.
-function gitAnswer(seen: Seen, [folder = '', ...args]: readonly string[], input = '') {
+// that hold the red PR's work, and the config. It also answers a new PR's check: the clone's info folder, the merge
+// drivers configured, and the trees merge-tree rebuilds, and nothing about history.
+export const INFO_FOLDER = 'C:/repo/.git/info'
+const INFO_ATTRIBUTES = `${INFO_FOLDER}/attributes`
+
+function gitAnswer(seen: Seen, [folder = '', ...args]: readonly string[], env?: Record<string, string>) {
   const answer = (exitCode: number, stdout = '') =>
     ({ exitCode, stdout, stderr: '', isStdoutTruncated: seen.isGitCut === true, isStderrTruncated: false })
   seen.gitCalls.push(args.join(' '))
   if (seen.isGitDown) return answer(128)
   const words = subcommandOf(args)
   const [verb] = words
+  if (verb === 'rev-parse' && words.includes('--git-path')) return answer(0, `${INFO_FOLDER}\n`)
   if (verb === 'rev-parse') return answer(0, `${seen.shallow?.includes(folder) === true}\n`)
   if (verb === 'merge-tree') {
+    seen.mergeEnv = env
     if (seen.isCloneLacking) return answer(128)
     return answer(seen.isMergeConflict ? 1 : 0, `${seen.mergeTree ?? TREE}\n`)
-  }
-  if (verb === 'ls-tree') return answer(0, (seen.mergePaths ?? ['f.txt']).map(path => `${path}\0`).join(''))
-  if (verb === 'check-attr') {
-    const paths = input.split('\0').filter(path => path !== '')
-    const value = (path: string) => seen.mergeAttrs?.[path] ?? 'unspecified'
-    return answer(0, paths.map(path => `${path}\0merge\0${value(path)}\0`).join(''))
   }
   const held = seen.history?.[folder]
   if (verb === 'merge-base') return answer(held === undefined || held.includes(words[2] ?? '') ? 0 : 1)
   if (verb === 'for-each-ref') return answer(0, `${seen.redRefs?.[folder] ?? 'refs/heads/feature/x'}\n`)
+  if (verb === 'config' && words.includes('--get-regexp')) {
+    return seen.mergeDriverConfig === undefined ? answer(1) : answer(0, `${seen.mergeDriverConfig}\n`)
+  }
   if (verb === 'config') return answer(0, seen.gitConfig?.[folder] ?? 'core.bare\nfalse\0')
   return answer(0, `${seen.checkedOut?.[folder] ?? 'feature/x'}\n`)
 }
