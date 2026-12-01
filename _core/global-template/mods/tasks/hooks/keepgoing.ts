@@ -30,10 +30,11 @@ export function isPast(fill: number | undefined, line: number): boolean {
 // How a reply stops on the compaction: work put off until after it, a stop before it, the session near
 // it, the context full. Each form fills a whole clause: it starts where the sentence or a clause starts
 // (after a comma, semicolon, colon, dash, or "so", "and", "but", "then") with the speaker or the context as
-// its subject, and ends where the clause ends. So a report of what happens around a compaction, a plan
-// about compaction code, or a clause that goes on past the compaction ("the context is almost full of
-// fixtures") says none of these. Work put off counts only with a verb that resumes it, or that stops
-// here and now; a relative clause in between ("the step which runs after the compaction") breaks it.
+// its subject, and ends where the clause ends. So most reports of what happens around a compaction, plans
+// about compaction code, and clauses that go on past the compaction ("the context is almost full of
+// fixtures") say none of these. Work put off counts only with a verb that resumes it, or that stops here
+// and now, with no "which" or "who" clause in between. A phrase check still misreads some sentences: a
+// misread costs one compaction, past ASKED_FLOOR only, once while the task list stays the same.
 const JOIN = String.raw`[,;:]\s+|\s+[-—–]\s+|,?\s+(so|and|but|then)\s+`
 const LEAD = String.raw`(^|${JOIN})((so|and|but|then|now|ok|okay)\b,?\s+)?`
 const RELATIVE = String.raw`(which|who|whom|whose|that|where|when)\b`
@@ -65,17 +66,18 @@ const STOPS_ON_COMPACTION = new RegExp(
   'i',
 )
 
-// Markdown a reply wraps a line in: heading, quote and list marks before it, emphasis and code marks in it.
+// Markdown a reply wraps a line in: heading, quote and list marks before it, emphasis marks in it. Code
+// marks stay, so a phrase quoted as code never reads as the reply's own words.
 const LINE_MARKS = /^\s*(#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)*/
-const INLINE_MARKS = /\*\*|__|[*`]/g
+const INLINE_MARKS = /\*\*|__|\*/g
 
 // The reply's last two sentences, read as plain text, leaving out the State line a reply may close with.
 // Every line ends a sentence, so a stop after a list, a heading or a label stands on its own.
 function closingSentences(reply: string): string[] {
   return reply
     .split('\n')
-    .filter(line => !/^\s*State:/.test(line))
     .map(line => line.replace(LINE_MARKS, '').replace(INLINE_MARKS, ''))
+    .filter(line => !/^\s*State:/.test(line))
     .flatMap(line => line.split(/(?<=[.!?]["')\]]*)\s+/))
     .map(sentence => sentence.trim())
     .filter(Boolean)
