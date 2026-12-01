@@ -147,7 +147,9 @@ export function prCreateRefusal(topics: readonly string[]): string {
     'web-fetch agent call on a new topic since the last PR opened counts once), compare them, build the ' +
     'change on the simplest one that removes the whole class, tell the user which one won and why, then ' +
     'open the PR. Where web tools cannot run in this session, the user opens it. A PR that brings nothing new, ' +
-    'such as a cascade, opens without the lookups when written `gh pr create --repo <owner/repo> --head <branch>`.'
+    'such as a cascade, opens without the lookups when written `gh pr create --repo <owner/repo> --head <branch>`, ' +
+    'and so does the rest of a Bindwright update whose helper pin already landed, when the command also names ' +
+    '`--base <branch>`.'
   )
 }
 

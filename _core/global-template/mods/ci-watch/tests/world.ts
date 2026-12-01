@@ -75,6 +75,15 @@ export type Seen = {
   isCompareCut?: boolean
   // GitHub has no such branch (it reports HEAD_SHA as the tip otherwise).
   isHeadMissing?: boolean
+  // The tips GitHub reports by branch name (HEAD_SHA for a branch without an entry).
+  branchTips?: Record<string, string>
+  // GitHub's compare of the base's tip with the head's as an update's file list reads it: the compare's status, how
+  // far the head is behind, and the paths it lists. Unset, that compare fails.
+  // A renamed file is its new path, then its old one.
+  fileCompare?: { status: string; behindBy: number; files: (string | [string, string])[] }
+  // The helper pin's version and the bind record GitHub holds at each commit id; a commit without one has no file.
+  pins?: Record<string, string>
+  records?: Record<string, { version: string; paths: string[] }>
   // Every git call's words, in order, so a test can tell which reads happened.
   gitCalls: string[]
   // The lines `git config --get-regexp` prints for a `merge.<name>.driver` (none by default), and the clone's info
@@ -139,7 +148,7 @@ export const PR_TITLE = 'fix(x): mend the thing'
 export const MAIN_SHA = '1'.repeat(40)
 export const DEVELOP_SHA = '2'.repeat(40)
 export const SCRATCH_SHA = '3'.repeat(40)
-const HEAD_SHA = '4'.repeat(40)
+export const HEAD_SHA = '4'.repeat(40)
 export const MERGE_SHA = '7'.repeat(40)
 export const MAIN_ONLY_SHA = '5'.repeat(40)
 export const DEVELOP_ONLY_SHA = '6'.repeat(40)
@@ -352,13 +361,29 @@ const isOwnRepo = (args: string) => args.includes(`repos/${REPO}/`)
 // a path with no rule here, fails, as the real service does.
 function repoAnswer(seen: Seen, args: string) {
   const isRead = /branches\?protected=true|rules\/branches\/|\/compare\/|\/git\/commits\/|\/branches\//.test(args)
-  if (!isRead) return undefined
+  if (!isRead && !args.includes('/contents/.bindwright/')) return undefined
   if (!isOwnRepo(args)) return ghAnswer(false, '')
   if (args.includes('branches?protected=true')) return protectedAnswer(seen)
   if (args.includes('rules/branches/')) return ruleAnswer(seen, args)
   if (args.includes('/compare/')) return compareAnswer(seen, args)
   if (args.includes('/git/commits/')) return treeAnswer(seen, args)
-  return headAnswer(seen)
+  if (args.includes('/contents/')) return bindwrightFileAnswer(seen, args)
+  return headAnswer(seen, args)
+}
+
+// A file under .bindwright/ at a commit, as its jq prints it: the version, or the record's paths one JSON string a
+// line. Without the raw media type GitHub answers with the file's metadata, which holds neither, so the jq prints an
+// empty line. A commit without the file fails.
+function bindwrightFileAnswer(seen: Seen, args: string) {
+  const match = /contents\/\.bindwright\/(helper|pristine)\.json\?ref=([0-9a-f]{40})/.exec(args)
+  if (!match) return ghAnswer(false, '')
+  const [, file = '', sha = ''] = match
+  const record = seen.records?.[sha]
+  const paths = record && record.paths.map(path => JSON.stringify(path)).join('\n')
+  const fields = record && (args.includes('keys[]') ? paths : record.version)
+  const text = file === 'helper' ? seen.pins?.[sha] : fields
+  if (text === undefined) return ghAnswer(false, '')
+  return ghAnswer(true, args.includes('Accept: application/vnd.github.raw') ? `${text}\n` : '\n')
 }
 
 // The answer of a gh call: its output, or a failure with nothing on stdout.
@@ -369,8 +394,9 @@ function ghAnswer(isOk: boolean, stdout: string) {
 }
 
 // The tip GitHub reports for the branch in the path. A branch GitHub does not have fails.
-function headAnswer(seen: Seen) {
-  return ghAnswer(!seen.isHeadMissing, `${HEAD_SHA}\n`)
+function headAnswer(seen: Seen, args: string) {
+  const branch = decodeURIComponent(/\/branches\/([^\s?]+)/.exec(args)?.[1] ?? '')
+  return ghAnswer(!seen.isHeadMissing, `${seen.branchTips?.[branch] ?? HEAD_SHA}\n`)
 }
 
 // GitHub's compare of a base with the branch's tip: the commit list as the jq prints it (total, then each commit
@@ -380,10 +406,22 @@ function compareAnswer(seen: Seen, args: string) {
   if (!pair) return ghAnswer(false, '')
   const [, base = '', tip = ''] = pair
   if (args.includes('merge_base_commit')) return ghAnswer(true, `${TREE}\n`)
+  if (args.includes('.files')) return fileCompareAnswer(seen, tip, args)
   const rows = (seen.compares ?? ownCompares())[base]
   if (rows === undefined || tip !== HEAD_SHA) return ghAnswer(false, '')
   const total = rows.length + (seen.isCompareCut === true ? 1 : 0)
   return ghAnswer(true, [`${total} ${rows.length}`, ...rows.map(row => row.join(' '))].join('\n') + '\n')
+}
+
+// The compare's file list as its jq prints it: status, how far behind and the count, then each file as a JSON list,
+// a rename's old path in it only when the jq asks for it. Unset, or a tip the tests do not set, fails.
+function fileCompareAnswer(seen: Seen, tip: string, args: string) {
+  const compare = seen.fileCompare
+  if (compare === undefined || tip !== HEAD_SHA) return ghAnswer(false, '')
+  const isOldAsked = args.includes('previous_filename')
+  const rows = compare.files.map(file => (typeof file === 'string' ? [file] : isOldAsked ? file : [file[0]]))
+  const header = `${compare.status} ${compare.behindBy} ${compare.files.length}`
+  return ghAnswer(true, [header, ...rows.map(row => JSON.stringify(row))].join('\n') + '\n')
 }
 
 // The tree GitHub's git data reports for the commit in the path: the default tree, or one a test sets.
