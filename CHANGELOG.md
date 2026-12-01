@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **The update skill says how to put the helper pin on its own PR's branch.** When an update moves `.bindwright/helper.json` and the project has the template check, `/bindwright:update` asks for that file to land first in a PR of its own, but said nothing about how to get it onto that PR's branch, and the obvious route, restoring it from a stash, is one the tool-rules guard refuses. The skill now says to cut the branch from the PR's target and copy the plugin's `helper.json` over the file there again, as the update itself did.
+
 ## [v7.25.0] — 2026-12-01
 
 ### Changed
