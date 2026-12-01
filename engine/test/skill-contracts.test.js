@@ -171,7 +171,7 @@ test("a field both sides changed is listed; a project's own steps and removals s
   });
 });
 
-test("a key lined up by place loses a step the template drops, and every step keeps an id", { skip }, () => {
+test("steps without ids line up by label, lose a step the template drops, and keep an id", { skip }, () => {
   withHome((dir) => {
     const root = project(dir, { tracker: "github" });
     const base = olderTemplate(contracts(dir, root).out.steps);
@@ -195,7 +195,7 @@ test("a key from before ids merges even where the template relabelled a step", {
     const offered = olderTemplate(contracts(dir, root).out.steps);
     for (const steps of Object.values(offered)) for (const step of steps) delete step.id;
     offered["start-session"].find((step) => step.step === "git status").step = "the git status";
-    // The project dropped a step, so its list no longer lines up by place.
+    // The project dropped a step, so its list is shorter than the steps it turned down.
     const own = structuredClone(offered);
     own["start-session"] = own["start-session"].filter((step) => !step.step.includes("recent history"));
     writeContracts(dir, { "demo-project": { ...own, _offered: offered } });
@@ -208,7 +208,7 @@ test("a key from before ids merges even where the template relabelled a step", {
   });
 });
 
-test("steps without ids line up by label before place", { skip }, () => {
+test("a step without an id lines up by its label wherever it sits", { skip }, () => {
   withHome((dir) => {
     const root = project(dir, { tracker: "github" });
     const built = contracts(dir, root).out.steps;
@@ -223,6 +223,30 @@ test("steps without ids line up by label before place", { skip }, () => {
     const close = r.out.steps["close-session"];
     // The flag reaches the commit step alone; the untouched git status step follows its removal.
     assert.deepEqual(close.map((step) => [step.step, step.orCleanTree]), [["a commit", true]]);
+  });
+});
+
+test("an id a step already holds is never given out again, so every own step stays", { skip }, () => {
+  withHome((dir) => {
+    const root = project(dir, { tracker: "github" });
+    const base = olderTemplate(contracts(dir, root).out.steps);
+    const own = structuredClone(base);
+    const close = own["close-session"];
+    // An id an earlier write gave out, a step added by hand after it, and a copy of the commit
+    // step that kept its label but not its id.
+    const copy = { ...close.find((step) => step.id === "commit"), match: "git commit -S" };
+    delete copy.id;
+    close.splice(1, 0, { step: "lint", match: "lint" }, { id: "own 2", step: "the tests", match: "test" });
+    close.push(copy);
+    writeContracts(dir, { "demo-project": { ...own, _base: base } });
+    const r = contracts(dir, root);
+    assert.equal(r.out.case, "merged");
+    assert.deepEqual(r.out.conflicts, []);
+    const merged = r.out.steps["close-session"];
+    assert.equal(new Set(merged.map((step) => step.id)).size, merged.length);
+    for (const label of ["lint", "the tests"]) assert.ok(merged.some((step) => step.step === label), label);
+    assert.equal(merged.find((step) => step.id === "commit").orCleanTree, true);
+    assert.equal(merged.find((step) => step.match === "git commit -S").orCleanTree, undefined);
   });
 });
 

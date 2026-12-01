@@ -131,15 +131,27 @@ def _keyed(steps, ids):
             for step_id, step in zip(ids, steps)]
 
 
-def _step_ids(steps, base_steps):
-    """Each step's id: its own, else the id of the base step with the same label, else one of the
-    project's own, so a step is never paired by its place alone. None when two steps share an id."""
+def _step_ids(steps, reference, prefix="own"):
+    """Each step's id, no two alike: its own unless an earlier step holds it, else the id of the
+    reference step with its label when no step holds that, else the lowest free "<prefix> N". A
+    step is never paired by its place alone."""
     labels = {}
-    for base in base_steps:
-        labels.setdefault(base.get("step"), base.get("id"))
-    ids = [step.get("id") or labels.get(step.get("step")) or "own " + str(place)
-           for place, step in enumerate(steps, 1)]
-    return ids if len(set(ids)) == len(ids) else None
+    for step in reference:
+        labels.setdefault(step.get("step"), step.get("id"))
+    # Every id a step carries is taken from the start, so an id given out never repeats one.
+    taken = {step["id"] for step in steps if step.get("id")}
+    ids = []
+    for step in steps:
+        if step.get("id") and step["id"] not in ids:
+            ids.append(step["id"])
+            continue
+        step_id = labels.get(step.get("step"))
+        if not step_id or step_id in taken:
+            step_id = next(prefix + " " + str(n) for n in range(1, len(taken) + 2)
+                           if prefix + " " + str(n) not in taken)
+        taken.add(step_id)
+        ids.append(step_id)
+    return ids
 
 
 def _merged_fields(own, base, new):
@@ -158,15 +170,12 @@ def _merged_fields(own, base, new):
 
 
 def _merged_skill(own, base, new):
-    """A skill's steps merged against its base, and its conflicts as (step id, field) pairs; a
-    field of None means the step itself. None when the project's steps cannot line up."""
+    """A skill's steps merged against its base, every step on each side carrying an id of its own,
+    and its conflicts as (step id, field) pairs; a field of None means the step itself."""
     if not base and not new:
         return own, []
-    own_ids = _step_ids(own, base)
-    if own_ids is None:
-        return None
-    # Every step carries its id from here on, so whole steps compare alike on both sides.
-    own_by = {step["id"]: step for step in _keyed(own, own_ids)}
+    own_ids = [step["id"] for step in own]
+    own_by = {step["id"]: step for step in own}
     base_by = {step["id"]: step for step in base}
     new_ids = [step["id"] for step in new]
     steps, conflicts = [], []
@@ -198,11 +207,7 @@ def _merged(own, base, built):
     steps, conflicts = {}, []
     for skill in dict.fromkeys(list(built) + list(own)):
         new, mine, was = built.get(skill, []), own.get(skill, []), base.get(skill, [])
-        result = _merged_skill(mine, was, new)
-        if result is None:
-            merged, clashes = new, [(None, None)]
-        else:
-            merged, clashes = result
+        merged, clashes = _merged_skill(mine, was, new)
         if merged or own.get(skill) == []:
             steps[skill] = merged
         conflicts += [{"skill": skill, "step": step, "field": field} for step, field in clashes]
@@ -220,30 +225,21 @@ def _canonical(skills):
 def _base_of(entry, built):
     """The template steps the project last settled on: its "_base", or for a key kept before there
     was one, the "_offered" steps it turned down. A base step without an id takes the id of the
-    built step with its label, or one of its own by place when the template has no such label.
+    built step with its label, or a "step N" of its own when the template has no such label.
     None when the key holds neither."""
     base = entry.get(BASE, entry.get(OFFERED))
     if not isinstance(base, dict):
         return None
-    labels = {step["step"]: step["id"] for steps in built.values() for step in steps}
-    return {skill: _keyed(steps, [step.get("id") or labels.get(step.get("step")) or "step " + str(place)
-                                  for place, step in enumerate(steps, 1)])
+    return {skill: _keyed(steps, _step_ids(steps, built.get(skill, []), "step"))
             for skill, steps in base.items()}
 
 
 def _own_keyed(own, base, built):
-    """The project's steps, each with an id lined up against the base, or when two would share
-    one, the build's for its label or one of its own by place. A decline writes these back, so a
-    key is lined up at most once, against the base its steps grew from."""
-    labels = {step["step"]: step["id"] for steps in built.values() for step in steps}
-    keyed = {}
-    for skill, steps in own.items():
-        # A key with no base yet lines up against the template's own labels.
-        ids = _step_ids(steps, (base or built).get(skill, [])) or [
-            step.get("id") or labels.get(step.get("step")) or "own " + str(place)
-            for place, step in enumerate(steps, 1)]
-        keyed[skill] = _keyed(steps, ids)
-    return keyed
+    """The project's steps, each with an id lined up against the base, or against the build when
+    the key has none yet. A decline writes these back, so a key is lined up at most once, against
+    the base its steps grew from."""
+    return {skill: _keyed(steps, _step_ids(steps, (base or built).get(skill, [])))
+            for skill, steps in own.items()}
 
 
 def _offer(entry, built):
