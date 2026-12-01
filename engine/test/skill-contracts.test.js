@@ -136,9 +136,11 @@ test("a key kept before ids keeps its own hand-off file and takes the template's
     assert.deepEqual(r.out.conflicts, []);
     const close = r.out.steps["close-session"];
     assert.equal(close.find((step) => step.id === "commit").orCleanTree, true);
-    assert.equal(close.find((step) => step.id === "new-hand-off").match, "session-context");
-    assert.equal(r.out.steps["start-session"].find((step) => step.id === "last-hand-off").match,
-      "session-context");
+    // The renamed hand-off steps match no template label, so each stays the project's own.
+    for (const steps of Object.values(r.out.steps)) {
+      const handOff = steps.filter((step) => step.step.includes("hand-off"));
+      assert.deepEqual(handOff.map((step) => step.match), ["session-context"]);
+    }
     contracts(dir, root, "accept");
     assert.equal(contracts(dir, root).out.case, "same");
   });
@@ -259,6 +261,18 @@ test("a step both sides added under one id merges field by field", { skip }, () 
     assert.equal(r.out.case, "differs");
     assert.deepEqual(r.out.conflicts.filter((c) => c.step === "open-prs"),
       [{ skill: "start-session", step: "open-prs", field: "match" }]);
+  });
+});
+
+test("a step the project added never takes a dropped template step's change", { skip }, () => {
+  withHome((dir) => {
+    const root = project(dir, { tracker: "github" });
+    const base = olderTemplate(contracts(dir, root).out.steps);
+    const own = { ...structuredClone(base), "close-session": [{ step: "the tests", match: "npm test" }] };
+    writeContracts(dir, { "demo-project": { ...own, _base: base } });
+    const r = contracts(dir, root);
+    assert.equal(r.out.steps["close-session"].find((step) => step.step === "the tests").orCleanTree, undefined);
+    assert.deepEqual(r.out.conflicts, [{ skill: "close-session", step: "commit", field: null }]);
   });
 });
 

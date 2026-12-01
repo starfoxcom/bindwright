@@ -132,17 +132,13 @@ def _keyed(steps, ids):
 
 
 def _step_ids(steps, base_steps):
-    """Each step's id: its own, else the id of the base step with the same label, else, when as
-    many steps as base steps are left over, the left-over base step's at the same place among
-    them, else one of the project's own. None when two steps share an id."""
+    """Each step's id: its own, else the id of the base step with the same label, else one of the
+    project's own, so a step is never paired by its place alone. None when two steps share an id."""
     labels = {}
     for base in base_steps:
         labels.setdefault(base.get("step"), base.get("id"))
-    ids = [step.get("id") or labels.get(step.get("step")) for step in steps]
-    left = [base.get("id") for base in base_steps if base.get("id") not in ids]
-    gaps = [place for place, step_id in enumerate(ids) if step_id is None]
-    for number, place in enumerate(gaps):
-        ids[place] = left[number] if len(left) == len(gaps) else "own " + str(place + 1)
+    ids = [step.get("id") or labels.get(step.get("step")) or "own " + str(place)
+           for place, step in enumerate(steps, 1)]
     return ids if len(set(ids)) == len(ids) else None
 
 
@@ -242,7 +238,8 @@ def _own_keyed(own, base, built):
     labels = {step["step"]: step["id"] for steps in built.values() for step in steps}
     keyed = {}
     for skill, steps in own.items():
-        ids = _step_ids(steps, base.get(skill, [])) or [
+        # A key with no base yet lines up against the template's own labels.
+        ids = _step_ids(steps, (base or built).get(skill, [])) or [
             step.get("id") or labels.get(step.get("step")) or "own " + str(place)
             for place, step in enumerate(steps, 1)]
         keyed[skill] = _keyed(steps, ids)
@@ -255,7 +252,7 @@ def _offer(entry, built):
         return built, {}, [], "missing"
     own = _own_steps(entry)
     base = _base_of(entry, built)
-    own = _own_keyed(own, base or {}, built)
+    own = _own_keyed(own, base, built)
     offered = entry.get(OFFERED)
     if _canonical(own) == _canonical(built):
         return own, own, [], "same"
