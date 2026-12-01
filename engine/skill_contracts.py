@@ -6,7 +6,8 @@ A project's key keeps the template's steps it last settled on under "_base". The
 merged into the project's own steps against that base, a three-way merge by each step's "id": a
 field the project left as the base takes the template's value, a field the template left as the
 base keeps the project's, and a field both changed differently is a conflict, offered with the
-template's value. A key without "_base" is offered the template's steps whole.
+template's value. A key from before "_base" uses the "_offered" steps it turned down as its base,
+and a key with neither is offered the template's steps whole.
 
 Every refusal is a HomeError. Writes go through _atomic_write, and only when the content changes.
 """
@@ -114,10 +115,20 @@ def _own_steps(entry):
     own = {name: steps for name, steps in entry.items() if name not in (OFFERED, BASE)}
     for skills in [own] + [entry[name] for name in (OFFERED, BASE) if name in entry]:
         if not isinstance(skills, dict) or not all(
-                isinstance(steps, list) and all(isinstance(step, dict) for step in steps)
+                isinstance(steps, list) and all(_is_step(step) for step in steps)
                 for steps in skills.values()):
             raise HomeError("A skill contracts entry holds something other than lists of steps")
     return own
+
+
+def _is_step(step):
+    return isinstance(step, dict) and all(isinstance(step.get(name, ""), str) for name in ("id", "step"))
+
+
+def _keyed(steps, ids):
+    """The steps with each one's id written first."""
+    return [{"id": step_id, **{name: value for name, value in step.items() if name != "id"}}
+            for step_id, step in zip(ids, steps)]
 
 
 def _step_ids(steps, base_steps):
@@ -153,10 +164,11 @@ def _merged_skill(own, base, new):
     if not base and not new:
         return own, []
     own_ids = _step_ids(own, base)
-    base_by = {step.get("id"): step for step in base}
-    if own_ids is None or None in base_by:
+    if own_ids is None:
         return None
-    own_by = dict(zip(own_ids, own))
+    # Every step carries its id from here on, so whole steps compare alike on both sides.
+    own_by = {step["id"]: step for step in _keyed(own, own_ids)}
+    base_by = {step["id"]: step for step in base}
     new_ids = [step["id"] for step in new]
     steps, conflicts = [], []
     for step in new:
@@ -197,23 +209,26 @@ def _merged(own, base, built):
     return steps, conflicts
 
 
-def _without_ids(skills):
-    """The steps with their ids left out: an id only lines steps up, so a project's steps that
-    carry none yet still count as the same contract."""
-    return {skill: [{name: value for name, value in step.items() if name != "id"} for step in steps]
+def _canonical(skills):
+    """The contract as skill-check reads it: each skill's steps without their ids and in no
+    particular order, since an id only lines steps up and skill-check looks for every step."""
+    return {skill: sorted(json.dumps({name: value for name, value in step.items() if name != "id"},
+                                     sort_keys=True) for step in steps)
             for skill, steps in skills.items()}
 
 
 def _base_of(entry, built):
     """The template steps the project last settled on: its "_base", or for a key kept before there
-    was one, the "_offered" steps it turned down, its steps taking ids from the build by label.
+    was one, the "_offered" steps it turned down. A base step without an id takes the id of the
+    built step with its label, or one of its own by place when the template has no such label.
     None when the key holds neither."""
     base = entry.get(BASE, entry.get(OFFERED))
     if not isinstance(base, dict):
         return None
     labels = {step["step"]: step["id"] for steps in built.values() for step in steps}
-    return {skill: [step if "id" in step else {**step, "id": labels.get(step.get("step"))}
-                    for step in steps] for skill, steps in base.items()}
+    return {skill: _keyed(steps, [step.get("id") or labels.get(step.get("step")) or "step " + str(place)
+                                  for place, step in enumerate(steps, 1)])
+            for skill, steps in base.items()}
 
 
 def _offer(entry, built):
@@ -222,16 +237,16 @@ def _offer(entry, built):
         return built, [], "missing"
     own = _own_steps(entry)
     offered = entry.get(OFFERED)
-    if _without_ids(own) == _without_ids(built):
+    if _canonical(own) == _canonical(built):
         return own, [], "same"
     base = _base_of(entry, built)
     if base is None:
         return built, [], "differs"
-    if _without_ids(base) == _without_ids(built):
+    if _canonical(base) == _canonical(built):
         # Nothing new from the template since the project settled: what it turned down stays so.
         return (offered, [], "declined") if isinstance(offered, dict) else (own, [], "same")
     steps, conflicts = _merged(own, base, built)
-    if _without_ids(steps) == _without_ids(own):
+    if _canonical(steps) == _canonical(own):
         return own, [], "same"
     return steps, conflicts, "differs" if conflicts else "merged"
 

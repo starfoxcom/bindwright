@@ -168,13 +168,59 @@ test("a field both sides changed is listed; a project's own steps and removals s
   });
 });
 
+test("a key lined up by place loses a step the template drops, and every step keeps an id", { skip }, () => {
+  withHome((dir) => {
+    const root = project(dir, { tracker: "github" });
+    const base = olderTemplate(contracts(dir, root).out.steps);
+    base["start-session"].push({ id: "old-step", step: "an old step", match: "old" });
+    const own = structuredClone(base);
+    for (const steps of Object.values(own)) for (const step of steps) delete step.id;
+    writeContracts(dir, { "demo-project": { ...own, _base: base } });
+    const r = contracts(dir, root);
+    assert.equal(r.out.case, "merged");
+    assert.deepEqual(r.out.conflicts, []);
+    assert.ok(!r.out.steps["start-session"].some((step) => step.id === "old-step"));
+    assert.ok(Object.values(r.out.steps).flat().every((step) => typeof step.id === "string"));
+    contracts(dir, root, "accept");
+    assert.equal(contracts(dir, root).out.case, "same");
+  });
+});
+
+test("a key from before ids merges even where the template relabelled a step", { skip }, () => {
+  withHome((dir) => {
+    const root = project(dir, { tracker: "github" });
+    const offered = olderTemplate(contracts(dir, root).out.steps);
+    for (const steps of Object.values(offered)) for (const step of steps) delete step.id;
+    offered["start-session"].find((step) => step.step === "git status").step = "the git status";
+    writeContracts(dir, { "demo-project": { ...structuredClone(offered), _offered: offered } });
+    const r = contracts(dir, root);
+    assert.equal(r.out.case, "merged");
+    assert.deepEqual(r.out.conflicts, []);
+    const labels = r.out.steps["start-session"].map((step) => step.step);
+    assert.ok(labels.includes("git status") && !labels.includes("the git status"));
+  });
+});
+
+test("steps in another order are the same contract", { skip }, () => {
+  withHome((dir) => {
+    const root = project(dir, { tracker: "github" });
+    const own = contracts(dir, root).out.steps;
+    for (const steps of Object.values(own)) steps.reverse();
+    writeContracts(dir, { "demo-project": own });
+    assert.equal(contracts(dir, root).out.case, "same");
+  });
+});
+
 test("an entry holding something other than lists of steps is refused", { skip }, () => {
   withHome((dir) => {
     const root = project(dir, { tracker: "github" });
-    writeContracts(dir, { "demo-project": { "start-session": "git status" } });
-    const r = contracts(dir, root);
-    assert.equal(r.status, 1);
-    assert.match(r.out.error, /lists of steps/);
+    for (const entry of [{ "start-session": "git status" }, { "start-session": [{ id: ["a"], step: "x" }] },
+      { "start-session": [], _offered: { "start-session": [{ step: { label: "x" } }] } }]) {
+      writeContracts(dir, { "demo-project": entry });
+      const r = contracts(dir, root);
+      assert.equal(r.status, 1);
+      assert.match(r.out.error, /lists of steps/);
+    }
   });
 });
 
