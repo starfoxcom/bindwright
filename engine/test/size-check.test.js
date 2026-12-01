@@ -335,6 +335,11 @@ const READS = [
     "hasGlob", 3, ["jsx", "tsx"]],
   ["JSX text with a slash after a keyword", "export function Zoom({ level }) {\n  return (\n"
     + "    <p>Zoom in / {level} out</p>\n  )\n}\n\n", "Zoom", 5, ["jsx", "tsx"]],
+  ["JSX text with a slash before a bracket that closes later", "export function Login({ cond }) {\n  return (\n"
+    + "    <p>Sign in / {cond && (\n      <b>now</b>\n    )}</p>\n  )\n}\n\n", "Login", 7, ["jsx", "tsx"]],
+  ["JSX text with an apostrophe before a bracket that closes later", "export function Tip({ count }) {\n"
+    + "  return (\n    <p>Don't {count && (\n      <b>{count}</b>\n    )}</p>\n  )\n}\n\n",
+    "Tip", 7, ["jsx", "tsx"]],
 ];
 
 for (const [name, source, fn, length, exts = ["mjs", "ts"]] of READS) {
@@ -370,6 +375,20 @@ const STARTS = [
   ["a brace on its own line opens the line before", "function f()\n{\n  return 1\n}\nconst t = 1\n", [0, 4]],
   ["a line still inside brackets", "foo(\nbar)\nbaz()\n", [0, 2]],
   ["brackets that do not add up read the file whole", "}\nconst a = 1\n", null],
+  // When the brackets do not add up, a second reading opens only the literals that close on their line.
+  ["a slash after a keyword in JSX text", "const Login = ({ cond }) => (\n  <p>Sign in / {cond && (\n"
+    + "    <b>now</b>\n  )}</p>\n)\nconst t = 1\n", [0, 5]],
+  ["an apostrophe in JSX text", "const Tip = ({ count }) => (\n  <p>Don't {count && (\n"
+    + "    <b>{count}</b>\n  )}</p>\n)\nconst t = 1\n", [0, 5]],
+  ["a slash after a percent sign in JSX text", "const P = () => <p>50% / {(\n  1\n)}</p>\nconst t = 1\n", [0, 3]],
+  ["a division starting a line with no slash after it", "const r = (a +\n  b)\n  / (c\n  + d)\nconst t = 1\n",
+    [0, 4]],
+  ["a brace in a quoted attribute value", "const F = () => (\n  <A b=\"}\" />\n)\nconst t = 1\n", [0, 3]],
+  ["a string carried onto the next line by a backslash", "const s = 'a (\\\n  '\nconst t = 1\n", [0, 2]],
+  ["a generic function type", "type F = <T>(x: T) => T\nconst t = 1\n", [0, 1]],
+  ["a comparison starting a line", "const c = a\n  <b\nconst t = 1\n", [0, 2]],
+  ["an apostrophe in JSX text before a quoted string", "const A = () => (\n"
+    + "  <p>Don't have an account? {t('signup')}</p>\n)\nconst t = 1\n", [0, 3]],
 ];
 
 for (const [name, text, starts] of STARTS) {
