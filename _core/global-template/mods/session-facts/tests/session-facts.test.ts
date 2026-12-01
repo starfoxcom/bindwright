@@ -197,6 +197,11 @@ const KEPT_ROWS: { name: string; kept: object; after: string }[] = [
     after: `Done.\n\n${RELABELED}`,
   },
   { name: 'a reply that is only the line', kept: reply(STATE), after: RELABELED },
+  {
+    name: "a reply carrying the engine's handle is relabeled",
+    kept: { ...reply(STATE), handle: 'h1' },
+    after: RELABELED,
+  },
   { name: 'a State line that is not the last stays', kept: reply(`${STATE}\nmore`), after: `${STATE}\nmore` },
   { name: "the person's message stays", kept: { ...reply(STATE), role: 'user' }, after: STATE },
   { name: 'a reply with a tool call stays', kept: { ...reply(STATE), toolUses: [TOOL_USE] }, after: STATE },
@@ -208,6 +213,8 @@ for (const row of KEPT_ROWS) {
     await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
     const result = await $.session.compact({ trigger: 'auto', messages: CONVERSATION } as never)
     expect(result.messages?.[2]?.text).toBe(row.after)
+    // A relabeled reply goes back without the engine's handle, which would keep the engine's own text.
+    if (row.after.endsWith(RELABELED)) expect(result.messages?.[2]).not.toHaveProperty('handle')
   })
 }
 
