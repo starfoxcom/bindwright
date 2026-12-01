@@ -31,6 +31,8 @@ test("a file held back for a later PR keeps its old base, so the next update off
     rmSync(blocker, { recursive: true });
     // The update moves the file's base to today's text; the file itself is then held back.
     assert.ok(run(["--update", repo.at("")]).updated.includes(RULE), cmd);
+    const after = repo.read(".git/bindwright-pristine-after.json");
+    assert.equal(after, repo.read(PRISTINE), `${cmd}: the record it wrote is kept in git's folder`);
     repo.write(RULE, older(today));
     const moved = JSON.parse(repo.read(PRISTINE));
     delete moved.files[OTHER]; // as an update records a file the templates dropped
