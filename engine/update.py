@@ -157,20 +157,30 @@ _INDENT = re.compile(r"\n([ \t]+)\S")
 _MAX_INDENT = 10  # JSON.stringify uses at most 10 characters of an indent string
 
 
+def _ended(text):
+    """The text with a final newline, which git's line merge needs to read its last line as the
+    same line on every side; an empty text stays empty."""
+    return text if text == "" or text.endswith("\n") else text + "\n"
+
+
 def git_merge(ours, base, theirs):
-    """A three-way merge by git: its exit status is the number of conflicts."""
+    """A three-way merge by git: its exit status is the number of conflicts. A clean merge ends
+    as the repo's copy does, with or without a final newline."""
     folder = tempfile.mkdtemp(prefix="bindwright-merge-")
     try:
         names = []
         for name, text in (("ours", ours), ("base", base), ("theirs", theirs)):
             names.append(os.path.join(folder, name))
             with open(names[-1], "w", encoding="utf-8", newline="") as f:
-                f.write(text)
+                f.write(_ended(text))
         labels = [arg for label in MERGE_LABELS for arg in ("-L", label)]
         done = subprocess.run(["git", "merge-file", "-p", "--diff3"] + labels + names, capture_output=True)
         if done.returncode < 0 or done.returncode >= 128:
             raise RuntimeError("git merge-file failed: " + done.stderr.decode("utf-8", "replace").strip())
-        return done.stdout.decode("utf-8"), done.returncode
+        text = done.stdout.decode("utf-8")
+        if done.returncode == 0 and _ended(ours) != ours and text.endswith("\n"):
+            text = text[:-1]
+        return text, done.returncode
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 

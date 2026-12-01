@@ -169,17 +169,24 @@ export function planUpdate(rendered, pristine, { readRepo, owned, merge, version
 // the number of conflicts. Each clash shows all three versions, labelled.
 export const MERGE_LABELS = ["this repo", "last setup or update", "today's templates"];
 
+// The text with a final newline, which git's line merge needs to read its last
+// line as the same line on every side; an empty text stays empty.
+const ended = (text) => (text === "" || text.endsWith("\n") ? text : `${text}\n`);
+
+// A clean merge ends as the repo's copy does, with or without a final newline.
 export function gitMerge(ours, base, theirs) {
   const dir = mkdtempSync(join(tmpdir(), "bindwright-merge-"));
   try {
     const at = (name, text) => {
-      writeFileSync(join(dir, name), text);
+      writeFileSync(join(dir, name), ended(text));
       return join(dir, name);
     };
     const labels = MERGE_LABELS.flatMap((l) => ["-L", l]);
     const args = ["merge-file", "-p", "--diff3", ...labels, at("ours", ours), at("base", base), at("theirs", theirs)];
     try {
-      return { text: decode(execFileSync("git", args), "git merge-file's output"), conflicts: 0 };
+      const text = decode(execFileSync("git", args), "git merge-file's output");
+      const addedNewline = ended(ours) !== ours && text.endsWith("\n");
+      return { text: addedNewline ? text.slice(0, -1) : text, conflicts: 0 };
     } catch (err) {
       const clashes = typeof err.status === "number" && err.status > 0 && err.status < 128;
       if (clashes) return { text: decode(err.stdout, "git merge-file's output"), conflicts: err.status };

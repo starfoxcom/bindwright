@@ -51,6 +51,17 @@ test("a hand edit survives a template change elsewhere in the file", needsPython
   assert.equal(repo.read(RULE), `MINE\n${theirs}`);
 });
 
+test("a file without a final newline takes a change to its last line and keeps its ending", needsPython, async () => {
+  let theirs;
+  const { out, repo } = await update((r) => {
+    theirs = r.read(RULE);
+    r.pristine.files[RULE] = theirs.replace(/[^\n]+\n$/, "an old last line\n");
+    r.write(RULE, r.pristine.files[RULE].slice(0, -1));
+  });
+  assert.deepEqual(out.merged, [RULE]);
+  assert.equal(repo.read(RULE), theirs.slice(0, -1));
+});
+
 // The first line changed three ways: the old templates, the repo, today's.
 function clash(r) {
   const theirs = r.read(RULE);
