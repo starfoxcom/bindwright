@@ -4,7 +4,7 @@ import { followId, type Memory } from '../hooks/owner'
 import { wakeText } from '../hooks/register'
 import { mayBeRound, type PrRounds, recordRound, redStreak, roundOf, roundsText, withTopic } from '../hooks/rounds'
 import type { Watch } from '../types'
-import { LONG, type Seen, world } from './world'
+import { DEVELOP_SHA, LONG, MAIN_SHA, SCRATCH_SHA, type Seen, world } from './world'
 
 const RED = 'FAILURE'
 const reds = (n: number) => Array.from({ length: n }, () => RED)
@@ -609,10 +609,9 @@ test('opening a PR waits for five distinct lookups since the last PR opened', as
 })
 
 const OPEN = 'gh pr create --base develop --title t --body-file b.md'
-// A cascade: no commit of its own, one clean merge of its two parents, as git makes it, compared with the
-// protected branches on the remote.
-const PROTECTED_REFS = ['refs/remotes/origin/main', 'refs/remotes/origin/develop']
-const CASCADE: Partial<Seen> = { ownCommits: [], merges: ['m1 p1 p2'], remoteRefs: PROTECTED_REFS }
+// A cascade: no commit of its own, one clean merge of its two parents, as git makes it. Its gates are origin's
+// protected branches, which GitHub reports with their commit ids (main and develop by default).
+const CASCADE: Partial<Seen> = { ownCommits: [], merges: ['m1 p1 p2'] }
 type OpeningRow = {
   name: string
   /** The branch's state in git, set before the PR opens. */
@@ -637,22 +636,27 @@ const OPENING_ROWS: OpeningRow[] = [
   { name: 'a detached HEAD is refused', state: { ...CASCADE, isDetached: true }, refused: true },
   { name: 'git being down is refused', state: { ...CASCADE, isGitDown: true }, refused: true },
   {
-    name: 'only the branch\'s own remote ref left is refused',
-    state: { ...CASCADE, remoteRefs: ['refs/remotes/origin/HEAD', 'refs/remotes/origin/feature/x'] },
+    name: 'a commit held only by a branch that is not gated is refused',
+    state: { ownCommits: ['s1'], heldBy: { s1: SCRATCH_SHA } },
     refused: true,
   },
   {
-    name: 'commits only on an unprotected remote branch are refused',
-    state: { ...CASCADE, remoteRefs: ['refs/remotes/origin/scratch'] },
+    name: 'a commit that a gated branch holds opens',
+    state: { ...CASCADE, ownCommits: ['o1'], heldBy: { o1: DEVELOP_SHA } },
+    refused: false,
+  },
+  {
+    name: 'a gated commit id the clone lacks is refused',
+    state: { ...CASCADE, missingShas: [DEVELOP_SHA] },
     refused: true,
   },
   {
-    name: 'a commit on an unprotected branch beside the protected ones is refused',
-    state: { ownCommits: ['s1'], merges: [], remoteRefs: [...PROTECTED_REFS, 'refs/remotes/origin/scratch'] },
+    name: 'a malformed commit id in the read is refused',
+    state: { ...CASCADE, protectedShas: { main: MAIN_SHA, develop: 'not-a-sha' } },
     refused: true,
   },
   { name: 'a failing protected-branch read is refused', state: { ...CASCADE, isProtectedDown: true }, refused: true },
-  { name: 'no protected branch is refused', state: { ...CASCADE, protectedBranches: [] }, refused: true },
+  { name: 'no protected branch is refused', state: { ...CASCADE, protectedShas: {} }, refused: true },
   {
     name: 'commits only on a protected branch without a pull request rule are refused',
     state: { ...CASCADE, prRuleBranches: [] },
@@ -736,13 +740,15 @@ for (const row of OPENING_ROWS) {
     for (const query of queries) await $.tool.call({ tool: 'WebSearch', query } as never)
     const opening = { tool: row.tool ?? 'Bash', command: row.command ?? OPEN }
     const answer = (await $.tool.call(opening as never)) as { deny?: string }
+    // The origin refs are never read: the commits are compared with the ids GitHub reports.
+    expect(seen.gitCalls.some(call => call.includes('refs/remotes'))).toBe(false)
     if (row.refused) {
       expect(String(answer.deny)).toContain(`${5 - queries.length} more to go`)
       return
     }
     expect(answer).not.toHaveProperty('deny')
     // The next PR, on a branch with its own commits, still waits for the lookups it is owed.
-    Object.assign(seen, { ownCommits: ['o1'], merges: [] })
+    Object.assign(seen, { ownCommits: ['o1'], merges: [], heldBy: {} })
     const next = (await $.tool.call({ tool: 'Bash', command: OPEN } as never)) as { deny?: string }
     expect(String(next.deny)).toContain(`${5 - queries.length} more to go`)
   })

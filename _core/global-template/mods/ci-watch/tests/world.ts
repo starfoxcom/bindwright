@@ -60,9 +60,10 @@ export type Seen = {
   isGitDown?: boolean
   // HEAD is detached: `symbolic-ref` exits non-zero.
   isDetached?: boolean
-  // The branch's own commits, as `rev-list --no-merges` lists them past the protected branches of origin
-  // (one without an entry).
+  // The branch's own commits, as `rev-list --no-merges` lists them (one without an entry). A commit with an
+  // entry in `heldBy` is held by that commit id, and is not listed when the `--not` list names the id.
   ownCommits?: string[]
+  heldBy?: Record<string, string>
   // The merges, as `rev-list --merges --parents` lists them: `<merge> <parent> <parent>` (none by default).
   merges?: string[]
   // The tree each merge commit holds, as `rev-parse <merge>^{tree}` answers (`tree-clean` without an entry).
@@ -70,12 +71,14 @@ export type Seen = {
   // The tree `merge-tree --write-tree` writes (`tree-clean` by default); a conflict makes it exit 1.
   mergeTree?: string
   isMergeConflict?: boolean
-  // The remote-tracking refs `for-each-ref refs/remotes/` lists (the remote's HEAD and develop by default).
-  remoteRefs?: string[]
-  // The protected branches GitHub lists for origin's repo (main and develop by default), and whether that read
-  // fails. The read must name the repo origin points at, so a read of another repo fails.
-  protectedBranches?: string[]
+  // The commit ids GitHub reports for origin's protected branches, by name (main and develop by default), and
+  // whether that read fails. The read must name the repo origin points at, so a read of another repo fails.
+  protectedShas?: Record<string, string>
   isProtectedDown?: boolean
+  // The commit ids the clone lacks: a `rev-list` that names one exits 128.
+  missingShas?: string[]
+  // Every git call's words, in order, so a test can tell which reads happened.
+  gitCalls: string[]
   // The URL `git remote get-url origin` prints (https://github.com/o/r.git by default).
   originUrl?: string
   // The branches whose active rules require a pull request (main and develop by default), and whether those
@@ -119,6 +122,10 @@ export type Seen = {
 // The head's first gate run starts at the test clock's zero.
 const GATE_STARTED = '1970-01-01T00:00:00Z'
 export const PR_TITLE = 'fix(x): mend the thing'
+// Commit ids of origin's branches, as GitHub reports them (full 40-digit hex).
+export const MAIN_SHA = '1'.repeat(40)
+export const DEVELOP_SHA = '2'.repeat(40)
+export const SCRATCH_SHA = '3'.repeat(40)
 const MARKING_DEEP_WORKFLOW = 'mark="<!-- deep-run: $GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT review -->"\n'
 
 /** The answer to a gh API call the review check makes, or `undefined` for any other call. */
@@ -151,6 +158,7 @@ export function world(on: On) {
     checksRead: 0,
     statusReads: 0,
     ghCalls: [],
+    gitCalls: [],
     session: 's1',
     sizes: new Map(),
   }
@@ -284,18 +292,30 @@ function repoOf(url = 'https://github.com/o/r.git'): string {
   return match ? `${match[1]}/${match[2]}` : ''
 }
 
-// The commits `rev-list` lists: the merges with `--merges`, else the branch's own commits.
-function revList(seen: Seen, args: readonly string[]): string {
-  const lines = args.includes('--merges') ? (seen.merges ?? []) : (seen.ownCommits ?? ['o1'])
-  return lines.join('\n')
+// The ids a `rev-list` names after `--not`.
+function excludedOf(args: readonly string[]): string[] {
+  const at = args.indexOf('--not')
+  return at < 0 ? [] : args.slice(at + 1)
 }
 
-// GitHub's list of the repo's protected branches, as the exemption from the first round's research reads it.
-// The read answers only for the repo origin points at, so a read of any other path fails.
+// The commits `rev-list` lists: the merges with `--merges`, else the branch's own commits that no named id holds.
+function revList(seen: Seen, args: readonly string[]): string {
+  if (args.includes('--merges')) return (seen.merges ?? []).join('\n')
+  const named = excludedOf(args)
+  const isHeld = (commit: string) => {
+    const holder = seen.heldBy?.[commit]
+    return holder !== undefined && named.includes(holder)
+  }
+  return (seen.ownCommits ?? ['o1']).filter(commit => !isHeld(commit)).join('\n')
+}
+
+// GitHub's list of the repo's protected branches with each one's commit id, as the exemption from the first
+// round's research reads it. The read answers only for the repo origin points at, so a read of any other path fails.
 function protectedAnswer(seen: Seen, args: string) {
-  const names = seen.protectedBranches ?? ['main', 'develop']
+  const shas = seen.protectedShas ?? { main: MAIN_SHA, develop: DEVELOP_SHA }
   const isOwnRepo = args.includes(`repos/${repoOf(seen.originUrl)}/branches?protected=true`)
-  const up = { exitCode: 0, stdout: names.map(name => `${name}\n`).join(''), stderr: '' }
+  const lines = Object.entries(shas).map(([name, sha]) => `${name} ${sha}\n`).join('')
+  const up = { exitCode: 0, stdout: lines, stderr: '' }
   const answer = seen.isProtectedDown || !isOwnRepo ? { exitCode: 1, stdout: '', stderr: 'HTTP 502' } : up
   return { ...answer, isStdoutTruncated: false, isStderrTruncated: false }
 }
@@ -306,6 +326,7 @@ function protectedAnswer(seen: Seen, args: string) {
 function gitAnswer(seen: Seen, [folder = '', ...args]: readonly string[]) {
   const answer = (exitCode: number, stdout = '') =>
     ({ exitCode, stdout, stderr: '', isStdoutTruncated: seen.isGitCut === true, isStderrTruncated: false })
+  seen.gitCalls.push(args.join(' '))
   if (seen.isGitDown) return answer(128)
   const [verb, option = ''] = args
   if (verb === 'rev-parse' && option.endsWith('^{tree}')) {
@@ -313,17 +334,16 @@ function gitAnswer(seen: Seen, [folder = '', ...args]: readonly string[]) {
   }
   if (verb === 'rev-parse') return answer(0, `${seen.shallow?.includes(folder) === true}\n`)
   if (verb === 'merge-tree') return answer(seen.isMergeConflict ? 1 : 0, `${seen.mergeTree ?? 'tree-clean'}\n`)
-  if (verb === 'rev-list') return answer(0, revList(seen, args))
+  if (verb === 'rev-list') {
+    if (excludedOf(args).some(sha => seen.missingShas?.includes(sha))) return answer(128)
+    return answer(0, revList(seen, args))
+  }
   if (verb === 'remote') return answer(0, `${seen.originUrl ?? 'https://github.com/o/r.git'}\n`)
   if (verb === 'symbolic-ref') {
     return seen.isDetached ? answer(1) : answer(0, `${seen.checkedOut?.[folder] ?? 'feature/x'}\n`)
   }
   const held = seen.history?.[folder]
   if (verb === 'merge-base') return answer(held === undefined || held.includes(args[2] ?? '') ? 0 : 1)
-  if (verb === 'for-each-ref' && args.includes('refs/remotes/')) {
-    const refs = seen.remoteRefs ?? ['refs/remotes/origin/HEAD', 'refs/remotes/origin/develop']
-    return answer(0, refs.join('\n'))
-  }
   if (verb === 'for-each-ref') return answer(0, `${seen.redRefs?.[folder] ?? 'refs/heads/feature/x'}\n`)
   if (verb === 'config') return answer(0, seen.gitConfig?.[folder] ?? 'core.bare\nfalse\0')
   return answer(0, `${seen.checkedOut?.[folder] ?? 'feature/x'}\n`)

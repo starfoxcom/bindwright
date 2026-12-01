@@ -126,13 +126,26 @@ async function originRepo($: EngineInterface): Promise<string | undefined> {
   return match ? `${match[1]}/${match[2]}` : undefined
 }
 
-// The protected branches of the repo on GitHub, by name. Any failure, or none, reads as an empty list.
-async function protectedBranches($: EngineInterface, repo: string): Promise<string[]> {
+type GitHubBranch = { name: string; sha: string }
+
+// The protected branches of the repo on GitHub, each with the commit id GitHub reports for it. Any failure, or
+// a line that is not `name sha` with a full commit id, reads as an empty list.
+async function protectedBranches($: EngineInterface, repo: string): Promise<GitHubBranch[]> {
   try {
-    const argv = ['gh', 'api', `repos/${repo}/branches?protected=true`, '--paginate', '--jq', '.[].name']
-    const run = await $.process.run(argv, { cwd: await $.session.cwd(), timeoutMs: 30_000 })
+    const path = `repos/${repo}/branches?protected=true`
+    const jq = String.raw`.[] | "\(.name) \(.commit.sha)"`
+    const run = await $.process.run(['gh', 'api', path, '--paginate', '--jq', jq], {
+      cwd: await $.session.cwd(),
+      timeoutMs: 30_000,
+    })
     if (run.exitCode !== 0 || run.isStdoutTruncated) return []
-    return run.stdout.trim().split('\n').filter(name => name !== '')
+    const branches: GitHubBranch[] = []
+    for (const line of run.stdout.trim().split('\n')) {
+      const match = /^(\S+) ([0-9a-f]{40})$/.exec(line)
+      if (!match) return []
+      branches.push({ name: match[1]!, sha: match[2]! })
+    }
+    return branches
   } catch {
     return []
   }
@@ -154,27 +167,18 @@ async function requiresPullRequest($: EngineInterface, repo: string, branch: str
   }
 }
 
-// The branches of origin's repo that count as a gate: protected, and with a rule requiring a pull request.
-// Their names are the only refs a branch's commits may be compared with. Empty when none is known.
-async function gatedBranches($: EngineInterface): Promise<string[]> {
+// The branches of origin's repo that gate a PR: protected, with a rule requiring a pull request, and not the
+// branch the session is on, since its own commit would prove itself. Their commit ids are the ones GitHub
+// reports, so no local ref can stand in for them. Empty when none is known.
+async function gatedBranches($: EngineInterface, branch: string): Promise<GitHubBranch[]> {
   const repo = await originRepo($)
   if (repo === undefined) return []
-  const gated: string[] = []
-  for (const name of await protectedBranches($, repo)) {
-    if (await requiresPullRequest($, repo, name)) gated.push(name)
+  const gated: GitHubBranch[] = []
+  for (const found of await protectedBranches($, repo)) {
+    if (found.name.toLowerCase() === branch.toLowerCase()) continue
+    if (await requiresPullRequest($, repo, found.name)) gated.push(found)
   }
   return gated
-}
-
-// The origin refs of the gated branches a branch's commits are compared with. Another remote's branch of the
-// same name may be a fork's, which no gate covers. origin's HEAD and the branch's own copy on origin are left
-// out, since the branch's own commits would sit on that copy.
-function comparedRefs(listing: string, branch: string, gatedNames: readonly string[]): string[] {
-  const wanted = branch.toLowerCase()
-  return listing.split('\n').filter(ref => {
-    const name = /^refs\/remotes\/origin\/(.+)$/.exec(ref)?.[1] ?? ''
-    return gatedNames.includes(name) && !ref.endsWith('/HEAD') && name.toLowerCase() !== wanted
-  })
 }
 
 // Whether a `rev-list --parents` line (a merge, then its parents) is a merge git makes by itself: its tree is
@@ -191,21 +195,18 @@ async function isGitMerge($: EngineInterface, line: string): Promise<boolean> {
 /**
  * Whether the session's branch brings nothing new: every commit it holds is already on a branch of origin whose
  * rules require a pull request (it went through one), and each merge it holds is one git makes by itself, with
- * a tree git would give. The gate's names and origin's refs both come from origin's own repo on GitHub. Such a
- * PR (a cascade or a back-merge) carries no design to research. Any answer from git or GitHub that is not a
- * clean one counts as no.
+ * a tree git would give. The commits are compared with the ids GitHub reports for those branches, so no local
+ * ref can stand in for them; a commit id the clone lacks fails the read, which is no. Such a PR (a cascade or a
+ * back-merge) carries no design to research. Any answer from git or GitHub that is not a clean one counts as no.
  */
 export async function bringsNothingNew($: EngineInterface): Promise<boolean> {
   const branch = await gitIn($, undefined, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
   if (branch.exitCode !== 0 || !branch.out) return false
   const shallow = await gitIn($, undefined, ['rev-parse', '--is-shallow-repository'])
   if (shallow.exitCode !== 0 || shallow.out !== 'false') return false
-  const gatedNames = await gatedBranches($)
-  if (gatedNames.length === 0) return false
-  const listing = await gitIn($, undefined, ['for-each-ref', '--format=%(refname)', 'refs/remotes/'])
-  const refs = listing.exitCode === 0 ? comparedRefs(listing.out, branch.out, gatedNames) : []
-  if (refs.length === 0) return false
-  const exclusions = ['--not', ...refs]
+  const gated = await gatedBranches($, branch.out)
+  if (gated.length === 0) return false
+  const exclusions = ['--not', ...gated.map(found => found.sha)]
   const own = await gitIn($, undefined, ['rev-list', '--no-merges', 'HEAD', ...exclusions])
   if (own.exitCode !== 0 || own.out !== '') return false
   const merges = await gitIn($, undefined, ['rev-list', '--merges', '--parents', 'HEAD', ...exclusions])
