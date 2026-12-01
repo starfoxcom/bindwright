@@ -353,6 +353,9 @@ jobs:
       # gate can read.
       handed: ${{ steps.handoff.outcome == 'success' && 'yes' || '' }}
       stage: ${{ steps.post.outputs.stage }}
+      # The SHA-256 the answer check took of that review, which the post job
+      # checks the downloaded file against.
+      digest: ${{ steps.post.outputs.digest }}
       # The run attempt the answer check stamped into the review's mark.
       attempt: ${{ github.run_attempt }}
       reviewer: ${{ steps.post.outcome != 'success' && 'none' || steps.claude_credits.outcome == 'success' && format('{0} {1} (API credits)', steps.gate.outputs.deep_model, steps.gate.outputs.deep_effort) || steps.posted-1.outputs.posted == 'yes' && format('{0} {1}{2}', steps.gate.outputs.deep_model, steps.gate.outputs.deep_effort, steps.payer.outputs.main_on_key == 'yes' && ' (API credits)' || (steps.main-account.outputs.index || steps.payer.outputs.first_index) != '' && (steps.main-account.outputs.index || steps.payer.outputs.first_index) != '1' && format(' (account {0})', (steps.main-account.outputs.index || steps.payer.outputs.first_index)) || '') || steps.posted-2.outputs.posted == 'yes' && format('{0} {1} (retry{2})', steps.gate.outputs.deep_model, steps.gate.outputs.deep_effort, steps.payer.outputs.main_on_key == 'yes' && ', API credits' || (steps.main-account.outputs.index || steps.payer.outputs.first_index) != '' && (steps.main-account.outputs.index || steps.payer.outputs.first_index) != '1' && format(', account {0}', (steps.main-account.outputs.index || steps.payer.outputs.first_index)) || '') || steps.posted-3.outputs.posted == 'yes' && format('{0} {1} (fallback{2}{3})', steps.gate.outputs.deep_fallback_model, steps.gate.outputs.deep_fallback_effort, (steps.account.outputs.index || steps.main-account.outputs.index || steps.payer.outputs.first_index) != '' && (steps.account.outputs.index || steps.main-account.outputs.index || steps.payer.outputs.first_index) != '1' && format(', account {0}', (steps.account.outputs.index || steps.main-account.outputs.index || steps.payer.outputs.first_index)) || '', steps.payer.outputs.key_only == 'yes' && ', API credits' || '') || 'none' }}
@@ -944,14 +947,18 @@ jobs:
           # `## Deep review` heading when it lacks one, with this run attempt's
           # mark under that heading. It counts only when Evaluate's own reader
           # (the gate script from the base commit) reads it as 🟢 or 🔴. Needs
-          # ANSWER_FROM, STAGE, WHO and GATE; writes $RUNNER_TEMP/<stage>-deep-review.md.
+          # ANSWER_FROM, STAGE, WHO and GATE; writes $RUNNER_TEMP/<stage>-deep-review.md,
+          # and the SHA-256 of the text it wrote, taken from memory, as the
+          # calling step's `digest` output: a process an attempt left running
+          # can rewrite the file after this check, but not the output, so the
+          # post job posts the file only while it still matches.
           cat > "$RUNNER_TEMP/deep-answer.sh" <<'SH'
           set -euo pipefail
           review="$RUNNER_TEMP/$STAGE-deep-review.md"
           as_comment="$RUNNER_TEMP/$STAGE-deep-as-comment.json"
           rm -f "$review"
           if [ -z "${ANSWER_FROM:-}" ] || [ -z "${GATE:-}" ] || ! python3 -I - "$ANSWER_FROM" "$review" "$as_comment" <<'PYEOF'
-          import json, os, sys
+          import hashlib, json, os, sys
           src, review_path, comment_path = sys.argv[1:4]
           try:
               with open(src, encoding='utf-8') as f:
@@ -980,6 +987,8 @@ jobs:
           comment = [{'user': {'login': 'claude[bot]'}, 'created_at': '2999-01-01T00:00:00Z', 'body': body}]
           with open(comment_path, 'w', encoding='utf-8') as f:
               json.dump(comment, f)
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+              f.write('digest=' + hashlib.sha256(body.encode('utf-8')).hexdigest() + '\n')
           PYEOF
           then
             echo "::warning::The $WHO returned no review: the next attempt runs"
@@ -1557,13 +1566,17 @@ jobs:
         shell: bash
         env:
           STAGE: ${{ steps.claude_credits.outcome == 'success' && 'credits' || steps.posted-1.outputs.posted == 'yes' && 'first' || steps.posted-2.outputs.posted == 'yes' && 'retry' || 'fallback' }}
+          # The answer check's hash of the review it passed, from the same step.
+          DIGEST: ${{ steps.claude_credits.outcome == 'success' && steps.claude_credits.outputs.digest || steps.posted-1.outputs.posted == 'yes' && steps.posted-1.outputs.digest || steps.posted-2.outputs.posted == 'yes' && steps.posted-2.outputs.digest || steps.posted-3.outputs.digest }}
         run: |
           set -euo pipefail
           review="$RUNNER_TEMP/$STAGE-deep-review.md"
           [ -s "$review" ]
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
           mkdir -p "$RUNNER_TEMP/deep-handoff"
           cp "$review" "$RUNNER_TEMP/deep-handoff/review.md"
           echo "stage=$STAGE" >> "$GITHUB_OUTPUT"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
 
       # The review travels as a file, never as text in the post job's script
       # or environment: a value written here is data there, whatever it holds,
@@ -1635,6 +1648,7 @@ jobs:
           # also when only this job is re-run.
           STAMP: ${{ needs.claude.outputs.stamp }}
           MODEL_ATTEMPT: ${{ needs.claude.outputs.attempt }}
+          DIGEST: ${{ needs.claude.outputs.digest }}
         run: |
           set -euo pipefail
           gh() { timeout -k 10 120 gh "$@"; }
@@ -1649,6 +1663,14 @@ jobs:
           review="$RUNNER_TEMP/deep-handoff/review.md"
           if [ ! -s "$review" ] || [[ ! "$STAMP" =~ ^[0-9]+$ ]]; then
             echo "::error::The review file or this run's stamp is missing, so the deep review cannot be posted"
+            echo "posted=no" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          # Only the review the answer check passed is posted: a file that no
+          # longer matches the check's hash was rewritten after it, such as
+          # by a process a review attempt left running.
+          if [ "$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$review")" != "$DIGEST" ]; then
+            echo "::error::The review file does not match the review the answer check passed, so it was changed after the check and is not posted; re-run the deep review"
             echo "posted=no" >> "$GITHUB_OUTPUT"
             exit 1
           fi
