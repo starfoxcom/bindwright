@@ -686,6 +686,17 @@ const OPENING_ROWS: OpeningRow[] = [
     state: { ...CASCADE, infoAttributes: '\n' },
     refused: false,
   },
+  {
+    name: 'a clone whose git folder cannot be listed is refused',
+    state: { ...CASCADE, isGitDirUnlistable: true },
+    refused: true,
+  },
+  {
+    name: 'a clone whose info folder cannot be listed is refused',
+    state: { ...CASCADE, infoAttributes: '\n', isInfoUnlistable: true },
+    refused: true,
+  },
+  { name: 'a clone with no info folder opens', state: CASCADE, refused: false },
   { name: 'a truncated compare is refused', state: { ...CASCADE, isCompareCut: true }, refused: true },
   { name: 'a head branch GitHub does not have is refused', state: { ...CASCADE, isHeadMissing: true }, refused: true },
   {
@@ -869,152 +880,19 @@ async function openCascadePr($: Engine, on: On): Promise<Seen> {
   on('tool.call', { tool: 'WebSearch' }, async () => ({ result: 'done' }))
   await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
   Object.assign(seen, CASCADE)
-  seen.isReadable = true
   const answer = (await $.tool.call({ tool: 'Bash', command: OPEN } as never)) as { deny?: string }
   expect(answer).not.toHaveProperty('deny')
   return seen
 }
 
-// The merge of PR `command` in the Bash tool: its refusal, or undefined.
-async function mergeDeny($: Engine, command: string): Promise<string | undefined> {
-  const answer = (await $.tool.call({ tool: 'Bash', command } as never)) as { deny?: string }
-  return answer.deny
-}
-
-// The record of the pins, as the store file holds it, and the one pin the cascade's PR opens with.
-const PINS = 'C:/Users/me/.claude/mods-data/ci-watch/fresh-pins.json'
-const PIN_7 = JSON.stringify([{ repo: 'o/r', number: 7, tip: HEAD_SHA }])
-const FIVE_LOOKUPS = ['a', 'b', 'c', 'd', 'e']
-
-// A session that reads its store back, for the tests that merge against a record they did not open.
-async function readableSession($: Engine, on: On): Promise<Seen> {
-  const { seen } = world(on)
-  seen.isReadable = true
-  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
-  return seen
-}
-
-test('a PR opened without research is refused a merge that does not name its checked tip', async ($, on) => {
-  await openCascadePr($, on)
-  const deny = await mergeDeny($, 'gh pr merge 7 --merge')
-  expect(deny).toContain('PR #7 opened without research')
-  expect(deny).toContain(`--match-head-commit ${HEAD_SHA}`)
-})
-
-test('a PR opened on a passing check writes its pin to the store', async ($, on) => {
-  const seen = await openCascadePr($, on)
-  expect(seen.files.get(PINS)).toBe(PIN_7)
-})
-
-test('a merge that names the checked tip runs, and the pin goes once GitHub reports the PR closed', async ($, on) => {
-  const seen = await openCascadePr($, on)
-  seen.isMergeClosing = true
-  expect(await mergeDeny($, `gh pr merge 7 --merge --match-head-commit ${HEAD_SHA}`)).toBeUndefined()
-  expect(seen.files.get(PINS)).toBe('[]')
-})
-
-test('a merge that names the checked tip with an equals sign runs', async ($, on) => {
-  await openCascadePr($, on)
-  expect(await mergeDeny($, `gh pr merge 7 --merge --match-head-commit=${HEAD_SHA}`)).toBeUndefined()
-})
-
-test('a merge that names another commit is refused', async ($, on) => {
-  await openCascadePr($, on)
-  expect(await mergeDeny($, `gh pr merge 7 --merge --match-head-commit ${'9'.repeat(40)}`)).toContain('PR #7')
-})
-
-test('a checked tip named outside the merge step does not pin the merge', async ($, on) => {
-  await openCascadePr($, on)
-  const command = `echo --match-head-commit ${HEAD_SHA} && gh pr merge 7 --merge`
-  expect(await mergeDeny($, command)).toContain('PR #7')
-})
-
-test('a merge that sets auto-merge is held even with the checked tip', async ($, on) => {
-  await openCascadePr($, on)
-  expect(await mergeDeny($, `gh pr merge 7 --auto --match-head-commit ${HEAD_SHA}`)).toContain('PR #7')
-})
-
-test('a help run with the checked tip leaves the pin, so the next merge is still held', async ($, on) => {
-  await openCascadePr($, on)
-  expect(await mergeDeny($, `gh pr merge 7 --match-head-commit ${HEAD_SHA} --help`)).toBeUndefined()
-  expect(await mergeDeny($, 'gh pr merge 7 --merge')).toContain('PR #7')
-})
-
-test('a merge whose selector place holds a flag covers every pin', async ($, on) => {
-  await openCascadePr($, on)
-  expect(await mergeDeny($, 'gh pr merge --subject 3 7 --merge')).toContain('PR #7')
-})
-
-test('a compound command that merges another PR first is held too', async ($, on) => {
-  await openCascadePr($, on)
-  expect(await mergeDeny($, 'gh pr merge 3 --merge; gh pr merge 7 --merge')).toContain('PR #7')
-})
-
-test('a merge after five lookups runs, and the next PR owes the lookups again', async ($, on) => {
-  const seen = await openCascadePr($, on)
-  for (const query of FIVE_LOOKUPS) await $.tool.call({ tool: 'WebSearch', query } as never)
-  seen.isMergeClosing = true
-  expect(await mergeDeny($, 'gh pr merge 7 --merge')).toBeUndefined()
-  Object.assign(seen, { compares: ownCompares() })
-  const next = (await $.tool.call({ tool: 'Bash', command: OPEN } as never)) as { deny?: string }
-  expect(String(next.deny)).toContain('5 more to go')
-})
-
-test("another PR's merge is not held by the pin", async ($, on) => {
-  await openCascadePr($, on)
-  expect(await mergeDeny($, 'gh pr merge 9 --merge')).toBeUndefined()
-})
-
-test('a merge that names no PR is held while a pin stands', async ($, on) => {
-  await openCascadePr($, on)
-  expect(await mergeDeny($, 'gh pr merge --merge')).toContain('PR #7')
-})
-
-test('a pin on disk holds a merge the session never opened', async ($, on) => {
-  const seen = await readableSession($, on)
-  seen.files.set(PINS, PIN_7)
-  expect(await mergeDeny($, 'gh pr merge 7 --merge')).toContain('PR #7')
-})
-
-test('a pin GitHub reports closed is dropped, and the merge it held runs', async ($, on) => {
-  const seen = await readableSession($, on)
-  seen.files.set(PINS, PIN_7)
-  seen.prStates = { 7: 'closed' }
-  expect(await mergeDeny($, 'gh pr merge 7 --merge')).toBeUndefined()
-  expect(seen.files.get(PINS)).toBe('[]')
-})
-
-test('a pin already closed before a merge leaves the lookups for the next PR', async ($, on) => {
-  const { seen } = world(on)
-  on('tool.call', { tool: 'WebSearch' }, async () => ({ result: 'done' }))
-  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
-  seen.isReadable = true
-  for (const query of FIVE_LOOKUPS) await $.tool.call({ tool: 'WebSearch', query } as never)
-  Object.assign(seen, { prStates: { 7: 'closed' }, compares: ownCompares() })
-  seen.files.set(PINS, PIN_7)
-  expect(await mergeDeny($, 'gh pr merge --merge')).toBeUndefined()
-  const next = (await $.tool.call({ tool: 'Bash', command: OPEN } as never)) as { deny?: string }
-  expect(next).not.toHaveProperty('deny')
-})
-
-test('a record that cannot be read holds every merge until the lookups run', async ($, on) => {
-  const { seen } = world(on)
-  on('tool.call', { tool: 'WebSearch' }, async () => ({ result: 'done' }))
-  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
-  seen.isReadable = true
-  seen.files.set(PINS, '{not json')
-  expect(await mergeDeny($, 'gh pr merge 9 --merge')).toContain('could not be read')
-  for (const query of FIVE_LOOKUPS) await $.tool.call({ tool: 'WebSearch', query } as never)
-  expect(await mergeDeny($, 'gh pr merge 9 --merge')).toBeUndefined()
-})
-
-test('merge-tree runs with the system attributes file off and no merge default set', async ($, on) => {
+test("merge-tree pins merge.default to built-in text and turns the system attributes off", async ($, on) => {
   const seen = await openCascadePr($, on)
   const merges = seen.gitCalls.filter(call => call.includes('merge-tree'))
   expect(merges.length).toBeGreaterThan(0)
   for (const call of merges) {
     expect(call).toContain(`--attr-source=${TREE}`)
-    expect(call).not.toContain('merge.default')
+    expect(call).toContain('-c merge.default=text')
   }
   expect(seen.mergeEnv).toEqual({ GIT_ATTR_NOSYSTEM: '1' })
 })
+

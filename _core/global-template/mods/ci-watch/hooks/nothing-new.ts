@@ -22,7 +22,7 @@ type CommitRow = string[]
 const isId = (text: string | undefined): text is string => text !== undefined && HEX40.test(text)
 
 /** The trimmed output of `gh api <path> --jq <jq>`, or undefined when the call fails, is cut or throws. */
-export async function ghApi(
+async function ghApi(
   $: EngineInterface,
   path: string,
   jq: string,
@@ -121,15 +121,29 @@ async function treeOf($: EngineInterface, repo: string, sha: string): Promise<st
 }
 
 // The options every git call that rebuilds a merge gets, placed before its subcommand: attributes come from the
-// first parent's tree only, and the clone's and the user's attribute files are off.
+// first parent's tree only, the clone's and the user's attribute files are off, and merge.default is git's built-in
+// text, which mergeDriversAreBuiltIn guarantees no configured driver answers for.
 function mergeGlobals(firstTree: string): string[] {
-  return [`--attr-source=${firstTree}`, '-c', 'core.attributesFile=/dev/null', '-c', 'merge.renormalize=false']
+  return [
+    `--attr-source=${firstTree}`,
+    '-c',
+    'core.attributesFile=/dev/null',
+    '-c',
+    'merge.default=text',
+    '-c',
+    'merge.renormalize=false',
+  ]
 }
 
-// Whether the clone's info attributes file, when it exists, holds only whitespace. A folder that lists no such
-// file, or none at all, holds none.
+// Whether the clone's info attributes file, when it exists, holds only whitespace. The folder the info folder sits in
+// must list, and when it shows an `info` entry, that folder must list too, and a listed `attributes` must read.
 async function infoAttributesAreEmpty($: EngineInterface, folder: string): Promise<boolean> {
-  const entries = await $.fs.list(folder).catch(() => [])
+  const parent = folder.slice(0, folder.lastIndexOf('/'))
+  const inParent = await $.fs.list(parent).catch(() => undefined)
+  if (inParent === undefined) return false
+  if (!inParent.some(entry => entry.name === 'info')) return true
+  const entries = await $.fs.list(folder).catch(() => undefined)
+  if (entries === undefined) return false
   if (!entries.some(entry => entry.name === 'attributes')) return true
   const text = await $.fs.read(`${folder}/attributes`).catch(() => undefined)
   return text !== undefined && /^\s*$/.test(String(text))

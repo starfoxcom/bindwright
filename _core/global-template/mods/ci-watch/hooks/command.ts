@@ -39,11 +39,11 @@ export function isCommitOrPush(command: string, isPowerShell = false): boolean {
 }
 
 // A merged PR's watch is noise: the chat already says it merged. Returns the
-// PR number a `gh pr merge` names (as a number, `#N`, or the number at the end of its URL), 0 when it names none.
+// PR number a `gh pr merge` names, 0 when it names none (the branch's PR).
 export function mergedNumber(command: string, isPowerShell = false): number | undefined {
   const merge = PR_MERGE.exec(maskCommand(command, isPowerShell))
   if (!merge) return undefined
-  const named = /(?:^|\s|\/pull\/)#?(\d+)(?=\s|$)/.exec(merge[1] ?? '')
+  const named = /(?:^|\s)#?(\d+)(?=\s|$)/.exec(merge[1] ?? '')
   return named ? Number(named[1]) : 0
 }
 

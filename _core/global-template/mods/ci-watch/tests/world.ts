@@ -84,12 +84,11 @@ export type Seen = {
   mergeDriverConfig?: string
   infoAttributes?: string
   isInfoUnreadable?: boolean
+  // Whether the git folder, or the info folder within it, cannot be listed.
+  isGitDirUnlistable?: boolean
+  isInfoUnlistable?: boolean
   // The environment merge-tree last ran with.
   mergeEnv?: Record<string, string>
-  // The state GitHub reports for each PR on its pulls route (open by default).
-  prStates?: Record<number, string>
-  // Whether a `gh pr merge <N>` the Bash tool runs closes PR N, as a merge that goes through does.
-  isMergeClosing?: boolean
   // The branches whose active rules require a pull request (main and develop by default), and whether those
   // rule reads fail.
   prRuleBranches?: string[]
@@ -291,18 +290,20 @@ export function world(on: On) {
     const stdout = !isCreate ? ''
       : command.includes('--dry-run') ? preview
         : `https://github.com/o/r/pull/${seen.branchPr ?? 7}\n`
-    const merged = /gh pr merge #?(\d+)/.exec(command)?.[1]
-    if (seen.isMergeClosing && merged !== undefined) seen.prStates = { ...seen.prStates, [merged]: 'closed' }
     return { result: { stdout, stderr: '', interrupted: false } as never }
   }
   on('tool.call', { tool: ['Bash', 'PowerShell', 'Agent', 'TaskStop'] }, answer)
+  // The git folder always exists; the info folder exists when the test gives it attributes, and lists them.
   on('fs.list', ($, e) => {
     const folder = e.path.replaceAll('\\', '/').replace(/\/$/, '')
+    if (folder === GIT_DIR && seen.isGitDirUnlistable) throw new Error('EACCES')
+    if (folder === INFO_FOLDER && seen.isInfoUnlistable) throw new Error('EACCES')
     const inFolder = [...seen.files.keys()].filter(file => file.startsWith(`${folder}/`))
     const names = inFolder.map(file => file.slice(folder.length + 1))
+    if (folder === GIT_DIR && seen.infoAttributes !== undefined) names.push('info')
     if (folder === INFO_FOLDER && seen.infoAttributes !== undefined) names.push('attributes')
     const direct = names.filter(name => !name.includes('/'))
-    if (direct.length === 0) throw new Error('ENOENT')
+    if (direct.length === 0 && folder !== GIT_DIR) throw new Error('ENOENT')
     return { value: direct.map(name => ({ name, kind: 'file', size: 0, mtimeMs: 0, isLink: false })) as never }
   })
   on('fs.stat', async ($, e) => {
@@ -341,15 +342,13 @@ const isOwnRepo = (args: string) => args.includes(`repos/${REPO}/`)
 // The answer to a read of REPO's data on GitHub, or undefined for any other gh call. A read of another repo, or of
 // a path with no rule here, fails, as the real service does.
 function repoAnswer(seen: Seen, args: string) {
-  const routes = [/branches\?protected=true/, /rules\/branches\//, /\/compare\//, /\/git\/commits\//, /\/pulls\//]
-  const isRead = [...routes, /\/branches\//].some(route => route.test(args))
+  const isRead = /branches\?protected=true|rules\/branches\/|\/compare\/|\/git\/commits\/|\/branches\//.test(args)
   if (!isRead) return undefined
   if (!isOwnRepo(args)) return ghAnswer(false, '')
   if (args.includes('branches?protected=true')) return protectedAnswer(seen)
   if (args.includes('rules/branches/')) return ruleAnswer(seen, args)
   if (args.includes('/compare/')) return compareAnswer(seen, args)
   if (args.includes('/git/commits/')) return treeAnswer(seen, args)
-  if (args.includes('/pulls/')) return pullAnswer(seen, args)
   return headAnswer(seen)
 }
 
@@ -358,12 +357,6 @@ function ghAnswer(isOk: boolean, stdout: string) {
   const exitCode = isOk ? 0 : 1
   const stderr = isOk ? '' : 'HTTP 404'
   return { exitCode, stdout: isOk ? stdout : '', stderr, isStdoutTruncated: false, isStderrTruncated: false }
-}
-
-// The state GitHub reports for the PR in the path: open unless a test sets it closed.
-function pullAnswer(seen: Seen, args: string) {
-  const number = Number(/\/pulls\/(\d+)/.exec(args)?.[1])
-  return ghAnswer(true, `${seen.prStates?.[number] ?? 'open'}\n`)
 }
 
 // The tip GitHub reports for the branch in the path. A branch GitHub does not have fails.
@@ -407,7 +400,8 @@ function subcommandOf(args: readonly string[]): readonly string[] {
 // git in a folder, as the hold asks it: the branch checked out, whether the clone is shallow, the local branches
 // that hold the red PR's work, and the config. It also answers a new PR's check: the clone's info folder, the merge
 // drivers configured, and the trees merge-tree rebuilds, and nothing about history.
-export const INFO_FOLDER = 'C:/repo/.git/info'
+export const GIT_DIR = 'C:/repo/.git'
+export const INFO_FOLDER = `${GIT_DIR}/info`
 const INFO_ATTRIBUTES = `${INFO_FOLDER}/attributes`
 
 function gitAnswer(seen: Seen, [folder = '', ...args]: readonly string[], env?: Record<string, string>) {
