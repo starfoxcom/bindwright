@@ -396,6 +396,10 @@ test('a reply that stops on the compaction is told apart from one that names it 
     ['Done so far:\n- read the list again after the compaction\n- ran the tests', false],
     ["I'll continue after the compaction.\n**State:** steady. ctx 80% · 40k to compact", true],
     ['Checked these phrases:\n- `the context is almost full`', false],
+    // Code is never the reply's own words.
+    ["Here is the note:\n```\nI'll continue after the compaction.\n```", false],
+    ["The fixture is `Done. I'll continue after the compaction.` in the test.", false],
+    ["I'll continue after the compaction.\n_State:_ steady. ctx 80% · 40k to compact", true],
     // Only the closing sentences count.
     ["I'll pick this up after the compaction. Then I ran the tests. All 116 pass.", false],
   ]

@@ -66,17 +66,30 @@ const STOPS_ON_COMPACTION = new RegExp(
   'i',
 )
 
-// Markdown a reply wraps a line in: heading, quote and list marks before it, emphasis marks in it. Code
-// marks stay, so a phrase quoted as code never reads as the reply's own words.
+// Markdown a reply wraps a line in: heading, quote and list marks before it, emphasis marks in it (an
+// underscore only at a word's edge, so names like compact_and_continue keep theirs).
 const LINE_MARKS = /^\s*(#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)*/
-const INLINE_MARKS = /\*\*|__|\*/g
+const INLINE_MARKS = /\*\*|__|\*|(?<!\w)_|_(?!\w)/g
+const FENCE = /^\s*(```|~~~)/
+const CODE_SPAN = /(`+)[^`]*?\1/g
 
-// The reply's last two sentences, read as plain text, leaving out the State line a reply may close with.
-// Every line ends a sentence, so a stop after a list, a heading or a label stands on its own.
+// The reply's lines outside fenced code blocks; a fence left open hides every line after it.
+function proseLines(reply: string): string[] {
+  let isCode = false
+  const lines: string[] = []
+  for (const line of reply.split('\n')) {
+    if (FENCE.test(line)) isCode = !isCode
+    else if (!isCode) lines.push(line)
+  }
+  return lines
+}
+
+// The reply's last two sentences, read as plain text without its code, leaving out the State line a
+// reply may close with. Every line ends a sentence, so a stop after a list, a heading or a label stands
+// on its own, and a phrase in a code block or code span never reads as the reply's own words.
 function closingSentences(reply: string): string[] {
-  return reply
-    .split('\n')
-    .map(line => line.replace(LINE_MARKS, '').replace(INLINE_MARKS, ''))
+  return proseLines(reply)
+    .map(line => line.replace(CODE_SPAN, '').replace(LINE_MARKS, '').replace(INLINE_MARKS, ''))
     .filter(line => !/^\s*State:/.test(line))
     .flatMap(line => line.split(/(?<=[.!?]["')\]]*)\s+/))
     .map(sentence => sentence.trim())
