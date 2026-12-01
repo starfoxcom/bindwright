@@ -132,15 +132,18 @@ def _keyed(steps, ids):
 
 
 def _step_ids(steps, base_steps):
-    """Each step's id: its own, or the id of the base step at its place when the two lists are the
-    same length. None when a step has neither or two steps share one, so the list cannot line up."""
-    if len(steps) == len(base_steps):
-        ids = [step.get("id", base.get("id")) for step, base in zip(steps, base_steps)]
-    else:
-        ids = [step.get("id") for step in steps]
-    if None in ids or len(set(ids)) != len(ids):
-        return None
-    return ids
+    """Each step's id: its own, else the id of the base step with the same label, else, when as
+    many steps as base steps are left over, the left-over base step's at the same place among
+    them, else one of the project's own. None when two steps share an id."""
+    labels = {}
+    for base in base_steps:
+        labels.setdefault(base.get("step"), base.get("id"))
+    ids = [step.get("id") or labels.get(step.get("step")) for step in steps]
+    left = [base.get("id") for base in base_steps if base.get("id") not in ids]
+    gaps = [place for place, step_id in enumerate(ids) if step_id is None]
+    for number, place in enumerate(gaps):
+        ids[place] = left[number] if len(left) == len(gaps) else "own " + str(place + 1)
+    return ids if len(set(ids)) == len(ids) else None
 
 
 def _merged_fields(own, base, new):
@@ -233,9 +236,9 @@ def _base_of(entry, built):
 
 
 def _own_keyed(own, base, built):
-    """The project's steps, each with an id: its own, the base step's at its place, or else the
-    build's for its label or one of its own by place. A decline writes these back, so a key is
-    lined up by place at most once, against the base its steps grew from."""
+    """The project's steps, each with an id lined up against the base, or when two would share
+    one, the build's for its label or one of its own by place. A decline writes these back, so a
+    key is lined up at most once, against the base its steps grew from."""
     labels = {step["step"]: step["id"] for steps in built.values() for step in steps}
     keyed = {}
     for skill, steps in own.items():

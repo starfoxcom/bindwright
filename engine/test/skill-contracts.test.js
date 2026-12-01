@@ -193,12 +193,34 @@ test("a key from before ids merges even where the template relabelled a step", {
     const offered = olderTemplate(contracts(dir, root).out.steps);
     for (const steps of Object.values(offered)) for (const step of steps) delete step.id;
     offered["start-session"].find((step) => step.step === "git status").step = "the git status";
-    writeContracts(dir, { "demo-project": { ...structuredClone(offered), _offered: offered } });
+    // The project dropped a step, so its list no longer lines up by place.
+    const own = structuredClone(offered);
+    own["start-session"] = own["start-session"].filter((step) => !step.step.includes("recent history"));
+    writeContracts(dir, { "demo-project": { ...own, _offered: offered } });
     const r = contracts(dir, root);
     assert.equal(r.out.case, "merged");
     assert.deepEqual(r.out.conflicts, []);
     const labels = r.out.steps["start-session"].map((step) => step.step);
     assert.ok(labels.includes("git status") && !labels.includes("the git status"));
+    assert.ok(!labels.some((label) => label.includes("recent history")));
+  });
+});
+
+test("steps without ids line up by label before place", { skip }, () => {
+  withHome((dir) => {
+    const root = project(dir, { tracker: "github" });
+    const built = contracts(dir, root).out.steps;
+    const commit = { ...built["close-session"].find((step) => step.id === "commit") };
+    delete commit.id;
+    delete commit.orCleanTree;
+    const status = { step: "git status", match: "git status", tools: ["Bash", "PowerShell"] };
+    writeContracts(dir, { "demo-project": { ...built, "close-session": [commit, status],
+      _offered: { ...built, "close-session": [status, commit] } } });
+    const r = contracts(dir, root);
+    assert.equal(r.out.case, "merged");
+    const close = r.out.steps["close-session"];
+    // The flag reaches the commit step alone; the untouched git status step follows its removal.
+    assert.deepEqual(close.map((step) => [step.step, step.orCleanTree]), [["a commit", true]]);
   });
 });
 
