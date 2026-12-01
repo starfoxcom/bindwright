@@ -886,6 +886,46 @@ function historyReads(seen: Seen): string[] {
 
 type On = Parameters<typeof world>[0]
 
+// A session on the cascade's branch whose web lookups are answered, with `lookups` of them run.
+async function cascadeSession($: Engine, on: On, lookups: readonly string[]): Promise<Seen> {
+  const { seen } = world(on)
+  on('tool.call', { tool: 'WebSearch' }, async () => ({ result: 'done' }))
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  Object.assign(seen, CASCADE)
+  for (const query of lookups) await $.tool.call({ tool: 'WebSearch', query } as never)
+  return seen
+}
+
+const bash = async ($: Engine, command: string) =>
+  (await $.tool.call({ tool: 'Bash', command } as never)) as { deny?: string }
+
+test('an exempt opening that fails leaves no exemption for the next run of its command', async ($, on) => {
+  const seen = await cascadeSession($, on, [])
+  const failed = { result: { stdout: '', stderr: 'a pull request already exists', interrupted: false }, isError: true }
+  seen.toolAnswer = failed as never
+  expect(await bash($, OPEN)).not.toHaveProperty('deny')
+  seen.toolAnswer = undefined
+  Object.assign(seen, { compares: ownCompares() })
+  for (const query of ['a', 'b', 'c', 'd', 'e']) await $.tool.call({ tool: 'WebSearch', query } as never)
+  expect(await bash($, OPEN)).not.toHaveProperty('deny')
+  expect(String((await bash($, OPEN)).deny)).toContain('5 more to go')
+})
+
+test('an opening checked while an exempt one is in flight leaves that one its lookups', async ($, on) => {
+  const seen = await cascadeSession($, on, ['a', 'b', 'c'])
+  let release = () => {}
+  seen.createGate = new Promise<void>(resolve => (release = resolve))
+  const exempt = bash($, OPEN)
+  for (let tick = 0; !seen.isCreateWaiting && tick < 10_000; tick++) await Promise.resolve()
+  expect(seen.isCreateWaiting).toBe(true)
+  seen.createGate = undefined
+  expect(String((await bash($, 'gh pr create --base develop --title u --body-file b.md')).deny)).toContain('2 more')
+  release()
+  expect(await exempt).not.toHaveProperty('deny')
+  Object.assign(seen, { compares: ownCompares() })
+  expect(String((await bash($, OPEN)).deny)).toContain('2 more to go')
+})
+
 // Opens the cascade's PR, which passes the check without research, and returns the fake's state.
 async function openCascadePr($: Engine, on: On): Promise<Seen> {
   const { seen } = world(on)

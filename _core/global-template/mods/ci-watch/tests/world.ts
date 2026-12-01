@@ -87,6 +87,10 @@ export type Seen = {
   isGitDirUnlistable?: boolean
   isInfoUnlistable?: boolean
   infoNames?: { gitDir: string[]; info: string[] }
+  // A gate a `gh pr create` waits on before it answers, so a test can run another call while it is in flight, and
+  // whether a create is waiting on it.
+  createGate?: Promise<void>
+  isCreateWaiting?: boolean
   // The environment merge-tree last ran with.
   mergeEnv?: Record<string, string>
   // The branches whose active rules require a pull request (main and develop by default), and whether those
@@ -282,10 +286,14 @@ export function world(on: On) {
   })
   // `gh pr create` prints the new PR's URL on a line of its own. A dry run opens none: it echoes the PR
   // it would open, body included, and this body links an earlier PR on a line of its own.
-  const answer = (_: unknown, e: object) => {
+  const answer = async (_: unknown, e: object) => {
     if (seen.toolAnswer !== undefined) return seen.toolAnswer as never
     const command = (e as { command?: string }).command ?? ''
     const isCreate = command.includes('pr create')
+    if (isCreate && seen.createGate !== undefined) {
+      seen.isCreateWaiting = true
+      await seen.createGate
+    }
     const preview = 'Would have created a Pull Request with:\nbody:\nhttps://github.com/o/r/pull/1420\n'
     const stdout = !isCreate ? ''
       : command.includes('--dry-run') ? preview
