@@ -21,8 +21,8 @@ The base is the first parent of the merge commit the review checks out. The
 check never fails the pre-screen: when anything is missing or refused it says
 why and lists nothing, and every file keeps its normal review.
 
-Run from the gate's commit by the routine review's Template check job and the deep
-review's own step, neither of which runs the PR's code:
+Run from the gate's commit, without the PR's code, when the review workflows run it (the
+routine review's Template check job and the deep review's own step):
     bindwright_templates.py FILES DIFF
 """
 
@@ -42,7 +42,7 @@ PRISTINE = ".bindwright/pristine.json"
 PIN = ".bindwright/helper.json"
 STAGING = ".bindwright/incoming/"
 RELEASES = "https://github.com/starfoxcom/bindwright/releases/download"
-# Together well under the 240 s limit both review tiers run the check with.
+# Together well under the 240 s limit the review workflows run the check with.
 DOWNLOAD_SECONDS = 60
 RENDER_SECONDS = 120
 HEADING = "Bindwright template text, unedited"
@@ -216,8 +216,10 @@ def unedited(changed, rendered, base):
 
 
 def changed_files(path):
-    with open(path, encoding="utf-8") as fh:
-        return [line for line in fh.read().splitlines() if line]
+    # One name per "\n", as the workflows write the list: a form feed or a Unicode line break
+    # is part of a name, so neither splitlines() nor newline translation reads it.
+    with open(path, encoding="utf-8", newline="\n") as fh:
+        return [line for line in fh.read().split("\n") if line]
 
 
 def run(files_path):
