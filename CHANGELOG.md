@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **ci-watch's research refusal says an exempt opening stands alone.** A cascade or the rest of a split update opens without web lookups only when its `gh pr create` is the whole command, and a step before it, such as a `cd`, keeps the research. The refusal named the flags but not that, so a session read a `cd`-led refusal as the exemption failing. ci-watch 1.10.1 says it.
+
 ## [v7.26.0] — 2026-12-01
 
 ### Changed
