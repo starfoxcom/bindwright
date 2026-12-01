@@ -28,6 +28,7 @@ Mistakes this repo has made more than once. Each item names a trigger the diff s
 | A hook gains a path for input it cannot read (an exception, a missing program, a parse that fails) | The path does what the hook's own header says it does with input it cannot read, whether that is to block with what to fix or to let the call through | #350, #740 |
 | A new kind of write to an outside service (a POST, PUT, PATCH or DELETE call, or an SDK call that creates or changes something) | Its tests run against a fake that refuses what the service refuses, and the PR's Notes carry a `Live check:` line from one real call | #1411, #1415 |
 | A work PR (any but a release, hotfix or cascade PR, which cut or carry a dated section by design) adds a `CHANGELOG.md` line | Every line it adds sits under `## [Unreleased]`, never in a section whose heading carries a date: a merge of the base after a release can move the PR's lines into the released section | #1439, #1440 |
+| A change to a mod's code under `_core/global-template/mods/` | The change holds across each lifecycle event, checked one by one: a hot reload that leaves two live copies of the module, a `/clear`, an account switch, a usage pause extended or reset early, a sleep and resume of the computer, and a prompt sent between two timer ticks | #1454, #1554, #1567 |
 
 ## Deep review lenses
 
