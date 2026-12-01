@@ -85,6 +85,15 @@ test("a real conflict leaves the file alone and stages it with all three version
   assert.equal(JSON.parse(repo.read(PRISTINE)).files[RULE], theirs);
 });
 
+test("a conflict in a file without a final newline stages a copy that ends as the file does", needsPython, async () => {
+  const { out, repo } = await update((r) => {
+    clash(r);
+    r.write(RULE, r.read(RULE).slice(0, -1));
+  });
+  assert.deepEqual(out.conflict, [RULE]);
+  assert.ok(!repo.read(`.bindwright/incoming/${RULE}`).endsWith("\n"));
+});
+
 test("a conflict the user settled by keeping their line does not come back", needsPython, async () => {
   for (const [cmd, args] of engines) {
     const repo = await makeRepo(clash);

@@ -164,8 +164,8 @@ def _ended(text):
 
 
 def git_merge(ours, base, theirs):
-    """A three-way merge by git: its exit status is the number of conflicts. A clean merge ends
-    as the repo's copy does, with or without a final newline."""
+    """A three-way merge by git: its exit status is the number of conflicts. The result ends as
+    the repo's copy does, with or without a final newline, conflicts included."""
     folder = tempfile.mkdtemp(prefix="bindwright-merge-")
     try:
         names = []
@@ -178,7 +178,7 @@ def git_merge(ours, base, theirs):
         if done.returncode < 0 or done.returncode >= 128:
             raise RuntimeError("git merge-file failed: " + done.stderr.decode("utf-8", "replace").strip())
         text = done.stdout.decode("utf-8")
-        if done.returncode == 0 and _ended(ours) != ours and text.endswith("\n"):
+        if _ended(ours) != ours and text.endswith("\n"):
             text = text[:-1]
         return text, done.returncode
     finally:

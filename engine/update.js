@@ -173,9 +173,11 @@ export const MERGE_LABELS = ["this repo", "last setup or update", "today's templ
 // line as the same line on every side; an empty text stays empty.
 const ended = (text) => (text === "" || text.endsWith("\n") ? text : `${text}\n`);
 
-// A clean merge ends as the repo's copy does, with or without a final newline.
+// The result ends as the repo's copy does, with or without a final newline,
+// conflicts included.
 export function gitMerge(ours, base, theirs) {
   const dir = mkdtempSync(join(tmpdir(), "bindwright-merge-"));
+  const endedAsOurs = (text) => (ended(ours) !== ours && text.endsWith("\n") ? text.slice(0, -1) : text);
   try {
     const at = (name, text) => {
       writeFileSync(join(dir, name), ended(text));
@@ -184,12 +186,10 @@ export function gitMerge(ours, base, theirs) {
     const labels = MERGE_LABELS.flatMap((l) => ["-L", l]);
     const args = ["merge-file", "-p", "--diff3", ...labels, at("ours", ours), at("base", base), at("theirs", theirs)];
     try {
-      const text = decode(execFileSync("git", args), "git merge-file's output");
-      const addedNewline = ended(ours) !== ours && text.endsWith("\n");
-      return { text: addedNewline ? text.slice(0, -1) : text, conflicts: 0 };
+      return { text: endedAsOurs(decode(execFileSync("git", args), "git merge-file's output")), conflicts: 0 };
     } catch (err) {
       const clashes = typeof err.status === "number" && err.status > 0 && err.status < 128;
-      if (clashes) return { text: decode(err.stdout, "git merge-file's output"), conflicts: err.status };
+      if (clashes) return { text: endedAsOurs(decode(err.stdout, "git merge-file's output")), conflicts: err.status };
       throw err;
     }
   } finally {
