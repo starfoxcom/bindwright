@@ -27,11 +27,15 @@ function world(
     return { value: undefined }
   })
   on('fs.list', () => ({ value: [] }) as never)
+  // The repo is the session's folder; git outside it finds none and exits 128, as `rev-parse --verify` does.
   on('process.run', ($, e) => {
-    const isHeadRead = (e as never as { argv: string[] }).argv.includes('rev-parse')
-    const stdout = isHeadRead ? `${git.head}\n` : ''
-    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    const { argv, init } = e as never as { argv: string[]; init?: { cwd?: string } }
+    const isHeadRead = argv.includes('rev-parse')
+    const exitCode = isHeadRead && init?.cwd !== 'C:/Repos/x' ? 128 : 0
+    const stdout = isHeadRead && exitCode === 0 ? `${git.head}\n` : ''
+    return { value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
+  on('session.cwd', () => ({ value: 'C:/Repos/x' }))
   on('session.id', () => ({ value: 'sess-a' }))
   on('session.root', () => ({ value: 'C:/Repos/x' }))
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -73,15 +77,28 @@ test('a commit waits for a list change since the last commit, and shows each ope
   expect((await call($, { tool: 'PowerShell', command: 'git commit -m "fix: b"' })).deny).toBe(undefined)
 })
 
-test('a commit that left HEAD where it was keeps the list change for the next one', async ($, on) => {
+test('a commit keeps the list change only when HEAD where it ran stayed put', async ($, on) => {
+  // HEAD in the session's folder never moves, so each row's commit failed there or ran elsewhere.
   const git = { head: 0, isCommitFailing: true }
-  world(on, undefined, git)
+  world(on, ['TaskCreate', 'TaskUpdate', 'Bash', 'PowerShell'], git)
   await started($)
-  // With nothing staged the commit fails, but the call exits 0 since the log ran last.
-  expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: a"; git log -1' })).deny).toBe(undefined)
-  git.isCommitFailing = false
-  expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: a"' })).deny).toBe(undefined)
-  expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: b"' })).deny).toContain('before this commit')
+  // [shell call, whether the next commit still needs a list change]
+  const rows: [Record<string, unknown>, boolean][] = [
+    // With nothing staged the commit fails, but the call exits 0 since the log ran last.
+    [{ tool: 'Bash', command: 'git commit -m "fix: a"; git log -1' }, false],
+    [{ tool: 'Bash', command: 'git commit -m "cd elsewhere"' }, false],
+    [{ tool: 'Bash', command: 'git -C ../other commit -m a' }, true],
+    [{ tool: 'Bash', command: 'cd ../other && git commit -m a' }, true],
+    [{ tool: 'PowerShell', command: 'Set-Location ../other; git commit -m a' }, true],
+    [{ tool: 'Bash', command: 'GIT_DIR=../other/.git git commit -m a' }, true],
+    [{ tool: 'Bash', command: 'git commit -m a', run_in_background: true }, true],
+  ]
+  for (const [input, isSpent] of rows) {
+    await call($, { tool: 'TaskUpdate', taskId: '1', description: `before ${String(input.command)}` })
+    expect((await call($, input)).deny).toBe(undefined)
+    const next = await call($, { tool: 'Bash', command: 'git commit -m next' })
+    expect([input.command, next.deny !== undefined]).toEqual([input.command, isSpent])
+  }
 })
 
 test('only a git commit waits', async ($, on) => {

@@ -8,6 +8,7 @@ import {
 import { builtInName, hasListTool, registerOwnTools } from './owntools'
 import {
   commitRefusal, EDIT_TOOLS, editNote, isAmend, isCommit, noteCommitted, noteListChanged, resetReview,
+  runsInSessionRepo,
 } from './review'
 import { givenDir, applyFile, register as settings, SETTINGS_PANE } from './settings'
 import { PANE, phoneText } from './view'
@@ -604,13 +605,26 @@ function commitKind(e: { tool: string }): 'new' | 'amend' | undefined {
   return isAmend(command, isPowerShell) ? 'amend' : 'new'
 }
 
-// The commit HEAD names in the session's directory, or undefined where git names none (no repo, no
-// commit yet, no git).
+// Whether HEAD in the session's folder shows what a commit call did: the call runs in the foreground,
+// moves to no other folder and names no other repo.
+function isHeadTelling(e: { tool: string }): boolean {
+  if ((e as { run_in_background?: unknown }).run_in_background === true) return false
+  return runsInSessionRepo(shellCommand(e), e.tool === 'PowerShell')
+}
+
+// The commit HEAD names in the folder the session's shell is in, or undefined where git names none (no
+// repo, no commit yet, no git).
 async function headCommit($: EngineInterface): Promise<string | undefined> {
-  const read = await $.process
-    .run(['git', 'rev-parse', '--verify', '--quiet', 'HEAD'], { timeoutMs: 10_000 })
-    .catch(() => undefined)
+  const argv = ['git', 'rev-parse', '--verify', '--quiet', 'HEAD']
+  const read = await $.process.run(argv, { cwd: await $.session.cwd(), timeoutMs: 10_000 }).catch(() => undefined)
   return read?.exitCode === 0 ? read.stdout.trim() : undefined
+}
+
+// Whether a commit call nothing refused landed. A shell call's exit code is its last command's, so a HEAD
+// read before it (`headBefore`) answers instead: the commit failed only when HEAD stayed put. Without that
+// read, a clean exit counts, so a commit the mod cannot see still waits for the next list change.
+async function hasCommitLanded($: EngineInterface, isDone: boolean, headBefore?: string): Promise<boolean> {
+  return headBefore === undefined ? isDone : (await headCommit($)) !== headBefore
 }
 
 // Registers the task tools' answers, the tool-call checks and the hold description.
@@ -629,11 +643,12 @@ function registerTools(on: On): void {
     const commit = commitKind(e)
     const refusal = commit ? await commitHold($, commit === 'amend') : undefined
     if (refusal) return { deny: refusal } as never
-    const headBefore = commit === 'new' ? await headCommit($) : undefined
+    const headBefore = commit === 'new' && isHeadTelling(e) ? await headCommit($) : undefined
     const answered = await next(e)
-    // A shell call's exit code is its last command's, so only a HEAD that moved shows the commit landed.
-    if (commit === 'new' && !('deny' in answered) && (await headCommit($)) !== headBefore) noteCommitted()
     const isDone = !('deny' in answered) && !(answered as { isError?: boolean }).isError
+    if (commit === 'new' && !('deny' in answered) && (await hasCommitLanded($, isDone, headBefore))) {
+      noteCommitted()
+    }
     const result = isDone && EDIT_TOOLS.has(e.tool) ? withContext(answered, editNote(await mirrorOf($))) : answered
     if (UNCOUNTED_TOOLS.has(e.tool)) return result
     if (live.checkOverlap) {

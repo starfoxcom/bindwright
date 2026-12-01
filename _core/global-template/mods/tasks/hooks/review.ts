@@ -17,6 +17,11 @@ const COMMIT = new RegExp(String.raw`(?:^|[\s;&|({])git(?:\.exe)?${GIT_OPTS}\s+c
 // `--amend` among that commit's own words: once a commit landed this session, an amend replaces it.
 const AMEND = new RegExp(String.raw`${COMMIT.source}[^;&|\n]*\s--amend(?![\w-])`, 'g')
 const COMMITS = new RegExp(COMMIT.source, 'g')
+// A step that moves the shell to another folder, or a git option or variable naming another repo or
+// work tree: HEAD in the session's folder then says nothing about the call's commit.
+const MOVES_FOLDER =
+  /(?:^|[\s;&|({])(?:cd|pushd|popd|chdir|sl|set-location|push-location|pop-location)(?![\w-])/i
+const NAMES_REPO = /\s-C(?:\s|$)|--git-dir|--work-tree|GIT_DIR|GIT_WORK_TREE/
 // The characters of a task's description shown when a commit waits; the rest is one TaskGet away.
 const SHOWN = 160
 // How long a hold stands before a commit asks for it again, since what it waits on may have happened.
@@ -36,6 +41,12 @@ export function isAmend(command: string, isPowerShell = false): boolean {
   return amends > 0 && amends === [...masked.matchAll(COMMITS)].length
 }
 
+/** Whether the command's commits act on the repo of the folder the session's shell is in. */
+export function runsInSessionRepo(command: string, isPowerShell = false): boolean {
+  const masked = maskCommand(command, isPowerShell)
+  return !MOVES_FOLDER.test(masked) && !NAMES_REPO.test(masked)
+}
+
 /** A task call changed the list: the next commit may go, and the next edit is noted again. */
 export function noteListChanged(): void {
   state.isListChanged = true
@@ -49,7 +60,7 @@ export function resetReview(): void {
   state.hasCommitted = false
 }
 
-/** A commit landed (HEAD moved): the one after it waits for the next change to the list. */
+/** A commit landed: the one after it waits for the next change to the list. */
 export function noteCommitted(): void {
   state.isListChanged = false
   state.hasCommitted = true
