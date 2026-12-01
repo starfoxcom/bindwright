@@ -43,8 +43,10 @@ git fetch origin
 git checkout -b chore/cascade-<name> origin/{{DEV_BRANCH}}
 git merge --no-ff origin/{{MAIN_BRANCH}} -m "chore(release): cascade <name> into {{DEV_BRANCH}}"
 git push -u origin chore/cascade-<name>
-gh pr create --base {{DEV_BRANCH}} --title "chore(release): cascade <name> into {{DEV_BRANCH}}" --body-file <file>
+gh pr create --repo <owner>/<repo> --head chore/cascade-<name> --base {{DEV_BRANCH}} --title "chore(release): cascade <name> into {{DEV_BRANCH}}" --body-file <file>
 ```
+
+The PR names its repo and head, so gh takes neither from the clone's tracking or default-repo settings. Run it as a command of its own.
 
 The hotfix or release is done only when the cascade PR is merged and its branch deleted.
 <!-- TOGGLE:github_no_actions:off START -->
