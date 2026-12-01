@@ -482,16 +482,46 @@ jobs:
                   break
               if left > 0:
                   left -= os.write(1, chunk[:left])'
+          # Kills every process that still carries a check's GATE_CHECK_ID once
+          # the check is done. A child the check started in a new session
+          # (setsid) is outside the process group timeout signals, but it
+          # keeps the variable, which is how the runner finds a job's
+          # processes by RUNNER_TRACKING_ID. Rounds repeat while they find
+          # one, to catch a process forked during the scan. A process that
+          # clears its environment escapes this, as it escapes the runner's
+          # own cleanup.
+          sweep='import os, signal, sys, time
+          mark = b"GATE_CHECK_ID=" + sys.argv[1].encode()
+          for _ in range(10):
+              hit = False
+              try:
+                  pids = [p for p in os.listdir("/proc") if p.isdigit()]
+              except OSError:
+                  break
+              for pid in pids:
+                  try:
+                      with open(f"/proc/{pid}/environ", "rb") as fh:
+                          if mark in fh.read().split(b"\0"):
+                              os.kill(int(pid), signal.SIGKILL)
+                              hit = True
+                  except OSError:
+                      pass
+              if not hit:
+                  break
+              time.sleep(0.2)'
           while IFS= read -r -d '' check; do
             case "$check" in *.py) run=(python3 -I "$check") ;; *) run=(bash "$check") ;; esac
             status=0
+            check_id=$(python3 -I -c 'import os; print(os.urandom(16).hex())')
             # RUNNER_TRACKING_ID lets the runner end what a check leaves
-            # running when the job ends. A check that ignores the stop signal
-            # is killed 10 seconds after its time limit, and the reader 10
+            # running when the job ends, and GATE_CHECK_ID lets the sweep end
+            # it when the check ends. A check that ignores the stop signal is
+            # killed 10 seconds after its time limit, and the reader 10
             # seconds after that.
-            env -i PATH="$PATH" HOME="$(mktemp -d "$RUNNER_TEMP/home.XXXXXX")" LANG=C.UTF-8 RUNNER_TRACKING_ID="${RUNNER_TRACKING_ID:-}" \
+            env -i PATH="$PATH" HOME="$(mktemp -d "$RUNNER_TEMP/home.XXXXXX")" LANG=C.UTF-8 RUNNER_TRACKING_ID="${RUNNER_TRACKING_ID:-}" GATE_CHECK_ID="$check_id" \
               timeout -k 10 300 "${run[@]}" "$gate/files.txt" "$gate/pr.diff" < /dev/null 2>&1 \
               | timeout -k 10 320 python3 -I -c "$keep_head" > "$gate/out/run" || status=${PIPESTATUS[0]}
+            python3 -I -c "$sweep" "$check_id"
             printf '%s\t%s\n' "$status" "${check##*/}" >> "$gate/checks.txt"
             # Past 4000 bytes, cut on a whole character and end at the cut with a
             # marker, so a cut line never reads as a whole one.
@@ -541,6 +571,11 @@ jobs:
     # leaves the list out, and every file keeps its normal review.
     permissions:
       contents: read
+    # The checkout and the five-minute list step with room to spare; past it
+    # the job fails and the review is skipped, which fails the gate, as in
+    # Project pre-screen, instead of a stuck checkout holding the runner for
+    # GitHub's six-hour default.
+    timeout-minutes: 30
     outputs:
       context: ${{ steps.list.outputs.context }}
     steps:
@@ -2817,26 +2852,28 @@ jobs:
               '.check_runs[] | select(.name == "Review gate") | [.id, (.external_id // "")] | @tsv') || return 1
             printf '%s\n' "$found" | sort -n | tail -n 1
           }
-          # The check's stored facts, as the gate script reads them, with this
-          # run's routine verdict set to error and the diff to reviewable, under
-          # the order the verdict step would have used, unless a newer run wrote
-          # the routine facts. A later deep review then reads the error and keeps
-          # the gate failed, since a stored skip would pass it whatever the error.
+          # Stored facts as an object, read as the gate script reads them, and
+          # an order as numbers: the jq filters below all start with these.
+          defs='def facts: [split(";")[] | select(length > 0) | split("=") | {(.[0]): .[1]}] | add // {};
+            def nums: split(".") | map(tonumber);'
+          # The check's stored facts with this run's routine verdict set to
+          # error and the diff to reviewable, under the order the verdict step
+          # would have used, unless a newer run wrote the routine facts. A later
+          # deep review then reads the error and keeps the gate failed, since a
+          # stored skip would pass it whatever the error.
           merged() {
-            jq -rn --arg stored "$1" --arg order "$ORDER" '
-              def nums: split(".") | map(tonumber);
+            jq -rn --arg stored "$1" --arg order "$ORDER" "$defs"'
               {triage: "reviewable", routine: "pending", escalated: "no", deep: "none",
                routine_by: "0.0.0", deep_by: "0.0.0"}
-              + ([$stored | split(";")[] | select(length > 0) | split("=") | {(.[0]): .[1]}] | add // {})
+              + ($stored | facts)
               | if (.routine_by | nums) <= ($order | nums)
                 then .triage = "reviewable" | .routine = "error" | .routine_by = $order else . end
               | "triage=\(.triage);routine=\(.routine);escalated=\(.escalated);deep=\(.deep);routine_by=\(.routine_by);deep_by=\(.deep_by)"'
           }
           # Whether stored facts still hold this run's error, or a newer run's routine facts.
           holds() {
-            jq -en --arg stored "$1" --arg order "$ORDER" '
-              def nums: split(".") | map(tonumber);
-              ({routine_by: "0.0.0"} + ([$stored | split(";")[] | select(length > 0) | split("=") | {(.[0]): .[1]}] | add // {}))
+            jq -en --arg stored "$1" --arg order "$ORDER" "$defs"'
+              ({routine_by: "0.0.0"} + ($stored | facts))
               | (.routine_by | nums) as $by | ($order | nums) as $mine
               | $by > $mine or ($by == $mine and .routine == "error" and .triage == "reviewable")' > /dev/null
           }
@@ -2846,9 +2883,8 @@ jobs:
           # this run's own error sets it; a newer run's facts are its to report.
           settle_status() {
             [ "$count" != 0 ] || return 0
-            jq -en --arg stored "$1" --arg order "$ORDER" '
-              ([$stored | split(";")[] | select(length > 0) | split("=") | {(.[0]): .[1]}] | add // {})
-              | .routine_by == $order and .routine == "error"' > /dev/null || return 0
+            jq -en --arg stored "$1" --arg order "$ORDER" "$defs"'
+              ($stored | facts) | .routine_by == $order and .routine == "error"' > /dev/null || return 0
             fail_status || echo "::warning::Could not mark the Review gate status as failed again"
           }
           fail_check() {
