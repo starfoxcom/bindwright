@@ -18,6 +18,8 @@ import { missingReport, staleReport, unlinkedReport } from "./missing.js";
 
 // The file in git's folder that holds the pristine record the last update replaced.
 const BEFORE = "bindwright-pristine-before.json";
+// The one holding the record the last update wrote, which the live-check hook reads on any branch.
+const AFTER = "bindwright-pristine-after.json";
 
 // The rendered repo files under the paths they belong at, as the pristine
 // render records them: staged ones without the staging prefix, and none of
@@ -169,20 +171,27 @@ export function planUpdate(rendered, pristine, { readRepo, owned, merge, version
 // the number of conflicts. Each clash shows all three versions, labelled.
 export const MERGE_LABELS = ["this repo", "last setup or update", "today's templates"];
 
+// The text with a final newline, which git's line merge needs to read its last
+// line as the same line on every side; an empty text stays empty.
+const ended = (text) => (text === "" || text.endsWith("\n") ? text : `${text}\n`);
+
+// The result ends as the repo's copy does, with or without a final newline,
+// conflicts included.
 export function gitMerge(ours, base, theirs) {
   const dir = mkdtempSync(join(tmpdir(), "bindwright-merge-"));
+  const endedAsOurs = (text) => (ended(ours) !== ours && text.endsWith("\n") ? text.slice(0, -1) : text);
   try {
     const at = (name, text) => {
-      writeFileSync(join(dir, name), text);
+      writeFileSync(join(dir, name), ended(text));
       return join(dir, name);
     };
     const labels = MERGE_LABELS.flatMap((l) => ["-L", l]);
     const args = ["merge-file", "-p", "--diff3", ...labels, at("ours", ours), at("base", base), at("theirs", theirs)];
     try {
-      return { text: decode(execFileSync("git", args), "git merge-file's output"), conflicts: 0 };
+      return { text: endedAsOurs(decode(execFileSync("git", args), "git merge-file's output")), conflicts: 0 };
     } catch (err) {
       const clashes = typeof err.status === "number" && err.status > 0 && err.status < 128;
-      if (clashes) return { text: decode(err.stdout, "git merge-file's output"), conflicts: err.status };
+      if (clashes) return { text: endedAsOurs(decode(err.stdout, "git merge-file's output")), conflicts: err.status };
       throw err;
     }
   } finally {
@@ -385,15 +394,18 @@ export async function runUpdate(root, { bindWith, version }) {
     if (base in pristine.files) plan.pristine.files[path] = pristine.files[base];
     else delete plan.pristine.files[path];
   }
-  // The replaced record is saved first, so a failure to save it stops the update before any repo write.
-  const before = beforePath(root);
+  // Both records are saved first, so a failure to save one stops the update before any repo write.
+  const record = stateJson(plan.pristine);
+  const before = gitFile(root, BEFORE);
   if (before !== null) writeFileSync(before, saved);
+  const after = gitFile(root, AFTER);
+  if (after !== null) writeFileSync(after, record);
   for (const [path, text] of plan.write) put(root, path, text);
   for (const [path, text] of plan.stage) {
     if (!skipped.includes(path.slice(STAGING.length))) put(root, path, text, "wx");
   }
   for (const path of plan.remove) removeMoved(root, path);
-  put(root, PRISTINE, stateJson(plan.pristine));
+  put(root, PRISTINE, record);
   return {
     ...Object.fromEntries(OUTCOMES.map((o) => [o, plan[o]])),
     renamed: plan.renamed,
@@ -427,12 +439,12 @@ function recordOf(text, what) {
   return record;
 }
 
-// Where an update keeps the record it replaced, as dpkg and ucf keep a config file's previous copy:
-// inside git's own folder, so it is never committed, also where .bindwright/ stays out of git. Null
-// outside a git repo.
-function beforePath(root) {
+// Where an update keeps a record (BEFORE or AFTER), as dpkg and ucf keep a config file's previous
+// copy: inside git's own folder, so it is never committed, also where .bindwright/ stays out of git,
+// and every branch of the clone reads the same file. Null outside a git repo.
+function gitFile(root, name) {
   try {
-    const args = ["-C", root, "rev-parse", "--git-path", BEFORE];
+    const args = ["-C", root, "rev-parse", "--git-path", name];
     const out = execFileSync("git", args, { stdio: ["ignore", "pipe", "ignore"] });
     const path = decode(out, "git's answer").trim();
     return isAbsolute(path) ? path : join(root, path);
@@ -462,7 +474,7 @@ export function keepBase(root, paths) {
   if (bad.length) throw new Error(`Refusing paths outside the repo: ${bad.join(", ")}`);
   const current = reader(root)(PRISTINE);
   if (current === null) throw new Error(`${PRISTINE} is missing: this repo was not set up with /bindwright:setup`);
-  const saved = beforePath(root);
+  const saved = gitFile(root, BEFORE);
   const previous = saved === null ? null : readState(saved, "the record the last update replaced");
   if (previous === null) throw new Error("No record from before the last update: run /bindwright:update first");
   const what = "the record the last update replaced";

@@ -50,6 +50,7 @@ A save point is a commit: a saved step you can always go back to. Make one after
 | `feature/<name>` | `{{DEV_BRANCH}}` | `{{DEV_BRANCH}}` |
 | `release/<version>` | `{{DEV_BRANCH}}` | `{{MAIN_BRANCH}}`, then cascade to `{{DEV_BRANCH}}` |
 | `hotfix/<name>` | `{{MAIN_BRANCH}}` | `{{MAIN_BRANCH}}`, then cascade to `{{DEV_BRANCH}}` |
+| `chore/cascade-<name>` | `{{DEV_BRANCH}}`, with `{{MAIN_BRANCH}}` merged in | `{{DEV_BRANCH}}`: the cascade after a release or hotfix (`releases.md`) |
 
 - Kebab-case names: `feature/user-auth-flow`.
 - Never push directly to `{{MAIN_BRANCH}}` or `{{DEV_BRANCH}}`.

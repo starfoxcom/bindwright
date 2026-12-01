@@ -1,45 +1,35 @@
-"""The guards' path helpers stay identical in every copy.
+"""Every guard carries the path helpers exactly as tools/guard_paths.py holds them.
 
-Each guard is installed on its own: tool-rules.py into the user's hook folder,
-version-check.py, live-check.py and the attribution guard into the project's,
-and version_check.py into .github/scripts, which CI runs with `python -I`. No
-folder holds them all, so they cannot import one shared module, and this test
-keeps the copies from drifting instead. Every program a guard runs is found
-through trusted_folders, given the folder the session runs in.
+tools/sync_guard_paths.py writes them into each guard; this test fails when a copy
+was edited by hand, or the source changed and the guards were not synced.
 """
 
-import ast
 import os
+import sys
 import unittest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GUARDS = [
-    "_core/global-template/hooks/tool-rules.py",
-    "_core/project-template/.claude/hooks/no_ai_attribution/shell.py",
-    "_core/project-template/.claude/hooks/version-check.py",
-    "_core/project-template/.github/scripts/version_check.py",
-    "_core/project-template/.claude/hooks/live-check.py",
-]
-SHARED = ("real_path", "resolved", "is_within", "repo_folder", "trusted_folders")
-
-
-def functions(path):
-    with open(os.path.join(ROOT, path), encoding="utf-8") as fh:
-        text = fh.read()
-    return {node.name: ast.get_source_segment(text, node)
-            for node in ast.parse(text).body if isinstance(node, ast.FunctionDef)}
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sync_guard_paths as sync  # noqa: E402
 
 
 class GuardCopies(unittest.TestCase):
-    def test_the_path_helpers_match_in_every_guard(self):
-        first, *rest = GUARDS
-        expected = functions(first)
-        for path in rest:
-            found = functions(path)
-            for name in SHARED:
-                with self.subTest(guard=path, helper=name):
-                    self.assertIsNotNone(found.get(name), "missing")
-                    self.assertEqual(found[name], expected[name])
+    def test_every_guard_carries_the_helpers_from_the_source(self):
+        for path in sync.GUARDS:
+            with self.subTest(guard=path):
+                text = sync.read(path)
+                self.assertEqual(sync.synced(text, path), text)
+
+    def test_a_guard_that_would_replace_or_repeat_its_helpers_is_refused(self):
+        path = sync.GUARDS[0]
+        text = sync.read(path)
+        cases = {
+            "a helper defined again after the block": text + "\n\ndef trusted_folders(session):\n    return []\n",
+            "a second block": text + "\n\n" + sync.block(),
+        }
+        for name, changed in cases.items():
+            with self.subTest(name):
+                with self.assertRaises(SystemExit):
+                    sync.synced(changed, path)
 
 
 if __name__ == "__main__":
