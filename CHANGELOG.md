@@ -8,7 +8,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ### Changed
 
-- **The guards' shared path helpers are marked as generated.** The five functions every guard carries to find the programs it runs (`real_path` through `trusted_folders`) now sit in one marked block in each guard, written from a single source in Bindwright's repo. An update shows the guards changed by that move and its two comment lines; what each guard does is the same.
+- **The guards' shared path helpers are marked as generated.** The five functions every guard carries to find the programs it runs (`real_path` through `trusted_folders`) now sit in one marked block in each guard, written from a single source in Bindwright's repo. An update shows the guards changed by that move and its three comment lines; what each guard does is the same.
 
 ### Fixed
 

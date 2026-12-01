@@ -19,6 +19,18 @@ class GuardCopies(unittest.TestCase):
                 text = sync.read(path)
                 self.assertEqual(sync.synced(text, path), text)
 
+    def test_a_guard_that_would_replace_or_repeat_its_helpers_is_refused(self):
+        path = sync.GUARDS[0]
+        text = sync.read(path)
+        cases = {
+            "a helper defined again after the block": text + "\n\ndef trusted_folders(session):\n    return []\n",
+            "a second block": text + "\n\n" + sync.block(),
+        }
+        for name, changed in cases.items():
+            with self.subTest(name):
+                with self.assertRaises(SystemExit):
+                    sync.synced(changed, path)
+
 
 if __name__ == "__main__":
     unittest.main()

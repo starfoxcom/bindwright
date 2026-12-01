@@ -40,12 +40,24 @@ def block(eol="\n"):
     return lines.replace("\n", eol)
 
 
+def defined(text):
+    """The names of the functions `text` defines at its top level, one entry per definition."""
+    return sorted(node.name for node in ast.parse(text).body
+                  if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)))
+
+
 def synced(text, path):
+    """`text` with its block written from the source. Refuses a guard with no block or more than
+    one, and one that defines a helper again outside its block, which would replace the copy."""
     start, end = text.find(BEGIN), text.find(END)
-    if start < 0 or end < start:
-        raise SystemExit(f"{path}: no generated path helpers block")
+    if text.count(BEGIN) != 1 or text.count(END) != 1 or end < start:
+        raise SystemExit(f"{path}: needs exactly one generated path helpers block")
     eol = "\r\n" if "\r\n" in text else "\n"
-    return text[:start] + block(eol) + text[text.index("\n", end) + 1:]
+    new = text[:start] + block(eol) + text[text.index("\n", end) + 1:]
+    helpers = defined(read(SOURCE))
+    if [name for name in defined(new) if name in helpers] != helpers:
+        raise SystemExit(f"{path}: a path helper is defined again outside the generated block")
+    return new
 
 
 def main(argv):
