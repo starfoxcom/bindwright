@@ -1,9 +1,9 @@
 // The pre-screen check that lists a PR's unedited template files: it renders
-// the setup with the release the head's record names and the base's answers,
-// lists only the changed files equal to that render, and lists nothing, with
-// its reason, when the record names no release, the release is older than the
-// base's, the download fails, or the wheel does not match the hash the base's
-// helper pin records, which a PR cannot change.
+// the setup with the release the base's helper pin names and the base's
+// answers, lists only the changed files equal to that render, and lists
+// nothing, with its reason, when the base has no pin, the pin is older than
+// the base's record, the download fails, or the wheel does not match the pin's
+// hash. Nothing in the PR's head steers the render.
 
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -192,16 +192,10 @@ const CASES = [
     reason: "the base has no .bindwright/helper.json",
   },
   {
-    name: "the base's pin wins over the head's",
-    headPin: { version: VERSION, sha256: "0".repeat(64) },
+    name: "an update PR whose head records and pins a newer release lists against the base's pin",
+    headVersion: "999.0.0",
+    headPin: { version: "999.0.0", sha256: "0".repeat(64) },
     listed: [UNEDITED],
-  },
-  {
-    name: "a PR that moves the release lists nothing, whatever its own pin says",
-    baseVersion: "0.1.0",
-    basePin: { version: "0.1.0", sha256: "0".repeat(64) },
-    headPin: "real",
-    reason: "the wheel download failed",
   },
 ];
 
@@ -222,8 +216,7 @@ for (const row of CASES) {
     const folder = mkdtempSync(join(tmpdir(), "template-check-"));
     try {
       const { wheel, digest } = sharedWheel();
-      const headPin = row.headPin === "real" ? { version: VERSION, sha256: digest } : row.headPin;
-      const root = await pullRequest(folder, digest, { ...row, headPin });
+      const root = await pullRequest(folder, digest, row);
       const out = runCheck(root, folder, row.missingWheel ? join(folder, "missing.whl") : wheel);
       const listed = out.split(/\r?\n/).filter((l) => l.startsWith("- ")).map((l) => l.slice(2));
       assert.deepEqual(listed, row.listed ?? [], out);
