@@ -68,26 +68,25 @@ def base_commit():
 
 
 def read_json(rev, path):
-    """The JSON object in `path` at `rev`."""
-    side = "the head" if rev == "HEAD" else "the base"
+    """The JSON object in `path` at the base commit `rev`."""
     data = git_show(rev, path)
     if data is None:
-        raise Skip("%s has no %s" % (side, path))
+        raise Skip("the base has no %s" % path)
     try:
         value = json.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
-        raise Skip("%s's %s is not valid JSON" % (side, path))
+        raise Skip("the base's %s is not valid JSON" % path)
     if not isinstance(value, dict):
-        raise Skip("%s's %s is not an object" % (side, path))
+        raise Skip("the base's %s is not an object" % path)
     return value
 
 
-def recorded_release(record, side, path=PRISTINE):
-    """The release a record at `path` names, as `x.y.z` and as a tuple of numbers."""
+def recorded_release(record, path=PRISTINE):
+    """The release the base's record at `path` names, as `x.y.z` and as a tuple of numbers."""
     text = record.get("version")
     match = re.fullmatch(r"v?([0-9]+)\.([0-9]+)\.([0-9]+)", text) if isinstance(text, str) else None
     if not match:
-        raise Skip("%s's %s records no Bindwright release" % (side, path))
+        raise Skip("the base's %s records no Bindwright release" % path)
     return ".".join(match.groups()), tuple(int(part) for part in match.groups())
 
 
@@ -95,7 +94,7 @@ def pinned_release(base):
     """The release the base's pin names, as `x.y.z` and as numbers, and its wheel's SHA-256;
     a PR cannot change either."""
     pin = read_json(base, PIN)
-    release, version = recorded_release(pin, "the base", PIN)
+    release, version = recorded_release(pin, PIN)
     python = pin.get("python")
     digest = python.get("sha256") if isinstance(python, dict) else None
     if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
@@ -227,7 +226,7 @@ def run(files_path):
     base = base_commit()
     release, version, digest = pinned_release(base)
     record = read_json(base, PRISTINE)
-    floor, floor_version = recorded_release(record, "the base")
+    floor, floor_version = recorded_release(record)
     if version < floor_version:
         raise Skip("the base pins Bindwright %s, older than its record's %s" % (release, floor))
     answers = read_json(base, ANSWERS)

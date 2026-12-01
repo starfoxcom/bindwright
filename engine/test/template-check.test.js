@@ -192,6 +192,16 @@ const CASES = [
     reason: "the base has no .bindwright/helper.json",
   },
   {
+    name: "a base pin naming no release lists nothing",
+    basePin: { version: "dev", sha256: "0".repeat(64) },
+    reason: "the base's .bindwright/helper.json records no Bindwright release",
+  },
+  {
+    name: "a base pin with a malformed hash lists nothing",
+    basePin: { version: VERSION, sha256: "xyz" },
+    reason: `the base's .bindwright/helper.json records no wheel hash for Bindwright ${VERSION}`,
+  },
+  {
     name: "an update PR whose head records and pins a newer release lists against the base's pin",
     headVersion: "999.0.0",
     headPin: { version: "999.0.0", sha256: "0".repeat(64) },
