@@ -8,7 +8,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ### Changed
 
-- **The second PR of a split update opens without a second round of research.** When an update moves `.bindwright/helper.json` in a project with the template check, the update lands the pin in a PR of its own and the rest after it, and ci-watch asked for five fresh web lookups before the second one though the first carried them. ci-watch 1.10.0 opens that PR without them when it is written `gh pr create --repo <owner/repo> --head <branch> --base <branch>` and GitHub shows the base requires a pull request and pins the version the head's bind record moves to, the head holds the base's tip, and every file the PR changes is the bind record or one it names. The update skill now names that command for the second PR.
+- **The second PR of a split update opens without a second round of research.** When an update moves `.bindwright/helper.json` in a project with the template check, the update lands the pin in a PR of its own and the rest after it, and ci-watch asked for five fresh web lookups before the second one though the first carried them. ci-watch 1.10.0 opens that PR without them when it is written `gh pr create --repo <owner/repo> --head <branch> --base <branch>` and GitHub shows the base requires a pull request and pins the version the head's bind record moves forward to, the head holds the base's tip, and every file the PR changes, both sides of a rename, is the bind record or one the base's record names. An update that adds a file keeps the research. The update skill now names that command for the second PR.
 
 ## [v7.25.2] — 2026-12-01
 

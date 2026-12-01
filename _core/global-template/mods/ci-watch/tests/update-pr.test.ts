@@ -3,40 +3,53 @@ import { expect, test } from 'claude-code/testing'
 import { DEVELOP_SHA, HEAD_SHA, type Seen, world } from './world'
 
 // The second PR of a split Bindwright update opens without research when GitHub shows the base already holds the
-// update's helper pin and the PR changes only what the bind record names.
+// update's helper pin and the PR changes only what the base's bind record names.
 
 const OPEN = 'gh pr create --repo o/r --head feature/x --base develop --title t --body-file b.md'
 const RECORD = '.bindwright/pristine.json'
 const RULES = ['.claude/rules/releases.md', '.claude/rules/git.md']
+type Files = (string | [string, string])[]
+const compare = (files: Files) => ({ status: 'ahead', behindBy: 0, files: [RECORD, ...files] })
+const records = (base: string, head: string, headPaths = RULES) => ({
+  [DEVELOP_SHA]: { version: base, paths: RULES },
+  [HEAD_SHA]: { version: head, paths: headPaths },
+})
 // The base holds the 7.25.2 pin and a 7.25.0 record; the head moves the record to 7.25.2 and re-renders one rule.
 const UPDATE: Partial<Seen> = {
   branchTips: { develop: DEVELOP_SHA },
-  fileCompare: { status: 'ahead', behindBy: 0, paths: [RECORD, '.claude/rules/releases.md'] },
+  fileCompare: compare([RULES[0]!]),
   pins: { [DEVELOP_SHA]: '7.25.2' },
-  records: { [DEVELOP_SHA]: { version: '7.25.0', paths: RULES }, [HEAD_SHA]: { version: '7.25.2', paths: RULES } },
+  records: records('7.25.0', '7.25.2'),
 }
-const withPaths = (paths: string[]): Partial<Seen> => ({
-  ...UPDATE,
-  fileCompare: { status: 'ahead', behindBy: 0, paths: [RECORD, ...paths] },
-})
+const withFiles = (files: Files): Partial<Seen> => ({ ...UPDATE, fileCompare: compare(files) })
 
 type UpdateRow = { name: string; state?: Partial<Seen>; command?: string; refused: boolean }
 const UPDATE_ROWS: UpdateRow[] = [
   { name: 'the rest of an update whose pin landed opens', refused: false },
-  { name: 'a file no record names is refused', state: withPaths(['docs/notes.md']), refused: true },
+  { name: 'a file no record names is refused', state: withFiles(['docs/notes.md']), refused: true },
   {
     name: 'a file only the base record names, as one the update removed, opens',
     state: {
-      ...withPaths(['.claude/rules/old.md']),
+      ...withFiles(['.claude/rules/old.md']),
       records: {
+        ...records('7.25.0', '7.25.2'),
         [DEVELOP_SHA]: { version: '7.25.0', paths: [...RULES, '.claude/rules/old.md'] },
-        [HEAD_SHA]: { version: '7.25.2', paths: RULES },
       },
     },
     refused: false,
   },
-  { name: 'a rename from a path no record names is refused', state: withPaths([RULES[0]!, 'x.md']), refused: true },
-  { name: 'a change to the pin itself is refused', state: withPaths(['.bindwright/helper.json']), refused: true },
+  {
+    name: 'a file only the head record names is refused, since the PR writes that record',
+    state: { ...withFiles(['src/app.js']), records: records('7.25.0', '7.25.2', [...RULES, 'src/app.js']) },
+    refused: true,
+  },
+  { name: 'a rename from a path no record names is refused', state: withFiles([[RULES[0]!, 'x.md']]), refused: true },
+  {
+    name: 'a path holding a line break is read whole and refused',
+    state: withFiles([RULES.join('\n')]),
+    refused: true,
+  },
+  { name: 'a change to the pin itself is refused', state: withFiles(['.bindwright/helper.json']), refused: true },
   {
     name: 'a pin naming another version than the head record is refused',
     state: { ...UPDATE, pins: { [DEVELOP_SHA]: '7.25.1' } },
@@ -44,10 +57,12 @@ const UPDATE_ROWS: UpdateRow[] = [
   },
   {
     name: 'a record already at the pinned version is refused, as a later hand edit',
-    state: {
-      ...UPDATE,
-      records: { [DEVELOP_SHA]: { version: '7.25.2', paths: RULES }, [HEAD_SHA]: { version: '7.25.2', paths: RULES } },
-    },
+    state: { ...UPDATE, records: records('7.25.2', '7.25.2') },
+    refused: true,
+  },
+  {
+    name: 'a record moved back to an older pin is refused',
+    state: { ...UPDATE, pins: { [DEVELOP_SHA]: '7.16.1' }, records: records('7.25.2', '7.16.1') },
     refused: true,
   },
   { name: 'a base without a pin is refused', state: { ...UPDATE, pins: {} }, refused: true },
@@ -58,12 +73,12 @@ const UPDATE_ROWS: UpdateRow[] = [
   },
   {
     name: 'a head that lacks the base tip is refused',
-    state: { ...UPDATE, fileCompare: { status: 'diverged', behindBy: 1, paths: [RECORD] } },
+    state: { ...UPDATE, fileCompare: { status: 'diverged', behindBy: 1, files: [RECORD] } },
     refused: true,
   },
   {
     name: 'a compare listing as many files as GitHub shows at most is refused',
-    state: withPaths(Array.from({ length: 299 }, () => RULES[0]!)),
+    state: withFiles(Array.from({ length: 299 }, () => RULES[0]!)),
     refused: true,
   },
   {

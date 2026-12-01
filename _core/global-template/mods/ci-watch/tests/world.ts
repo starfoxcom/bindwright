@@ -79,7 +79,8 @@ export type Seen = {
   branchTips?: Record<string, string>
   // GitHub's compare of the base's tip with the head's as an update's file list reads it: the compare's status, how
   // far the head is behind, and the paths it lists. Unset, that compare fails.
-  fileCompare?: { status: string; behindBy: number; paths: string[] }
+  // A renamed file is its new path, then its old one.
+  fileCompare?: { status: string; behindBy: number; files: (string | [string, string])[] }
   // The helper pin's version and the bind record GitHub holds at each commit id; a commit without one has no file.
   pins?: Record<string, string>
   records?: Record<string, { version: string; paths: string[] }>
@@ -370,14 +371,17 @@ function repoAnswer(seen: Seen, args: string) {
   return headAnswer(seen, args)
 }
 
-// A file under .bindwright/ at a commit, as its jq prints it. Without the raw media type GitHub answers with the
-// file's metadata, which holds no version, so the jq prints an empty line. A commit without the file fails.
+// A file under .bindwright/ at a commit, as its jq prints it: the version, or the record's paths one JSON string a
+// line. Without the raw media type GitHub answers with the file's metadata, which holds neither, so the jq prints an
+// empty line. A commit without the file fails.
 function bindwrightFileAnswer(seen: Seen, args: string) {
   const match = /contents\/\.bindwright\/(helper|pristine)\.json\?ref=([0-9a-f]{40})/.exec(args)
   if (!match) return ghAnswer(false, '')
   const [, file = '', sha = ''] = match
   const record = seen.records?.[sha]
-  const text = file === 'helper' ? seen.pins?.[sha] : record && [record.version, ...record.paths].join('\n')
+  const paths = record && record.paths.map(path => JSON.stringify(path)).join('\n')
+  const fields = record && (args.includes('keys[]') ? paths : record.version)
+  const text = file === 'helper' ? seen.pins?.[sha] : fields
   if (text === undefined) return ghAnswer(false, '')
   return ghAnswer(true, args.includes('Accept: application/vnd.github.raw') ? `${text}\n` : '\n')
 }
@@ -402,20 +406,22 @@ function compareAnswer(seen: Seen, args: string) {
   if (!pair) return ghAnswer(false, '')
   const [, base = '', tip = ''] = pair
   if (args.includes('merge_base_commit')) return ghAnswer(true, `${TREE}\n`)
-  if (args.includes('.files')) return fileCompareAnswer(seen, tip)
+  if (args.includes('.files')) return fileCompareAnswer(seen, tip, args)
   const rows = (seen.compares ?? ownCompares())[base]
   if (rows === undefined || tip !== HEAD_SHA) return ghAnswer(false, '')
   const total = rows.length + (seen.isCompareCut === true ? 1 : 0)
   return ghAnswer(true, [`${total} ${rows.length}`, ...rows.map(row => row.join(' '))].join('\n') + '\n')
 }
 
-// The compare's file list as its jq prints it: status, how far behind and the count, then each path. Unset, or a tip
-// the tests do not set, fails.
-function fileCompareAnswer(seen: Seen, tip: string) {
-  const files = seen.fileCompare
-  if (files === undefined || tip !== HEAD_SHA) return ghAnswer(false, '')
-  const header = `${files.status} ${files.behindBy} ${files.paths.length}`
-  return ghAnswer(true, [header, ...files.paths].join('\n') + '\n')
+// The compare's file list as its jq prints it: status, how far behind and the count, then each file as a JSON list,
+// a rename's old path in it only when the jq asks for it. Unset, or a tip the tests do not set, fails.
+function fileCompareAnswer(seen: Seen, tip: string, args: string) {
+  const compare = seen.fileCompare
+  if (compare === undefined || tip !== HEAD_SHA) return ghAnswer(false, '')
+  const isOldAsked = args.includes('previous_filename')
+  const rows = compare.files.map(file => (typeof file === 'string' ? [file] : isOldAsked ? file : [file[0]]))
+  const header = `${compare.status} ${compare.behindBy} ${compare.files.length}`
+  return ghAnswer(true, [header, ...rows.map(row => JSON.stringify(row))].join('\n') + '\n')
 }
 
 // The tree GitHub's git data reports for the commit in the path: the default tree, or one a test sets.
