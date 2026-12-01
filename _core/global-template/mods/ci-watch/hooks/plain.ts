@@ -5,7 +5,7 @@
 // path is ever worked out from the text. Anything outside the grammar is not plain: it may act in another
 // folder or on another branch.
 
-type Word = { text: string; isQuoted: boolean }
+export type Word = { text: string; isQuoted: boolean }
 
 const SEPARATOR = /[ \t]*(?:&&|;|\n)/y
 // A word ends at a blank, a separator or the end, so a quote glued to more text is no word.
@@ -26,7 +26,8 @@ function isOutputOption(word: string): boolean {
   return name.length > 3 && '--output'.startsWith(name)
 }
 
-// The command's steps as words, or null when any part of it falls outside the grammar.
+// The command's steps as words, an empty step where a separator stands alone, or null when any part of it
+// falls outside the grammar.
 function stepsOf(command: string): Word[][] | null {
   const steps: Word[][] = [[]]
   let at = 0
@@ -48,7 +49,13 @@ function stepsOf(command: string): Word[][] | null {
       return null
     }
   }
-  return steps.filter(step => step.length > 0)
+  return steps
+}
+
+/** The words of a command that is one plain step with no separator at all, or null for anything else. */
+export function lonePlainWords(command: string): Word[] | null {
+  const steps = stepsOf(command)
+  return steps?.length === 1 && steps[0]!.length > 0 ? steps[0]! : null
 }
 
 const isBare = (w: Word | undefined, text: string) => w !== undefined && !w.isQuoted && w.text === text
@@ -68,7 +75,7 @@ const isCommitOrPush = (step: Word[]) => isBare(step[1], 'commit') || isBare(ste
  * any other command, whose folder or branch cannot be read from it.
  */
 export function plainPush(command: string): boolean | null {
-  const steps = stepsOf(command)
+  const steps = stepsOf(command)?.filter(step => step.length > 0)
   if (!steps || !steps.some(isCommitOrPush) || !steps.every(isPlainStep)) return null
   return steps.some(step => isBare(step[1], 'push'))
 }

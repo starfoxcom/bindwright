@@ -642,13 +642,13 @@ async function readSettings($: EngineInterface): Promise<void> {
   applyFile(String(file), String(await manifest('/.claude-plugin').catch(() => manifest('').catch(() => ''))))
 }
 
-// Why a shell command waits, or undefined: a commit or push owed a step back or a rebuild, or a new PR
-// owed its first round's research.
+// Why a shell command waits, or undefined: a commit or push owed a step back or a rebuild, or a new PR owed its first
+// round's research.
 async function shellRefusal($: EngineInterface, agentId: unknown, command: string, isPowerShell: boolean) {
   const isHeld = agentId === undefined && isCommitOrPush(command, isPowerShell)
   const steps = isHeld ? commandSteps(command, isPowerShell) : []
   const held = isHeld ? (await owedResearch($, steps, command)) ?? (await owedRebuild($)) : undefined
-  return held ?? openingRefusal(agentId, command, isPowerShell)
+  return held ?? (await openingRefusal($, agentId, command, isPowerShell))
 }
 
 // The settings come from the mod's own file over the loaded options, read again as it changes.
