@@ -8,6 +8,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ### Changed
 
+- **An update shows what the template changed in a file the project owns.** For an `owned_changed` file `/bindwright:update` now diffs the template text the project last settled on, from the record the update replaced, against the new template text it staged, so the session sees the template's own change instead of a diff that is mostly the project's tuning.
 - **The guards' shared path helpers are marked as generated.** The five functions every guard carries to find the programs it runs (`real_path` through `trusted_folders`) now sit in one marked block in each guard, written from a single source in Bindwright's repo. An update shows the guards changed by that move and its three comment lines; what each guard does is the same.
 
 ### Fixed
