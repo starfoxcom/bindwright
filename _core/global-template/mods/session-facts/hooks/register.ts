@@ -455,7 +455,8 @@ async function checkFreshStart($: EngineInterface, transcript: string): Promise<
   const modsData = dataDir.slice(0, dataDir.lastIndexOf('/'))
   const other = (mod: string) => $.fs.read(`${modsData}/${mod}/${id}.json`).then(String, () => '')
   const isShowing = due !== undefined && isBreak(await other('ci-watch'), await other('tasks'), turnStartedAt)
-  if (isShowing) {
+  // A /clear while the reader ran started another session, which this card is not about.
+  if (isShowing && (await $.session.id()) === id) {
     const text = noticeText(growth, await $.clock.now())
     await update($, freshStart, () => text)
   }
@@ -530,6 +531,12 @@ export const register: Register = (on, options) => {
     // applied again every minute: an unchanged TTL leaves a lifetime the responses already pointed to.
     if (ttlMs !== live.cacheTtlMs && !live.isLifetimeRead) live.cacheLifetimeMs = ttlMs
     live.cacheTtlMs = ttlMs
+  })
+
+  // A /clear goes on in the same process under a new session id, so the old session's card goes with it.
+  on('session.end', async ($, e, next) => {
+    await update($, freshStart, () => null)
+    return next(e)
   })
 
   on('session.start', async ($, e, next) => {
