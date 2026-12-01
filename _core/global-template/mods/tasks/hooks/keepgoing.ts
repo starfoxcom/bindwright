@@ -18,10 +18,45 @@ export const WATCH_LIMIT_MS = 65 * 60_000
  * prompted to carry on: where the session-facts row turns yellow, and where turns were seen ending early. */
 export const NEAR_COMPACTION = 0.75
 
-/** Whether the context is near the auto-compaction point. False when either figure is unknown. */
-export function isNearCompaction(tokens: number | undefined, compactsAt: number | undefined): boolean {
-  if (tokens === undefined || compactsAt === undefined || compactsAt <= 0) return false
-  return tokens / compactsAt >= NEAR_COMPACTION
+/** Context fill from which a compaction a turn asked for, by a closing reply that stops on the
+ * compaction, goes ahead: under it a compaction gains little, and a mention is more likely talk about one. */
+export const ASKED_FLOOR = 0.5
+
+/** Whether the context fill, a share of the auto-compaction point, is past `line`. False when unknown. */
+export function isPast(fill: number | undefined, line: number): boolean {
+  return fill !== undefined && fill >= line
+}
+
+// How a reply stops on the compaction, with the compaction itself ending the clause: work put off until
+// after it, a stop before it, the session near it, the context full. "After the compaction hook is fixed"
+// or a report of what happened around a compaction says none of these.
+const COMPACTION = String.raw`(the\s+|a\s+|this\s+)?(auto-?)?compaction`
+const CLAUSE_END = String.raw`\s*([.!?,;:)]|$)`
+const FUTURE = String.raw`\b(I'll|I will|I'm going to|we'll|let me)\b[^.!?]{0,80}`
+const STOPS_ON_COMPACTION = new RegExp(
+  [
+    FUTURE + String.raw`\b(after|once|when|until)\s+` + COMPACTION + CLAUSE_END,
+    FUTURE + String.raw`\b(after|once|when)\s+(it|the session|this session|the context)\s+compacts` + CLAUSE_END,
+    String.raw`\b(stopping|pausing|wrapping up|ending (the|this) turn)\b[^.!?]{0,60}\b(before|until|ahead of)\s+` +
+      COMPACTION + CLAUSE_END,
+    String.raw`(^|\b(we're|we are|I'm|I am|it's|the session is)\s+)(near|nearing|close to|approaching)\s+` +
+      COMPACTION + String.raw`(\s+point)?(\s+now)?` + CLAUSE_END,
+    String.raw`(?<!\b(until|unless|not|when|before|once|if)\s+(the\s+)?)` +
+      String.raw`\b(context|context window) is (almost|nearly) full\b`,
+    String.raw`\brunning (low on|out of) context\b`,
+  ].join('|'),
+  'i',
+)
+
+// The reply's last two sentences, leaving out the State line a reply may close with.
+function closingSentences(reply: string): string[] {
+  const lines = reply.split('\n').filter(line => !/^\s*State:/.test(line))
+  return lines.join(' ').split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean).slice(-2)
+}
+
+/** Whether a turn's final reply closes by stopping on the coming compaction. */
+export function mentionsCompaction(reply: string): boolean {
+  return closingSentences(reply).some(sentence => STOPS_ON_COMPACTION.test(sentence))
 }
 
 /** The tasks the model can work on now: open, not on hold, not waiting on another open task. */
@@ -135,12 +170,25 @@ export function keepGoingText(tasks: readonly MirrorTask[]): string {
   )
 }
 
-/** What the summary of a compaction started for the keep-going prompt must carry, so the work goes on. */
+/**
+ * What the summary of a compaction this mod starts must carry, so the work goes on: the first workable task
+ * or, with none, the step the last turn left open.
+ */
 export function compactInstructions(tasks: readonly MirrorTask[]): string {
   const [first] = tasks
+  const work = first
+    ? `task #${first.id} "${first.subject}" with its next step`
+    : 'the step the last turn left open'
   return (
-    'The session compacts so the work goes on in a fresh context. Keep task ' +
-    `#${first?.id} "${first?.subject}" with its next step, what was tried and ruled out, open PRs and ` +
-    'branches, and every promise owed to the person.'
+    `The session compacts so the work goes on in a fresh context. Keep ${work}, what was tried and ruled ` +
+    'out, open PRs and branches, and every promise owed to the person.'
+  )
+}
+
+/** The prompt after a compaction that was asked for, when no task on the list needs no one. */
+export function compactedText(): string {
+  return (
+    '[tasks] The session compacted, as the last turn asked. Carry on the step it left open now. If ' +
+    'what is left waits on a person, say so in one line and end the turn.'
   )
 }
