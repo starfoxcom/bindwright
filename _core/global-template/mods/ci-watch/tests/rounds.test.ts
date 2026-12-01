@@ -607,3 +607,74 @@ test('opening a PR waits for five distinct lookups since the last PR opened', as
   expect(await $.tool.call(helper as never)).not.toHaveProperty('deny')
   expect(await $.tool.call({ tool: 'Bash', command: 'git push origin feature/x' } as never)).not.toHaveProperty('deny')
 })
+
+const OPEN = 'gh pr create --base develop --title t --body-file b.md'
+// A cascade: no commit of its own, one clean merge of its two parents, as git makes it, compared with the
+// protected branches on the remote.
+const PROTECTED_REFS = ['refs/remotes/origin/main', 'refs/remotes/origin/develop']
+const CASCADE: Partial<Seen> = { ownCommits: [], merges: ['m1 p1 p2'], remoteRefs: PROTECTED_REFS }
+type OpeningRow = {
+  name: string
+  /** The branch's state in git, set before the PR opens. */
+  state?: Partial<Seen>
+  command?: string
+  tool?: 'Bash' | 'PowerShell'
+  /** Distinct lookups run before the PR opens. */
+  lookups?: number
+  refused: boolean
+}
+const OPENING_ROWS: OpeningRow[] = [
+  { name: 'a cascade opens with no lookups', state: CASCADE, refused: false },
+  { name: 'a cascade keeps the lookups gathered before it', state: CASCADE, lookups: 3, refused: false },
+  { name: 'a branch with an own commit is refused', state: { ownCommits: ['o1'] }, refused: true },
+  {
+    name: "a merge whose tree is not git's own is refused",
+    state: { ...CASCADE, trees: { m1: 'tree-hand' } },
+    refused: true,
+  },
+  { name: 'a merge that conflicts is refused', state: { ...CASCADE, isMergeConflict: true }, refused: true },
+  { name: 'a merge with three parents is refused', state: { ownCommits: [], merges: ['m1 p1 p2 p3'] }, refused: true },
+  { name: 'a detached HEAD is refused', state: { ...CASCADE, isDetached: true }, refused: true },
+  { name: 'git being down is refused', state: { ...CASCADE, isGitDown: true }, refused: true },
+  {
+    name: 'only the branch\'s own remote ref left is refused',
+    state: { ...CASCADE, remoteRefs: ['refs/remotes/origin/HEAD', 'refs/remotes/origin/feature/x'] },
+    refused: true,
+  },
+  {
+    name: 'commits only on an unprotected remote branch are refused',
+    state: { ...CASCADE, remoteRefs: ['refs/remotes/origin/scratch'] },
+    refused: true,
+  },
+  {
+    name: 'a commit on an unprotected branch beside the protected ones is refused',
+    state: { ownCommits: ['s1'], merges: [], remoteRefs: [...PROTECTED_REFS, 'refs/remotes/origin/scratch'] },
+    refused: true,
+  },
+  { name: 'a failing protected-branch read is refused', state: { ...CASCADE, isProtectedDown: true }, refused: true },
+  { name: 'no protected branch is refused', state: { ...CASCADE, protectedBranches: [] }, refused: true },
+  { name: 'a --head name is refused', state: CASCADE, command: `${OPEN} --head x`, refused: true },
+  { name: 'the PowerShell tool is refused', state: CASCADE, tool: 'PowerShell', refused: true },
+  { name: 'a cd before gh is refused', state: CASCADE, command: `cd x && ${OPEN}`, refused: true },
+]
+for (const row of OPENING_ROWS) {
+  test(`opening a PR with ${row.name}`, async ($, on) => {
+    const { seen } = world(on)
+    on('tool.call', { tool: 'WebSearch' }, async () => ({ result: 'done' }))
+    await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+    Object.assign(seen, row.state)
+    const queries = ['a', 'b', 'c', 'd', 'e'].slice(0, row.lookups ?? 0)
+    for (const query of queries) await $.tool.call({ tool: 'WebSearch', query } as never)
+    const opening = { tool: row.tool ?? 'Bash', command: row.command ?? OPEN }
+    const answer = (await $.tool.call(opening as never)) as { deny?: string }
+    if (row.refused) {
+      expect(String(answer.deny)).toContain(`${5 - queries.length} more to go`)
+      return
+    }
+    expect(answer).not.toHaveProperty('deny')
+    // The next PR, on a branch with its own commits, still waits for the lookups it is owed.
+    Object.assign(seen, { ownCommits: ['o1'], merges: [] })
+    const next = (await $.tool.call({ tool: 'Bash', command: OPEN } as never)) as { deny?: string }
+    expect(String(next.deny)).toContain(`${5 - queries.length} more to go`)
+  })
+}

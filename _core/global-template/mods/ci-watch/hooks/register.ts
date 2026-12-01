@@ -648,7 +648,7 @@ async function shellRefusal($: EngineInterface, agentId: unknown, command: strin
   const isHeld = agentId === undefined && isCommitOrPush(command, isPowerShell)
   const steps = isHeld ? commandSteps(command, isPowerShell) : []
   const held = isHeld ? (await owedResearch($, steps, command)) ?? (await owedRebuild($)) : undefined
-  return held ?? openingRefusal(agentId, command, isPowerShell)
+  return held ?? (await openingRefusal($, agentId, command, isPowerShell))
 }
 
 // The settings come from the mod's own file over the loaded options, read again as it changes.

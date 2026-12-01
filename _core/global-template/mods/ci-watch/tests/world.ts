@@ -58,6 +58,22 @@ export type Seen = {
   // Whether git's output comes back cut at the engine's limit, its exit code still 0.
   isGitCut?: boolean
   isGitDown?: boolean
+  // HEAD is detached: `symbolic-ref` exits non-zero.
+  isDetached?: boolean
+  // The branch's own commits, as `rev-list --no-merges` lists them past the remote refs (one without an entry).
+  ownCommits?: string[]
+  // The merges, as `rev-list --merges --parents` lists them: `<merge> <parent> <parent>` (none by default).
+  merges?: string[]
+  // The tree each merge commit holds, as `rev-parse <merge>^{tree}` answers (`tree-clean` without an entry).
+  trees?: Record<string, string>
+  // The tree `merge-tree --write-tree` writes (`tree-clean` by default); a conflict makes it exit 1.
+  mergeTree?: string
+  isMergeConflict?: boolean
+  // The remote-tracking refs `for-each-ref refs/remotes/` lists (the remote's HEAD and develop by default).
+  remoteRefs?: string[]
+  // The protected branches GitHub lists for the repo (main and develop by default), and whether that read fails.
+  protectedBranches?: string[]
+  isProtectedDown?: boolean
   mergedPrs?: number[]
   /** The head commit `gh pr view` reports (default `a1`). */
   head?: string
@@ -175,6 +191,7 @@ export function world(on: On) {
     if (e.argv[0] === 'gh') seen.ghCalls.push(args)
     if (args.includes('pr checks')) seen.checksRead++
     if (args.includes('pr checks')) await seen.duringChecks?.()
+    if (args.includes('branches?protected=true')) return { value: protectedAnswer(seen) }
     if (args.includes('pr checks') && (seen.isChecksDown || seen.isCheckless)) {
       return {
         value: {
@@ -243,17 +260,45 @@ function prView(seen: Seen, repo: string, number: number): string {
   return JSON.stringify({ number, url, headRefOid: head, headRefName: 'feature/x', commits, state, mergeable })
 }
 
+// The commits `rev-list` lists: the merges with `--merges`, else the branch's own commits.
+function revList(seen: Seen, args: readonly string[]): string {
+  const lines = args.includes('--merges') ? (seen.merges ?? []) : (seen.ownCommits ?? ['o1'])
+  return lines.join('\n')
+}
+
+// GitHub's list of the repo's protected branches, as the exemption from the first round's research reads it.
+function protectedAnswer(seen: Seen) {
+  const names = seen.protectedBranches ?? ['main', 'develop']
+  const up = { exitCode: 0, stdout: names.map(name => `${name}\n`).join(''), stderr: '' }
+  const answer = seen.isProtectedDown ? { exitCode: 1, stdout: '', stderr: 'HTTP 502' } : up
+  return { ...answer, isStdoutTruncated: false, isStderrTruncated: false }
+}
+
 // git in a folder, as the hold asks it: the branch checked out, whether the clone is shallow, whether the
-// history holds one of the red PR's commits, the local branches that hold its work, and the config.
+// history holds one of the red PR's commits, the local branches that hold its work, and the config. It also
+// answers as a new PR's check of a branch with nothing new asks it: the branch's commits, merges and trees.
 function gitAnswer(seen: Seen, [folder = '', ...args]: readonly string[]) {
   const answer = (exitCode: number, stdout = '') =>
     ({ exitCode, stdout, stderr: '', isStdoutTruncated: seen.isGitCut === true, isStderrTruncated: false })
   if (seen.isGitDown) return answer(128)
-  if (args[0] === 'rev-parse') return answer(0, `${seen.shallow?.includes(folder) === true}\n`)
+  const [verb, option = ''] = args
+  if (verb === 'rev-parse' && option.endsWith('^{tree}')) {
+    return answer(0, `${seen.trees?.[option.replace(/\^\{tree\}$/, '')] ?? 'tree-clean'}\n`)
+  }
+  if (verb === 'rev-parse') return answer(0, `${seen.shallow?.includes(folder) === true}\n`)
+  if (verb === 'merge-tree') return answer(seen.isMergeConflict ? 1 : 0, `${seen.mergeTree ?? 'tree-clean'}\n`)
+  if (verb === 'rev-list') return answer(0, revList(seen, args))
+  if (verb === 'symbolic-ref') {
+    return seen.isDetached ? answer(1) : answer(0, `${seen.checkedOut?.[folder] ?? 'feature/x'}\n`)
+  }
   const held = seen.history?.[folder]
-  if (args[0] === 'merge-base') return answer(held === undefined || held.includes(args[2] ?? '') ? 0 : 1)
-  if (args[0] === 'for-each-ref') return answer(0, `${seen.redRefs?.[folder] ?? 'refs/heads/feature/x'}\n`)
-  if (args[0] === 'config') return answer(0, seen.gitConfig?.[folder] ?? 'core.bare\nfalse\0')
+  if (verb === 'merge-base') return answer(held === undefined || held.includes(args[2] ?? '') ? 0 : 1)
+  if (verb === 'for-each-ref' && args.includes('refs/remotes/')) {
+    const refs = seen.remoteRefs ?? ['refs/remotes/origin/HEAD', 'refs/remotes/origin/develop']
+    return answer(0, refs.join('\n'))
+  }
+  if (verb === 'for-each-ref') return answer(0, `${seen.redRefs?.[folder] ?? 'refs/heads/feature/x'}\n`)
+  if (verb === 'config') return answer(0, seen.gitConfig?.[folder] ?? 'core.bare\nfalse\0')
   return answer(0, `${seen.checkedOut?.[folder] ?? 'feature/x'}\n`)
 }
 

@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Changed
+
+- **A cascade PR opens without the research round (ci-watch 1.9.0).** ci-watch asked for five web lookups before every `gh pr create`, cascades included. It now lets a PR open without them when git shows the branch brings nothing of its own: every commit is already on another branch of the remote, and every merge is the one git makes by itself. A PR with any commit of its own, a hand-edited merge or anything git cannot confirm still waits for the research, and `review-tiers.md` says the same.
+
 ## [v7.24.0] — 2026-12-01
 
 ### Changed

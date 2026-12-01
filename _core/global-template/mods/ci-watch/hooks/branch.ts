@@ -114,3 +114,66 @@ export async function mayBeOn(
   }
   return false
 }
+
+// The protected branches on GitHub, by name: the only refs a branch's commits may be compared with, since a
+// commit on a protected branch went through that branch's gate. Any failure, or no protected branch, is none.
+async function protectedBranches($: EngineInterface): Promise<string[] | undefined> {
+  try {
+    const argv = ['gh', 'api', 'repos/{owner}/{repo}/branches?protected=true', '--paginate', '--jq', '.[].name']
+    const run = await $.process.run(argv, { cwd: await $.session.cwd(), timeoutMs: 30_000 })
+    if (run.exitCode !== 0 || run.isStdoutTruncated) return undefined
+    const names = run.stdout.trim().split('\n').filter(name => name !== '')
+    return names.length > 0 ? names : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// The origin refs of the protected branches a branch's commits are compared with (another remote's branch
+// of the same name may be a fork's, which no protection covers). A remote's HEAD
+// and the branch's own copy on its remote are left out, since the branch's own commits would sit on that copy.
+function comparedRefs(listing: string, branch: string, protectedNames: readonly string[]): string[] {
+  const wanted = branch.toLowerCase()
+  return listing.split('\n').filter(ref => {
+    const name = /^refs\/remotes\/origin\/(.+)$/.exec(ref)?.[1] ?? ''
+    return protectedNames.includes(name) && !ref.endsWith('/HEAD') && name.toLowerCase() !== wanted
+  })
+}
+
+// Whether a `rev-list --parents` line (a merge, then its parents) is a merge git makes by itself: its tree is
+// the one `merge-tree --write-tree` gives for its two parents. A conflict makes git exit 1, which is no.
+async function isGitMerge($: EngineInterface, line: string): Promise<boolean> {
+  const [merge, ...parents] = line.split(' ')
+  if (!merge || parents.length !== 2) return false
+  const tree = await gitIn($, undefined, ['rev-parse', `${merge}^{tree}`])
+  const written = await gitIn($, undefined, ['merge-tree', '--write-tree', ...parents])
+  const writtenTree = written.out.split('\n')[0]
+  return tree.exitCode === 0 && written.exitCode === 0 && !!writtenTree && tree.out === writtenTree
+}
+
+/**
+ * Whether the session's branch brings nothing new: every commit it holds is already on a protected branch of
+ * the remote (it went through that branch's gate), and each merge it holds is one git makes by itself, with a
+ * tree git would give. Such a PR (a cascade or a back-merge) carries no design to research. Any answer from
+ * git or GitHub that is not a clean one counts as no.
+ */
+export async function bringsNothingNew($: EngineInterface): Promise<boolean> {
+  const branch = await gitIn($, undefined, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
+  if (branch.exitCode !== 0 || !branch.out) return false
+  const shallow = await gitIn($, undefined, ['rev-parse', '--is-shallow-repository'])
+  if (shallow.exitCode !== 0 || shallow.out !== 'false') return false
+  const protectedNames = await protectedBranches($)
+  if (protectedNames === undefined) return false
+  const listing = await gitIn($, undefined, ['for-each-ref', '--format=%(refname)', 'refs/remotes/'])
+  const refs = listing.exitCode === 0 ? comparedRefs(listing.out, branch.out, protectedNames) : []
+  if (refs.length === 0) return false
+  const exclusions = ['--not', ...refs]
+  const own = await gitIn($, undefined, ['rev-list', '--no-merges', 'HEAD', ...exclusions])
+  if (own.exitCode !== 0 || own.out !== '') return false
+  const merges = await gitIn($, undefined, ['rev-list', '--merges', '--parents', 'HEAD', ...exclusions])
+  if (merges.exitCode !== 0) return false
+  for (const line of merges.out === '' ? [] : merges.out.split('\n')) {
+    if (!(await isGitMerge($, line))) return false
+  }
+  return true
+}
