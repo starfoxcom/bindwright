@@ -161,9 +161,15 @@ const CASES = [
     headLink: true,
   },
   {
-    name: "a head record naming no release lists nothing",
+    name: "a head record naming no release still lists against the base's pin",
     headVersion: "dev",
-    reason: "the head's .bindwright/pristine.json records no Bindwright release",
+    listed: [UNEDITED],
+  },
+  {
+    name: "a PR into a branch whose pin moved ahead of its record lists against the pin",
+    baseVersion: "0.1.0",
+    headVersion: "0.1.0",
+    listed: [UNEDITED],
   },
   {
     name: "a failed download lists nothing",
@@ -173,7 +179,7 @@ const CASES = [
   {
     name: "a release older than the base's record lists nothing",
     baseVersion: "999.0.0",
-    reason: `the head records Bindwright ${VERSION}, older than the base's 999.0.0`,
+    reason: `the base pins Bindwright ${VERSION}, older than its record's 999.0.0`,
   },
   {
     name: "a wheel that does not match the pin lists nothing",
@@ -195,7 +201,7 @@ const CASES = [
     baseVersion: "0.1.0",
     basePin: { version: "0.1.0", sha256: "0".repeat(64) },
     headPin: "real",
-    reason: `the base's .bindwright/helper.json records no wheel hash for Bindwright ${VERSION}`,
+    reason: "the wheel download failed",
   },
 ];
 
