@@ -104,9 +104,11 @@ parse_args() {
 }
 
 # A text answer setup saved under "advanced" in this folder's
-# .bindwright/project.json, or nothing without one or when the file or its
-# "advanced" is not an object. Setup runs on Python 3.8+ or Node, so the file
-# is parsed with whichever of them is here, and both read it alike.
+# .bindwright/project.json, or nothing without one, when the file or its
+# "advanced" is not an object, or when the answer is not printable ASCII.
+# Setup runs on Python 3.8+ or Node, so either parses the file, and both give
+# the same result for any file RFC 8259 asks a JSON parser to accept, short of
+# nesting deeper than a parser supports, a limit it leaves to each one.
 saved_answer() {
   local root file py
   root=$(git rev-parse --show-toplevel 2> /dev/null) || root=.
@@ -118,22 +120,23 @@ saved_answer() {
 def refuse(constant):
     raise ValueError(constant)
 with open(sys.argv[1], encoding="utf-8-sig") as answers:
-    data = json.load(answers, parse_constant=refuse)
+    data = json.load(answers, parse_constant=refuse, parse_int=float)
 advanced = data.get("advanced") if isinstance(data, dict) else None
 value = advanced.get(sys.argv[2]) if isinstance(advanced, dict) else None
-if isinstance(value, str):
+if isinstance(value, str) and all(" " <= c <= "~" for c in value):
     sys.stdout.write(value)' "$file" "$1" 2> /dev/null || die "$file could not be read as JSON"
       return 0
     fi
   done
   command -v node > /dev/null || die "reading $file needs Python 3.8+ or Node"
   node -e 'const [file, key] = process.argv.slice(1);
-const data = JSON.parse(require("fs").readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+const text = new TextDecoder("utf-8", { fatal: true }).decode(require("fs").readFileSync(file));
+const data = JSON.parse(text);
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const advanced = isObject(data) ? data.advanced : undefined;
 const value = isObject(advanced) ? advanced[key] : undefined;
-if (typeof value === "string") process.stdout.write(value);' "$file" "$1" 2> /dev/null \
-    || die "$file could not be read as JSON"
+if (typeof value === "string" && /^[ -~]*$/.test(value)) process.stdout.write(value);' "$file" "$1" \
+    2> /dev/null || die "$file could not be read as JSON"
 }
 
 # Names end up inside jq programs and JSON text, so anything that could

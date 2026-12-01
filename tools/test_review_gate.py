@@ -1119,10 +1119,10 @@ class SetupScript(unittest.TestCase):
             ("a byte order mark on one line", "\ufeff" + json.dumps({"advanced": answer}), ["squash"]),
             ("a top level that is not an object", json.dumps([{"advanced": answer}]), ["merge"]),
             ("an advanced that is not an object", json.dumps({"advanced": "squash"}), ["merge"]),
-            ("broken JSON", '{"advanced": ', None),
+            ("a byte that is not UTF-8", '{"name": "Caf\udce9", "advanced": {}}', None),
             ("NaN, which JSON does not allow", '{"advanced": {}, "x": NaN}', None),
         ]
-        os.makedirs(os.path.join(self.dir, ".bindwright"))
+        os.makedirs(saved := os.path.join(self.dir, ".bindwright"))
         for node in (False, True):
             for name in ("python3", "python", "py") if node else ():  # each refuses to start, as a stub does
                 with open(os.path.join(self.dir, name), "w", newline="\n") as f:
@@ -1130,7 +1130,7 @@ class SetupScript(unittest.TestCase):
                 os.chmod(f.name, 0o755)
             for name, text, main in rows:
                 with self.subTest(name, node=node):
-                    with open(os.path.join(self.dir, ".bindwright", "project.json"), "w", encoding="utf-8") as f:
+                    with open(saved + "/project.json", "w", encoding="utf-8", errors="surrogateescape") as f:
                         f.write(text)
                     state = fresh_repo(secrets=["CLAUDE_CODE_OAUTH_TOKEN"], branches=["main", "develop"])
                     run, after, _ = self.run_setup(state, "--branch", "main")
