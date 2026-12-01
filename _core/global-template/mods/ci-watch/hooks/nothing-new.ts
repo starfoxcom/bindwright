@@ -135,18 +135,21 @@ function mergeGlobals(firstTree: string): string[] {
   ]
 }
 
-// Whether the clone's info attributes file, when it exists, holds only whitespace. The folder the info folder sits in
-// must list, and when it shows an `info` entry, that folder must list too, and a listed `attributes` must read.
-async function infoAttributesAreEmpty($: EngineInterface, folder: string): Promise<boolean> {
-  const parent = folder.slice(0, folder.lastIndexOf('/'))
-  const inParent = await $.fs.list(parent).catch(() => undefined)
-  if (inParent === undefined) return false
-  if (!inParent.some(entry => entry.name === 'info')) return true
+// Whether a folder may hold an entry of this name, in any case. A folder that cannot be listed may.
+async function mayHold($: EngineInterface, folder: string, name: string): Promise<boolean> {
   const entries = await $.fs.list(folder).catch(() => undefined)
-  if (entries === undefined) return false
-  if (!entries.some(entry => entry.name === 'attributes')) return true
+  return entries === undefined || entries.some(entry => entry.name.toLowerCase() === name)
+}
+
+// Whether the clone's info attributes file holds only whitespace, or is not there. The file is opened by its path, as
+// git opens it, so the file system resolves the name the same way for both, whatever its case. Only when that read
+// fails are the folders listed, to tell a missing file from one that cannot be read, and their names are compared
+// without case, so a name in other letters never passes for a missing file.
+async function infoAttributesAreEmpty($: EngineInterface, folder: string): Promise<boolean> {
   const text = await $.fs.read(`${folder}/attributes`).catch(() => undefined)
-  return text !== undefined && /^\s*$/.test(String(text))
+  if (text !== undefined) return /^\s*$/.test(String(text))
+  const parent = folder.slice(0, folder.lastIndexOf('/'))
+  return !(await mayHold($, parent, 'info')) || !(await mayHold($, folder, 'attributes'))
 }
 
 // Whether git merges with its built-in drivers alone. A `merge.<name>.driver` in any config scope takes a name

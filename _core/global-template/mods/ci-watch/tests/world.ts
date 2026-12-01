@@ -82,9 +82,11 @@ export type Seen = {
   mergeDriverConfig?: string
   infoAttributes?: string
   isInfoUnreadable?: boolean
-  // Whether the git folder, or the info folder within it, cannot be listed.
+  // Whether the git folder, or the info folder within it, cannot be listed, and the names they list as stored on a
+  // file system that ignores case (`info` and `attributes` when the file exists, by default).
   isGitDirUnlistable?: boolean
   isInfoUnlistable?: boolean
+  infoNames?: { gitDir: string[]; info: string[] }
   // The environment merge-tree last ran with.
   mergeEnv?: Record<string, string>
   // The branches whose active rules require a pull request (main and develop by default), and whether those
@@ -298,8 +300,9 @@ export function world(on: On) {
     if (folder === INFO_FOLDER && seen.isInfoUnlistable) throw new Error('EACCES')
     const inFolder = [...seen.files.keys()].filter(file => file.startsWith(`${folder}/`))
     const names = inFolder.map(file => file.slice(folder.length + 1))
-    if (folder === GIT_DIR && seen.infoAttributes !== undefined) names.push('info')
-    if (folder === INFO_FOLDER && seen.infoAttributes !== undefined) names.push('attributes')
+    const stored = seen.infoNames ?? (seen.infoAttributes === undefined ? undefined : INFO_NAMES)
+    if (folder === GIT_DIR) names.push(...(stored?.gitDir ?? []))
+    if (folder === INFO_FOLDER) names.push(...(stored?.info ?? []))
     const direct = names.filter(name => !name.includes('/'))
     if (direct.length === 0 && folder !== GIT_DIR) throw new Error('ENOENT')
     return { value: direct.map(name => ({ name, kind: 'file', size: 0, mtimeMs: 0, isLink: false })) as never }
@@ -401,6 +404,7 @@ function subcommandOf(args: readonly string[]): readonly string[] {
 export const GIT_DIR = 'C:/repo/.git'
 const INFO_FOLDER = `${GIT_DIR}/info`
 const INFO_ATTRIBUTES = `${INFO_FOLDER}/attributes`
+const INFO_NAMES = { gitDir: ['info'], info: ['attributes'] }
 
 function gitAnswer(seen: Seen, [folder = '', ...args]: readonly string[], env?: Record<string, string>) {
   const answer = (exitCode: number, stdout = '') =>

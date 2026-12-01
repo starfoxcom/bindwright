@@ -690,8 +690,18 @@ const OPENING_ROWS: OpeningRow[] = [
     refused: true,
   },
   {
-    name: 'a clone whose info folder cannot be listed is refused',
-    state: { ...CASCADE, infoAttributes: '\n', isInfoUnlistable: true },
+    name: 'an unreadable info attributes file in a folder that cannot be listed is refused',
+    state: { ...CASCADE, isInfoUnreadable: true, isInfoUnlistable: true, infoNames: { gitDir: ['info'], info: [] } },
+    refused: true,
+  },
+  {
+    name: 'an info attributes file stored as INFO/ATTRIBUTES is read by its path and refused',
+    state: { ...CASCADE, infoAttributes: 'f.txt merge=union\n', infoNames: { gitDir: ['INFO'], info: ['ATTRIBUTES'] } },
+    refused: true,
+  },
+  {
+    name: 'an unreadable info attributes file listed in other letters is refused',
+    state: { ...CASCADE, isInfoUnreadable: true, infoNames: { gitDir: ['INFO'], info: ['Attributes'] } },
     refused: true,
   },
   { name: 'a clone with no info folder opens', state: CASCADE, refused: false },
