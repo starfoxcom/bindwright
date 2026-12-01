@@ -49,7 +49,7 @@ export function resetReview(): void {
   state.hasCommitted = false
 }
 
-/** A commit went through: the one after it waits for the next change to the list. */
+/** A commit landed (HEAD moved): the one after it waits for the next change to the list. */
 export function noteCommitted(): void {
   state.isListChanged = false
   state.hasCommitted = true

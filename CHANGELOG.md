@@ -10,6 +10,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 - **ci-watch's research refusal says an exempt opening stands alone.** A cascade or the rest of a split update opens without web lookups only when its `gh pr create` is the whole command, and a step before it, such as a `cd`, keeps the research. The refusal named the flags but not that, so a session read a `cd`-led refusal as the exemption failing. ci-watch 1.10.1 says it.
 - **A split update says where its changes wait while the pin lands.** When an update lands `.bindwright/helper.json` in a PR of its own first, `/bindwright:update` now says to stash the rest of the update, leaving the pin out of the stash, before cutting the pin's branch, and to pop it on the update's branch once the pin has merged, which applies cleanly whether the pin was new or changed. Before, a session had to work out how to clear step 2's copy of the pin from its tree, and discarding it was refused as destructive.
+- **A commit that failed no longer spends the task list's change.** The tasks mod holds a commit until the task list has changed since the last one, and it counted a commit as made whenever the shell call that ran it exited cleanly. A call that runs another command after the commit, such as `git commit ...; git log`, exits with that last command's status, so a commit refused by a hook or with nothing staged still spent the change and the retry was held for a list update that had already been made. tasks 1.8.1 counts a commit only when HEAD moved.
 
 ## [v7.26.0] — 2026-12-01
 

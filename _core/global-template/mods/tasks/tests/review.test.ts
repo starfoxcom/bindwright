@@ -5,8 +5,13 @@ import { expect, mock, test } from 'claude-code/testing'
 type Answer = { deny?: string; context?: string[] }
 
 // Just enough engine for the task list to save and for shell and edit calls to answer. `offered` is the
-// session's tool list.
-function world(on: On, offered = ['TaskCreate', 'TaskUpdate', 'Bash']): ReturnType<typeof mock.clock> {
+// session's tool list; `git.head` is the repo's HEAD, which every shell call moves as a commit does,
+// unless `git.isCommitFailing`.
+function world(
+  on: On,
+  offered = ['TaskCreate', 'TaskUpdate', 'Bash'],
+  git = { head: 0, isCommitFailing: false },
+): ReturnType<typeof mock.clock> {
   on('tool.list', () => ({ value: offered.map(name => ({ name })) }) as never)
   const files = new Map<string, string>()
   const key = (path: string) => path.replaceAll('\\', '/')
@@ -22,9 +27,11 @@ function world(on: On, offered = ['TaskCreate', 'TaskUpdate', 'Bash']): ReturnTy
     return { value: undefined }
   })
   on('fs.list', () => ({ value: [] }) as never)
-  on('process.run', () => ({
-    value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
-  }))
+  on('process.run', ($, e) => {
+    const isHeadRead = (e as never as { argv: string[] }).argv.includes('rev-parse')
+    const stdout = isHeadRead ? `${git.head}\n` : ''
+    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
   on('session.id', () => ({ value: 'sess-a' }))
   on('session.root', () => ({ value: 'C:/Repos/x' }))
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -33,7 +40,11 @@ function world(on: On, offered = ['TaskCreate', 'TaskUpdate', 'Bash']): ReturnTy
   on('tool.call', { tool: 'TaskCreate' }, () => ({ result: {} }) as never)
   on('tool.call', { tool: 'TaskUpdate' }, () => ({ result: {} }) as never)
   on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks: [] } }) as never)
-  on('tool.call', { tool: ['Bash', 'PowerShell', 'Edit', 'Read'] }, () => ({ result: 'ok' }) as never)
+  on('tool.call', { tool: ['Bash', 'PowerShell'] }, () => {
+    if (!git.isCommitFailing) git.head += 1
+    return { result: 'ok' } as never
+  })
+  on('tool.call', { tool: ['Edit', 'Read'] }, () => ({ result: 'ok' }) as never)
   return clock
 }
 
@@ -60,6 +71,17 @@ test('a commit waits for a list change since the last commit, and shows each ope
   expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: b"' })).deny).toContain('before this commit')
   await call($, { tool: 'TaskUpdate', taskId: '1', description: 'PR #12 open, fix b committed' })
   expect((await call($, { tool: 'PowerShell', command: 'git commit -m "fix: b"' })).deny).toBe(undefined)
+})
+
+test('a commit that left HEAD where it was keeps the list change for the next one', async ($, on) => {
+  const git = { head: 0, isCommitFailing: true }
+  world(on, undefined, git)
+  await started($)
+  // With nothing staged the commit fails, but the call exits 0 since the log ran last.
+  expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: a"; git log -1' })).deny).toBe(undefined)
+  git.isCommitFailing = false
+  expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: a"' })).deny).toBe(undefined)
+  expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: b"' })).deny).toContain('before this commit')
 })
 
 test('only a git commit waits', async ($, on) => {
