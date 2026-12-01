@@ -103,14 +103,30 @@ parse_args() {
   validate_args
 }
 
-# A text answer setup saved in this folder's .bindwright/project.json, or
-# nothing without one.
+# A text answer setup saved under "advanced" in this folder's
+# .bindwright/project.json, or nothing without one. Setup runs on Python
+# 3.8+ or Node, so the file is parsed with whichever of them is here.
 saved_answer() {
-  local root
+  local root file py
   root=$(git rev-parse --show-toplevel 2> /dev/null) || root=.
-  [ -f "$root/.bindwright/project.json" ] || return 0
-  sed -nE "s/^[[:space:]]*\"$1\":[[:space:]]*\"([^\"]*)\".*/\1/p" \
-    "$root/.bindwright/project.json" | head -n 1
+  file="$root/.bindwright/project.json"
+  [ -f "$file" ] || return 0
+  for py in python3 python py; do
+    if "$py" -I -c 'import sys; sys.exit(sys.version_info < (3, 8))' > /dev/null 2>&1; then
+      "$py" -I -c 'import json, sys
+with open(sys.argv[1], encoding="utf-8-sig") as answers:
+    value = (json.load(answers).get("advanced") or {}).get(sys.argv[2])
+if isinstance(value, str):
+    sys.stdout.write(value)' "$file" "$1" 2> /dev/null || die "$file is not valid JSON"
+      return 0
+    fi
+  done
+  command -v node > /dev/null || die "reading $file needs Python 3.8+ or Node"
+  node -e 'const [file, key] = process.argv.slice(1);
+const text = require("fs").readFileSync(file, "utf8").replace(/^﻿/, "");
+const value = (JSON.parse(text).advanced || {})[key];
+if (typeof value === "string") process.stdout.write(value);' "$file" "$1" 2> /dev/null \
+    || die "$file is not valid JSON"
 }
 
 # Names end up inside jq programs and JSON text, so anything that could
@@ -146,9 +162,10 @@ preflight() {
   admin=$(gh api "repos/$REPO" --jq .permissions.admin) || die "cannot read $REPO"
   [ "$admin" = true ] || die "$REPO: reading and changing its settings needs admin access"
   DEFAULT_BRANCH=$(gh api "repos/$REPO" --jq .default_branch)
-  local has_develop=false
+  local has_develop=false branching
   if branch_exists develop; then has_develop=true; fi
-  case "$(saved_answer branching)" in
+  branching=$(saved_answer branching)
+  case "$branching" in
     gitflow) GITFLOW=true ;;
     trunk) GITFLOW=false ;;
     *) GITFLOW=$has_develop ;;
