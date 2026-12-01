@@ -704,7 +704,11 @@ const OPENING_ROWS: OpeningRow[] = [
     state: { ...CASCADE, isInfoUnreadable: true, infoNames: { gitDir: ['INFO'], info: ['Attributes'] } },
     refused: true,
   },
-  { name: 'a clone with no info folder opens', state: CASCADE, refused: false },
+  {
+    name: 'a clone whose info folder holds only exclude opens',
+    state: { ...CASCADE, infoNames: { gitDir: ['info'], info: ['exclude'] } },
+    refused: false,
+  },
   { name: 'a truncated compare is refused', state: { ...CASCADE, isCompareCut: true }, refused: true },
   { name: 'a head branch GitHub does not have is refused', state: { ...CASCADE, isHeadMissing: true }, refused: true },
   {

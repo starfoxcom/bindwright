@@ -1,6 +1,6 @@
 // A PR opens only after its first round's research: the distinct web lookups the main session ran since it last
 // opened one. A PR that brings nothing new opens without them when its command names its repo and head (see
-// nothing-new.ts). `counted` and `pending` live in memory, so losing them fails closed: a restarted session
+// nothing-new.ts). `counted` and `passed` live in memory, so losing them fails closed: a restarted session
 // researches again.
 
 import type { EngineInterface } from 'claude-code'
@@ -11,8 +11,16 @@ import { lonePlainWords } from './plain'
 import { prCreateRefusal, SOURCES_NEEDED, withTopic } from './rounds'
 
 const counted = { topics: [] as string[] }
-// The command of the opening whose check passed, until it is noted: that opening keeps the lookups.
-let pending: string | undefined
+// One entry per opening whose check passed, its command, until that opening's run is noted: it keeps the lookups.
+// Each call holds its own entry, so openings in flight together never take each other's.
+const passed: string[] = []
+
+// Takes one entry for `command` off `passed`, and says whether there was one.
+function takePassed(command: string): boolean {
+  const at = passed.indexOf(command)
+  if (at >= 0) passed.splice(at, 1)
+  return at >= 0
+}
 
 /** One more web lookup of the main session, counted once per topic, up to the ones a PR needs. */
 export function noteFirstRoundLookup(topic: string): void {
@@ -65,12 +73,13 @@ export async function openingRefusal(
   isPowerShell: boolean,
 ): Promise<string | undefined> {
   if (!isOpening(agentId, command, isPowerShell)) return undefined
-  pending = undefined
   const named = namedRepoAndHead(plainCreateWords(command, isPowerShell) ?? [])
   if (named !== undefined && (await bringsNothingNew($, named.repo, named.head))) {
-    pending = command
+    passed.push(command)
     return undefined
   }
+  // An entry an earlier run of the same command left, refused before it ran, must not count for this one.
+  while (takePassed(command));
   return counted.topics.length < SOURCES_NEEDED ? prCreateRefusal(counted.topics) : undefined
 }
 
@@ -81,7 +90,6 @@ export async function openingRefusal(
  */
 export function noteOpened(agentId: unknown, command: string, isPowerShell: boolean, hasPrUrl: boolean): void {
   if (!isOpening(agentId, command, isPowerShell)) return
-  const isExempt = pending === command
-  pending = undefined
+  const isExempt = takePassed(command)
   if (hasPrUrl && !isExempt) counted.topics = []
 }
