@@ -404,11 +404,49 @@ test('a compaction after the prompts ran out sends one more', async ($, on) => {
   expect(seen.prompts).toHaveLength(3)
 })
 
-// The compaction takes a while; what the person sends meanwhile is the next turn, with nothing after it.
-test('a prompt the person sends while the session compacts gets no keep-going prompt after it', async ($, on) => {
+// The compaction takes a while, and whatever it answers, the look after it reads everything again: what
+// changed meanwhile decides, never what was read before.
+type Meanwhile = (env: { $: Engine; seen: { files: Map<string, string> } }) => Promise<unknown>
+const PAUSE = JSON.stringify({ status: 'active', wakeAt: 9e12 })
+const MEANWHILE: [string, Meanwhile, string[]][] = [
+  [
+    'the person sends a prompt',
+    ({ $ }) => $.prompt.submit({ text: 'stop and look at this', origin: { kind: 'composer' } } as never),
+    ['stop and look at this'],
+  ],
+  [
+    'a plan-limit pause starts',
+    async ({ seen }) => seen.files.set(`${DATA}/usage-guard/pause.json`, PAUSE),
+    [],
+  ],
+  [
+    'a newer copy of the mod takes the session',
+    async ({ seen }) => seen.files.set(`${DATA}/tasks/sess-a.owner`, 'a-newer-copy'),
+    [],
+  ],
+  [
+    'the last task goes on hold',
+    ({ $ }) => $.tool.call({ tool: 'TaskUpdate', taskId: '1', metadata: { hold: 'Alex' } } as never),
+    [],
+  ],
+]
+for (const [event, meanwhile, prompts] of MEANWHILE)
+  for (const veto of [undefined, 'busy'])
+    test(`${event} while the session compacts${veto ? ' and a hook vetoes it' : ''}: no stale prompt`, async (
+      $,
+      on,
+    ) => {
+      const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+      compaction(on, seen.prompts, { tokens: 80_000 }, { veto, meanwhile: () => meanwhile({ $, seen }) })
+      await turnEnds($, clock)
+      expect(seen.prompts).toEqual(prompts)
+    })
+
+// A context that refills past the line while the list stays as it is compacts once; the prompts' cap holds.
+test('one compaction per state of the list', async ($, on) => {
   const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
-  const typed = () => $.prompt.submit({ text: 'stop and look at this', origin: { kind: 'composer' } } as never)
-  compaction(on, seen.prompts, { tokens: 80_000 }, { meanwhile: typed })
-  await turnEnds($, clock)
-  expect(seen.prompts).toEqual(['stop and look at this'])
+  const compactions = compaction(on, seen.prompts, { tokens: 90_000 })
+  for (let turn = 0; turn < 5; turn++) await turnEnds($, clock)
+  expect(compactions).toHaveLength(1)
+  expect(seen.prompts).toHaveLength(2)
 })
