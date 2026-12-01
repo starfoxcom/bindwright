@@ -28,39 +28,58 @@ export function isPast(fill: number | undefined, line: number): boolean {
 }
 
 // How a reply stops on the compaction: work put off until after it, a stop before it, the session near
-// it, the context full. Each form opens the sentence, or a clause joined by "so", "and", "but" or "then",
-// with the speaker or the context as its subject, and the compaction ends the clause, so a report of what
-// happens around a compaction, a plan about compaction code or a relative clause ("a test that runs after
-// the compaction") says none of these. Work put off counts only with a verb that resumes or stops it.
-const LEAD = String.raw`(^|[,;:]\s+(so|and|but|then)\s+|[;:]\s+)((so|and|but|then|now|ok|okay)\b,?\s+)?`
+// it, the context full. Each form fills a whole clause: it starts where the sentence or a clause starts
+// (after a comma, semicolon, colon, dash, or "so", "and", "but", "then") with the speaker or the context as
+// its subject, and ends where the clause ends. So a report of what happens around a compaction, a plan
+// about compaction code, or a clause that goes on past the compaction ("the context is almost full of
+// fixtures") says none of these. Work put off counts only with a verb that resumes it, or that stops
+// here and now; a relative clause in between ("the step which runs after the compaction") breaks it.
+const JOIN = String.raw`[,;:]\s+|\s+[-—–]\s+|,?\s+(so|and|but|then)\s+`
+const LEAD = String.raw`(^|${JOIN})((so|and|but|then|now|ok|okay)\b,?\s+)?`
+const RELATIVE = String.raw`(which|who|whom|whose|that|where|when)\b`
+const CLAUSE_END = String.raw`\s*($|[.!?;:)]|,(?!\s*${RELATIVE})|\s+(so|and|but|then)\b|\s+[-—–]\s)`
 const COMPACTION = String.raw`(the\s+|a\s+|this\s+)?(auto-?)?compaction`
-const CLAUSE_END = String.raw`\s*([.!?,;:)]|$)`
-const GAP = String.raw`((?!\b(that|which|who|whom|whose|where)\b)[^.!?]){0,60}`
-const RESUME = String.raw`(continue|carry on|resume|keep going|proceed|go on|finish|stop|pause|wait|` +
-  String.raw`pick\s+(\w+\s+)?(back\s+)?up|get back to|come back to)`
-const FUTURE = String.raw`(I'll|I will|I'm going to|we'll|we will|let me)\s+` + RESUME + String.raw`\b` + GAP
+const GAP = String.raw`((?!\b(which|who|whom|whose)\b)[^.!?]){0,60}`
+const SUBJECT = String.raw`(I'll|I will|I'm going to|I am going to|we'll|we will|we're going to|let me|let's)\s+`
+const RESUME = String.raw`(continue|carry on|resume|keep going|proceed|go on|finish|` +
+  String.raw`pick\s+(\w+\s+)?(back\s+)?up|get back to|come back to)\b` + GAP
+const HALT = String.raw`(stop|pause|wait)(\s+(here|now|for now|there|working))*\s+`
+const FUTURE = SUBJECT + `(${RESUME}|${HALT})`
+const WHEN = String.raw`\b(after|once|when|until)\s+(after\s+)?`
 const SPEAKER = String.raw`(we're|we are|I'm|I am|it's|the session is|this session is)\s+`
 const STOPS_ON_COMPACTION = new RegExp(
   LEAD +
     '(' +
     [
-      FUTURE + String.raw`\b(after|once|when|until)\s+` + COMPACTION + CLAUSE_END,
-      FUTURE + String.raw`\b(after|once|when)\s+(it|the session|this session|the context)\s+compacts` + CLAUSE_END,
-      String.raw`(I'm\s+|I am\s+|we're\s+)?(stopping|pausing|wrapping up|ending (the|this) turn)\b` + GAP +
-        String.raw`\b(before|until|ahead of)\s+` + COMPACTION + CLAUSE_END,
-      `(${SPEAKER})?` + String.raw`(near|nearing|close to|approaching)\s+` + COMPACTION +
-        String.raw`(\s+point)?(\s+now)?` + CLAUSE_END,
-      String.raw`((the|my|our|this)\s+)?(context|context window) is (now\s+)?(almost|nearly) full\b`,
-      String.raw`((I'm|I am|we're|we are)\s+)?running (low on|out of) context\b`,
+      FUTURE + WHEN + COMPACTION,
+      FUTURE + WHEN + String.raw`(it|the session|this session|the context)\s+compacts`,
+      String.raw`((I'm|I am|we're|we are)\s+)?(stopping|pausing|wrapping up|ending (the|this) turn)\b` + GAP +
+        String.raw`\b(before|until|ahead of)\s+` + COMPACTION,
+      `(${SPEAKER})?` + String.raw`(near|nearing|close to|approaching)\s+` + COMPACTION + String.raw`(\s+point)?`,
+      String.raw`((the|my|our|this)\s+)?(context|context window)\s+is\s+(now\s+)?(almost|nearly)\s+full`,
+      String.raw`((I'm|I am|we're|we are)\s+)?running\s+(low on|out of)\s+context`,
     ].join('|') +
-    ')',
+    ')' +
+    String.raw`(\s+now)?` +
+    CLAUSE_END,
   'i',
 )
 
-// The reply's last two sentences, leaving out the State line a reply may close with.
+// Markdown a reply wraps a line in: heading, quote and list marks before it, emphasis and code marks in it.
+const LINE_MARKS = /^\s*(#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)*/
+const INLINE_MARKS = /\*\*|__|[*`]/g
+
+// The reply's last two sentences, read as plain text, leaving out the State line a reply may close with.
+// Every line ends a sentence, so a stop after a list, a heading or a label stands on its own.
 function closingSentences(reply: string): string[] {
-  const lines = reply.split('\n').filter(line => !/^\s*State:/.test(line))
-  return lines.join(' ').split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean).slice(-2)
+  return reply
+    .split('\n')
+    .filter(line => !/^\s*State:/.test(line))
+    .map(line => line.replace(LINE_MARKS, '').replace(INLINE_MARKS, ''))
+    .flatMap(line => line.split(/(?<=[.!?]["')\]]*)\s+/))
+    .map(sentence => sentence.trim())
+    .filter(Boolean)
+    .slice(-2)
 }
 
 /** Whether a turn's final reply closes by stopping on the coming compaction. */

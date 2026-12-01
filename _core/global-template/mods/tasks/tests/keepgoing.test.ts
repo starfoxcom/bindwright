@@ -371,13 +371,29 @@ test('a reply that stops on the compaction is told apart from one that names it 
     ['Let me know when you want the compaction threshold changed.', false],
     ['I will add the sweep entry when I touch compaction.ts next.', false],
     ['Stopping the old timer fixed the double compaction.', false],
-    // The stop has to open its clause, with the speaker or the context as subject.
+    // The stop fills a whole clause, with the speaker or the context as subject.
     ["All 117 pass, so I'll carry on after the compaction.", true],
+    ["Tests pass — I'll continue after the compaction.", true],
+    ["I'll pick up where I left off after the compaction.", true],
+    ["I'll get back to that after the compaction.", true],
+    ["I'll stop here until after the compaction.", true],
+    ["(All 117 pass.) Tests pass and I'll continue after the compaction.", true],
+    ['Running out of context was the cause, fixed in the reader.', false],
     ["I'll add a test that runs after the compaction.", false],
     ["I'll confirm the list is read again after the compaction.", false],
-    ["I'll continue the tests that run after the compaction.", false],
+    ["I'll stop the watcher after the compaction.", false],
+    ["I'll wait until the compaction, which the test fakes, has run twice.", false],
     ['The row now turns red as soon as the context is almost full.', false],
     ['Fixed the case where subagents were running out of context.', false],
+    ['The context is almost full of fixture output in that test, so I trimmed it.', false],
+    ['Root cause: the context is almost full when the row turns red.', false],
+    // Every line ends a sentence, read without its markdown.
+    ["Done so far:\n- wired the hook\n- added the tests\n\nI'll continue after the compaction.", true],
+    ['## Status\n\nStopping here before the compaction.', true],
+    ["**Next step**\nI'll resume once the context compacts.", true],
+    ["- I'll continue after the compaction.", true],
+    ["**All 117 pass.** I'll continue after the compaction.", true],
+    ['Done so far:\n- read the list again after the compaction\n- ran the tests', false],
     // Only the closing sentences count.
     ["I'll pick this up after the compaction. Then I ran the tests. All 116 pass.", false],
   ]
