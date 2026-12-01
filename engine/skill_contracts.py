@@ -2,6 +2,12 @@
 answers in .bindwright/project.json, and settles them against the copy kept per project in
 skill-contracts.json under the Claude config folder. Standard library, Python 3.8+.
 
+A project's key keeps the template's steps it last settled on under "_base". The next build is
+merged into the project's own steps against that base, a three-way merge by each step's "id": a
+field the project left as the base takes the template's value, a field the template left as the
+base keeps the project's, and a field both changed differently is a conflict, offered with the
+template's value. A key without "_base" is offered the template's steps whole.
+
 Every refusal is a HomeError. Writes go through _atomic_write, and only when the content changes.
 """
 
@@ -16,6 +22,8 @@ EXAMPLE_FILE = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), os.pardir, "_core", "global-template", "mods",
     "skill-check", "skill-contracts.example.json")
 OFFERED = "_offered"
+BASE = "_base"
+MISSING = object()
 ACTIONS = ("accept", "decline")
 # The answer name is everything before the first "=" or "!=", the value everything after it.
 WHEN_ENTRY = re.compile(r"^([^=!]+)(!?=)(.*)$")
@@ -103,25 +111,137 @@ def _entry(data, key):
 
 
 def _own_steps(entry):
-    return {name: steps for name, steps in entry.items() if name != OFFERED}
+    own = {name: steps for name, steps in entry.items() if name not in (OFFERED, BASE)}
+    for skills in [own] + [entry[name] for name in (OFFERED, BASE) if name in entry]:
+        if not isinstance(skills, dict) or not all(
+                isinstance(steps, list) and all(isinstance(step, dict) for step in steps)
+                for steps in skills.values()):
+            raise HomeError("A skill contracts entry holds something other than lists of steps")
+    return own
 
 
-def _case(entry, built):
+def _step_ids(steps, base_steps):
+    """Each step's id: its own, or the id of the base step at its place when the two lists are the
+    same length. None when a step has neither or two steps share one, so the list cannot line up."""
+    if len(steps) == len(base_steps):
+        ids = [step.get("id", base.get("id")) for step, base in zip(steps, base_steps)]
+    else:
+        ids = [step.get("id") for step in steps]
+    if None in ids or len(set(ids)) != len(ids):
+        return None
+    return ids
+
+
+def _merged_fields(own, base, new):
+    """One step merged field by field, under the new step's id, and the names of the fields both
+    sides changed differently."""
+    merged, clashes = {"id": new["id"]}, []
+    names = list(new) + [name for name in list(own) + list(base) if name not in new]
+    for name in dict.fromkeys(name for name in names if name != "id"):
+        mine, was, theirs = own.get(name, MISSING), base.get(name, MISSING), new.get(name, MISSING)
+        value = mine if mine != was and theirs == was else theirs
+        if mine != was and theirs != was and theirs != mine:
+            clashes.append(name)
+        if value is not MISSING:
+            merged[name] = value
+    return merged, clashes
+
+
+def _merged_skill(own, base, new):
+    """A skill's steps merged against its base, and its conflicts as (step id, field) pairs; a
+    field of None means the step itself. None when the project's steps cannot line up."""
+    if not base and not new:
+        return own, []
+    own_ids = _step_ids(own, base)
+    base_by = {step.get("id"): step for step in base}
+    if own_ids is None or None in base_by:
+        return None
+    own_by = dict(zip(own_ids, own))
+    new_ids = [step["id"] for step in new]
+    steps, conflicts = [], []
+    for step in new:
+        was, mine = base_by.get(step["id"]), own_by.get(step["id"])
+        if was is None or mine is None:
+            # Added by the template, or dropped by the project: kept dropped while the template
+            # leaves it as it was.
+            if was is None or step != was:
+                steps.append(step if mine is None else mine)
+                conflicts += [(step["id"], None)] if was is not None else []
+            continue
+        merged, clashes = _merged_fields(mine, was, step)
+        steps.append(merged)
+        conflicts += [(step["id"], name) for name in clashes]
+    for step_id in own_ids:
+        if step_id in new_ids:
+            continue
+        # The project's own step, or one the template dropped that the project changed.
+        if step_id not in base_by or own_by[step_id] != base_by[step_id]:
+            steps.append(own_by[step_id])
+            conflicts += [(step_id, None)] if step_id in base_by else []
+    return steps, conflicts
+
+
+def _merged(own, base, built):
+    """The project's steps with the new build merged in, and a conflicts list for the update skill."""
+    steps, conflicts = {}, []
+    for skill in dict.fromkeys(list(built) + list(own)):
+        new, mine, was = built.get(skill, []), own.get(skill, []), base.get(skill, [])
+        result = _merged_skill(mine, was, new)
+        if result is None:
+            merged, clashes = new, [(None, None)]
+        else:
+            merged, clashes = result
+        if merged or own.get(skill) == []:
+            steps[skill] = merged
+        conflicts += [{"skill": skill, "step": step, "field": field} for step, field in clashes]
+    return steps, conflicts
+
+
+def _without_ids(skills):
+    """The steps with their ids left out: an id only lines steps up, so a project's steps that
+    carry none yet still count as the same contract."""
+    return {skill: [{name: value for name, value in step.items() if name != "id"} for step in steps]
+            for skill, steps in skills.items()}
+
+
+def _base_of(entry, built):
+    """The template steps the project last settled on: its "_base", or for a key kept before there
+    was one, the "_offered" steps it turned down, its steps taking ids from the build by label.
+    None when the key holds neither."""
+    base = entry.get(BASE, entry.get(OFFERED))
+    if not isinstance(base, dict):
+        return None
+    labels = {step["step"]: step["id"] for steps in built.values() for step in steps}
+    return {skill: [step if "id" in step else {**step, "id": labels.get(step.get("step"))}
+                    for step in steps] for skill, steps in base.items()}
+
+
+def _offer(entry, built):
+    """The steps to offer, their conflicts and the case."""
     if entry is None:
-        return "missing"
-    if _own_steps(entry) == built:
-        return "same"
-    if entry.get(OFFERED) == built:
-        return "declined"
-    return "differs"
+        return built, [], "missing"
+    own = _own_steps(entry)
+    offered = entry.get(OFFERED)
+    if _without_ids(own) == _without_ids(built):
+        return own, [], "same"
+    base = _base_of(entry, built)
+    if base is None:
+        return built, [], "differs"
+    if _without_ids(base) == _without_ids(built):
+        # Nothing new from the template since the project settled: what it turned down stays so.
+        return (offered, [], "declined") if isinstance(offered, dict) else (own, [], "same")
+    steps, conflicts = _merged(own, base, built)
+    if _without_ids(steps) == _without_ids(own):
+        return own, [], "same"
+    return steps, conflicts, "differs" if conflicts else "merged"
 
 
-def _settled(data, key, built, action):
+def _settled(data, key, steps, built, action):
     if action == "accept":
-        return {**data, key: built}
+        return {**data, key: {**steps, BASE: built}}
     entry = _entry(data, key)
     own = {} if entry is None else _own_steps(entry)
-    return {**data, key: {**own, OFFERED: built}}
+    return {**data, key: {**own, OFFERED: steps, BASE: built}}
 
 
 def skill_contracts(home, root, action=None):
@@ -134,11 +254,12 @@ def skill_contracts(home, root, action=None):
     file = _contracts_file(home)
     data = _load_contracts(file)
     entry = _entry(data, key)
-    case = _case(entry, built)
+    steps, conflicts, case = _offer(entry, built)
     if action is None:
         current = None if entry is None else _own_steps(entry)
-        return {"file": file, "key": key, "case": case, "steps": built, "current": current}
-    updated = _settled(data, key, built, action)
+        return {"file": file, "key": key, "case": case, "steps": steps, "current": current,
+                "conflicts": conflicts}
+    updated = _settled(data, key, steps, built, action)
     changed = updated != data
     if changed:
         _atomic_write(file, json.dumps(updated, indent=2, ensure_ascii=False) + "\n")

@@ -78,13 +78,13 @@ test("accept then check reports same, and keeps an unrelated key", { skip }, () 
   });
 });
 
-test("decline on a missing key stores only _offered, then checks as declined", { skip }, () => {
+test("decline on a missing key stores only _offered and _base, then checks as declined", { skip }, () => {
   withHome((dir) => {
     const root = project(dir, { tracker: "github" });
     const declined = contracts(dir, root, "decline");
     assert.equal(declined.status, 0, declined.stderr);
     assert.equal(declined.out.case, "missing");
-    assert.deepEqual(Object.keys(readContracts(dir)["demo-project"]), ["_offered"]);
+    assert.deepEqual(Object.keys(readContracts(dir)["demo-project"]), ["_offered", "_base"]);
     assert.equal(contracts(dir, root).out.case, "declined");
   });
 });
@@ -104,6 +104,77 @@ test("decline keeps own steps; accept then replaces them and drops _offered", { 
     const afterAccept = readContracts(dir)["demo-project"];
     assert.equal("_offered" in afterAccept, false);
     assert.equal(contracts(dir, root).out.case, "same");
+  });
+});
+
+// The template as it was before its commit step counted a clean tree.
+function olderTemplate(built) {
+  const base = structuredClone(built);
+  delete base["close-session"].find((step) => step.id === "commit").orCleanTree;
+  return base;
+}
+
+test("a key kept before ids keeps its own hand-off file and takes the template's change", { skip }, () => {
+  withHome((dir) => {
+    const root = project(dir, { tracker: "file" });
+    const base = olderTemplate(contracts(dir, root).out.steps);
+    const own = structuredClone(base);
+    for (const steps of Object.values(own)) {
+      for (const step of steps) delete step.id;
+      Object.assign(steps.find((step) => step.step.includes("hand-off")), {
+        step: "the hand-off file (docs/session-context/CONTEXT_<date>.md)", match: "session-context",
+      });
+    }
+    // Declined then, so "_offered" stands in for the base: it carries no ids either.
+    const offered = structuredClone(base);
+    for (const steps of Object.values(offered)) for (const step of steps) delete step.id;
+    writeContracts(dir, { "demo-project": { ...own, _offered: offered } });
+    const r = contracts(dir, root);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.out.case, "merged");
+    assert.deepEqual(r.out.conflicts, []);
+    const close = r.out.steps["close-session"];
+    assert.equal(close.find((step) => step.id === "commit").orCleanTree, true);
+    assert.equal(close.find((step) => step.id === "new-hand-off").match, "session-context");
+    assert.equal(r.out.steps["start-session"].find((step) => step.id === "last-hand-off").match,
+      "session-context");
+    contracts(dir, root, "accept");
+    assert.equal(contracts(dir, root).out.case, "same");
+  });
+});
+
+test("a field both sides changed is listed; a project's own steps and removals stay", { skip }, () => {
+  withHome((dir) => {
+    const root = project(dir, { tracker: "github" });
+    const base = olderTemplate(contracts(dir, root).out.steps);
+    base["start-session"].find((step) => step.id === "git-status").match = "git st";
+    const own = structuredClone(base);
+    own["start-session"] = own["start-session"].filter((step) => step.id !== "recent-history");
+    own["start-session"].find((step) => step.id === "git-status").match = "git status -sb";
+    own["start-session"].push({ id: "tests", step: "the tests", match: "npm test" });
+    writeContracts(dir, { "demo-project": { ...own, _base: base } });
+    const r = contracts(dir, root);
+    assert.equal(r.out.case, "differs");
+    assert.deepEqual(r.out.conflicts, [{ skill: "start-session", step: "git-status", field: "match" }]);
+    const start = r.out.steps["start-session"];
+    assert.equal(start.find((step) => step.id === "git-status").match, "git status");
+    assert.deepEqual(start.map((step) => step.id).filter((id) => ["recent-history", "tests"].includes(id)),
+      ["tests"]);
+    assert.equal(r.out.steps["close-session"].find((step) => step.id === "commit").orCleanTree, true);
+    contracts(dir, root, "decline");
+    assert.equal(readContracts(dir)["demo-project"]["start-session"].find(
+      (step) => step.id === "git-status").match, "git status -sb");
+    assert.notEqual(contracts(dir, root).out.case, "differs", "a no is not asked again");
+  });
+});
+
+test("an entry holding something other than lists of steps is refused", { skip }, () => {
+  withHome((dir) => {
+    const root = project(dir, { tracker: "github" });
+    writeContracts(dir, { "demo-project": { "start-session": "git status" } });
+    const r = contracts(dir, root);
+    assert.equal(r.status, 1);
+    assert.match(r.out.error, /lists of steps/);
   });
 });
 
