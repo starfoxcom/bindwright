@@ -31,7 +31,8 @@ Mistakes this repo has made more than once. Each item names a trigger the diff s
 
 ## Deep review lenses
 
-For the deep tier only; the routine review skips this section. Read the diff through four lenses, each over the whole diff: every changed line inside the function or block around it, not the hunk alone; what the change removes or stops doing, and what relied on it; the callers of every function, signature, default or format it changes, found by searching the repo, and whether each still works; and this project's rules in `CLAUDE.md` and `.claude/rules/`, checked against each changed file they cover.
+For the deep tier only; the routine review skips this section. Read the diff through these lenses, each over the whole diff: every changed line inside the function or block around it, not the hunk alone; what the change removes or stops doing, and what relied on it; and the callers of every function, signature, default or format it changes, found by searching the repo, and whether each still works.
+Then read it against this project's rules in `CLAUDE.md` and `.claude/rules/`, checking each changed file they cover.
 
 ## Bindwright template text
 
