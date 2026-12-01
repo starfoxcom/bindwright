@@ -17,11 +17,14 @@ const COMMIT = new RegExp(String.raw`(?:^|[\s;&|({])git(?:\.exe)?${GIT_OPTS}\s+c
 // `--amend` among that commit's own words: once a commit landed this session, an amend replaces it.
 const AMEND = new RegExp(String.raw`${COMMIT.source}[^;&|\n]*\s--amend(?![\w-])`, 'g')
 const COMMITS = new RegExp(COMMIT.source, 'g')
-// A step that moves the shell to another folder, or a git option or variable naming another repo or
-// work tree: HEAD in the session's folder then says nothing about the call's commit.
-const MOVES_FOLDER =
-  /(?:^|[\s;&|({])(?:cd|pushd|popd|chdir|sl|set-location|push-location|pop-location)(?![\w-])/i
-const NAMES_REPO = /\s-C(?:\s|$)|--git-dir|--work-tree|GIT_DIR|GIT_WORK_TREE/
+// The one command shape whose commit HEAD in the session's folder shows: plain `git <subcommand>` steps
+// joined by `;`, `&&`, `||`, `|` or a new line. A variable, substitution, grouping, redirection or
+// background `&` breaks the shape, as does an option before a subcommand or a `commit` word in a step
+// whose own subcommand is another, since each can commit in another repo or after the call returns.
+const SHAPE_BREAKERS = /[$`(){}<>]|(?<!&)&(?!&)/
+const STEP_JOINS = /&&|\|\||[;|\n]/
+const GIT_STEP = /^git(?:\.exe)?\s+([a-z][\w-]*)(?:\s|$)/
+const COMMIT_WORD = /(?:^|\s)commit(?![\w-])/
 // The characters of a task's description shown when a commit waits; the rest is one TaskGet away.
 const SHOWN = 160
 // How long a hold stands before a commit asks for it again, since what it waits on may have happened.
@@ -41,10 +44,16 @@ export function isAmend(command: string, isPowerShell = false): boolean {
   return amends > 0 && amends === [...masked.matchAll(COMMITS)].length
 }
 
-/** Whether the command's commits act on the repo of the folder the session's shell is in. */
-export function runsInSessionRepo(command: string, isPowerShell = false): boolean {
+/** Whether the command is only plain git steps, so its commits act, while it runs, on the repo of the
+ * folder the session's shell is in. */
+export function isPlainGitSequence(command: string, isPowerShell = false): boolean {
   const masked = maskCommand(command, isPowerShell)
-  return !MOVES_FOLDER.test(masked) && !NAMES_REPO.test(masked)
+  if (SHAPE_BREAKERS.test(masked)) return false
+  const steps = masked.split(STEP_JOINS).map(step => step.trim()).filter(step => step !== '')
+  return steps.every(step => {
+    const subcommand = GIT_STEP.exec(step)?.[1]
+    return subcommand !== undefined && (subcommand === 'commit' || !COMMIT_WORD.test(step))
+  })
 }
 
 /** A task call changed the list: the next commit may go, and the next edit is noted again. */

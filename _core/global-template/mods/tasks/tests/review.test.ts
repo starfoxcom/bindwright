@@ -44,9 +44,11 @@ function world(
   on('tool.call', { tool: 'TaskCreate' }, () => ({ result: {} }) as never)
   on('tool.call', { tool: 'TaskUpdate' }, () => ({ result: {} }) as never)
   on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks: [] } }) as never)
-  on('tool.call', { tool: ['Bash', 'PowerShell'] }, () => {
+  // A call that outruns its timeout goes on in the background, and its answer names the run.
+  on('tool.call', { tool: ['Bash', 'PowerShell'] }, ($, e) => {
     if (!git.isCommitFailing) git.head += 1
-    return { result: 'ok' } as never
+    const isMoved = (e as { timeout?: number }).timeout === 1
+    return { result: isMoved ? { backgroundTaskId: 'b1' } : 'ok' } as never
   })
   on('tool.call', { tool: ['Edit', 'Read'] }, () => ({ result: 'ok' }) as never)
   return clock
@@ -86,15 +88,21 @@ test('a commit keeps the list change only when HEAD where it ran stayed put', as
   const rows: [Record<string, unknown>, boolean][] = [
     // With nothing staged the commit fails, but the call exits 0 since the log ran last.
     [{ tool: 'Bash', command: 'git commit -m "fix: a"; git log -1' }, false],
-    [{ tool: 'Bash', command: 'git commit -m "cd elsewhere"' }, false],
+    [{ tool: 'Bash', command: 'git add -u && git commit -m "cd elsewhere" || git status' }, false],
+    // Any other shape may commit in another repo or after the call returns: a clean exit counts.
     [{ tool: 'Bash', command: 'git -C ../other commit -m a' }, true],
     [{ tool: 'Bash', command: 'cd ../other && git commit -m a' }, true],
+    [{ tool: 'Bash', command: 'env --chdir=../other git commit -m a' }, true],
     [{ tool: 'PowerShell', command: 'Set-Location ../other; git commit -m a' }, true],
     [{ tool: 'Bash', command: 'GIT_DIR=../other/.git git commit -m a' }, true],
+    [{ tool: 'PowerShell', command: "$env:git_dir = '../other/.git'; git commit -m a" }, true],
+    [{ tool: 'Bash', command: 'git submodule foreach git commit -m a' }, true],
+    [{ tool: 'Bash', command: 'git commit -m a &' }, true],
     [{ tool: 'Bash', command: 'git commit -m a', run_in_background: true }, true],
+    [{ tool: 'Bash', command: 'git commit -m a', timeout: 1 }, true],
   ]
-  for (const [input, isSpent] of rows) {
-    await call($, { tool: 'TaskUpdate', taskId: '1', description: `before ${String(input.command)}` })
+  for (const [index, [input, isSpent]] of rows.entries()) {
+    await call($, { tool: 'TaskUpdate', taskId: '1', description: `before row ${index}` })
     expect((await call($, input)).deny).toBe(undefined)
     const next = await call($, { tool: 'Bash', command: 'git commit -m next' })
     expect([input.command, next.deny !== undefined]).toEqual([input.command, isSpent])
