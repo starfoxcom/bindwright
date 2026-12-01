@@ -371,6 +371,13 @@ test('a reply that stops on the compaction is told apart from one that names it 
     ['Let me know when you want the compaction threshold changed.', false],
     ['I will add the sweep entry when I touch compaction.ts next.', false],
     ['Stopping the old timer fixed the double compaction.', false],
+    // The stop has to open its clause, with the speaker or the context as subject.
+    ["All 117 pass, so I'll carry on after the compaction.", true],
+    ["I'll add a test that runs after the compaction.", false],
+    ["I'll confirm the list is read again after the compaction.", false],
+    ["I'll continue the tests that run after the compaction.", false],
+    ['The row now turns red as soon as the context is almost full.', false],
+    ['Fixed the case where subagents were running out of context.', false],
     // Only the closing sentences count.
     ["I'll pick this up after the compaction. Then I ran the tests. All 116 pass.", false],
   ]

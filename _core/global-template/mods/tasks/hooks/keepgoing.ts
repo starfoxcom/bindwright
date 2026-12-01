@@ -27,24 +27,33 @@ export function isPast(fill: number | undefined, line: number): boolean {
   return fill !== undefined && fill >= line
 }
 
-// How a reply stops on the compaction, with the compaction itself ending the clause: work put off until
-// after it, a stop before it, the session near it, the context full. "After the compaction hook is fixed"
-// or a report of what happened around a compaction says none of these.
+// How a reply stops on the compaction: work put off until after it, a stop before it, the session near
+// it, the context full. Each form opens the sentence, or a clause joined by "so", "and", "but" or "then",
+// with the speaker or the context as its subject, and the compaction ends the clause, so a report of what
+// happens around a compaction, a plan about compaction code or a relative clause ("a test that runs after
+// the compaction") says none of these. Work put off counts only with a verb that resumes or stops it.
+const LEAD = String.raw`(^|[,;:]\s+(so|and|but|then)\s+|[;:]\s+)((so|and|but|then|now|ok|okay)\b,?\s+)?`
 const COMPACTION = String.raw`(the\s+|a\s+|this\s+)?(auto-?)?compaction`
 const CLAUSE_END = String.raw`\s*([.!?,;:)]|$)`
-const FUTURE = String.raw`\b(I'll|I will|I'm going to|we'll|let me)\b[^.!?]{0,80}`
+const GAP = String.raw`((?!\b(that|which|who|whom|whose|where)\b)[^.!?]){0,60}`
+const RESUME = String.raw`(continue|carry on|resume|keep going|proceed|go on|finish|stop|pause|wait|` +
+  String.raw`pick\s+(\w+\s+)?(back\s+)?up|get back to|come back to)`
+const FUTURE = String.raw`(I'll|I will|I'm going to|we'll|we will|let me)\s+` + RESUME + String.raw`\b` + GAP
+const SPEAKER = String.raw`(we're|we are|I'm|I am|it's|the session is|this session is)\s+`
 const STOPS_ON_COMPACTION = new RegExp(
-  [
-    FUTURE + String.raw`\b(after|once|when|until)\s+` + COMPACTION + CLAUSE_END,
-    FUTURE + String.raw`\b(after|once|when)\s+(it|the session|this session|the context)\s+compacts` + CLAUSE_END,
-    String.raw`\b(stopping|pausing|wrapping up|ending (the|this) turn)\b[^.!?]{0,60}\b(before|until|ahead of)\s+` +
-      COMPACTION + CLAUSE_END,
-    String.raw`(^|\b(we're|we are|I'm|I am|it's|the session is)\s+)(near|nearing|close to|approaching)\s+` +
-      COMPACTION + String.raw`(\s+point)?(\s+now)?` + CLAUSE_END,
-    String.raw`(?<!\b(until|unless|not|when|before|once|if)\s+(the\s+)?)` +
-      String.raw`\b(context|context window) is (almost|nearly) full\b`,
-    String.raw`\brunning (low on|out of) context\b`,
-  ].join('|'),
+  LEAD +
+    '(' +
+    [
+      FUTURE + String.raw`\b(after|once|when|until)\s+` + COMPACTION + CLAUSE_END,
+      FUTURE + String.raw`\b(after|once|when)\s+(it|the session|this session|the context)\s+compacts` + CLAUSE_END,
+      String.raw`(I'm\s+|I am\s+|we're\s+)?(stopping|pausing|wrapping up|ending (the|this) turn)\b` + GAP +
+        String.raw`\b(before|until|ahead of)\s+` + COMPACTION + CLAUSE_END,
+      `(${SPEAKER})?` + String.raw`(near|nearing|close to|approaching)\s+` + COMPACTION +
+        String.raw`(\s+point)?(\s+now)?` + CLAUSE_END,
+      String.raw`((the|my|our|this)\s+)?(context|context window) is (now\s+)?(almost|nearly) full\b`,
+      String.raw`((I'm|I am|we're|we are)\s+)?running (low on|out of) context\b`,
+    ].join('|') +
+    ')',
   'i',
 )
 
