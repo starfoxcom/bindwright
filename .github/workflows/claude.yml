@@ -428,7 +428,10 @@ jobs:
       # the token per command. The only GitHub token a reviewer holds is
       # this job's, which only reads. The review action steps later set git
       # up with it for their one fetch (the base branch, for their config
-      # restore); that is the action's own setup.
+      # restore); that is the action's own setup. With `allowed_bots` set, as
+      # on every attempt here, the action backs git with a credential helper
+      # that reads the token from its own process's environment, so neither
+      # the origin URL nor .git/config ever holds it.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6 (v6.1.0)
         with:
           fetch-depth: 0
@@ -1578,12 +1581,6 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           overwrite: true
-
-      # Whatever happened: the review action leaves the job's token in the
-      # origin URL, and a self-hosted runner keeps the workspace for later jobs.
-      - name: Point origin back at GitHub
-        if: always() && steps.pr-checkout.outcome == 'success'
-        run: git remote set-url origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
 
   # The deep review's post, in a job of its own: the one job of this
   # workflow that mints the review app's token, and no reviewer runs in it.
