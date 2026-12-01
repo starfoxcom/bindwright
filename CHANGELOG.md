@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Changed
+
+- **The guards' shared path helpers are marked as generated.** The five functions every guard carries to find the programs it runs (`real_path` through `trusted_folders`) now sit in one marked block in each guard, written from a single source in Bindwright's repo. An update shows the guards changed by that move and its three comment lines; what each guard does is the same.
+
 ### Fixed
 
 - **A /clear while the fresh-session check runs no longer loses that level's card (session-facts 1.5.1).** The check reads the transcript at a turn's end, and a /clear landing while it ran held the card back but still recorded its level as shown, so the old session, resumed later, never showed it; landing the other way round, after the old session's end but before its id changed, the card could still reach the new session. The check now asks once whether the session it read is still the one on screen and has not ended, and uses that answer both to put the card up and to record it, so a held-back card stays due for the old session's next break.
