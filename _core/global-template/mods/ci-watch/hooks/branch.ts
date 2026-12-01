@@ -126,29 +126,54 @@ async function originRepo($: EngineInterface): Promise<string | undefined> {
   return match ? `${match[1]}/${match[2]}` : undefined
 }
 
-// The protected branches of the repo on GitHub, by name: the only refs a branch's commits may be compared
-// with, since a commit on a protected branch went through that branch's gate. Any failure, or no protected
-// branch, is none.
-async function protectedBranches($: EngineInterface, repo: string): Promise<string[] | undefined> {
+// The protected branches of the repo on GitHub, by name. Any failure, or none, reads as an empty list.
+async function protectedBranches($: EngineInterface, repo: string): Promise<string[]> {
   try {
     const argv = ['gh', 'api', `repos/${repo}/branches?protected=true`, '--paginate', '--jq', '.[].name']
     const run = await $.process.run(argv, { cwd: await $.session.cwd(), timeoutMs: 30_000 })
-    if (run.exitCode !== 0 || run.isStdoutTruncated) return undefined
-    const names = run.stdout.trim().split('\n').filter(name => name !== '')
-    return names.length > 0 ? names : undefined
+    if (run.exitCode !== 0 || run.isStdoutTruncated) return []
+    return run.stdout.trim().split('\n').filter(name => name !== '')
   } catch {
-    return undefined
+    return []
   }
 }
 
-// The origin refs of the protected branches a branch's commits are compared with. Another remote's branch of
-// the same name may be a fork's, which no protection covers. origin's HEAD and the branch's own copy on origin
-// are left out, since the branch's own commits would sit on that copy.
-function comparedRefs(listing: string, branch: string, protectedNames: readonly string[]): string[] {
+// Whether a branch's active rules require a pull request, so its commits went through one. A protection that
+// only blocks force pushes lets a commit in unreviewed. Only rulesets say so: classic protection needs an admin
+// token to read, so a repo that uses only classic protection gets no exemption. Any failure is no.
+async function requiresPullRequest($: EngineInterface, repo: string, branch: string): Promise<boolean> {
+  try {
+    const path = `repos/${repo}/rules/branches/${encodeURIComponent(branch)}`
+    const jq = '[.[] | select(.type == "pull_request")] | length'
+    const run = await $.process.run(['gh', 'api', path, '--jq', jq], { cwd: await $.session.cwd(), timeoutMs: 30_000 })
+    if (run.exitCode !== 0 || run.isStdoutTruncated) return false
+    const count = run.stdout.trim()
+    return /^\d+$/.test(count) && Number(count) >= 1
+  } catch {
+    return false
+  }
+}
+
+// The branches of origin's repo that count as a gate: protected, and with a rule requiring a pull request.
+// Their names are the only refs a branch's commits may be compared with. Empty when none is known.
+async function gatedBranches($: EngineInterface): Promise<string[]> {
+  const repo = await originRepo($)
+  if (repo === undefined) return []
+  const gated: string[] = []
+  for (const name of await protectedBranches($, repo)) {
+    if (await requiresPullRequest($, repo, name)) gated.push(name)
+  }
+  return gated
+}
+
+// The origin refs of the gated branches a branch's commits are compared with. Another remote's branch of the
+// same name may be a fork's, which no gate covers. origin's HEAD and the branch's own copy on origin are left
+// out, since the branch's own commits would sit on that copy.
+function comparedRefs(listing: string, branch: string, gatedNames: readonly string[]): string[] {
   const wanted = branch.toLowerCase()
   return listing.split('\n').filter(ref => {
     const name = /^refs\/remotes\/origin\/(.+)$/.exec(ref)?.[1] ?? ''
-    return protectedNames.includes(name) && !ref.endsWith('/HEAD') && name.toLowerCase() !== wanted
+    return gatedNames.includes(name) && !ref.endsWith('/HEAD') && name.toLowerCase() !== wanted
   })
 }
 
@@ -164,22 +189,21 @@ async function isGitMerge($: EngineInterface, line: string): Promise<boolean> {
 }
 
 /**
- * Whether the session's branch brings nothing new: every commit it holds is already on a protected branch of
- * origin's repo on GitHub (it went through that branch's gate), and each merge it holds is one git makes by
- * itself, with a tree git would give. The protected names and origin's refs both come from origin's own repo.
- * Such a PR (a cascade or a back-merge) carries no design to research. Any answer from git or GitHub that is
- * not a clean one counts as no.
+ * Whether the session's branch brings nothing new: every commit it holds is already on a branch of origin whose
+ * rules require a pull request (it went through one), and each merge it holds is one git makes by itself, with
+ * a tree git would give. The gate's names and origin's refs both come from origin's own repo on GitHub. Such a
+ * PR (a cascade or a back-merge) carries no design to research. Any answer from git or GitHub that is not a
+ * clean one counts as no.
  */
 export async function bringsNothingNew($: EngineInterface): Promise<boolean> {
   const branch = await gitIn($, undefined, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
   if (branch.exitCode !== 0 || !branch.out) return false
   const shallow = await gitIn($, undefined, ['rev-parse', '--is-shallow-repository'])
   if (shallow.exitCode !== 0 || shallow.out !== 'false') return false
-  const repo = await originRepo($)
-  const protectedNames = repo === undefined ? undefined : await protectedBranches($, repo)
-  if (protectedNames === undefined) return false
+  const gatedNames = await gatedBranches($)
+  if (gatedNames.length === 0) return false
   const listing = await gitIn($, undefined, ['for-each-ref', '--format=%(refname)', 'refs/remotes/'])
-  const refs = listing.exitCode === 0 ? comparedRefs(listing.out, branch.out, protectedNames) : []
+  const refs = listing.exitCode === 0 ? comparedRefs(listing.out, branch.out, gatedNames) : []
   if (refs.length === 0) return false
   const exclusions = ['--not', ...refs]
   const own = await gitIn($, undefined, ['rev-list', '--no-merges', 'HEAD', ...exclusions])

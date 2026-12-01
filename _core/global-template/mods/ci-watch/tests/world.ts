@@ -78,6 +78,10 @@ export type Seen = {
   isProtectedDown?: boolean
   // The URL `git remote get-url origin` prints (https://github.com/o/r.git by default).
   originUrl?: string
+  // The branches whose active rules require a pull request (main and develop by default), and whether those
+  // rule reads fail.
+  prRuleBranches?: string[]
+  isRulesDown?: boolean
   mergedPrs?: number[]
   /** The head commit `gh pr view` reports (default `a1`). */
   head?: string
@@ -196,6 +200,7 @@ export function world(on: On) {
     if (args.includes('pr checks')) seen.checksRead++
     if (args.includes('pr checks')) await seen.duringChecks?.()
     if (args.includes('branches?protected=true')) return { value: protectedAnswer(seen, args) }
+    if (args.includes('rules/branches/')) return { value: ruleAnswer(seen, args) }
     if (args.includes('pr checks') && (seen.isChecksDown || seen.isCheckless)) {
       return {
         value: {
@@ -264,6 +269,15 @@ function prView(seen: Seen, repo: string, number: number): string {
   return JSON.stringify({ number, url, headRefOid: head, headRefName: 'feature/x', commits, state, mergeable })
 }
 
+// A branch's rules read, as its jq prints the count of pull request rules: one for a branch that requires one.
+function ruleAnswer(seen: Seen, args: string) {
+  const branch = decodeURIComponent(/rules\/branches\/(\S+)/.exec(args)?.[1] ?? '')
+  const count = (seen.prRuleBranches ?? ['main', 'develop']).includes(branch) ? 1 : 0
+  const up = { exitCode: 0, stdout: `${count}\n`, stderr: '' }
+  const answer = seen.isRulesDown ? { exitCode: 1, stdout: '', stderr: 'HTTP 502' } : up
+  return { ...answer, isStdoutTruncated: false, isStderrTruncated: false }
+}
+
 // The owner and repo of a github.com URL in the forms git prints for origin (https, ssh:// or scp-style).
 function repoOf(url = 'https://github.com/o/r.git'): string {
   const match = /([^/:]+)\/([^/]+?)(?:\.git)?\/?$/.exec(url)
@@ -278,7 +292,7 @@ function revList(seen: Seen, args: readonly string[]): string {
 
 // GitHub's list of the repo's protected branches, as the exemption from the first round's research reads it.
 // The read answers only for the repo origin points at, so a read of any other path fails.
-function protectedAnswer(seen: Seen, args: readonly string[]) {
+function protectedAnswer(seen: Seen, args: string) {
   const names = seen.protectedBranches ?? ['main', 'develop']
   const isOwnRepo = args.includes(`repos/${repoOf(seen.originUrl)}/branches?protected=true`)
   const up = { exitCode: 0, stdout: names.map(name => `${name}\n`).join(''), stderr: '' }

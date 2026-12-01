@@ -654,6 +654,12 @@ const OPENING_ROWS: OpeningRow[] = [
   { name: 'a failing protected-branch read is refused', state: { ...CASCADE, isProtectedDown: true }, refused: true },
   { name: 'no protected branch is refused', state: { ...CASCADE, protectedBranches: [] }, refused: true },
   {
+    name: 'commits only on a protected branch without a pull request rule are refused',
+    state: { ...CASCADE, prRuleBranches: [] },
+    refused: true,
+  },
+  { name: 'a failing rules read is refused', state: { ...CASCADE, isRulesDown: true }, refused: true },
+  {
     name: 'a create after a semicolon is refused',
     state: CASCADE,
     command: 'gh pr create --help; git switch x && gh pr create --fill',
