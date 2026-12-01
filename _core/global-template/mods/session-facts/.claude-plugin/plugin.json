@@ -1,6 +1,6 @@
 {
   "name": "session-facts",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Adds the exact local time and context fill to every prompt, for the model only, shows the session's budgets (context, plan usage, prompt cache) in a row above the prompt, and compacts a big conversation left idle before its prompt cache goes cold, which the engine no longer does itself, and suggests a fresh session once a long one has compacted many times or its transcript has grown large.",
   "types": "./types/index.d.ts",
   "userConfig": {
