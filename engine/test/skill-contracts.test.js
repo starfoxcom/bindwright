@@ -97,7 +97,8 @@ test("decline keeps own steps; accept then replaces them and drops _offered", { 
     assert.equal(contracts(dir, root).out.case, "differs");
     contracts(dir, root, "decline");
     const afterDecline = readContracts(dir)["demo-project"];
-    assert.deepEqual(afterDecline["start-session"], own);
+    // Kept as written, with the id it was lined up under.
+    assert.deepEqual(afterDecline["start-session"].map(({ id, ...step }) => step), own);
     assert.equal(contracts(dir, root).out.case, "declined");
     const accepted = contracts(dir, root, "accept");
     assert.equal(accepted.out.case, "declined");
@@ -198,6 +199,44 @@ test("a key from before ids merges even where the template relabelled a step", {
     assert.deepEqual(r.out.conflicts, []);
     const labels = r.out.steps["start-session"].map((step) => step.step);
     assert.ok(labels.includes("git status") && !labels.includes("the git status"));
+  });
+});
+
+test("a no writes a key's steps with ids, so the next template change still merges", { skip }, () => {
+  withHome((dir) => {
+    const root = project(dir, { tracker: "github" });
+    const offered = olderTemplate(contracts(dir, root).out.steps);
+    offered["start-session"] = offered["start-session"].filter((step) => step.id !== "open-prs");
+    for (const steps of Object.values(offered)) for (const step of steps) delete step.id;
+    const own = structuredClone(offered);
+    own["start-session"].find((step) => step.step === "git status").match = "git status -sb";
+    writeContracts(dir, { "demo-project": { ...own, _offered: offered } });
+    assert.equal(contracts(dir, root).out.case, "merged");
+    contracts(dir, root, "decline");
+    const stored = readContracts(dir)["demo-project"];
+    assert.ok(stored["start-session"].every((step) => typeof step.id === "string"));
+    // The template changes again: the stored base is set back to before the clean-tree flag.
+    stored._base = olderTemplate(stored._base);
+    writeContracts(dir, { "demo-project": stored });
+    const r = contracts(dir, root);
+    assert.equal(r.out.case, "merged");
+    assert.equal(r.out.steps["start-session"].find((step) => step.id === "git-status").match, "git status -sb");
+    assert.equal(r.out.steps["close-session"].find((step) => step.id === "commit").orCleanTree, true);
+  });
+});
+
+test("a step both sides added under one id merges field by field", { skip }, () => {
+  withHome((dir) => {
+    const root = project(dir, { tracker: "github" });
+    const base = olderTemplate(contracts(dir, root).out.steps);
+    base["start-session"] = base["start-session"].filter((step) => step.id !== "open-prs");
+    const own = structuredClone(base);
+    own["start-session"].push({ id: "open-prs", step: "the open PRs (gh pr list)", match: "gh pr ls" });
+    writeContracts(dir, { "demo-project": { ...own, _base: base } });
+    const r = contracts(dir, root);
+    assert.equal(r.out.case, "differs");
+    assert.deepEqual(r.out.conflicts.filter((c) => c.step === "open-prs"),
+      [{ skill: "start-session", step: "open-prs", field: "match" }]);
   });
 });
 

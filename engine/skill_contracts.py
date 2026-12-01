@@ -173,14 +173,15 @@ def _merged_skill(own, base, new):
     steps, conflicts = [], []
     for step in new:
         was, mine = base_by.get(step["id"]), own_by.get(step["id"])
-        if was is None or mine is None:
+        if mine is None:
             # Added by the template, or dropped by the project: kept dropped while the template
             # leaves it as it was.
             if was is None or step != was:
-                steps.append(step if mine is None else mine)
+                steps.append(step)
                 conflicts += [(step["id"], None)] if was is not None else []
             continue
-        merged, clashes = _merged_fields(mine, was, step)
+        # A step both added under one id merges from an empty one, so differing fields clash.
+        merged, clashes = _merged_fields(mine, was or {"id": step["id"]}, step)
         steps.append(merged)
         conflicts += [(step["id"], name) for name in clashes]
     for step_id in own_ids:
@@ -231,31 +232,44 @@ def _base_of(entry, built):
             for skill, steps in base.items()}
 
 
+def _own_keyed(own, base, built):
+    """The project's steps, each with an id: its own, the base step's at its place, or else the
+    build's for its label or one of its own by place. A decline writes these back, so a key is
+    lined up by place at most once, against the base its steps grew from."""
+    labels = {step["step"]: step["id"] for steps in built.values() for step in steps}
+    keyed = {}
+    for skill, steps in own.items():
+        ids = _step_ids(steps, base.get(skill, [])) or [
+            step.get("id") or labels.get(step.get("step")) or "own " + str(place)
+            for place, step in enumerate(steps, 1)]
+        keyed[skill] = _keyed(steps, ids)
+    return keyed
+
+
 def _offer(entry, built):
-    """The steps to offer, their conflicts and the case."""
+    """The steps to offer, the project's own steps with their ids, the conflicts and the case."""
     if entry is None:
-        return built, [], "missing"
+        return built, {}, [], "missing"
     own = _own_steps(entry)
+    base = _base_of(entry, built)
+    own = _own_keyed(own, base or {}, built)
     offered = entry.get(OFFERED)
     if _canonical(own) == _canonical(built):
-        return own, [], "same"
-    base = _base_of(entry, built)
+        return own, own, [], "same"
     if base is None:
-        return built, [], "differs"
+        return built, own, [], "differs"
     if _canonical(base) == _canonical(built):
         # Nothing new from the template since the project settled: what it turned down stays so.
-        return (offered, [], "declined") if isinstance(offered, dict) else (own, [], "same")
+        return (offered, own, [], "declined") if isinstance(offered, dict) else (own, own, [], "same")
     steps, conflicts = _merged(own, base, built)
     if _canonical(steps) == _canonical(own):
-        return own, [], "same"
-    return steps, conflicts, "differs" if conflicts else "merged"
+        return own, own, [], "same"
+    return steps, own, conflicts, "differs" if conflicts else "merged"
 
 
-def _settled(data, key, steps, built, action):
+def _settled(data, key, steps, own, built, action):
     if action == "accept":
         return {**data, key: {**steps, BASE: built}}
-    entry = _entry(data, key)
-    own = {} if entry is None else _own_steps(entry)
     return {**data, key: {**own, OFFERED: steps, BASE: built}}
 
 
@@ -269,12 +283,12 @@ def skill_contracts(home, root, action=None):
     file = _contracts_file(home)
     data = _load_contracts(file)
     entry = _entry(data, key)
-    steps, conflicts, case = _offer(entry, built)
+    steps, own, conflicts, case = _offer(entry, built)
     if action is None:
         current = None if entry is None else _own_steps(entry)
         return {"file": file, "key": key, "case": case, "steps": steps, "current": current,
                 "conflicts": conflicts}
-    updated = _settled(data, key, steps, built, action)
+    updated = _settled(data, key, steps, own, built, action)
     changed = updated != data
     if changed:
         _atomic_write(file, json.dumps(updated, indent=2, ensure_ascii=False) + "\n")
