@@ -41,9 +41,9 @@ GitHub does not copy `{{MAIN_BRANCH}}` back into `{{DEV_BRANCH}}`. After a hotfi
 ```bash
 git fetch origin
 git checkout -b chore/cascade-<name> origin/{{DEV_BRANCH}}
-git merge --no-ff origin/{{MAIN_BRANCH}} -m "chore: cascade <name> into {{DEV_BRANCH}}"
+git merge --no-ff origin/{{MAIN_BRANCH}} -m "chore(release): cascade <name> into {{DEV_BRANCH}}"
 git push -u origin chore/cascade-<name>
-gh pr create --base {{DEV_BRANCH}} --title "chore: cascade <name> into {{DEV_BRANCH}}" --body-file <file>
+gh pr create --base {{DEV_BRANCH}} --title "chore(release): cascade <name> into {{DEV_BRANCH}}" --body-file <file>
 ```
 
 The hotfix or release is done only when the cascade PR is merged and its branch deleted.
