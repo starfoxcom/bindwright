@@ -330,15 +330,19 @@ async function compactThenLook(
 // stopped on the compaction compacts first, once per state of the list; then the keep-going look.
 async function afterTurn($: EngineInterface, turn: number): Promise<void> {
   if (live.turn !== turn || live.isTurnRunning || !(await isOwner($).catch(() => false))) return
-  if (live.askedTurn === turn && !(await isPauseComing($))) {
-    const mirror = await mirrorOf($)
-    const state = String(mirror.changedAt)
-    if (live.compactedFor !== state && (await mayCompact($, ASKED_FLOOR))) {
-      const look = (isCompacted: boolean) => lookAfterAsked($, isCompacted)
-      return compactThenLook($, state, compactInstructions(workable(mirror)), look)
-    }
-  }
-  await keepGoing($)
+  const mirror = await mirrorOf($)
+  if (!(await isAskedCompaction($, mirror))) return keepGoing($)
+  const look = (isCompacted: boolean) => lookAfterAsked($, isCompacted)
+  await compactThenLook($, String(mirror.changedAt), compactInstructions(workable(mirror)), look)
+}
+
+// Whether this turn's ask compacts the session: its closing reply stopped on the compaction, no pause holds
+// the session, the list changed since the last compaction and the context is past the floor with
+// auto-compaction on. The refusal stands down on the same answer, so a turn ends unrefused only when the
+// compaction follows.
+async function isAskedCompaction($: EngineInterface, mirror: Mirror): Promise<boolean> {
+  if (live.askedTurn !== live.turn || live.compactedFor === String(mirror.changedAt)) return false
+  return !(await isPauseComing($)) && (await mayCompact($, ASKED_FLOOR))
 }
 
 // After a compaction a turn asked for: the keep-going look, or, with no task left that needs no one and the
@@ -409,7 +413,8 @@ async function isPauseComing($: EngineInterface): Promise<boolean> {
 // `stop_hook_active`, which always ends, and the keep-going prompt takes over from there. A turn whose
 // closing reply stopped on the compaction ends as it asked: the compaction and the prompt after it follow.
 async function refusedStop($: EngineInterface, isRepeat: boolean): Promise<string | undefined> {
-  if (!live.keepGoing || isRepeat || live.hasEngineWake || live.askedTurn === live.turn) return undefined
+  if (!live.keepGoing || isRepeat || live.hasEngineWake) return undefined
+  if (await isAskedCompaction($, await mirrorOf($))) return undefined
   const tasks = workable(await mirrorOf($))
   if (tasks.length === 0 || (await isPauseComing($)) || (await isWatchComing($))) return undefined
   return keepGoingText(tasks)
@@ -499,7 +504,8 @@ function registerTurns(on: On): void {
     // A refusal or a stop a handler beneath already gave stands as it is.
     if (result.block !== undefined || result.preventContinuation) return result
     const reply = (e as { last_assistant_message?: string }).last_assistant_message ?? ''
-    if (live.keepGoing && mentionsCompaction(reply)) live.askedTurn = live.turn
+    // The latest reply decides, whatever an earlier stop of this turn read.
+    live.askedTurn = live.keepGoing && mentionsCompaction(reply) ? live.turn : undefined
     const reason = await refusedStop($, e.stop_hook_active).catch(() => undefined)
     return reason ? { ...result, block: reason } : result
   })
@@ -513,7 +519,7 @@ function registerTurns(on: On): void {
     // `reason` is the engine's TurnCompleteReason ('answer' | 'aborted' | 'refusal' | 'error'): only a turn
     // the model answered goes on.
     if (live.keepGoing && e.reason === 'answer') {
-      if (mentionsCompaction(e.answer)) live.askedTurn = live.turn
+      live.askedTurn = mentionsCompaction(e.answer) ? live.turn : undefined
       const turn = live.turn
       $.clock.after(KEEP_GOING_DELAY_MS, () => void afterTurn($, turn).catch(() => undefined))
     }

@@ -532,21 +532,40 @@ test('a prompt the person sends while an asked compaction runs gets no open-step
   expect(seen.prompts).toEqual(['wait'])
 })
 
-// The Stop sees the reply before any refusal: a turn that stops on the compaction ends as it asked, and
-// the compaction follows even when a later reply is the one the turn ends on.
-test('a reply that stops on the compaction is not refused, and the compaction follows', async ($, on) => {
+// The Stop sees the reply before any refusal: a turn that stops on the compaction ends as it asked when the
+// compaction will follow, and is refused as before when it will not (here, under half the point).
+for (const [tokens, isRefused, compactions] of [[60_000, false, 1], [40_000, true, 0]] as const)
+  test(`a reply that stops on the compaction at ${tokens / 1000}% of the point: refused ${isRefused}`, async (
+    $,
+    on,
+  ) => {
+    const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+    const ran = compaction(on, seen.prompts, { tokens })
+    on('classic.Stop', () => ({}) as never)
+    await $.turn.start({ turnId: 't' } as never)
+    const stop = { hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: STOPS_ON_IT }
+    const result = (await $.classic.Stop(stop as never)) as { block?: string }
+    expect(result.block !== undefined).toBe(isRefused)
+    const end = { turnId: 't', answer: STOPS_ON_IT, durationMs: 1, isAborted: false, reason: 'answer' }
+    await $.turn.complete(end as never)
+    await clock.advance(5_000)
+    expect(ran).toHaveLength(compactions)
+  })
+
+// The latest reply decides: a turn whose last reply says nothing of the compaction asks for none.
+test('an earlier stop that read the phrase does not carry to a turn ending on another reply', async ($, on) => {
   const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
-  const compactions = compaction(on, seen.prompts, { tokens: 60_000 })
+  const ran = compaction(on, seen.prompts, { tokens: 60_000 })
   on('classic.Stop', () => ({}) as never)
   await $.turn.start({ turnId: 't' } as never)
-  const stop = { hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: STOPS_ON_IT }
-  const result = (await $.classic.Stop(stop as never)) as { block?: string }
-  expect(result.block).toBeUndefined()
-  const end = { turnId: 't', answer: 'Done for now.', durationMs: 1, isAborted: false, reason: 'answer' }
+  const stop = (reply: string, isRepeat: boolean) =>
+    $.classic.Stop({ hook_event_name: 'Stop', stop_hook_active: isRepeat, last_assistant_message: reply } as never)
+  await stop(STOPS_ON_IT, false)
+  await stop('Done.', true)
+  const end = { turnId: 't', answer: 'Done.', durationMs: 1, isAborted: false, reason: 'answer' }
   await $.turn.complete(end as never)
   await clock.advance(5_000)
-  expect(compactions).toHaveLength(1)
-  expect(seen.prompts).toHaveLength(1)
+  expect(ran).toEqual([])
 })
 
 // Only a compaction that happened is announced: after a veto, with every task on hold, nothing is prompted.
