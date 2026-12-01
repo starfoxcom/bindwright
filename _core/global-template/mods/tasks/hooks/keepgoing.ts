@@ -18,7 +18,7 @@ export const WATCH_LIMIT_MS = 65 * 60_000
  * prompted to carry on: where the session-facts row turns yellow, and where turns were seen ending early. */
 export const NEAR_COMPACTION = 0.75
 
-/** Context fill from which a compaction asked for, by the model's tool or by a turn that mentions the
+/** Context fill from which a compaction a turn asked for, by a closing reply that stops on the
  * compaction, goes ahead: under it a compaction gains little, and a mention is more likely talk about one. */
 export const ASKED_FLOOR = 0.5
 
@@ -27,14 +27,20 @@ export function isPast(fill: number | undefined, line: number): boolean {
   return fill !== undefined && fill >= line
 }
 
-// How a reply stops on the compaction: work put off until after it, a stop before it, the session near it,
-// the context full. A report of what happened around a compaction says none of these.
+// How a reply stops on the compaction, with the compaction itself ending the clause: work put off until
+// after it, a stop before it, the session near it, the context full. "After the compaction hook is fixed"
+// or a report of what happened around a compaction says none of these.
+const COMPACTION = String.raw`(the\s+|a\s+|this\s+)?(auto-?)?compaction`
+const CLAUSE_END = String.raw`\s*([.!?,;:)]|$)`
+const FUTURE = String.raw`\b(I'll|I will|I'm going to|we'll|let me)\b[^.!?]{0,80}`
 const STOPS_ON_COMPACTION = new RegExp(
   [
-    String.raw`\b(I'll|I will|I'm going to|we'll|let me)\b[^.!?]{0,80}\b(after|once|when)\b[^.!?]{0,40}\bcompact`,
-    String.raw`\b(stopping|pausing|wrapping up|ending (the|this) turn)\b[^.!?]{0,60}\bcompact`,
+    FUTURE + String.raw`\b(after|once|when|until)\s+` + COMPACTION + CLAUSE_END,
+    FUTURE + String.raw`\b(after|once|when)\s+(it|the session|this session|the context)\s+compacts` + CLAUSE_END,
+    String.raw`\b(stopping|pausing|wrapping up|ending (the|this) turn)\b[^.!?]{0,60}\b(before|until|ahead of)\s+` +
+      COMPACTION + CLAUSE_END,
     String.raw`(^|\b(we're|we are|I'm|I am|it's|the session is)\s+)(near|nearing|close to|approaching)\s+` +
-      String.raw`(the\s+)?(auto-?)?compaction\b`,
+      COMPACTION + String.raw`(\s+point)?(\s+now)?` + CLAUSE_END,
     String.raw`(?<!\b(until|unless|not|when|before|once|if)\s+(the\s+)?)` +
       String.raw`\b(context|context window) is (almost|nearly) full\b`,
     String.raw`\brunning (low on|out of) context\b`,
@@ -166,17 +172,16 @@ export function keepGoingText(tasks: readonly MirrorTask[]): string {
 
 /**
  * What the summary of a compaction this mod starts must carry, so the work goes on: the first workable task
- * or, with none, the step the last turn left open, and the model's own focus when it asked for one.
+ * or, with none, the step the last turn left open.
  */
-export function compactInstructions(tasks: readonly MirrorTask[], focus?: string): string {
+export function compactInstructions(tasks: readonly MirrorTask[]): string {
   const [first] = tasks
   const work = first
     ? `task #${first.id} "${first.subject}" with its next step`
     : 'the step the last turn left open'
-  const asked = focus?.trim() ? ` Also keep: ${focus.trim()}` : ''
   return (
     `The session compacts so the work goes on in a fresh context. Keep ${work}, what was tried and ruled ` +
-    `out, open PRs and branches, and every promise owed to the person.${asked}`
+    'out, open PRs and branches, and every promise owed to the person.'
   )
 }
 

@@ -365,6 +365,12 @@ test('a reply that stops on the compaction is told apart from one that names it 
     ['Fixed: the summary written after a compaction names the task.', false],
     ['It does not wait until the context is almost full.', false],
     ['An idle session near the compaction point compacts itself.', false],
+    // The compaction has to end the clause: a sentence about compaction code asks for nothing.
+    ['I\'ll run the tests after the compaction hook is fixed.', false],
+    ['I\'ll open the PR once the compact-handoff tests pass.', false],
+    ['Let me know when you want the compaction threshold changed.', false],
+    ['I will add the sweep entry when I touch compaction.ts next.', false],
+    ['Stopping the old timer fixed the double compaction.', false],
     // Only the closing sentences count.
     ["I'll pick this up after the compaction. Then I ran the tests. All 116 pass.", false],
   ]
@@ -514,37 +520,6 @@ test('with every task on hold, the compaction a mention asked for is followed by
   expect(seen.prompts[0]).toContain('The session compacted, as the last turn asked')
 })
 
-const ASK = { tool: 'mcp__tasks__compact_and_continue', focus: 'the replay script path' }
-
-test('the compaction tool declines under half the point and is answered past it', async ($, on) => {
-  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
-  const fill = { tokens: 30_000 }
-  const compactions = compaction(on, seen.prompts, fill)
-  await $.turn.start({ turnId: 't' } as never)
-  const declined = (await $.tool.call(ASK as never)) as { deny?: string }
-  expect(declined.deny).toContain('30% of the compaction point')
-  fill.tokens = 55_000
-  const accepted = (await $.tool.call(ASK as never)) as { deny?: string; result?: unknown }
-  expect(accepted).toEqual({ result: expect.stringContaining('compacts once this turn ends') })
-  const end = { turnId: 't', answer: 'Compacting.', durationMs: 1, isAborted: false, reason: 'answer' }
-  await $.turn.complete(end as never)
-  await clock.advance(5_000)
-  expect(compactions).toHaveLength(1)
-  expect(compactions[0]?.instructions).toContain('Also keep: the replay script path')
-  expect(seen.prompts).toHaveLength(1)
-})
-
-test('an interrupted turn drops the compaction it asked for', async ($, on) => {
-  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
-  const compactions = compaction(on, seen.prompts, { tokens: 60_000 })
-  await $.turn.start({ turnId: 't' } as never)
-  await $.tool.call(ASK as never)
-  await $.turn.complete({ turnId: 't', answer: '', durationMs: 1, isAborted: true, reason: 'aborted' } as never)
-  await clock.advance(5_000)
-  await turnEnds($, clock)
-  expect(compactions).toEqual([])
-})
-
 // The asked compaction reads everything again after it too: a prompt of the person's meanwhile is the next turn.
 test('a prompt the person sends while an asked compaction runs gets no open-step prompt after it', async (
   $,
@@ -555,17 +530,6 @@ test('a prompt the person sends while an asked compaction runs gets no open-step
   compaction(on, seen.prompts, { tokens: 60_000 }, { meanwhile: typed })
   await turnEnds($, clock, 'answer', STOPS_ON_IT)
   expect(seen.prompts).toEqual(['wait'])
-})
-
-// One compaction per state of the list holds for the tool as well, so it cannot compact every turn.
-test('the tool declines again until the list changes', async ($, on) => {
-  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
-  const compactions = compaction(on, seen.prompts, { tokens: 60_000 })
-  await turnEnds($, clock, 'answer', STOPS_ON_IT)
-  expect(compactions).toHaveLength(1)
-  await $.turn.start({ turnId: 't' } as never)
-  const again = (await $.tool.call(ASK as never)) as { deny?: string }
-  expect(again.deny).toContain('already ran or was tried since the task list last changed')
 })
 
 // The Stop sees the reply before any refusal: a turn that stops on the compaction ends as it asked, and
@@ -585,17 +549,6 @@ test('a reply that stops on the compaction is not refused, and the compaction fo
   expect(seen.prompts).toHaveLength(1)
 })
 
-// A turn that starts before the look ran takes over: the ask it left is not carried into a later turn.
-test('an ask whose look never ran is dropped at the next turn', async ($, on) => {
-  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
-  const compactions = compaction(on, seen.prompts, { tokens: 60_000 })
-  await $.turn.start({ turnId: 't' } as never)
-  await $.tool.call(ASK as never)
-  await $.turn.start({ turnId: 't2' } as never)
-  await turnEnds($, clock)
-  expect(compactions).toEqual([])
-})
-
 // Only a compaction that happened is announced: after a veto, with every task on hold, nothing is prompted.
 test('a vetoed asked compaction sends no open-step prompt', async ($, on) => {
   const { seen, clock } = world(on, [task('1', 'pending', { hold: 'CI' })], { [CONFIG]: '{}' })
@@ -605,11 +558,30 @@ test('a vetoed asked compaction sends no open-step prompt', async ($, on) => {
   expect(seen.prompts).toEqual([])
 })
 
-test('the tool declines while a plan-limit pause holds the session', async ($, on) => {
-  const pause = { [`${DATA}/usage-guard/pause.json`]: PAUSE, [CONFIG]: '{}' }
-  const { seen } = world(on, [task('1', 'in_progress')], pause)
-  compaction(on, seen.prompts, { tokens: 60_000 })
+// A turn whose end a hook beneath blocked goes on: its reply was not the last, so it asks for nothing.
+test('a reply at a Stop that a hook beneath blocks asks for no compaction', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 60_000 })
+  on('classic.Stop', () => ({ block: 'a check of the person\'s own' }) as never)
   await $.turn.start({ turnId: 't' } as never)
-  const declined = (await $.tool.call(ASK as never)) as { deny?: string }
-  expect(declined.deny).toContain('plan-limit pause')
+  const stop = { hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: STOPS_ON_IT }
+  await $.classic.Stop(stop as never)
+  const end = { turnId: 't', answer: 'All checks pass.', durationMs: 1, isAborted: false, reason: 'answer' }
+  await $.turn.complete(end as never)
+  await clock.advance(5_000)
+  expect(compactions).toEqual([])
+  expect(seen.prompts).toHaveLength(1)
+})
+
+// The look belongs to the turn that armed it: a turn that starts inside the delay takes over.
+test('a turn that starts before the asked look runs leaves nothing for that look to do', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 60_000 })
+  await $.turn.start({ turnId: 't' } as never)
+  const end = { turnId: 't', answer: STOPS_ON_IT, durationMs: 1, isAborted: false, reason: 'answer' }
+  await $.turn.complete(end as never)
+  await $.turn.start({ turnId: 't2' } as never)
+  await clock.advance(5_000)
+  expect(compactions).toEqual([])
+  expect(seen.prompts).toEqual([])
 })

@@ -40,24 +40,6 @@ export const HOLD_HELP =
   'metadata {"hold": "<what it waits on>"}; clear it with metadata {"hold": null} (starting or ' +
   'completing the task clears it too).'
 
-// The model's way to ask for a compaction: the session compacts once the turn ends, then carries on.
-const COMPACT_TOOL = 'compact_and_continue'
-const COMPACT_SPEC = {
-  name: COMPACT_TOOL,
-  description:
-    'Compact this session as soon as the current turn ends, then get a prompt to carry on the work in the ' +
-    'fresh context. Call it when the context nears the compaction point and work is left, instead of ' +
-    'ending the turn to wait for a compaction. Declines while the context is under half the compaction ' +
-    'point. After calling it, end the turn with the next step in one line.',
-  inputSchema: {
-    type: 'object',
-    properties: { focus: { type: 'string', description: 'What the summary must keep, beyond the task list.' } },
-  },
-  isDeferred: false,
-}
-const COMPACT_ACCEPTED =
-  'The session compacts once this turn ends, and a prompt to carry on follows. End the turn now.'
-
 const KEEP_TASKS = 50
 const COMMAND = 'task-list'
 const HINT = '[help | settings | set | phone]'
@@ -104,6 +86,8 @@ const live: {
   personPrompts: number
   // The list's state (its changedAt, as text) when this mod last started a compaction: one per state.
   compactedFor?: string
+  // The turn whose closing reply stopped on the compaction, read once no hook beneath blocked its end.
+  askedTurn?: number
   // The last turn's end left background work or a scheduled wake that will wake the session (Stop event).
   hasEngineWake: boolean
   // The turn a later look at a CI wake that has not come yet was armed in.
@@ -341,51 +325,17 @@ async function compactThenLook(
   if (isUnchanged && (await isOwner($).catch(() => false))) await look(isCompacted)
 }
 
-// A compaction the running turn asked for, by the model's tool or a closing reply that stops on the
-// compaction, kept in a file so a hot reload keeps it: `{}`, or `{ focus }` from the tool. Empty is none.
-const askFile = async ($: EngineInterface) => `${await dataDir($)}/${await $.session.id()}.compact-ask`
-
-async function writeAsk($: EngineInterface, ask: { focus?: string }): Promise<void> {
-  await ensureDir($, await dataDir($))
-  await $.fs.write(await askFile($), JSON.stringify(ask))
-}
-
-async function hasAsk($: EngineInterface): Promise<boolean> {
-  return (await readAsk($)) !== undefined
-}
-
-async function readAsk($: EngineInterface): Promise<{ focus?: string } | undefined> {
-  const text = String(await $.fs.read(await askFile($)).catch(() => '')).trim()
-  if (!text) return undefined
-  try {
-    return JSON.parse(text) as { focus?: string }
-  } catch {
-    return undefined
-  }
-}
-
-// A closing reply that stops on the compaction asks for one, keeping an ask the tool already made.
-async function askOnMention($: EngineInterface, reply: string): Promise<void> {
-  if (mentionsCompaction(reply) && !(await hasAsk($))) await writeAsk($, {})
-}
-
-// Every main turn's start and end clears the ask; only the look a turn's end arms reads it first.
-async function takeAsk($: EngineInterface): Promise<{ focus?: string } | undefined> {
-  const ask = await readAsk($)
-  if (ask !== undefined) await $.fs.write(await askFile($), '').catch(() => undefined)
-  return ask
-}
-
-// A turn's end. A compaction the turn asked for goes first, once per state of the list; then the
-// keep-going look.
-async function afterTurn($: EngineInterface): Promise<void> {
-  const ask = await takeAsk($)
-  if (ask && !live.isTurnRunning && !(await isPauseComing($))) {
+// A turn's end, looked at by the copy that owns the session while that turn is still the last: a look
+// armed by an earlier turn, or by an older copy after a hot reload, does nothing. A turn whose closing reply
+// stopped on the compaction compacts first, once per state of the list; then the keep-going look.
+async function afterTurn($: EngineInterface, turn: number): Promise<void> {
+  if (live.turn !== turn || live.isTurnRunning || !(await isOwner($).catch(() => false))) return
+  if (live.askedTurn === turn && !(await isPauseComing($))) {
     const mirror = await mirrorOf($)
     const state = String(mirror.changedAt)
     if (live.compactedFor !== state && (await mayCompact($, ASKED_FLOOR))) {
-      const instructions = compactInstructions(workable(mirror), ask.focus)
-      return compactThenLook($, state, instructions, isCompacted => lookAfterAsked($, isCompacted))
+      const look = (isCompacted: boolean) => lookAfterAsked($, isCompacted)
+      return compactThenLook($, state, compactInstructions(workable(mirror)), look)
     }
   }
   await keepGoing($)
@@ -398,21 +348,6 @@ async function lookAfterAsked($: EngineInterface, isCompacted: boolean): Promise
   if (!isCompacted || live.isTurnRunning || live.hasEngineWake) return
   if ((await isPauseComing($)) || (await isWatchComing($))) return
   await $.prompt.submit({ text: compactedText() })
-}
-
-// Why the model's compaction tool starts nothing now, or undefined when it may.
-async function compactRefusal($: EngineInterface): Promise<string | undefined> {
-  const none = 'so this mod starts no compaction.'
-  if (!live.keepGoing) return `Keep going is turned off in the tasks settings, ${none}`
-  if (await isAutoCompactOff($)) return `Auto-compaction is turned off, ${none}`
-  if (await isPauseComing($)) return `A plan-limit pause holds the session until its reset, ${none}`
-  if (live.compactedFor === String((await mirrorOf($)).changedAt))
-    return 'A compaction already ran or was tried since the task list last changed: keep working.'
-  const fill = await compactionFill($)
-  if (fill === undefined) return `The context fill cannot be read, ${none}`
-  if (fill >= ASKED_FLOOR) return undefined
-  const [now, floor] = [Math.round(fill * 100), Math.round(ASKED_FLOOR * 100)]
-  return `The context is at ${now}% of the compaction point, under the ${floor}% a compaction needs: keep working.`
 }
 
 // A turn that ended with work nobody has to wait for gets a prompt to carry on, unless something else
@@ -471,10 +406,10 @@ async function isPauseComing($: EngineInterface): Promise<boolean> {
 
 // The reason to refuse a turn's end while a task needs no one and nothing will wake the session, so the
 // turn goes on instead of ending on a step it announced. Once per stop: the engine marks the next one
-// `stop_hook_active`, which always ends, and the keep-going prompt takes over from there. A turn that asked
-// for a compaction ends as asked: the compaction and the prompt after it follow.
+// `stop_hook_active`, which always ends, and the keep-going prompt takes over from there. A turn whose
+// closing reply stopped on the compaction ends as it asked: the compaction and the prompt after it follow.
 async function refusedStop($: EngineInterface, isRepeat: boolean): Promise<string | undefined> {
-  if (!live.keepGoing || isRepeat || live.hasEngineWake || (await hasAsk($))) return undefined
+  if (!live.keepGoing || isRepeat || live.hasEngineWake || live.askedTurn === live.turn) return undefined
   const tasks = workable(await mirrorOf($))
   if (tasks.length === 0 || (await isPauseComing($)) || (await isWatchComing($))) return undefined
   return keepGoingText(tasks)
@@ -524,7 +459,6 @@ function registerLifecycle(on: On): void {
     await carryOverOnce($)
     await startAlive($)
     await registerOwnTools($, HOLD_HELP).catch(() => false)
-    await $.tool.register(COMPACT_SPEC).catch(() => undefined)
     return result
   })
 
@@ -552,21 +486,20 @@ function registerTurns(on: On): void {
     live.sawTaskTool = false
     live.isNudged = false
     live.checkOverlap = false
-    // An ask a turn left unread (its look never ran) is not this turn's.
-    await takeAsk($).catch(() => undefined)
     return next(e)
   })
 
   // The main session's turn end, with what the engine still has in flight to wake it. Read before the
   // keep-going look, which waits a moment after the turn completes. A closing reply that stops on the
-  // compaction asks for one here, before any refusal can make another reply the last.
+  // compaction is read here, once nothing beneath blocked the end, before a refusal could make another
+  // reply the last.
   on('classic.Stop', async ($, e, next) => {
     live.hasEngineWake = hasEngineWake(e)
-    const reply = (e as { last_assistant_message?: string }).last_assistant_message ?? ''
-    if (live.keepGoing) await askOnMention($, reply).catch(() => undefined)
     const result = await next(e)
     // A refusal or a stop a handler beneath already gave stands as it is.
     if (result.block !== undefined || result.preventContinuation) return result
+    const reply = (e as { last_assistant_message?: string }).last_assistant_message ?? ''
+    if (live.keepGoing && mentionsCompaction(reply)) live.askedTurn = live.turn
     const reason = await refusedStop($, e.stop_hook_active).catch(() => undefined)
     return reason ? { ...result, block: reason } : result
   })
@@ -579,12 +512,11 @@ function registerTurns(on: On): void {
     // Looked at a moment after the turn ends, never from the end itself: a prompt sent there was seen lost.
     // `reason` is the engine's TurnCompleteReason ('answer' | 'aborted' | 'refusal' | 'error'): only a turn
     // the model answered goes on.
-    // A reply that stops on the compaction asks for one, as the model's tool does.
-    const isGoingOn = live.keepGoing && e.reason === 'answer'
-    if (isGoingOn) await askOnMention($, e.answer).catch(() => undefined)
-    // Only the look armed here reads the ask; any other end of a turn drops it.
-    if (isGoingOn) $.clock.after(KEEP_GOING_DELAY_MS, () => void afterTurn($).catch(() => undefined))
-    else await takeAsk($).catch(() => undefined)
+    if (live.keepGoing && e.reason === 'answer') {
+      if (mentionsCompaction(e.answer)) live.askedTurn = live.turn
+      const turn = live.turn
+      $.clock.after(KEEP_GOING_DELAY_MS, () => void afterTurn($, turn).catch(() => undefined))
+    }
     return next(e)
   })
 
@@ -660,16 +592,6 @@ async function commitHold($: EngineInterface, isAmending: boolean): Promise<stri
 
 // Registers the task tools' answers, the tool-call checks and the hold description.
 function registerTools(on: On): void {
-  // A pattern: the tool's own name is known to the typings only once it has been registered.
-  on('tool.call', { tool: new RegExp(`^mcp__tasks__${COMPACT_TOOL}$`) }, async ($, e) => {
-    if (e.agentId) return { deny: 'Only the main session compacts.' } as never
-    const refusal = await compactRefusal($)
-    if (refusal) return { deny: refusal } as never
-    const focus = String((e as { focus?: unknown }).focus ?? '').trim()
-    await writeAsk($, { focus: focus || undefined })
-    return { result: COMPACT_ACCEPTED } as never
-  })
-
   on('tool.call', async ($, e, next) => {
     // The stand-ins' `taskmod_` names are this mod's alone; any other tool passes through as it is.
     const tool = builtInName(e.tool)
