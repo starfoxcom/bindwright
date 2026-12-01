@@ -232,7 +232,7 @@ test("template check: the file list splits on newlines alone", { skip: !python &
   const folder = mkdtempSync(join(tmpdir(), "template-list-"));
   try {
     // A form feed and the Unicode line breaks are characters of a name, not breaks between names.
-    const names = ["docs/a b.md", "docs/c\fd.md", "docs/e\u0085f.md"];
+    const names = ["docs/a\u2028b.md", "docs/c\fd.md", "docs/e\u0085f.md", "docs/g\u2029h.md"];
     put(folder, "files.txt", names.join("\n") + "\n");
     const script = "import json, sys; sys.path.insert(0, sys.argv[1]); import bindwright_templates as check; "
       + "print(json.dumps(check.changed_files(sys.argv[2])))";
