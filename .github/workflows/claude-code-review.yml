@@ -2852,26 +2852,28 @@ jobs:
               '.check_runs[] | select(.name == "Review gate") | [.id, (.external_id // "")] | @tsv') || return 1
             printf '%s\n' "$found" | sort -n | tail -n 1
           }
-          # The check's stored facts, as the gate script reads them, with this
-          # run's routine verdict set to error and the diff to reviewable, under
-          # the order the verdict step would have used, unless a newer run wrote
-          # the routine facts. A later deep review then reads the error and keeps
-          # the gate failed, since a stored skip would pass it whatever the error.
+          # Stored facts as an object, read as the gate script reads them, and
+          # an order as numbers: the jq filters below all start with these.
+          defs='def facts: [split(";")[] | select(length > 0) | split("=") | {(.[0]): .[1]}] | add // {};
+            def nums: split(".") | map(tonumber);'
+          # The check's stored facts with this run's routine verdict set to
+          # error and the diff to reviewable, under the order the verdict step
+          # would have used, unless a newer run wrote the routine facts. A later
+          # deep review then reads the error and keeps the gate failed, since a
+          # stored skip would pass it whatever the error.
           merged() {
-            jq -rn --arg stored "$1" --arg order "$ORDER" '
-              def nums: split(".") | map(tonumber);
+            jq -rn --arg stored "$1" --arg order "$ORDER" "$defs"'
               {triage: "reviewable", routine: "pending", escalated: "no", deep: "none",
                routine_by: "0.0.0", deep_by: "0.0.0"}
-              + ([$stored | split(";")[] | select(length > 0) | split("=") | {(.[0]): .[1]}] | add // {})
+              + ($stored | facts)
               | if (.routine_by | nums) <= ($order | nums)
                 then .triage = "reviewable" | .routine = "error" | .routine_by = $order else . end
               | "triage=\(.triage);routine=\(.routine);escalated=\(.escalated);deep=\(.deep);routine_by=\(.routine_by);deep_by=\(.deep_by)"'
           }
           # Whether stored facts still hold this run's error, or a newer run's routine facts.
           holds() {
-            jq -en --arg stored "$1" --arg order "$ORDER" '
-              def nums: split(".") | map(tonumber);
-              ({routine_by: "0.0.0"} + ([$stored | split(";")[] | select(length > 0) | split("=") | {(.[0]): .[1]}] | add // {}))
+            jq -en --arg stored "$1" --arg order "$ORDER" "$defs"'
+              ({routine_by: "0.0.0"} + ($stored | facts))
               | (.routine_by | nums) as $by | ($order | nums) as $mine
               | $by > $mine or ($by == $mine and .routine == "error" and .triage == "reviewable")' > /dev/null
           }
@@ -2881,9 +2883,8 @@ jobs:
           # this run's own error sets it; a newer run's facts are its to report.
           settle_status() {
             [ "$count" != 0 ] || return 0
-            jq -en --arg stored "$1" --arg order "$ORDER" '
-              ([$stored | split(";")[] | select(length > 0) | split("=") | {(.[0]): .[1]}] | add // {})
-              | .routine_by == $order and .routine == "error"' > /dev/null || return 0
+            jq -en --arg stored "$1" --arg order "$ORDER" "$defs"'
+              ($stored | facts) | .routine_by == $order and .routine == "error"' > /dev/null || return 0
             fail_status || echo "::warning::Could not mark the Review gate status as failed again"
           }
           fail_check() {
