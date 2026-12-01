@@ -351,13 +351,22 @@ test('a reply that stops on the compaction is told apart from one that names it 
     ['We are near compaction, so stopping here.', true],
     ['Close to the auto-compaction point now.', true],
     ['I will continue once it compacts.', true],
-    ['The compaction is coming soon.', true],
+    ['Stopping here before the compaction.', true],
+    ["I'll continue once it compacts.\n\nState: steady | ctx 80% · 40k to compact", true],
     ['The context is almost full.', true],
     ['Running low on context, wrapping up.', true],
     ['State: in the groove | ctx 44% · 245k to compact', false],
     ['The compact-handoff mod wrote its summary.', false],
     ['ctx 12% · just compacted 19:28', false],
     ['Compaction tests pass, 100 of 100.', false],
+    // Reports of what happens around a compaction, which stop on nothing.
+    ['The list is read again after the compaction.', false],
+    ['Before the compaction I had verified the hook.', false],
+    ['Fixed: the summary written after a compaction names the task.', false],
+    ['It does not wait until the context is almost full.', false],
+    ['An idle session near the compaction point compacts itself.', false],
+    // Only the closing sentences count.
+    ["I'll pick this up after the compaction. Then I ran the tests. All 116 pass.", false],
   ]
   for (const [text, expected] of cases) expect([text, mentionsCompaction(text)]).toEqual([text, expected])
 })
@@ -556,5 +565,51 @@ test('the tool declines again until the list changes', async ($, on) => {
   expect(compactions).toHaveLength(1)
   await $.turn.start({ turnId: 't' } as never)
   const again = (await $.tool.call(ASK as never)) as { deny?: string }
-  expect(again.deny).toContain('already compacted since the task list last changed')
+  expect(again.deny).toContain('already ran or was tried since the task list last changed')
+})
+
+// The Stop sees the reply before any refusal: a turn that stops on the compaction ends as it asked, and
+// the compaction follows even when a later reply is the one the turn ends on.
+test('a reply that stops on the compaction is not refused, and the compaction follows', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 60_000 })
+  on('classic.Stop', () => ({}) as never)
+  await $.turn.start({ turnId: 't' } as never)
+  const stop = { hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: STOPS_ON_IT }
+  const result = (await $.classic.Stop(stop as never)) as { block?: string }
+  expect(result.block).toBeUndefined()
+  const end = { turnId: 't', answer: 'Done for now.', durationMs: 1, isAborted: false, reason: 'answer' }
+  await $.turn.complete(end as never)
+  await clock.advance(5_000)
+  expect(compactions).toHaveLength(1)
+  expect(seen.prompts).toHaveLength(1)
+})
+
+// A turn that starts before the look ran takes over: the ask it left is not carried into a later turn.
+test('an ask whose look never ran is dropped at the next turn', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 60_000 })
+  await $.turn.start({ turnId: 't' } as never)
+  await $.tool.call(ASK as never)
+  await $.turn.start({ turnId: 't2' } as never)
+  await turnEnds($, clock)
+  expect(compactions).toEqual([])
+})
+
+// Only a compaction that happened is announced: after a veto, with every task on hold, nothing is prompted.
+test('a vetoed asked compaction sends no open-step prompt', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'pending', { hold: 'CI' })], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 60_000 }, { veto: 'busy' })
+  await turnEnds($, clock, 'answer', STOPS_ON_IT)
+  expect(compactions).toHaveLength(1)
+  expect(seen.prompts).toEqual([])
+})
+
+test('the tool declines while a plan-limit pause holds the session', async ($, on) => {
+  const pause = { [`${DATA}/usage-guard/pause.json`]: PAUSE, [CONFIG]: '{}' }
+  const { seen } = world(on, [task('1', 'in_progress')], pause)
+  compaction(on, seen.prompts, { tokens: 60_000 })
+  await $.turn.start({ turnId: 't' } as never)
+  const declined = (await $.tool.call(ASK as never)) as { deny?: string }
+  expect(declined.deny).toContain('plan-limit pause')
 })

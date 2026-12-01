@@ -27,21 +27,30 @@ export function isPast(fill: number | undefined, line: number): boolean {
   return fill !== undefined && fill >= line
 }
 
-// What a reply says when it stops on the compaction: near or before it, after it runs, the context full.
-const COMPACTION_MENTION = new RegExp(
+// How a reply stops on the compaction: work put off until after it, a stop before it, the session near it,
+// the context full. A report of what happened around a compaction says none of these.
+const STOPS_ON_COMPACTION = new RegExp(
   [
-    String.raw`\b(near|nearing|close to|approaching|before|after|until|past) (the |an? )?(auto-?)?compaction\b`,
-    String.raw`\b(once|after|when|until|before) (it|the session|this session|the context) compacts\b`,
-    String.raw`\bcompaction (is )?(coming|close|near|imminent|soon)\b`,
-    String.raw`\b(context|context window) is (almost|nearly) full\b`,
+    String.raw`\b(I'll|I will|I'm going to|we'll|let me)\b[^.!?]{0,80}\b(after|once|when)\b[^.!?]{0,40}\bcompact`,
+    String.raw`\b(stopping|pausing|wrapping up|ending (the|this) turn)\b[^.!?]{0,60}\bcompact`,
+    String.raw`(^|\b(we're|we are|I'm|I am|it's|the session is)\s+)(near|nearing|close to|approaching)\s+` +
+      String.raw`(the\s+)?(auto-?)?compaction\b`,
+    String.raw`(?<!\b(until|unless|not|when|before|once|if)\s+(the\s+)?)` +
+      String.raw`\b(context|context window) is (almost|nearly) full\b`,
     String.raw`\brunning (low on|out of) context\b`,
   ].join('|'),
   'i',
 )
 
-/** Whether a turn's final reply mentions the coming or running compaction. */
-export function mentionsCompaction(answer: string): boolean {
-  return COMPACTION_MENTION.test(answer)
+// The reply's last two sentences, leaving out the State line a reply may close with.
+function closingSentences(reply: string): string[] {
+  const lines = reply.split('\n').filter(line => !/^\s*State:/.test(line))
+  return lines.join(' ').split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean).slice(-2)
+}
+
+/** Whether a turn's final reply closes by stopping on the coming compaction. */
+export function mentionsCompaction(reply: string): boolean {
+  return closingSentences(reply).some(sentence => STOPS_ON_COMPACTION.test(sentence))
 }
 
 /** The tasks the model can work on now: open, not on hold, not waiting on another open task. */
