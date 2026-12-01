@@ -85,14 +85,20 @@ test("a real conflict leaves the file alone and stages it with all three version
   assert.equal(JSON.parse(repo.read(PRISTINE)).files[RULE], theirs);
 });
 
-test("a conflict in a file without a final newline stages a copy that ends as the file does", needsPython, async () => {
-  const { out, repo } = await update((r) => {
-    clash(r);
-    r.write(RULE, r.read(RULE).slice(0, -1));
+// A clash away from the missing final newline, and one on the line that lacks it.
+for (const [where, line] of [["first", /^[^\n]+/], ["last", /[^\n]+(?=\n$)/]]) {
+  const name = `a clash on the ${where} line of a file without a final newline stages it ending as the file does`;
+  test(name, needsPython, async () => {
+    const { out, repo } = await update((r) => {
+      const theirs = r.read(RULE);
+      const changed = (tag) => theirs.replace(line, (text) => `${text} (${tag})`);
+      r.pristine.files[RULE] = changed("old");
+      r.write(RULE, changed("mine").slice(0, -1));
+    });
+    assert.deepEqual(out.conflict, [RULE]);
+    assert.ok(!repo.read(`.bindwright/incoming/${RULE}`).endsWith("\n"));
   });
-  assert.deepEqual(out.conflict, [RULE]);
-  assert.ok(!repo.read(`.bindwright/incoming/${RULE}`).endsWith("\n"));
-});
+}
 
 test("a conflict the user settled by keeping their line does not come back", needsPython, async () => {
   for (const [cmd, args] of engines) {
