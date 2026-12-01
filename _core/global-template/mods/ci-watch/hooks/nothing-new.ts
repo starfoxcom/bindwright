@@ -152,11 +152,11 @@ async function infoAttributesAreEmpty($: EngineInterface, folder: string): Promi
   return !(await mayHold($, parent, 'info')) || !(await mayHold($, folder, 'attributes'))
 }
 
-// Whether git merges with its built-in drivers alone. A `merge.<name>.driver` in any config scope takes a name
-// before the built-ins, and an attribute the clone's info folder sets reaches every merge, so either one is no.
-// A failed check is no too.
+// Whether git merges with its built-in drivers alone. A `merge.<name>.driver` in any config scope, the empty name
+// included, takes a name before the built-ins, and an attribute the clone's info folder sets reaches every merge, so
+// either one is no. A failed check is no too.
 async function mergeDriversAreBuiltIn($: EngineInterface): Promise<boolean> {
-  const drivers = await gitIn($, undefined, ['config', '--get-regexp', String.raw`^merge\..+\.driver$`])
+  const drivers = await gitIn($, undefined, ['config', '--get-regexp', String.raw`^merge\..*\.driver$`])
   if (drivers.exitCode !== 1) return false
   const info = await gitIn($, undefined, ['rev-parse', '--path-format=absolute', '--git-path', 'info'])
   return info.exitCode === 0 && info.out !== '' && (await infoAttributesAreEmpty($, info.out))

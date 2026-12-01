@@ -670,6 +670,11 @@ const OPENING_ROWS: OpeningRow[] = [
     refused: true,
   },
   {
+    name: 'a merge driver with an empty name is refused',
+    state: { ...CASCADE, mergeDriverConfig: 'merge..driver mydriver' },
+    refused: true,
+  },
+  {
     name: 'a line in the clone info attributes file is refused',
     state: { ...CASCADE, infoAttributes: 'f.txt merge=union\n' },
     refused: true,

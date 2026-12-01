@@ -432,7 +432,10 @@ function gitAnswer(seen: Seen, [folder = '', ...args]: readonly string[], env?: 
   if (verb === 'merge-base') return answer(held === undefined || held.includes(words[2] ?? '') ? 0 : 1)
   if (verb === 'for-each-ref') return answer(0, `${seen.redRefs?.[folder] ?? 'refs/heads/feature/x'}\n`)
   if (verb === 'config' && words.includes('--get-regexp')) {
-    return seen.mergeDriverConfig === undefined ? answer(1) : answer(0, `${seen.mergeDriverConfig}\n`)
+    // Like git, prints only the configured lines whose key the pattern matches, and exits 1 when none does.
+    const pattern = new RegExp(words[words.indexOf('--get-regexp') + 1] ?? '')
+    const lines = (seen.mergeDriverConfig ?? '').split('\n').filter(line => pattern.test(line.split(' ')[0] ?? ''))
+    return lines.length === 0 ? answer(1) : answer(0, `${lines.join('\n')}\n`)
   }
   if (verb === 'config') return answer(0, seen.gitConfig?.[folder] ?? 'core.bare\nfalse\0')
   return answer(0, `${seen.checkedOut?.[folder] ?? 'feature/x'}\n`)
