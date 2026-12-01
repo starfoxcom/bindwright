@@ -5,6 +5,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import {
   hasEngineWake,
   hasPendingWake,
+  isNearCompaction,
   isPauseHolding,
   keepGoingText,
   PUSH_RESTART_MS,
@@ -325,4 +326,127 @@ test('no prompt while background work the turn left will wake the session', asyn
   await $.turn.complete({ turnId: 't', answer: '', durationMs: 1, isAborted: false, reason: 'answer' } as never)
   await clock.advance(5_000)
   expect(seen.prompts).toHaveLength(1)
+})
+
+test('near the compaction: from 75% of the auto-compaction point, never on an unknown figure', () => {
+  const cases: [string, number | undefined, number | undefined, boolean][] = [
+    ['below the line', 74_999, 100_000, false],
+    ['on the line', 75_000, 100_000, true],
+    ['past it', 99_000, 100_000, true],
+    ['tokens unknown', undefined, 100_000, false],
+    ['point unknown', 90_000, undefined, false],
+    ['point zero', 90_000, 0, false],
+  ]
+  for (const [name, tokens, compactsAt, expected] of cases)
+    expect([name, isNearCompaction(tokens, compactsAt)]).toEqual([name, expected])
+})
+
+const CONFIG = 'C:/Users/me/.claude.json'
+
+// The context fill the engine reports, read on each call, and the compaction's answer: a summary, or a
+// hook's veto. Each compaction records its instructions and how many prompts had gone out before it; with
+// `meanwhile`, what the person does while the summary is written.
+type Answer = { veto?: string; meanwhile?: () => Promise<unknown> }
+function compaction(on: On, prompts: string[], fill: { tokens: number }, answer: Answer = {}) {
+  const compactions: { instructions?: string; promptsBefore: number }[] = []
+  on('session.usage', () => ({
+    value: {
+      startedAt: 0,
+      context: { tokens: fill.tokens, window: 1_000_000, breakdown: { autoCompactThreshold: 100_000 } },
+    },
+  }) as never)
+  on('session.compact', async ($, e) => {
+    compactions.push({ instructions: e.instructions, promptsBefore: prompts.length })
+    await answer.meanwhile?.()
+    if (answer.veto) return { skip: answer.veto } as never
+    return { messages: [{ role: 'user', text: 'SUMMARY', toolUses: [] }] } as never
+  })
+  return compactions
+}
+
+// Sessions kept ending turns near the compaction point with work left; the maintainer asked for the session
+// to compact itself there and carry on.
+test('near the compaction point the idle session compacts, then gets the prompt', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 80_000 })
+  await turnEnds($, clock)
+  expect(compactions).toHaveLength(1)
+  expect(compactions[0]?.promptsBefore).toBe(0)
+  expect(compactions[0]?.instructions).toContain('task #1 "task 1" with its next step')
+  expect(seen.prompts).toHaveLength(1)
+})
+
+const SKIPPED: [string, number, Record<string, string>, string | undefined, number][] = [
+  ['below the line', 70_000, { [CONFIG]: '{}' }, undefined, 0],
+  ['auto-compaction off in /config', 80_000, { [CONFIG]: '{"autoCompactEnabled":false}' }, undefined, 0],
+  ['the global config unreadable', 80_000, {}, undefined, 0],
+  ['a hook vetoes it', 80_000, { [CONFIG]: '{}' }, 'busy', 1],
+]
+for (const [name, tokens, files, veto, tries] of SKIPPED)
+  test(`no compaction when ${name}; the prompt still goes`, async ($, on) => {
+    const { seen, clock } = world(on, [task('1', 'in_progress')], files)
+    const compactions = compaction(on, seen.prompts, { tokens }, { veto })
+    await turnEnds($, clock)
+    expect(compactions).toHaveLength(tries)
+    expect(seen.prompts).toHaveLength(1)
+  })
+
+// Two prompts that changed nothing stop the asking; a compaction is a fresh start, so the asking resumes.
+test('a compaction after the prompts ran out sends one more', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const fill = { tokens: 50_000 }
+  const compactions = compaction(on, seen.prompts, fill)
+  for (let turn = 0; turn < 3; turn++) await turnEnds($, clock)
+  expect(seen.prompts).toHaveLength(2)
+  fill.tokens = 90_000
+  await turnEnds($, clock)
+  expect(compactions.map(c => c.promptsBefore)).toEqual([2])
+  expect(seen.prompts).toHaveLength(3)
+})
+
+// The compaction takes a while, and whatever it answers, the look after it reads everything again: what
+// changed meanwhile decides, never what was read before.
+type Meanwhile = (env: { $: Engine; seen: { files: Map<string, string> } }) => Promise<unknown>
+const PAUSE = JSON.stringify({ status: 'active', wakeAt: 9e12 })
+const MEANWHILE: [string, Meanwhile, string[]][] = [
+  [
+    'the person sends a prompt',
+    ({ $ }) => $.prompt.submit({ text: 'stop and look at this', origin: { kind: 'composer' } } as never),
+    ['stop and look at this'],
+  ],
+  [
+    'a plan-limit pause starts',
+    async ({ seen }) => seen.files.set(`${DATA}/usage-guard/pause.json`, PAUSE),
+    [],
+  ],
+  [
+    'a newer copy of the mod takes the session',
+    async ({ seen }) => seen.files.set(`${DATA}/tasks/sess-a.owner`, 'a-newer-copy'),
+    [],
+  ],
+  [
+    'the last task goes on hold',
+    ({ $ }) => $.tool.call({ tool: 'TaskUpdate', taskId: '1', metadata: { hold: 'Alex' } } as never),
+    [],
+  ],
+]
+for (const [event, meanwhile, prompts] of MEANWHILE)
+  for (const veto of [undefined, 'busy'])
+    test(`${event} while the session compacts${veto ? ' and a hook vetoes it' : ''}: no stale prompt`, async (
+      $,
+      on,
+    ) => {
+      const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+      compaction(on, seen.prompts, { tokens: 80_000 }, { veto, meanwhile: () => meanwhile({ $, seen }) })
+      await turnEnds($, clock)
+      expect(seen.prompts).toEqual(prompts)
+    })
+
+// A context that refills past the line while the list stays as it is compacts once; the prompts' cap holds.
+test('one compaction per state of the list', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 90_000 })
+  for (let turn = 0; turn < 5; turn++) await turnEnds($, clock)
+  expect(compactions).toHaveLength(1)
+  expect(seen.prompts).toHaveLength(2)
 })

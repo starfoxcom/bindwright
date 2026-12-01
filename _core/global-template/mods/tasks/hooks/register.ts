@@ -1,7 +1,8 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import {
-  hasEngineWake, hasPendingWake, isPauseHolding, keepGoingText, MAX_IDLE_PROMPTS, silentWatches, workable,
+  compactInstructions, hasEngineWake, hasPendingWake, isNearCompaction, isPauseHolding, keepGoingText,
+  MAX_IDLE_PROMPTS, silentWatches, workable,
 } from './keepgoing'
 import { builtInName, hasListTool, registerOwnTools } from './owntools'
 import {
@@ -9,7 +10,7 @@ import {
 } from './review'
 import { givenDir, applyFile, register as settings, SETTINGS_PANE } from './settings'
 import { PANE, phoneText } from './view'
-import type { EngineTask, Mirror, TaskArgs } from './mirror'
+import type { EngineTask, Mirror, MirrorTask, TaskArgs } from './mirror'
 import {
   ALIVE_EVERY_MS,
   answerTool,
@@ -80,6 +81,10 @@ const live: {
   // Keep-going prompts sent in a row with no change to the list, and the list's changedAt at the last one.
   idlePrompts: number
   promptedAt?: number
+  // Prompts the person sent, typed or from the phone, since the mod loaded.
+  personPrompts: number
+  // The list's state (its changedAt, as text) when this mod last started a compaction: one per state.
+  compactedFor?: string
   // The last turn's end left background work or a scheduled wake that will wake the session (Stop event).
   hasEngineWake: boolean
   // The turn a later look at a CI wake that has not come yet was armed in.
@@ -102,6 +107,7 @@ const live: {
   nudgeAfter: 3,
   keepGoing: true,
   idlePrompts: 0,
+  personPrompts: 0,
 }
 
 // The engine's fs makes no missing folders, so the data folder is made through node, once per load.
@@ -291,16 +297,65 @@ async function isOwner($: EngineInterface): Promise<boolean> {
   return owner.trim() === INSTANCE
 }
 
+// Whether the person turned automatic compaction off: `DISABLE_AUTO_COMPACT` or `DISABLE_COMPACT`, or
+// auto-compact off in /config (`autoCompactEnabled`, in the settings or the global config). An unreadable
+// global config counts as off, since it may hold the switch.
+async function isAutoCompactOff($: EngineInterface): Promise<boolean> {
+  const isSet = (value: string | undefined) => Boolean(value) && !/^(0|false)$/i.test(value ?? '')
+  if (isSet(await $.env.get('DISABLE_AUTO_COMPACT').catch(() => undefined))) return true
+  if (isSet(await $.env.get('DISABLE_COMPACT').catch(() => undefined))) return true
+  const settings = (await $.settings.read().catch(() => ({}))) as { autoCompactEnabled?: unknown }
+  if (settings.autoCompactEnabled === false) return true
+  const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? '.'
+  const configured = givenDir(await $.env.get('CLAUDE_CONFIG_DIR'))
+  const file = (configured ? `${configured}/.claude.json` : `${home}/.claude.json`).replace(/\\/g, '/')
+  try {
+    const config = JSON.parse(String(await $.fs.read(file))) as { autoCompactEnabled?: unknown }
+    return config.autoCompactEnabled === false
+  } catch {
+    return true
+  }
+}
+
+// Whether the idle session compacts before its prompt: the context at or past the line, with
+// auto-compaction on. False when the engine cannot say.
+async function isNearLimit($: EngineInterface): Promise<boolean> {
+  try {
+    const { context } = await $.session.usage({ breakdown: 'summary' })
+    if (!isNearCompaction(context.tokens, context.breakdown?.autoCompactThreshold)) return false
+  } catch {
+    return false
+  }
+  return !(await isAutoCompactOff($))
+}
+
+// Compacts the idle session, then looks again from the start, whatever the compaction answered: it can take
+// a minute, so nothing read before it stands. The look runs only while this copy still owns the session and
+// no turn, prompt of the person's or switch of the setting came meanwhile. One compaction per state of the
+// list: until the list changes or the person writes, later looks go straight to the prompt and its cap.
+async function compactThenLook($: EngineInterface, state: string, tasks: readonly MirrorTask[]): Promise<void> {
+  const [turn, personPrompts] = [live.turn, live.personPrompts]
+  live.compactedFor = state
+  const result = await $.session.compact({ instructions: compactInstructions(tasks) }).catch(() => undefined)
+  // A summary is a fresh start, so the prompts count from zero; a veto or a refusal changes nothing.
+  if (result !== undefined && result.skip === undefined) live.idlePrompts = 0
+  const isUnchanged = live.turn === turn && live.personPrompts === personPrompts && live.keepGoing
+  if (isUnchanged && (await isOwner($).catch(() => false))) await keepGoing($)
+}
+
 // A turn that ended with work nobody has to wait for gets a prompt to carry on, unless something else
 // wakes the session (background work, a scheduled wake, a CI watch, a plan-limit pause) or the last prompts
 // changed nothing on the list. A CI wake still coming is looked at again while the session stays idle, so
-// one that never arrives cannot hold the prompt back for good; a pause is usage-guard's to end.
+// one that never arrives cannot hold the prompt back for good; a pause is usage-guard's to end. Near the
+// compaction point the session compacts first.
 async function keepGoing($: EngineInterface): Promise<void> {
   if (live.isTurnRunning) return
   const mirror = await mirrorOf($)
   const tasks = workable(mirror)
   if (live.hasEngineWake || tasks.length === 0 || (await isPauseComing($))) return
   if (await isWatchComing($)) return recheckLater($)
+  const state = String(mirror.changedAt)
+  if (live.compactedFor !== state && (await isNearLimit($))) return compactThenLook($, state, tasks)
   const isIdle = live.idlePrompts > 0 && live.promptedAt === mirror.changedAt
   if (isIdle && live.idlePrompts >= MAX_IDLE_PROMPTS) return
   live.idlePrompts = isIdle ? live.idlePrompts + 1 : 1
@@ -460,7 +515,11 @@ function registerTurns(on: On): void {
 function registerPrompts(on: On): void {
   on('prompt.submit', async ($, e, next) => {
     // The person's own prompt, typed or from the phone: the keep-going count starts over.
-    if (e.origin?.kind === 'composer' || e.origin?.kind === 'bridge') live.idlePrompts = 0
+    if (e.origin?.kind === 'composer' || e.origin?.kind === 'bridge') {
+      live.idlePrompts = 0
+      live.personPrompts += 1
+      live.compactedFor = undefined
+    }
     if (live.isTurnRunning) return next(e)
     await carryOverOnce($)
     const mirror = await mirrorOf($)
