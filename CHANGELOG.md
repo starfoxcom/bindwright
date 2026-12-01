@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v7.25.1] — 2026-12-01
+
 ### Fixed
 
 - **The cascade recipe names the PR's repo and head.** `releases.md` opened the cascade PR with `gh pr create --base <dev> ...`, so gh took the head and repo from the clone's tracking or default-repo settings, and a session that followed the recipe never got ci-watch 1.9.0's exemption, which needs `--repo` and `--head` named in one plain command. The recipe now writes `gh pr create --repo <owner>/<repo> --head chore/cascade-<name> --base <dev> ...` and says to run it as a command of its own.
