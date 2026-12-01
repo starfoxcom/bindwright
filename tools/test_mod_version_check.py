@@ -80,6 +80,31 @@ class ModVersionCheckTest(unittest.TestCase):
             finally:
                 os.chdir(cwd)
 
+    def test_a_merge_back_of_shipped_code_passes(self):
+        # A release fixes the mod's code under the version it names, then merges back into an
+        # integration branch that already named that version with the earlier code.
+        with tempfile.TemporaryDirectory() as repo:
+            self._git(repo, "init", "-q", "-b", "develop")
+            self._write(repo, {MANIFEST: manifest("1.5.0"), MOD + "/hooks/register.ts": "a"})
+            self._git(repo, "add", "-A")
+            self._git(repo, "commit", "-q", "-m", "base")
+            self._git(repo, "checkout", "-q", "-b", "main")
+            self._write(repo, {MOD + "/hooks/register.ts": "fixed"})
+            self._git(repo, "commit", "-q", "-am", "release fix")
+            self._git(repo, "tag", "v1.0.0")
+            cwd = os.getcwd()
+            os.chdir(repo)
+            try:
+                self._git(repo, "checkout", "-q", "-b", "cascade", "develop")
+                self._git(repo, "merge", "-q", "--no-ff", "main", "-m", "cascade")
+                self.assertEqual(check.problems("develop"), [])
+                # A later change on top of the shipped code still needs a new version.
+                self._write(repo, {MOD + "/hooks/register.ts": "more"})
+                self._git(repo, "commit", "-q", "-am", "more")
+                self.assertEqual([line.split(":")[0] for line in check.problems("develop")], ["tasks"])
+            finally:
+                os.chdir(cwd)
+
 
 if __name__ == "__main__":
     unittest.main()
