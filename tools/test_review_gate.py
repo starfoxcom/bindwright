@@ -1075,22 +1075,13 @@ class SetupScript(unittest.TestCase):
 
     def test_each_branch_allows_the_merge_methods_its_prs_need(self):
         # Release, hotfix and cascade PRs take merge commits; work PRs take the style.
-        def saved(branching, style, indent=2, **outside):
-            return json.dumps({**outside, "advanced": {"branching": branching, "mergeStyle": style}},
-                              indent=indent)
-
-        squash_flow = ([True, True, False], {"main": ["merge"], "develop": ["merge", "squash"]})
         rows = [
-            ("squash saved, gitflow", saved("gitflow", "squash"), [], ["main", "develop"], *squash_flow),
-            ("squash saved on one line, gitflow", saved("gitflow", "squash", indent=None), [],
-             ["main", "develop"], *squash_flow),
-            ("the same names outside advanced", saved("gitflow", "squash", mergeStyle="rebase",
-                                                      branching="trunk"), [], ["main", "develop"],
-             *squash_flow),
-            ("flag over saved, gitflow", saved("gitflow", "squash"), ["--merge-style", "rebase"],
+            ("squash saved, gitflow", ("gitflow", "squash"), [], ["main", "develop"],
+             [True, True, False], {"main": ["merge"], "develop": ["merge", "squash"]}),
+            ("flag over saved, gitflow", ("gitflow", "squash"), ["--merge-style", "rebase"],
              ["main", "develop"],
              [True, False, True], {"main": ["merge"], "develop": ["merge", "rebase"]}),
-            ("rebase saved, trunk with a leftover develop", saved("trunk", "rebase"), ["--branch", "main"],
+            ("rebase saved, trunk with a leftover develop", ("trunk", "rebase"), ["--branch", "main"],
              ["main", "develop"], [False, False, True], {"main": ["rebase"]}),
             ("no answers, a develop branch", None, [], ["main", "develop"],
              [True, False, False], {"main": ["merge"], "develop": ["merge"]}),
@@ -1099,11 +1090,12 @@ class SetupScript(unittest.TestCase):
         ]
         answers = os.path.join(self.dir, ".bindwright", "project.json")
         os.makedirs(os.path.dirname(answers), exist_ok=True)
-        for name, text, args, branches, flags, methods in rows:
+        for name, saved, args, branches, flags, methods in rows:
             with self.subTest(name):
-                if text:
+                if saved:
                     with open(answers, "w") as f:
-                        f.write(text)
+                        json.dump({"advanced": {"branching": saved[0], "mergeStyle": saved[1]}}, f,
+                                  indent=2)
                 elif os.path.exists(answers):
                     os.remove(answers)
                 state = fresh_repo(secrets=["CLAUDE_CODE_OAUTH_TOKEN"], branches=branches)
@@ -1119,20 +1111,33 @@ class SetupScript(unittest.TestCase):
                 run, _, _ = self.run_setup(after, "--check", *args)
                 self.assertIn("All set.", run.stdout)
 
-    def test_without_python_node_reads_the_saved_answers(self):
-        # Setup runs on Node alone too; an interpreter that refuses to start counts as none.
-        for name in ("python3", "python", "py"):
-            with open(os.path.join(self.dir, name), "w", newline="\n") as f:
-                f.write("#!/bin/sh\nexit 1\n")
-            os.chmod(os.path.join(self.dir, name), 0o755)
+    def test_python_and_node_read_the_saved_answers_alike(self):
+        # Main takes the saved style alone under trunk; with no answer, develop makes it gitflow.
+        answer = {"branching": "trunk", "mergeStyle": "squash"}
+        rows = [
+            ("a name outside advanced", json.dumps({"mergeStyle": "rebase", "advanced": answer}, indent=2), ["squash"]),
+            ("a byte order mark on one line", "\ufeff" + json.dumps({"advanced": answer}), ["squash"]),
+            ("a top level that is not an object", json.dumps([{"advanced": answer}]), ["merge"]),
+            ("an advanced that is not an object", json.dumps({"advanced": "squash"}), ["merge"]),
+            ("broken JSON", '{"advanced": ', None),
+            ("NaN, which JSON does not allow", '{"advanced": {}, "x": NaN}', None),
+        ]
         os.makedirs(os.path.join(self.dir, ".bindwright"))
-        with open(os.path.join(self.dir, ".bindwright", "project.json"), "w") as f:
-            json.dump({"mergeStyle": "rebase", "advanced": {"branching": "trunk", "mergeStyle": "squash"}}, f)
-        state = fresh_repo(secrets=["CLAUDE_CODE_OAUTH_TOKEN"], branches=["main", "develop"])
-        run, after, _ = self.run_setup(state)
-        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertEqual([r["name"] for r in after["rulesets"]], ["main-protection"])
-        self.assertEqual(after["repo"]["allow_squash_merge"], True)
+        for node in (False, True):
+            for name in ("python3", "python", "py") if node else ():  # each refuses to start, as a stub does
+                with open(os.path.join(self.dir, name), "w", newline="\n") as f:
+                    f.write("#!/bin/sh\nexit 1\n")
+                os.chmod(f.name, 0o755)
+            for name, text, main in rows:
+                with self.subTest(name, node=node):
+                    with open(os.path.join(self.dir, ".bindwright", "project.json"), "w", encoding="utf-8") as f:
+                        f.write(text)
+                    state = fresh_repo(secrets=["CLAUDE_CODE_OAUTH_TOKEN"], branches=["main", "develop"])
+                    run, after, _ = self.run_setup(state, "--branch", "main")
+                    methods = [r["parameters"]["allowed_merge_methods"] for ruleset in after["rulesets"]
+                               for r in ruleset["rules"] if r["type"] == "pull_request"]
+                    self.assertEqual((run.returncode, "could not be read as JSON" in run.stderr, methods),
+                                     (2, True, []) if main is None else (0, False, [main]), run.stderr)
 
     def test_with_develop_as_default_main_is_checked_too(self):
         state = fresh_repo(secrets=["CLAUDE_CODE_OAUTH_TOKEN"])
