@@ -6,6 +6,7 @@ import type { EngineInterface } from 'claude-code'
 
 import { bringsNothingNew } from './branch'
 import { isPrCreate } from './command'
+import { lonePlainWords } from './plain'
 import { prCreateRefusal, SOURCES_NEEDED, withTopic } from './rounds'
 
 const counted = { topics: [] as string[] }
@@ -20,14 +21,25 @@ export function noteFirstRoundLookup(topic: string): void {
 const isOpening = (agentId: unknown, command: string, isPowerShell: boolean) =>
   agentId === undefined && isPrCreate(command, isPowerShell)
 
-// The command must read as a plain `gh pr create` in the session's folder: no `cd` before it, no other head
-// or repo named, and not the PowerShell tool, whose folder may differ. Anything else keeps the research.
-const PLAIN_CREATE = /^gh\s+pr\s+create(?:\s|$)/
-const NAMES_OTHER_BRANCH = /(?:^|\s)(?:--head|-H|--repo|-R)(?=[\s=]|$)/
+// Whether a word names another branch or repo: `--head` and `--repo`, with or without a value, and a
+// single-dash word holding `H` or `R`, since pflag reads `-Hx`, `-dH` and `-Rowner/repo` as those flags.
+function namesOtherBranchOrRepo(word: string): boolean {
+  if (/^--(?:head|repo)(?:=|$)/.test(word)) return true
+  return /^-[^-]/.test(word) && /[HR]/.test(word)
+}
+
+// The command must be exactly one plain `gh pr create` in the session's folder: no `cd` or other step before
+// it, and no other branch or repo named. The PowerShell tool keeps a folder of its own, so it never qualifies.
+function isPlainCreate(command: string, isPowerShell: boolean): boolean {
+  const words = isPowerShell ? null : lonePlainWords(command)
+  if (!words) return false
+  const [gh, pr, create, ...rest] = words
+  const isCreate = gh?.text === 'gh' && pr?.text === 'pr' && create?.text === 'create'
+  return isCreate && !rest.some(word => namesOtherBranchOrRepo(word.text))
+}
 
 async function mayOpenWithoutResearch($: EngineInterface, command: string, isPowerShell: boolean): Promise<boolean> {
-  const isPlain = !isPowerShell && PLAIN_CREATE.test(command.trim()) && !NAMES_OTHER_BRANCH.test(command)
-  return isPlain && (await bringsNothingNew($))
+  return isPlainCreate(command, isPowerShell) && (await bringsNothingNew($))
 }
 
 /**

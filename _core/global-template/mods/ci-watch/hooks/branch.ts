@@ -115,11 +115,23 @@ export async function mayBeOn(
   return false
 }
 
-// The protected branches on GitHub, by name: the only refs a branch's commits may be compared with, since a
-// commit on a protected branch went through that branch's gate. Any failure, or no protected branch, is none.
-async function protectedBranches($: EngineInterface): Promise<string[] | undefined> {
+// The GitHub repo `origin` points at, as `owner/repo`, read from an https, ssh:// or scp-style URL on
+// github.com. Any other host or form is none.
+const GITHUB_PREFIX = String.raw`(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)`
+const GITHUB_REMOTE = new RegExp(String.raw`^${GITHUB_PREFIX}([\w.-]+)/([\w.-]+?)(?:\.git)?/?$`)
+
+async function originRepo($: EngineInterface): Promise<string | undefined> {
+  const origin = await gitIn($, undefined, ['remote', 'get-url', 'origin'])
+  const match = origin.exitCode === 0 ? GITHUB_REMOTE.exec(origin.out) : null
+  return match ? `${match[1]}/${match[2]}` : undefined
+}
+
+// The protected branches of the repo on GitHub, by name: the only refs a branch's commits may be compared
+// with, since a commit on a protected branch went through that branch's gate. Any failure, or no protected
+// branch, is none.
+async function protectedBranches($: EngineInterface, repo: string): Promise<string[] | undefined> {
   try {
-    const argv = ['gh', 'api', 'repos/{owner}/{repo}/branches?protected=true', '--paginate', '--jq', '.[].name']
+    const argv = ['gh', 'api', `repos/${repo}/branches?protected=true`, '--paginate', '--jq', '.[].name']
     const run = await $.process.run(argv, { cwd: await $.session.cwd(), timeoutMs: 30_000 })
     if (run.exitCode !== 0 || run.isStdoutTruncated) return undefined
     const names = run.stdout.trim().split('\n').filter(name => name !== '')
@@ -129,9 +141,9 @@ async function protectedBranches($: EngineInterface): Promise<string[] | undefin
   }
 }
 
-// The origin refs of the protected branches a branch's commits are compared with (another remote's branch
-// of the same name may be a fork's, which no protection covers). A remote's HEAD
-// and the branch's own copy on its remote are left out, since the branch's own commits would sit on that copy.
+// The origin refs of the protected branches a branch's commits are compared with. Another remote's branch of
+// the same name may be a fork's, which no protection covers. origin's HEAD and the branch's own copy on origin
+// are left out, since the branch's own commits would sit on that copy.
 function comparedRefs(listing: string, branch: string, protectedNames: readonly string[]): string[] {
   const wanted = branch.toLowerCase()
   return listing.split('\n').filter(ref => {
@@ -153,16 +165,18 @@ async function isGitMerge($: EngineInterface, line: string): Promise<boolean> {
 
 /**
  * Whether the session's branch brings nothing new: every commit it holds is already on a protected branch of
- * the remote (it went through that branch's gate), and each merge it holds is one git makes by itself, with a
- * tree git would give. Such a PR (a cascade or a back-merge) carries no design to research. Any answer from
- * git or GitHub that is not a clean one counts as no.
+ * origin's repo on GitHub (it went through that branch's gate), and each merge it holds is one git makes by
+ * itself, with a tree git would give. The protected names and origin's refs both come from origin's own repo.
+ * Such a PR (a cascade or a back-merge) carries no design to research. Any answer from git or GitHub that is
+ * not a clean one counts as no.
  */
 export async function bringsNothingNew($: EngineInterface): Promise<boolean> {
   const branch = await gitIn($, undefined, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
   if (branch.exitCode !== 0 || !branch.out) return false
   const shallow = await gitIn($, undefined, ['rev-parse', '--is-shallow-repository'])
   if (shallow.exitCode !== 0 || shallow.out !== 'false') return false
-  const protectedNames = await protectedBranches($)
+  const repo = await originRepo($)
+  const protectedNames = repo === undefined ? undefined : await protectedBranches($, repo)
   if (protectedNames === undefined) return false
   const listing = await gitIn($, undefined, ['for-each-ref', '--format=%(refname)', 'refs/remotes/'])
   const refs = listing.exitCode === 0 ? comparedRefs(listing.out, branch.out, protectedNames) : []
