@@ -91,11 +91,14 @@ const STOP = { transcript_path: 'C:/t/s1.jsonl', stop_hook_active: false } as ne
 function world(on: On, version: string | null = '2.1.330') {
   const clock = mock.clock(on, { now: NOW })
   mock.env(on, { USERPROFILE: 'C:/Users/me' })
-  const growth = { now: grown(0, 1) as Growth }
+  // `whileReading` runs while the growth reader runs, as a /clear typed at the turn's end does.
+  const growth = { now: grown(0, 1) as Growth, whileReading: undefined as (() => Promise<void>) | undefined }
+  const session = { id: 's1' }
   const reads: string[][] = []
-  on('process.run', ($, e) => {
+  on('process.run', async ($, e) => {
     const isGrowth = String(e.argv[1]).endsWith('growth.cjs')
     if (isGrowth) reads.push(e.argv.slice(2))
+    if (isGrowth) await growth.whileReading?.()
     const isSweep = String(e.argv[1]).endsWith('sweep.cjs')
     const stdout = isGrowth ? JSON.stringify(growth.now) : isSweep ? '' : '420 America/Phoenix\n'
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -103,7 +106,7 @@ function world(on: On, version: string | null = '2.1.330') {
   on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: 1_000, window: 500_000 }, rateLimits: [] } }))
   on('settings.read', () => ({ value: { pluginConfigs: {} } }) as never)
   const files = new Map<string, string>()
-  on('session.id', () => ({ value: 's1' }))
+  on('session.id', () => ({ value: session.id }))
   on('session.version', () => {
     if (version === null) throw new TypeError('$.session.version is not a function')
     return { value: { version, base: version, builtAt: '2026-11-01T00:00:00Z' } } as never
@@ -123,7 +126,7 @@ function world(on: On, version: string | null = '2.1.330') {
   on('prompt.submit', ($, e) => ({ text: e.text, context: e.context }))
   on('classic.Stop', () => ({}) as never)
   on('ui.render', () => ({ type: 'Box', children: [] }) as never)
-  return { clock, growth, files, reads }
+  return { clock, growth, files, reads, session }
 }
 
 const FRESH = `${DATA}/session-facts/s1.fresh.json`
@@ -206,6 +209,43 @@ for (const surface of ['terminal', 'desktop'] as const) {
       expect(await list.findAll(dismiss)).toHaveLength(0)
     })
   }
+}
+
+test('a /clear takes the old session\'s card down', async ($, on) => {
+  const { clock, growth, files } = world(on)
+  on('session.end', ($, e) => ({ sessionId: e.sessionId }) as never)
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  await $.turn.start({ turnId: 't1', prompt: 'work' } as never)
+  await clock.advance(60_000)
+  files.set(`${DATA}/tasks/s1.json`, tasks([doneAt(NOW + 60_000), doing]))
+  growth.now = { ...grown(11, 31), firstAt: NOW - 2 * DAY }
+  await stop($, files)
+  const ui = await band($, 'terminal')
+  const dismiss = { key: 'session-facts-fresh-dismiss' }
+  expect(await ui.findAll(dismiss)).toHaveLength(1)
+  await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
+  expect(await ui.find(dismiss)).toBeUndefined()
+})
+
+// A /clear while the reader runs: the session ends (its id still current while the end hooks run), then
+// the id moves on. Either way the card stays off the new session and its level stays due for the old one.
+for (const [name, isIdMoved] of [['the session ended', false], ['the id moved on', true]] as const) {
+  test(`a /clear while the reader runs, ${name}: no card, the level still due`, async ($, on) => {
+    const { clock, growth, files, session } = world(on)
+    on('session.end', ($, e) => ({ sessionId: e.sessionId }) as never)
+    await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+    await $.turn.start({ turnId: 't1', prompt: 'work' } as never)
+    await clock.advance(60_000)
+    files.set(`${DATA}/tasks/s1.json`, tasks([doneAt(NOW + 60_000), doing]))
+    growth.now = { ...grown(11, 31), firstAt: NOW - 2 * DAY }
+    growth.whileReading = async () => {
+      await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
+      if (isIdMoved) session.id = 's2'
+    }
+    await stop($, files)
+    expect(await (await band($, 'terminal')).find({ key: 'session-facts-fresh-dismiss' })).toBeUndefined()
+    expect(parseFreshStart(files.get(FRESH) ?? '')?.shown).toEqual(NOTHING_SHOWN)
+  })
 }
 
 test('a prompt queued mid-turn leaves the turn start: a task done the turn before is no break', async ($, on) => {

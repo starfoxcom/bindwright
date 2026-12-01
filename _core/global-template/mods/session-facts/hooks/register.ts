@@ -435,6 +435,10 @@ const freshStart = atom({ plugin: 'session-facts', key: 'freshStart' } as const,
 // When the main conversation's current turn began: a task finished since then makes its end a break.
 let turnStartedAt: number | undefined
 
+// The id of the session that last ended in this process: its id still reads as current while the
+// session.end hooks run.
+let endedSession: string | undefined
+
 /**
  * Reads how far the session has grown since the last reading and, once a new level is crossed and the
  * work is at a break, puts up the card. A level crossed mid-work waits for a later turn's end.
@@ -454,7 +458,10 @@ async function checkFreshStart($: EngineInterface, transcript: string): Promise<
   // Each mod keeps its session files in its own folder beside this one.
   const modsData = dataDir.slice(0, dataDir.lastIndexOf('/'))
   const other = (mod: string) => $.fs.read(`${modsData}/${mod}/${id}.json`).then(String, () => '')
-  const isShowing = due !== undefined && isBreak(await other('ci-watch'), await other('tasks'), turnStartedAt)
+  const isAtBreak = due !== undefined && isBreak(await other('ci-watch'), await other('tasks'), turnStartedAt)
+  // A session that ended while the reader ran (a /clear) is not the one on screen: its card waits, still
+  // due, for that session's next break.
+  const isShowing = isAtBreak && endedSession !== id && (await $.session.id()) === id
   if (isShowing) {
     const text = noticeText(growth, await $.clock.now())
     await update($, freshStart, () => text)
@@ -530,6 +537,13 @@ export const register: Register = (on, options) => {
     // applied again every minute: an unchanged TTL leaves a lifetime the responses already pointed to.
     if (ttlMs !== live.cacheTtlMs && !live.isLifetimeRead) live.cacheLifetimeMs = ttlMs
     live.cacheTtlMs = ttlMs
+  })
+
+  // A /clear goes on in the same process under a new session id, so the old session's card goes with it.
+  on('session.end', async ($, e, next) => {
+    endedSession = e.sessionId
+    await update($, freshStart, () => null)
+    return next(e)
   })
 
   on('session.start', async ($, e, next) => {
