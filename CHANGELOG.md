@@ -8,6 +8,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ### Changed
 
+- **`/bindwright:update` lists the project's docs that still name a workflow's old jobs, steps or permissions.** When an updated or merged workflow takes away a job, a job's or step's name or id, or a permission line, the skill searches the project's tracked files outside the workflows for each old one, as it already did for an action's old pin, so stale CI prose is fixed before the first push instead of in a review round.
 - **An update shows what the template changed in a file the project owns.** For an `owned_changed` file `/bindwright:update` now diffs the template text the project last settled on, from the record the update replaced, against the new template text it staged, so the session sees the template's own change instead of a diff that is mostly the project's tuning. When that record no longer holds the old text (an update ran again first, or the file is new to the project), it says so and compares the staged copy with the project's directly, as before.
 - **The guards' shared path helpers are marked as generated.** The five functions every guard carries to find the programs it runs (`real_path` through `trusted_folders`) now sit in one marked block in each guard, written from a single source in Bindwright's repo. An update shows the guards changed by that move and its three comment lines; what each guard does is the same.
 
