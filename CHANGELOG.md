@@ -6,6 +6,11 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **An update lists the project's docs that describe a script it changed.** `/bindwright:update` searched the project's docs only for a workflow's old pins, jobs, steps and permissions, so a doc explaining how one of Bindwright's scripts works went stale unseen when the script's behaviour changed under the same names. For each script under `.github/scripts/` or `.github/review-checks/` the update changes, the skill now searches the project's docs for the script's file name and the name the release notes give it, and lists each hit beside what the releases changed in it.
+- **The update skill lists staged copies so hidden folders show.** Most staged paths sit under `.claude/` or `.github/`, so a plain listing of `.bindwright/incoming/` looked empty; the skill now names a listing that shows them.
+
 ## [v7.25.1] — 2026-12-01
 
 ### Fixed
