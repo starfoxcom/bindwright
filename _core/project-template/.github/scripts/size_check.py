@@ -196,6 +196,14 @@ REGEX_AFTER_WORD = re.compile(r"(?:^|[^\w$.#])(?:return|typeof|instanceof|in|new
                               r"|throw|case|do|else)$|=>$")
 # Modes that end with their line: strings, and regex literals ("/", "/[" in a class).
 LINE_MODES = ("'", '"', "/", "/[")
+# JSX modes, which run across lines: inside an opening tag ("tag", and its quoted
+# attribute values "tag'" and 'tag"'), inside a closing tag ("ctag"), and the text
+# between tags ("text"), which holds no strings, comments or regex literals.
+JSX_MODES = ("tag", "tag'", 'tag"', "ctag", "text")
+# A "<" where an expression starts opens a JSX element when a name or ">" follows,
+# unless it opens a TypeScript arrow function's type parameters: <T,> or <T extends U>.
+JSX_OPEN = re.compile(r"<[A-Za-z_$>]")
+TYPE_PARAMETERS = re.compile(r"<\s*[A-Za-z_$][\w$]*\s*(?:,|extends\b)")
 
 
 def _scan_code(line, at):
@@ -237,26 +245,65 @@ def _scan_literal(line, at, mode):
     return at + 1, "code" if c == mode else mode
 
 
-def _scan_line(line, state):
-    """Carries the scan through one line. `state` is [depth, mode, templates]:
-    bracket depth in code, the mode the line ends in ("code", "block" or "`")
-    and the depths where each open template's `${` returns."""
-    depth, mode, templates = state
+def _opens_jsx(line, at):
+    """Whether the "<" at `at` opens a JSX element."""
+    return bool(JSX_OPEN.match(line, at)) and not TYPE_PARAMETERS.match(line, at) and _opens_regex(line, at)
+
+
+def _scan_jsx(line, at, depth, mode, returns, elements):
+    """One step in a JSX mode: (depth, mode, next index). A "{" there opens code
+    whose "}" comes back to `mode`, and `elements` holds each open element: True
+    for one opened from code, which returns to code when it closes."""
+    c = line[at]
+    if mode in ("tag'", 'tag"'):
+        return depth, "tag" if c == mode[3] else mode, at + 1
+    if c == "{":
+        returns.append((depth, mode))
+        return depth + 1, "code", at + 1
+    if mode == "text":
+        if c != "<":
+            return depth, mode, at + 1
+        if line[at + 1:at + 2] == "/":
+            return depth, "ctag", at + 2
+        elements.append(False)
+        return depth, "tag", at + 1
+    if mode == "tag" and c in "'\"":
+        return depth, "tag" + c, at + 1
+    self_closing = mode == "tag" and line[at:at + 2] == "/>"
+    if c != ">" and not self_closing:
+        return depth, mode, at + 1
+    if mode == "tag" and not self_closing:
+        return depth, "text", at + 1
+    from_code = elements.pop() if elements else True
+    return depth, "code" if from_code else "text", at + (2 if self_closing else 1)
+
+
+def _scan_line(line, state, jsx=False):
+    """Carries the scan through one line. `state` is [depth, mode, returns, elements]:
+    bracket depth in code, the mode the line ends in ("code", "block", "`" or a JSX
+    mode), the (depth, mode) each open "${" or JSX "{" returns to, and the open JSX
+    elements. `jsx` reads a "<" where an expression starts as a JSX element."""
+    depth, mode, returns, elements = state
     i = 0
     while i < len(line):
         c = line[i]
         if mode == "`" and line[i:i + 2] == "${":
-            templates.append(depth)
+            returns.append((depth, mode))
             depth, mode, i = depth + 1, "code", i + 2
+        elif mode in JSX_MODES:
+            depth, mode, i = _scan_jsx(line, i, depth, mode, returns, elements)
         elif mode != "code":
             i, mode = _scan_literal(line, i, mode)
-        elif c == "}" and templates and depth - 1 == templates[-1]:
-            depth, mode, i = templates.pop(), "`", i + 1
+        elif c == "}" and returns and depth - 1 == returns[-1][0]:
+            (depth, mode), i = returns.pop(), i + 1
+        elif jsx and c == "<" and _opens_jsx(line, i):
+            elements.append(True)
+            mode, i = "tag", i + 1
         else:
             depth += (c in OPENERS) - (c in CLOSERS)
             i, opened = _scan_code(line, i)
             mode = opened or mode
-    state[:] = [depth, "code" if mode in LINE_MODES else mode, templates]
+    state[:] = [depth, "code" if mode in LINE_MODES else mode, returns, elements]
 
 
 def _is_comment(line):
@@ -267,28 +314,29 @@ def _is_comment(line):
     return line.startswith("/*") and (end < 0 or not line[end + 2:].strip())
 
 
-def top_level_starts(text):
+def top_level_starts(text, jsx=False):
     """Lines that begin a top-level statement: column 0, not a closing bracket,
-    at bracket depth 0 and outside strings, templates and comments. A "{" there
-    opens the body of the line before it, as in a brace-on-its-own-line style,
-    and a comment belongs to the code around it, so neither starts a statement.
-    None when the brackets do not add up, so the file is read whole."""
-    state, starts = [0, "code", []], []
+    at bracket depth 0 and outside strings, templates, comments and JSX. A "{"
+    there opens the body of the line before it, as in a brace-on-its-own-line
+    style, and a comment belongs to the code around it, so neither starts a
+    statement. None when the brackets do not add up, or a JSX element is still
+    open at the end, so the file is read whole."""
+    state, starts = [0, "code", [], []], []
     for i, line in enumerate(text.splitlines(keepends=True)):
         at_top = state[:2] == [0, "code"] and line[:1] not in ("", " ", "\t", "\r", "\n", "{", *CLOSERS)
         if at_top and not _is_comment(line):
             starts.append(i)
-        _scan_line(line, state)
+        _scan_line(line, state, jsx)
         if state[0] < 0:
             return None
-    return starts
+    return None if state[3] or state[1] in JSX_MODES else starts
 
 
-def top_level_chunks(text):
+def top_level_chunks(text, jsx=False):
     """The text cut before every top-level statement. Blank lines stand in for
     the lines before each piece, so line numbers hold."""
     lines = text.splitlines(keepends=True)
-    starts = top_level_starts(text) or []
+    starts = top_level_starts(text, jsx) or []
     bounds = [0] + [i for i in starts if i > 0] + [len(lines)]
     return ["\n" * a + "".join(lines[a:b]) for a, b in zip(bounds, bounds[1:]) if b > a]
 
@@ -305,12 +353,14 @@ def javascript_functions(lizard, full):
     with open(full, encoding="utf-8-sig", errors="replace") as f:
         text = f.read()
     read = lizard.analyze_file.analyze_source_code
-    starts = top_level_starts(text) or []
+    # Plain TypeScript has no JSX: a "<" where an expression starts there is a type assertion.
+    jsx = not full.endswith((".ts", ".mts", ".cts"))
+    starts = top_level_starts(text, jsx) or []
     if not full.endswith((".ts", ".tsx", ".mts", ".cts")):
         found = read(full, text).function_list
         if not any(f.start_line < s + 1 <= f.end_line for f in found for s in starts):
             return found
-    return [fn for chunk in top_level_chunks(text) for fn in read(full, chunk).function_list]
+    return [fn for chunk in top_level_chunks(text, jsx) for fn in read(full, chunk).function_list]
 
 
 def param_count(path, f):

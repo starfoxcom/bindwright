@@ -335,6 +335,11 @@ const READS = [
     "hasGlob", 3, ["jsx", "tsx"]],
   ["JSX text with a slash after a keyword", "export function Zoom({ level }) {\n  return (\n"
     + "    <p>Zoom in / {level} out</p>\n  )\n}\n\n", "Zoom", 5, ["jsx", "tsx"]],
+  ["JSX text with a slash before a bracket that closes later", "export function Login({ cond }) {\n  return (\n"
+    + "    <p>Sign in / {cond && (\n      <b>now</b>\n    )}</p>\n  )\n}\n\n", "Login", 7, ["jsx", "tsx"]],
+  ["JSX text with an apostrophe before a bracket that closes later", "export function Tip({ count }) {\n"
+    + "  return (\n    <p>Don't {count && (\n      <b>{count}</b>\n    )}</p>\n  )\n}\n\n",
+    "Tip", 7, ["jsx", "tsx"]],
 ];
 
 for (const [name, source, fn, length, exts = ["mjs", "ts"]] of READS) {
@@ -375,5 +380,27 @@ const STARTS = [
 for (const [name, text, starts] of STARTS) {
   test(`top-level starts: ${name}`, { skip }, () => {
     assert.deepEqual(scriptCall("size_check.top_level_starts(arg)", text), starts);
+  });
+}
+
+// The same, in a file that may hold JSX, where the text between tags is neither code nor a string.
+const JSX_STARTS = [
+  ["a slash after a keyword in JSX text", "const Login = ({ cond }) => (\n  <p>Sign in / {cond && (\n"
+    + "    <b>now</b>\n  )}</p>\n)\nconst t = 1\n", [0, 5]],
+  ["an apostrophe in JSX text", "const Tip = ({ list }) => (\n  <p>Don't {list.map((i) => (\n"
+    + "    <b key={i}>{i}</b>\n  ))}</p>\n)\nconst t = 1\n", [0, 5]],
+  ["a slash after a percent sign in JSX text", "const P = () => <p>50% / {(\n  1\n)}</p>\nconst t = 1\n", [0, 3]],
+  ["self-closing tags, a fragment and a brace in an attribute value",
+    "const F = () => <>\n  <br />\n  <A b=\"}\" />\n</>\nconst t = 1\n", [0, 4]],
+  ["an attribute expression with braces inside", "const L = () => <a href={u({ x: 1 })}>go</a>\nconst t = 1\n",
+    [0, 1]],
+  ["a less-than after a value compares", "const c = a <b\nconst t = 1\n", [0, 1]],
+  ["type parameters on an arrow function", "const id = <T,>(x: T) => {\n  return x\n}\nconst t = 1\n", [0, 3]],
+  ["a JSX element left open reads the file whole", "const A = () => <div>\nconst t = 1\n", null],
+];
+
+for (const [name, text, starts] of JSX_STARTS) {
+  test(`top-level starts with JSX: ${name}`, { skip }, () => {
+    assert.deepEqual(scriptCall("size_check.top_level_starts(arg, True)", text), starts);
   });
 }
