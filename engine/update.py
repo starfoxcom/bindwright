@@ -19,6 +19,7 @@ STAGING = ".bindwright/incoming/"
 ANSWERS = ".bindwright/project.json"
 PRISTINE = ".bindwright/pristine.json"
 BEFORE = "bindwright-pristine-before.json"  # in git's folder: the record the last update replaced
+AFTER = "bindwright-pristine-after.json"  # and the one it wrote, which the live-check hook reads
 
 # What can happen to a file; update.js explains each one.
 OUTCOMES = [
@@ -360,11 +361,13 @@ def run_update(root, bind_with, version, state_json):
             files[path] = pristine["files"][base]
         else:
             files.pop(path, None)
-    # The replaced record is saved first, so a failure to save it stops the update before any repo write.
-    before = _before_path(root)
-    if before is not None:
-        with open(before, "w", encoding="utf-8", newline="") as fh:
-            fh.write(saved)
+    # Both records are saved first, so a failure to save one stops the update before any repo write.
+    record = state_json(plan["pristine"])
+    for name, text in ((BEFORE, saved), (AFTER, record)):
+        path = _git_file(root, name)
+        if path is not None:
+            with open(path, "w", encoding="utf-8", newline="") as fh:
+                fh.write(text)
     for path, text in plan["write"]:
         _put(root, path, text)
     for path, text in plan["stage"]:
@@ -372,7 +375,7 @@ def run_update(root, bind_with, version, state_json):
             _put(root, path, text, exclusive=True)
     for path in plan["remove"]:
         _remove_moved(at(path))
-    _put(root, PRISTINE, state_json(plan["pristine"]))
+    _put(root, PRISTINE, record)
     out = {o: plan[o] for o in OUTCOMES}
     out.update(renamed=plan["renamed"], owned_changed=plan["owned_changed"], skipped=skipped,
                missing=missing_report(root, _written_files(plan), repo_files(rendered)),
@@ -401,10 +404,10 @@ def _record_of(text, what):
     return record
 
 
-def _before_path(root):
-    """See beforePath in update.js: the file in git's folder holding the record the last update replaced."""
+def _git_file(root, name):
+    """See gitFile in update.js: the file in git's folder that holds the record `name` names."""
     try:
-        out = subprocess.run(["git", "-C", root, "rev-parse", "--git-path", BEFORE],
+        out = subprocess.run(["git", "-C", root, "rev-parse", "--git-path", name],
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     except OSError:
         return None
@@ -426,7 +429,7 @@ def keep_base(root, paths, state_json):
     if current is None:
         raise ValueError("%s is missing: this repo was not set up with /bindwright:setup" % PRISTINE)
     what = "the record the last update replaced"
-    saved = _before_path(root)
+    saved = _git_file(root, BEFORE)
     previous = None if saved is None else read_state(saved, what)
     if previous is None:
         raise ValueError("No record from before the last update: run /bindwright:update first")
