@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import { gitIn } from './branch'
 
 // Whether a PR from a named branch of a named GitHub repo brings nothing new to that repo's gated branches (a
-// cascade or a back-merge), and the commit id that proves it. Every question about history goes to GitHub: the
+// cascade or a back-merge). Every question about history goes to GitHub: the
 // ids of its protected branches, the commits each compare lists, and each merge's trees. Git rebuilds a merge's tree
 // from its parents' trees alone, with the first parent's tree as the attribute source and only git's built-in merge
 // drivers in force, so a merge that git rebuilds differently is no proof. No local history, graft, replace ref or
@@ -188,16 +188,15 @@ async function ownMergesAreGit($: EngineInterface, repo: string, own: CommitRow[
 }
 
 /**
- * The commit id GitHub reports for `branch` in `repo`, when every commit of the branch is one a gated branch of
- * `repo` lacks, and every such commit is a merge of two parents that git rebuilds from GitHub's trees. Undefined
- * otherwise. A cascade or a back-merge is that. The local checks read the session's own clone.
+ * Whether `branch` in `repo` brings nothing new: every commit of the branch that no gated branch of `repo` holds is
+ * a merge of two parents that git rebuilds from GitHub's trees. A cascade or a back-merge is that. The local checks
+ * read the session's own clone.
  */
-export async function freshTip($: EngineInterface, repo: string, branch: string): Promise<string | undefined> {
+export async function bringsNothingNew($: EngineInterface, repo: string, branch: string): Promise<boolean> {
   const tip = await tipOf($, repo, branch)
-  if (tip === undefined) return undefined
+  if (tip === undefined) return false
   const gated = await gatedBranches($, repo, branch)
-  if (gated.length === 0 || !(await mergeDriversAreBuiltIn($))) return undefined
+  if (gated.length === 0 || !(await mergeDriversAreBuiltIn($))) return false
   const own = await ownCommits($, repo, gated, tip)
-  if (own === undefined || !(await ownMergesAreGit($, repo, own))) return undefined
-  return tip
+  return own !== undefined && (await ownMergesAreGit($, repo, own))
 }

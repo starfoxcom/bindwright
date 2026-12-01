@@ -60,9 +60,8 @@ export type Seen = {
   isGitDown?: boolean
   // The tree of each commit GitHub's git data reports, by id (the default tree for every commit without an entry).
   trees?: Record<string, string>
-  // The tree `merge-tree --write-tree` writes (the default tree); a conflict makes it exit 1, and a clone that
-  // lacks the trees exits 128.
-  mergeTree?: string
+  // `merge-tree --write-tree` writes the default tree; a conflict makes it exit 1, and a clone that lacks the trees
+  // exits 128.
   isMergeConflict?: boolean
   isCloneLacking?: boolean
   // The commit ids GitHub reports for REPO's protected branches, by name (main and develop by default), and whether
@@ -74,8 +73,7 @@ export type Seen = {
   compares?: Record<string, string[][]>
   // The compare's total is one larger than the commits it lists.
   isCompareCut?: boolean
-  // The tip GitHub reports for the branch (HEAD_SHA by default), and whether GitHub has no such branch.
-  headSha?: string
+  // GitHub has no such branch (it reports HEAD_SHA as the tip otherwise).
   isHeadMissing?: boolean
   // Every git call's words, in order, so a test can tell which reads happened.
   gitCalls: string[]
@@ -135,11 +133,11 @@ export const PR_TITLE = 'fix(x): mend the thing'
 export const MAIN_SHA = '1'.repeat(40)
 export const DEVELOP_SHA = '2'.repeat(40)
 export const SCRATCH_SHA = '3'.repeat(40)
-export const HEAD_SHA = '4'.repeat(40)
+const HEAD_SHA = '4'.repeat(40)
 export const MERGE_SHA = '7'.repeat(40)
 export const MAIN_ONLY_SHA = '5'.repeat(40)
 export const DEVELOP_ONLY_SHA = '6'.repeat(40)
-export const OWN_SHA = '8'.repeat(40)
+const OWN_SHA = '8'.repeat(40)
 // The tree every commit holds unless a test sets another.
 export const TREE = 'a'.repeat(40)
 
@@ -361,7 +359,7 @@ function ghAnswer(isOk: boolean, stdout: string) {
 
 // The tip GitHub reports for the branch in the path. A branch GitHub does not have fails.
 function headAnswer(seen: Seen) {
-  return ghAnswer(!seen.isHeadMissing, `${seen.headSha ?? HEAD_SHA}\n`)
+  return ghAnswer(!seen.isHeadMissing, `${HEAD_SHA}\n`)
 }
 
 // GitHub's compare of a base with the branch's tip: the commit list as the jq prints it (total, then each commit
@@ -372,7 +370,7 @@ function compareAnswer(seen: Seen, args: string) {
   const [, base = '', tip = ''] = pair
   if (args.includes('merge_base_commit')) return ghAnswer(true, `${TREE}\n`)
   const rows = (seen.compares ?? ownCompares())[base]
-  if (rows === undefined || tip !== (seen.headSha ?? HEAD_SHA)) return ghAnswer(false, '')
+  if (rows === undefined || tip !== HEAD_SHA) return ghAnswer(false, '')
   const total = rows.length + (seen.isCompareCut === true ? 1 : 0)
   return ghAnswer(true, [`${total} ${rows.length}`, ...rows.map(row => row.join(' '))].join('\n') + '\n')
 }
@@ -401,7 +399,7 @@ function subcommandOf(args: readonly string[]): readonly string[] {
 // that hold the red PR's work, and the config. It also answers a new PR's check: the clone's info folder, the merge
 // drivers configured, and the trees merge-tree rebuilds, and nothing about history.
 export const GIT_DIR = 'C:/repo/.git'
-export const INFO_FOLDER = `${GIT_DIR}/info`
+const INFO_FOLDER = `${GIT_DIR}/info`
 const INFO_ATTRIBUTES = `${INFO_FOLDER}/attributes`
 
 function gitAnswer(seen: Seen, [folder = '', ...args]: readonly string[], env?: Record<string, string>) {
@@ -416,7 +414,7 @@ function gitAnswer(seen: Seen, [folder = '', ...args]: readonly string[], env?: 
   if (verb === 'merge-tree') {
     seen.mergeEnv = env
     if (seen.isCloneLacking) return answer(128)
-    return answer(seen.isMergeConflict ? 1 : 0, `${seen.mergeTree ?? TREE}\n`)
+    return answer(seen.isMergeConflict ? 1 : 0, `${TREE}\n`)
   }
   const held = seen.history?.[folder]
   if (verb === 'merge-base') return answer(held === undefined || held.includes(words[2] ?? '') ? 0 : 1)

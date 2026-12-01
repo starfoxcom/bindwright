@@ -6,7 +6,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import { isPrCreate } from './command'
-import { freshTip } from './nothing-new'
+import { bringsNothingNew } from './nothing-new'
 import { lonePlainWords } from './plain'
 import { prCreateRefusal, SOURCES_NEEDED, withTopic } from './rounds'
 
@@ -67,7 +67,7 @@ export async function openingRefusal(
   if (!isOpening(agentId, command, isPowerShell)) return undefined
   pending = undefined
   const named = namedRepoAndHead(plainCreateWords(command, isPowerShell) ?? [])
-  if (named !== undefined && (await freshTip($, named.repo, named.head)) !== undefined) {
+  if (named !== undefined && (await bringsNothingNew($, named.repo, named.head))) {
     pending = command
     return undefined
   }

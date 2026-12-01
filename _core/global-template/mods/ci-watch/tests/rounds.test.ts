@@ -8,7 +8,6 @@ import {
   cascadeCompares,
   DEVELOP_ONLY_SHA,
   DEVELOP_SHA,
-  HEAD_SHA,
   LONG,
   MAIN_ONLY_SHA,
   MAIN_SHA,
@@ -625,7 +624,6 @@ test('opening a PR waits for five distinct lookups since the last PR opened', as
 const OPEN = 'gh pr create --repo o/r --head feature/x --base develop --title t --body-file b.md'
 // The cascade's state: GitHub's compares of it, so no commit of its own, and the merge git rebuilds.
 const CASCADE: Partial<Seen> = { compares: cascadeCompares() }
-// Compares in which develop's and main's commits each list a plain commit of the branch that the other lacks.
 // `count` merges of develop and main, each with a distinct id, for the ten-commit bound.
 const manyMerges = (count: number) =>
   Array.from({ length: count }, (_, i) => [i.toString(16).padStart(40, '0'), DEVELOP_SHA, MAIN_SHA])
