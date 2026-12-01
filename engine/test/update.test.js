@@ -51,6 +51,17 @@ test("a hand edit survives a template change elsewhere in the file", needsPython
   assert.equal(repo.read(RULE), `MINE\n${theirs}`);
 });
 
+test("a file without a final newline takes a change to its last line and keeps its ending", needsPython, async () => {
+  let theirs;
+  const { out, repo } = await update((r) => {
+    theirs = r.read(RULE);
+    r.pristine.files[RULE] = theirs.replace(/[^\n]+\n$/, "an old last line\n");
+    r.write(RULE, r.pristine.files[RULE].slice(0, -1));
+  });
+  assert.deepEqual(out.merged, [RULE]);
+  assert.equal(repo.read(RULE), theirs.slice(0, -1));
+});
+
 // The first line changed three ways: the old templates, the repo, today's.
 function clash(r) {
   const theirs = r.read(RULE);
@@ -73,6 +84,21 @@ test("a real conflict leaves the file alone and stages it with all three version
   assert.match(marked, /\(mine\)[\s\S]*\(old\)/);
   assert.equal(JSON.parse(repo.read(PRISTINE)).files[RULE], theirs);
 });
+
+// A clash away from the missing final newline, and one on the line that lacks it.
+for (const [where, line] of [["first", /^[^\n]+/], ["last", /[^\n]+(?=\n$)/]]) {
+  const name = `a clash on the ${where} line of a file without a final newline stages it ending as the file does`;
+  test(name, needsPython, async () => {
+    const { out, repo } = await update((r) => {
+      const theirs = r.read(RULE);
+      const changed = (tag) => theirs.replace(line, (text) => `${text} (${tag})`);
+      r.pristine.files[RULE] = changed("old");
+      r.write(RULE, changed("mine").slice(0, -1));
+    });
+    assert.deepEqual(out.conflict, [RULE]);
+    assert.ok(!repo.read(`.bindwright/incoming/${RULE}`).endsWith("\n"));
+  });
+}
 
 test("a conflict the user settled by keeping their line does not come back", needsPython, async () => {
   for (const [cmd, args] of engines) {
