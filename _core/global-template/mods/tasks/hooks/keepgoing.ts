@@ -14,6 +14,16 @@ export const WATCH_SILENCE_MS = 10 * 60_000
 /** How long a watch saved before ci-watch stamped its polls counts as a wake: ci-watch gives up after an hour. */
 export const WATCH_LIMIT_MS = 65 * 60_000
 
+/** Context fill, against the auto-compaction point, from which an idle session compacts before it is
+ * prompted to carry on: where the session-facts row turns yellow, and where turns were seen ending early. */
+export const NEAR_COMPACTION = 0.75
+
+/** Whether the context is near the auto-compaction point. False when either figure is unknown. */
+export function isNearCompaction(tokens: number | undefined, compactsAt: number | undefined): boolean {
+  if (tokens === undefined || compactsAt === undefined || compactsAt <= 0) return false
+  return tokens / compactsAt >= NEAR_COMPACTION
+}
+
 /** The tasks the model can work on now: open, not on hold, not waiting on another open task. */
 export function workable(mirror: Mirror): MirrorTask[] {
   const isOpen = (task: MirrorTask) => task.status !== 'completed' && !task.droppedAt
@@ -122,5 +132,15 @@ export function keepGoingText(tasks: readonly MirrorTask[]): string {
     `[tasks] The turn ended with nothing pending to wake the session, and task #${first?.id} ` +
     `"${first?.subject}"${more} needs no one. Continue it now. If it waits on a person, a decision or ` +
     'another task, put it on hold with what it waits on; if it is done, mark it completed.'
+  )
+}
+
+/** What the summary of a compaction started for the keep-going prompt must carry, so the work goes on. */
+export function compactInstructions(tasks: readonly MirrorTask[]): string {
+  const [first] = tasks
+  return (
+    'The session compacts so the work goes on in a fresh context. Keep task ' +
+    `#${first?.id} "${first?.subject}" with its next step, what was tried and ruled out, open PRs and ` +
+    'branches, and every promise owed to the person.'
   )
 }

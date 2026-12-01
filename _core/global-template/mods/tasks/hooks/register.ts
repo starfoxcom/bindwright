@@ -1,7 +1,8 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import {
-  hasEngineWake, hasPendingWake, isPauseHolding, keepGoingText, MAX_IDLE_PROMPTS, silentWatches, workable,
+  compactInstructions, hasEngineWake, hasPendingWake, isNearCompaction, isPauseHolding, keepGoingText,
+  MAX_IDLE_PROMPTS, silentWatches, workable,
 } from './keepgoing'
 import { builtInName, hasListTool, registerOwnTools } from './owntools'
 import {
@@ -9,7 +10,7 @@ import {
 } from './review'
 import { givenDir, applyFile, register as settings, SETTINGS_PANE } from './settings'
 import { PANE, phoneText } from './view'
-import type { EngineTask, Mirror, TaskArgs } from './mirror'
+import type { EngineTask, Mirror, MirrorTask, TaskArgs } from './mirror'
 import {
   ALIVE_EVERY_MS,
   answerTool,
@@ -80,6 +81,8 @@ const live: {
   // Keep-going prompts sent in a row with no change to the list, and the list's changedAt at the last one.
   idlePrompts: number
   promptedAt?: number
+  // Prompts the person sent, typed or from the phone, since the mod loaded.
+  personPrompts: number
   // The last turn's end left background work or a scheduled wake that will wake the session (Stop event).
   hasEngineWake: boolean
   // The turn a later look at a CI wake that has not come yet was armed in.
@@ -102,6 +105,7 @@ const live: {
   nudgeAfter: 3,
   keepGoing: true,
   idlePrompts: 0,
+  personPrompts: 0,
 }
 
 // The engine's fs makes no missing folders, so the data folder is made through node, once per load.
@@ -291,16 +295,58 @@ async function isOwner($: EngineInterface): Promise<boolean> {
   return owner.trim() === INSTANCE
 }
 
+// Whether the person turned automatic compaction off: `DISABLE_AUTO_COMPACT` or `DISABLE_COMPACT`, or
+// auto-compact off in /config (`autoCompactEnabled`, in the settings or the global config). An unreadable
+// global config counts as off, since it may hold the switch.
+async function isAutoCompactOff($: EngineInterface): Promise<boolean> {
+  const isSet = (value: string | undefined) => Boolean(value) && !/^(0|false)$/i.test(value ?? '')
+  if (isSet(await $.env.get('DISABLE_AUTO_COMPACT').catch(() => undefined))) return true
+  if (isSet(await $.env.get('DISABLE_COMPACT').catch(() => undefined))) return true
+  const settings = (await $.settings.read().catch(() => ({}))) as { autoCompactEnabled?: unknown }
+  if (settings.autoCompactEnabled === false) return true
+  const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? '.'
+  const configured = givenDir(await $.env.get('CLAUDE_CONFIG_DIR'))
+  const file = (configured ? `${configured}/.claude.json` : `${home}/.claude.json`).replace(/\\/g, '/')
+  try {
+    const config = JSON.parse(String(await $.fs.read(file))) as { autoCompactEnabled?: unknown }
+    return config.autoCompactEnabled === false
+  } catch {
+    return true
+  }
+}
+
+// Near the auto-compaction point, compacts the idle session before the keep-going prompt, so the work goes
+// on in a fresh context instead of the next turn ending early again. True when it compacted; a usage read
+// that fails, auto-compaction turned off, a hook's veto or a refused compaction leave the session as it is.
+async function compactedNearLimit($: EngineInterface, tasks: readonly MirrorTask[]): Promise<boolean> {
+  try {
+    const { context } = await $.session.usage({ breakdown: 'summary' })
+    if (!isNearCompaction(context.tokens, context.breakdown?.autoCompactThreshold)) return false
+    if (await isAutoCompactOff($)) return false
+    const result = await $.session.compact({ instructions: compactInstructions(tasks) })
+    return result.skip === undefined
+  } catch {
+    return false
+  }
+}
+
 // A turn that ended with work nobody has to wait for gets a prompt to carry on, unless something else
 // wakes the session (background work, a scheduled wake, a CI watch, a plan-limit pause) or the last prompts
 // changed nothing on the list. A CI wake still coming is looked at again while the session stays idle, so
-// one that never arrives cannot hold the prompt back for good; a pause is usage-guard's to end.
+// one that never arrives cannot hold the prompt back for good; a pause is usage-guard's to end. Near the
+// compaction point the session compacts first, and the prompts count from zero in the fresh context.
 async function keepGoing($: EngineInterface): Promise<void> {
   if (live.isTurnRunning) return
   const mirror = await mirrorOf($)
   const tasks = workable(mirror)
   if (live.hasEngineWake || tasks.length === 0 || (await isPauseComing($))) return
   if (await isWatchComing($)) return recheckLater($)
+  const personPrompts = live.personPrompts
+  if (await compactedNearLimit($, tasks)) {
+    // A prompt the person sent while the summary was written is the next turn.
+    if (live.isTurnRunning || live.personPrompts !== personPrompts) return
+    live.idlePrompts = 0
+  }
   const isIdle = live.idlePrompts > 0 && live.promptedAt === mirror.changedAt
   if (isIdle && live.idlePrompts >= MAX_IDLE_PROMPTS) return
   live.idlePrompts = isIdle ? live.idlePrompts + 1 : 1
@@ -460,7 +506,10 @@ function registerTurns(on: On): void {
 function registerPrompts(on: On): void {
   on('prompt.submit', async ($, e, next) => {
     // The person's own prompt, typed or from the phone: the keep-going count starts over.
-    if (e.origin?.kind === 'composer' || e.origin?.kind === 'bridge') live.idlePrompts = 0
+    if (e.origin?.kind === 'composer' || e.origin?.kind === 'bridge') {
+      live.idlePrompts = 0
+      live.personPrompts += 1
+    }
     if (live.isTurnRunning) return next(e)
     await carryOverOnce($)
     const mirror = await mirrorOf($)
