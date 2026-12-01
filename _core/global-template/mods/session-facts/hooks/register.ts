@@ -16,6 +16,15 @@ import {
   READ_CACHE_LINES,
   writtenLifetime,
 } from './cache'
+import {
+  dueLevels,
+  GROWTH_SCRIPT,
+  isBreak,
+  NOTHING_SHOWN,
+  noticeText,
+  parseFreshStart,
+  parseGrowth,
+} from './freshstart'
 import type { SharedPlan } from './plan'
 import { parseSharedPlan, planPart, SHARED_PLAN_FILE, sharedPlanText, wakePart } from './plan'
 import { givenDir, applyFile, register as settings, SETTINGS_PANE } from './settings'
@@ -420,6 +429,40 @@ async function saveMemory($: EngineInterface): Promise<void> {
   await $.fs.write(memoryFile, text).catch(() => undefined)
 }
 
+// Written here and drawn by budgets.tsx: the card suggesting a fresh session, until it is dismissed.
+const freshStart = atom({ plugin: 'session-facts', key: 'freshStart' } as const, null)
+
+// When the main conversation's current turn began: a task finished since then makes its end a break.
+let turnStartedAt: number | undefined
+
+/**
+ * Reads how far the session has grown since the last reading and, once a new level is crossed and the
+ * work is at a break, puts up the card. A level crossed mid-work waits for a later turn's end.
+ */
+async function checkFreshStart($: EngineInterface, transcript: string): Promise<void> {
+  if (!dataDir) return
+  const id = await $.session.id()
+  const file = `${dataDir}/${id}.fresh.json`
+  const saved = parseFreshStart(String(await $.fs.read(file).catch(() => '')))
+  const from = [String(saved?.growth.offset ?? 0), String(saved?.growth.compactions ?? 0)]
+  const reader = ['node', `${$.plugin.root}/${GROWTH_SCRIPT}`, transcript, ...from]
+  const run = await $.process.run(reader, { timeoutMs: 60_000 })
+  const growth = run.exitCode === 0 ? parseGrowth(run.stdout) : undefined
+  if (!growth) return
+  const shown = saved?.shown ?? NOTHING_SHOWN
+  const due = dueLevels(growth, shown)
+  // Each mod keeps its session files in its own folder beside this one.
+  const modsData = dataDir.slice(0, dataDir.lastIndexOf('/'))
+  const other = (mod: string) => $.fs.read(`${modsData}/${mod}/${id}.json`).then(String, () => '')
+  const isShowing = due !== undefined && isBreak(await other('ci-watch'), await other('tasks'), turnStartedAt)
+  // A /clear while the reader ran started another session, which this card is not about.
+  if (isShowing && (await $.session.id()) === id) {
+    const text = noticeText(growth, await $.clock.now())
+    await update($, freshStart, () => text)
+  }
+  await $.fs.write(file, JSON.stringify({ growth, shown: isShowing ? due : shown })).catch(() => undefined)
+}
+
 // A hot reload starts the module over without a new session.start, so the
 // first prompt after one sets up too.
 async function setUp($: EngineInterface): Promise<void> {
@@ -452,6 +495,30 @@ async function readSettings($: EngineInterface): Promise<void> {
   applyFile(String(file), String(await manifest('/.claude-plugin').catch(() => manifest('').catch(() => ''))))
 }
 
+// A main turn's start and end; a subagent's turns run inside or after main's and count for neither.
+function registerTurns(on: Parameters<Register>[0]): void {
+  // A prompt can arrive while a turn still runs, so a main turn's start is read here, not at the prompt.
+  on('turn.start', async ($, e, next) => {
+    if ((e as { agentId?: string }).agentId === undefined) turnStartedAt = await $.clock.now()
+    return next(e)
+  })
+
+  // A compaction later in a turn starts the cache over for that turn only; by its end the cache is warm.
+  on('turn.complete', async ($, e, next) => {
+    const result = await next(e)
+    // A subagent's turn end is not a reply of main's: main's cache still runs from main's last reply.
+    if (e.agentId !== undefined) return result
+    live.isWindowFresh = false
+    live.hasReplied = true
+    live.lastResponseAt = await $.clock.now()
+    live.sharedPlan = undefined
+    await saveMemory($)
+    await saveSharedPlan($)
+    await refreshBudgets($)
+    return result
+  })
+}
+
 export const register: Register = (on, options) => {
   registerBudgetsView(on)
   // The settings come from the mod's own file over the loaded options, read again as it changes.
@@ -464,6 +531,12 @@ export const register: Register = (on, options) => {
     // applied again every minute: an unchanged TTL leaves a lifetime the responses already pointed to.
     if (ttlMs !== live.cacheTtlMs && !live.isLifetimeRead) live.cacheLifetimeMs = ttlMs
     live.cacheTtlMs = ttlMs
+  })
+
+  // A /clear goes on in the same process under a new session id, so the old session's card goes with it.
+  on('session.end', async ($, e, next) => {
+    await update($, freshStart, () => null)
+    return next(e)
   })
 
   on('session.start', async ($, e, next) => {
@@ -500,7 +573,10 @@ export const register: Register = (on, options) => {
   // The main conversation's turn is over and written down; a subagent stops through SubagentStop.
   on('classic.Stop', async ($, e, next) => {
     const result = await next(e)
-    if (e.transcript_path) void readLifetime($, e.transcript_path)
+    if (e.transcript_path) {
+      void readLifetime($, e.transcript_path)
+      void checkFreshStart($, e.transcript_path).catch(() => undefined)
+    }
     return result
   })
 
@@ -516,20 +592,7 @@ export const register: Register = (on, options) => {
     return result
   })
 
-  // A compaction later in a turn starts the cache over for that turn only; by its end the cache is warm.
-  on('turn.complete', async ($, e, next) => {
-    const result = await next(e)
-    // A subagent's turn end is not a reply of main's: main's cache still runs from main's last reply.
-    if (e.agentId !== undefined) return result
-    live.isWindowFresh = false
-    live.hasReplied = true
-    live.lastResponseAt = await $.clock.now()
-    live.sharedPlan = undefined
-    await saveMemory($)
-    await saveSharedPlan($)
-    await refreshBudgets($)
-    return result
-  })
+  registerTurns(on)
 
   on('prompt.submit', async ($, e, next) => {
     if (!live.isSetUp) await setUp($)

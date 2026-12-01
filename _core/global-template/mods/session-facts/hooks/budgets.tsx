@@ -1,11 +1,14 @@
-import { atom, read } from 'claude-code'
-import type { On } from 'claude-code'
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, On } from 'claude-code'
 
 import type { Budgets, PlanWindow } from '../types'
 import { shortLocal } from './plan'
 
 // Written by register.ts; each file names the state with its own literal reference.
 const budgets = atom({ plugin: 'session-facts', key: 'budgets' } as const, null)
+const freshStart = atom({ plugin: 'session-facts', key: 'freshStart' } as const, null)
+
+type Ui = ReturnType<EngineInterface['ui']['resolve']>
 
 export type Tone = 'red' | 'yellow' | 'green'
 /** A piece of a chip drawn in its own color; one without takes the chip's. */
@@ -158,33 +161,103 @@ export function phoneText(b: Budgets, now: number): string {
   return [...lines, ...plans, phoneCacheLine(b, now)].join('\n')
 }
 
+// The fresh-session card: information, so blue, staying in the band until the person dismisses it. It takes
+// the other mods' card look, 30 to 64 columns wide, on the band's left edge under every row.
+function drawFreshStart(ui: Ui, text: string, bodyColumns: number, onDismiss: () => unknown) {
+  const { Box, Button, Text } = ui
+  return (
+    <Box
+      key="session-facts-fresh"
+      width={Math.max(30, Math.min(64, bodyColumns - 2))}
+      flexDirection="column"
+      borderStyle="double"
+      borderColor="blue"
+      backgroundColor="black"
+      paddingX={1}
+    >
+      <Text bold color="black" backgroundColor="blue">
+        {' SESSION FACTS '}
+      </Text>
+      <Text bold color="blue" wrap="wrap">
+        {text}
+      </Text>
+      <Box key="session-facts-fresh-buttons">
+        <Button key="session-facts-fresh-dismiss" label="Dismiss" variant="primary" onPress={onDismiss} />
+      </Box>
+    </Box>
+  )
+}
+
+// Each card draws in one place: under every row (AbovePromptList) from Claude Code 2.1.330, the first
+// build known to ask it, and in the mod's own row before that or when the build cannot say its version.
+// The row and list hooks read the same check, so an earlier build that asks the list still draws it once.
+/** Whether a Claude Code release (`2.1.330`, `2.1.330-dev`) draws the cards under every row. */
+function isBandListedOn(base: string): boolean {
+  const [major = 0, minor = 0, patch = 0] = base.split(/[.-]/).map(Number)
+  return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 330)))
+}
+
+async function hasBandList($: EngineInterface): Promise<boolean> {
+  try {
+    return isBandListedOn((await $.session.version()).base ?? '')
+  } catch {
+    return false
+  }
+}
+
 // In a narrow band (a side pane takes room) the row wraps by whole chips: a chip that does not fit moves
 // to the next line in one piece. Only a chip wider than the band alone shrinks, cut short with an ellipsis.
+function drawChips(ui: Ui, chips: Chip[]) {
+  const { Box, Text } = ui
+  return (
+    <Box key="session-facts-row" flexWrap="wrap">
+      {chips.map((chip, index) => (
+        <Box key={`session-facts-chip-${index}`} flexShrink={1} minWidth={0}>
+          <Text color={chip.color}>{index > 0 ? ' · ' : ''}</Text>
+          {(chip.parts ?? [{ text: chip.text }])
+            .filter(part => part.text)
+            .map((part, at) => (
+              <Text key={`session-facts-chip-${index}-${at}`} color={part.color ?? chip.color} wrap="truncate-end">
+                {part.text}
+              </Text>
+            ))}
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
 export function registerBudgetsView(on: On): void {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const inner = await next(e)
+    if (e.props.hasSurvey) return inner
     const shown = await read($, budgets)
-    if (e.props.hasSurvey || !shown) return inner
-    const { Box, Text } = $.ui.resolve(e)
-    const chips = chipsOf(shown, await $.clock.now())
+    const notice = (await hasBandList($)) ? null : await read($, freshStart)
+    if (!shown && !notice) return inner
+    const ui = $.ui.resolve(e)
+    const dismiss = () => update($, freshStart, () => null)
     return (
-      <Box flexDirection="column">
+      <ui.Box flexDirection="column">
         {inner}
-        <Box key="session-facts-row" flexWrap="wrap">
-          {chips.map((chip, index) => (
-            <Box key={`session-facts-chip-${index}`} flexShrink={1} minWidth={0}>
-              <Text color={chip.color}>{index > 0 ? ' · ' : ''}</Text>
-              {(chip.parts ?? [{ text: chip.text }])
-                .filter(part => part.text)
-                .map((part, at) => (
-                  <Text key={`session-facts-chip-${index}-${at}`} color={part.color ?? chip.color} wrap="truncate-end">
-                    {part.text}
-                  </Text>
-                ))}
-            </Box>
-          ))}
-        </Box>
-      </Box>
+        {shown ? drawChips(ui, chipsOf(shown, await $.clock.now())) : null}
+        {notice ? drawFreshStart(ui, notice, e.props.bodyColumns, dismiss) : null}
+      </ui.Box>
+    )
+  })
+
+  // The fresh-session card, under every mod's row.
+  on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
+    const rows = await next(e)
+    if (e.props.hasSurvey || !(await hasBandList($))) return rows
+    const notice = await read($, freshStart)
+    if (!notice) return rows
+    const ui = $.ui.resolve(e)
+    const dismiss = () => update($, freshStart, () => null)
+    return (
+      <ui.Box flexDirection="column">
+        {rows}
+        {drawFreshStart(ui, notice, e.props.bodyColumns, dismiss)}
+      </ui.Box>
     )
   })
 }

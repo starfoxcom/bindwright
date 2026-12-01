@@ -1,7 +1,9 @@
 import type { EngineInterface, Register } from 'claude-code'
 
+import { compactionFill, compactSession, isAutoCompactOff } from './compaction'
 import {
-  hasEngineWake, hasPendingWake, isPauseHolding, keepGoingText, MAX_IDLE_PROMPTS, silentWatches, workable,
+  ASKED_FLOOR, compactedText, compactInstructions, hasEngineWake, hasPendingWake, isPast, isPauseHolding,
+  keepGoingText, MAX_IDLE_PROMPTS, mentionsCompaction, NEAR_COMPACTION, silentWatches, workable,
 } from './keepgoing'
 import { builtInName, hasListTool, registerOwnTools } from './owntools'
 import {
@@ -80,6 +82,12 @@ const live: {
   // Keep-going prompts sent in a row with no change to the list, and the list's changedAt at the last one.
   idlePrompts: number
   promptedAt?: number
+  // Prompts the person sent, typed or from the phone, since the mod loaded.
+  personPrompts: number
+  // The list's state (its changedAt, as text) when this mod last started a compaction: one per state.
+  compactedFor?: string
+  // The turn whose closing reply stopped on the compaction, read once no hook beneath blocked its end.
+  askedTurn?: number
   // The last turn's end left background work or a scheduled wake that will wake the session (Stop event).
   hasEngineWake: boolean
   // The turn a later look at a CI wake that has not come yet was armed in.
@@ -102,6 +110,7 @@ const live: {
   nudgeAfter: 3,
   keepGoing: true,
   idlePrompts: 0,
+  personPrompts: 0,
 }
 
 // The engine's fs makes no missing folders, so the data folder is made through node, once per load.
@@ -291,16 +300,74 @@ async function isOwner($: EngineInterface): Promise<boolean> {
   return owner.trim() === INSTANCE
 }
 
+// Whether the session may compact now: the context at or past `line`, with auto-compaction on.
+async function mayCompact($: EngineInterface, line: number): Promise<boolean> {
+  return isPast(await compactionFill($), line) && !(await isAutoCompactOff($))
+}
+
+// Compacts the idle session, then runs `look` from the start, whatever the compaction answered: it can take
+// a minute, so nothing read before it stands. `look` runs only while this copy still owns the session and no
+// turn, prompt of the person's or switch of the setting came meanwhile, and is told whether it compacted.
+// One compaction per state of the list: until the list changes or the person writes, later looks go
+// straight to the prompt and its cap.
+async function compactThenLook(
+  $: EngineInterface,
+  state: string,
+  instructions: string,
+  look: (isCompacted: boolean) => Promise<void>,
+): Promise<void> {
+  const [turn, personPrompts] = [live.turn, live.personPrompts]
+  live.compactedFor = state
+  const isCompacted = await compactSession($, instructions)
+  // A summary is a fresh start, so the prompts count from zero; a veto or a refusal changes nothing.
+  if (isCompacted) live.idlePrompts = 0
+  const isUnchanged = live.turn === turn && live.personPrompts === personPrompts && live.keepGoing
+  if (isUnchanged && (await isOwner($).catch(() => false))) await look(isCompacted)
+}
+
+// A turn's end, looked at by the copy that owns the session while that turn is still the last: a look
+// armed by an earlier turn, or by an older copy after a hot reload, does nothing. A turn whose closing reply
+// stopped on the compaction compacts first, once per state of the list; then the keep-going look.
+async function afterTurn($: EngineInterface, turn: number): Promise<void> {
+  if (live.turn !== turn || live.isTurnRunning || !(await isOwner($).catch(() => false))) return
+  const mirror = await mirrorOf($)
+  if (!(await isAskedCompaction($, mirror))) return keepGoing($)
+  const look = (isCompacted: boolean) => lookAfterAsked($, isCompacted)
+  await compactThenLook($, String(mirror.changedAt), compactInstructions(workable(mirror)), look)
+}
+
+// Whether this turn's ask compacts the session: its closing reply stopped on the compaction, no pause holds
+// the session, the list changed since the last compaction and the context is past the floor with
+// auto-compaction on. The refusal stands down on the same answer, so a turn ends unrefused only when the
+// compaction follows.
+async function isAskedCompaction($: EngineInterface, mirror: Mirror): Promise<boolean> {
+  if (live.askedTurn !== live.turn || live.compactedFor === String(mirror.changedAt)) return false
+  return !(await isPauseComing($)) && (await mayCompact($, ASKED_FLOOR))
+}
+
+// After a compaction a turn asked for: the keep-going look, or, with no task left that needs no one and the
+// compaction done, a prompt to carry on the step the turn left open, unless something else wakes the session.
+async function lookAfterAsked($: EngineInterface, isCompacted: boolean): Promise<void> {
+  if (workable(await mirrorOf($)).length > 0) return keepGoing($)
+  if (!isCompacted || live.isTurnRunning || live.hasEngineWake) return
+  if ((await isPauseComing($)) || (await isWatchComing($))) return
+  await $.prompt.submit({ text: compactedText() })
+}
+
 // A turn that ended with work nobody has to wait for gets a prompt to carry on, unless something else
 // wakes the session (background work, a scheduled wake, a CI watch, a plan-limit pause) or the last prompts
 // changed nothing on the list. A CI wake still coming is looked at again while the session stays idle, so
-// one that never arrives cannot hold the prompt back for good; a pause is usage-guard's to end.
+// one that never arrives cannot hold the prompt back for good; a pause is usage-guard's to end. Near the
+// compaction point the session compacts first.
 async function keepGoing($: EngineInterface): Promise<void> {
   if (live.isTurnRunning) return
   const mirror = await mirrorOf($)
   const tasks = workable(mirror)
   if (live.hasEngineWake || tasks.length === 0 || (await isPauseComing($))) return
   if (await isWatchComing($)) return recheckLater($)
+  const state = String(mirror.changedAt)
+  if (live.compactedFor !== state && (await mayCompact($, NEAR_COMPACTION)))
+    return compactThenLook($, state, compactInstructions(tasks), () => keepGoing($))
   const isIdle = live.idlePrompts > 0 && live.promptedAt === mirror.changedAt
   if (isIdle && live.idlePrompts >= MAX_IDLE_PROMPTS) return
   live.idlePrompts = isIdle ? live.idlePrompts + 1 : 1
@@ -343,9 +410,11 @@ async function isPauseComing($: EngineInterface): Promise<boolean> {
 
 // The reason to refuse a turn's end while a task needs no one and nothing will wake the session, so the
 // turn goes on instead of ending on a step it announced. Once per stop: the engine marks the next one
-// `stop_hook_active`, which always ends, and the keep-going prompt takes over from there.
+// `stop_hook_active`, which always ends, and the keep-going prompt takes over from there. A turn whose
+// closing reply stopped on the compaction ends as it asked: the compaction and the prompt after it follow.
 async function refusedStop($: EngineInterface, isRepeat: boolean): Promise<string | undefined> {
   if (!live.keepGoing || isRepeat || live.hasEngineWake) return undefined
+  if (await isAskedCompaction($, await mirrorOf($))) return undefined
   const tasks = workable(await mirrorOf($))
   if (tasks.length === 0 || (await isPauseComing($)) || (await isWatchComing($))) return undefined
   return keepGoingText(tasks)
@@ -426,12 +495,17 @@ function registerTurns(on: On): void {
   })
 
   // The main session's turn end, with what the engine still has in flight to wake it. Read before the
-  // keep-going look, which waits a moment after the turn completes.
+  // keep-going look, which waits a moment after the turn completes. A closing reply that stops on the
+  // compaction is read here, once nothing beneath blocked the end, before a refusal could make another
+  // reply the last.
   on('classic.Stop', async ($, e, next) => {
     live.hasEngineWake = hasEngineWake(e)
     const result = await next(e)
     // A refusal or a stop a handler beneath already gave stands as it is.
     if (result.block !== undefined || result.preventContinuation) return result
+    const reply = (e as { last_assistant_message?: string }).last_assistant_message ?? ''
+    // The latest reply decides, whatever an earlier stop of this turn read.
+    live.askedTurn = live.keepGoing && mentionsCompaction(reply) ? live.turn : undefined
     const reason = await refusedStop($, e.stop_hook_active).catch(() => undefined)
     return reason ? { ...result, block: reason } : result
   })
@@ -444,8 +518,11 @@ function registerTurns(on: On): void {
     // Looked at a moment after the turn ends, never from the end itself: a prompt sent there was seen lost.
     // `reason` is the engine's TurnCompleteReason ('answer' | 'aborted' | 'refusal' | 'error'): only a turn
     // the model answered goes on.
-    if (live.keepGoing && e.reason === 'answer')
-      $.clock.after(KEEP_GOING_DELAY_MS, () => void keepGoing($).catch(() => undefined))
+    if (live.keepGoing && e.reason === 'answer') {
+      live.askedTurn = mentionsCompaction(e.answer) ? live.turn : undefined
+      const turn = live.turn
+      $.clock.after(KEEP_GOING_DELAY_MS, () => void afterTurn($, turn).catch(() => undefined))
+    }
     return next(e)
   })
 
@@ -460,7 +537,11 @@ function registerTurns(on: On): void {
 function registerPrompts(on: On): void {
   on('prompt.submit', async ($, e, next) => {
     // The person's own prompt, typed or from the phone: the keep-going count starts over.
-    if (e.origin?.kind === 'composer' || e.origin?.kind === 'bridge') live.idlePrompts = 0
+    if (e.origin?.kind === 'composer' || e.origin?.kind === 'bridge') {
+      live.idlePrompts = 0
+      live.personPrompts += 1
+      live.compactedFor = undefined
+    }
     if (live.isTurnRunning) return next(e)
     await carryOverOnce($)
     const mirror = await mirrorOf($)

@@ -5,8 +5,11 @@ import { expect, mock, test } from 'claude-code/testing'
 import {
   hasEngineWake,
   hasPendingWake,
+  isPast,
   isPauseHolding,
   keepGoingText,
+  mentionsCompaction,
+  NEAR_COMPACTION,
   PUSH_RESTART_MS,
   WATCH_LIMIT_MS,
   WATCH_SILENCE_MS,
@@ -133,10 +136,15 @@ function world(on: On, tasks: MirrorTask[], files: Record<string, string> = {}) 
   return { seen, clock }
 }
 
-async function turnEnds($: Engine, clock: { advance: (ms: number) => Promise<unknown> }, reason = 'answer') {
+async function turnEnds(
+  $: Engine,
+  clock: { advance: (ms: number) => Promise<unknown> },
+  reason = 'answer',
+  answer = '',
+) {
   await $.turn.start({ turnId: 't' } as never)
   const isAborted = reason === 'aborted'
-  await $.turn.complete({ turnId: 't', answer: '', durationMs: 1, isAborted, reason } as never)
+  await $.turn.complete({ turnId: 't', answer, durationMs: 1, isAborted, reason } as never)
   await clock.advance(5_000)
 }
 
@@ -325,4 +333,303 @@ test('no prompt while background work the turn left will wake the session', asyn
   await $.turn.complete({ turnId: 't', answer: '', durationMs: 1, isAborted: false, reason: 'answer' } as never)
   await clock.advance(5_000)
   expect(seen.prompts).toHaveLength(1)
+})
+
+test('past a line: from the line itself, never on an unknown fill', () => {
+  const cases: [string, number | undefined, boolean][] = [
+    ['below the line', 0.74999, false],
+    ['on the line', NEAR_COMPACTION, true],
+    ['past it', 0.99, true],
+    ['fill unknown', undefined, false],
+  ]
+  for (const [name, fill, expected] of cases) expect([name, isPast(fill, NEAR_COMPACTION)]).toEqual([name, expected])
+})
+
+test('a reply that stops on the compaction is told apart from one that names it in passing', () => {
+  const cases: [string, boolean][] = [
+    ["I'll pick this up after the compaction.", true],
+    ['We are near compaction, so stopping here.', true],
+    ['Close to the auto-compaction point now.', true],
+    ['I will continue once it compacts.', true],
+    ['Stopping here before the compaction.', true],
+    ["I'll continue once it compacts.\n\nState: steady | ctx 80% · 40k to compact", true],
+    ['The context is almost full.', true],
+    ['Running low on context, wrapping up.', true],
+    ['State: in the groove | ctx 44% · 245k to compact', false],
+    ['The compact-handoff mod wrote its summary.', false],
+    ['ctx 12% · just compacted 19:28', false],
+    ['Compaction tests pass, 100 of 100.', false],
+    // Reports of what happens around a compaction, which stop on nothing.
+    ['The list is read again after the compaction.', false],
+    ['Before the compaction I had verified the hook.', false],
+    ['Fixed: the summary written after a compaction names the task.', false],
+    ['It does not wait until the context is almost full.', false],
+    ['An idle session near the compaction point compacts itself.', false],
+    // The compaction has to end the clause: a sentence about compaction code asks for nothing.
+    ['I\'ll run the tests after the compaction hook is fixed.', false],
+    ['I\'ll open the PR once the compact-handoff tests pass.', false],
+    ['Let me know when you want the compaction threshold changed.', false],
+    ['I will add the sweep entry when I touch compaction.ts next.', false],
+    ['Stopping the old timer fixed the double compaction.', false],
+    // The stop fills a whole clause, with the speaker or the context as subject.
+    ["All 117 pass, so I'll carry on after the compaction.", true],
+    ["Tests pass — I'll continue after the compaction.", true],
+    ["I'll pick up where I left off after the compaction.", true],
+    ["I'll get back to that after the compaction.", true],
+    ["I'll stop here until after the compaction.", true],
+    ["(All 117 pass.) Tests pass and I'll continue after the compaction.", true],
+    ['Running out of context was the cause, fixed in the reader.', false],
+    ["I'll add a test that runs after the compaction.", false],
+    ["I'll confirm the list is read again after the compaction.", false],
+    ["I'll stop the watcher after the compaction.", false],
+    ["I'll wait until the compaction, which the test fakes, has run twice.", false],
+    ['The row now turns red as soon as the context is almost full.', false],
+    ['Fixed the case where subagents were running out of context.', false],
+    ['The context is almost full of fixture output in that test, so I trimmed it.', false],
+    ['Root cause: the context is almost full when the row turns red.', false],
+    // Every line ends a sentence, read without its markdown.
+    ["Done so far:\n- wired the hook\n- added the tests\n\nI'll continue after the compaction.", true],
+    ['## Status\n\nStopping here before the compaction.', true],
+    ["**Next step**\nI'll resume once the context compacts.", true],
+    ["- I'll continue after the compaction.", true],
+    ["**All 117 pass.** I'll continue after the compaction.", true],
+    ['Done so far:\n- read the list again after the compaction\n- ran the tests', false],
+    ["I'll continue after the compaction.\n**State:** steady. ctx 80% · 40k to compact", true],
+    ['Checked these phrases:\n- `the context is almost full`', false],
+    // Code is never the reply's own words.
+    ["Here is the note:\n```\nI'll continue after the compaction.\n```", false],
+    ["The fixture is `Done. I'll continue after the compaction.` in the test.", false],
+    ["I'll continue after the compaction.\n_State:_ steady. ctx 80% · 40k to compact", true],
+    // Only the closing sentences count.
+    ["I'll pick this up after the compaction. Then I ran the tests. All 116 pass.", false],
+  ]
+  for (const [text, expected] of cases) expect([text, mentionsCompaction(text)]).toEqual([text, expected])
+})
+
+const CONFIG = 'C:/Users/me/.claude.json'
+
+// The context fill the engine reports, read on each call, and the compaction's answer: a summary, or a
+// hook's veto. Each compaction records its instructions and how many prompts had gone out before it; with
+// `meanwhile`, what the person does while the summary is written.
+type Answer = { veto?: string; meanwhile?: () => Promise<unknown> }
+function compaction(on: On, prompts: string[], fill: { tokens: number }, answer: Answer = {}) {
+  const compactions: { instructions?: string; promptsBefore: number }[] = []
+  on('session.usage', () => ({
+    value: {
+      startedAt: 0,
+      context: { tokens: fill.tokens, window: 1_000_000, breakdown: { autoCompactThreshold: 100_000 } },
+    },
+  }) as never)
+  on('session.compact', async ($, e) => {
+    compactions.push({ instructions: e.instructions, promptsBefore: prompts.length })
+    await answer.meanwhile?.()
+    if (answer.veto) return { skip: answer.veto } as never
+    return { messages: [{ role: 'user', text: 'SUMMARY', toolUses: [] }] } as never
+  })
+  return compactions
+}
+
+// Sessions kept ending turns near the compaction point with work left; the maintainer asked for the session
+// to compact itself there and carry on.
+test('near the compaction point the idle session compacts, then gets the prompt', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 80_000 })
+  await turnEnds($, clock)
+  expect(compactions).toHaveLength(1)
+  expect(compactions[0]?.promptsBefore).toBe(0)
+  expect(compactions[0]?.instructions).toContain('task #1 "task 1" with its next step')
+  expect(seen.prompts).toHaveLength(1)
+})
+
+const SKIPPED: [string, number, Record<string, string>, string | undefined, number][] = [
+  ['below the line', 70_000, { [CONFIG]: '{}' }, undefined, 0],
+  ['auto-compaction off in /config', 80_000, { [CONFIG]: '{"autoCompactEnabled":false}' }, undefined, 0],
+  ['the global config unreadable', 80_000, {}, undefined, 0],
+  ['a hook vetoes it', 80_000, { [CONFIG]: '{}' }, 'busy', 1],
+]
+for (const [name, tokens, files, veto, tries] of SKIPPED)
+  test(`no compaction when ${name}; the prompt still goes`, async ($, on) => {
+    const { seen, clock } = world(on, [task('1', 'in_progress')], files)
+    const compactions = compaction(on, seen.prompts, { tokens }, { veto })
+    await turnEnds($, clock)
+    expect(compactions).toHaveLength(tries)
+    expect(seen.prompts).toHaveLength(1)
+  })
+
+// Two prompts that changed nothing stop the asking; a compaction is a fresh start, so the asking resumes.
+test('a compaction after the prompts ran out sends one more', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const fill = { tokens: 50_000 }
+  const compactions = compaction(on, seen.prompts, fill)
+  for (let turn = 0; turn < 3; turn++) await turnEnds($, clock)
+  expect(seen.prompts).toHaveLength(2)
+  fill.tokens = 90_000
+  await turnEnds($, clock)
+  expect(compactions.map(c => c.promptsBefore)).toEqual([2])
+  expect(seen.prompts).toHaveLength(3)
+})
+
+// The compaction takes a while, and whatever it answers, the look after it reads everything again: what
+// changed meanwhile decides, never what was read before.
+type Meanwhile = (env: { $: Engine; seen: { files: Map<string, string> } }) => Promise<unknown>
+const PAUSE = JSON.stringify({ status: 'active', wakeAt: 9e12 })
+const MEANWHILE: [string, Meanwhile, string[]][] = [
+  [
+    'the person sends a prompt',
+    ({ $ }) => $.prompt.submit({ text: 'stop and look at this', origin: { kind: 'composer' } } as never),
+    ['stop and look at this'],
+  ],
+  [
+    'a plan-limit pause starts',
+    async ({ seen }) => seen.files.set(`${DATA}/usage-guard/pause.json`, PAUSE),
+    [],
+  ],
+  [
+    'a newer copy of the mod takes the session',
+    async ({ seen }) => seen.files.set(`${DATA}/tasks/sess-a.owner`, 'a-newer-copy'),
+    [],
+  ],
+  [
+    'the last task goes on hold',
+    ({ $ }) => $.tool.call({ tool: 'TaskUpdate', taskId: '1', metadata: { hold: 'Alex' } } as never),
+    [],
+  ],
+]
+for (const [event, meanwhile, prompts] of MEANWHILE)
+  for (const veto of [undefined, 'busy'])
+    test(`${event} while the session compacts${veto ? ' and a hook vetoes it' : ''}: no stale prompt`, async (
+      $,
+      on,
+    ) => {
+      const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+      compaction(on, seen.prompts, { tokens: 80_000 }, { veto, meanwhile: () => meanwhile({ $, seen }) })
+      await turnEnds($, clock)
+      expect(seen.prompts).toEqual(prompts)
+    })
+
+// A context that refills past the line while the list stays as it is compacts once; the prompts' cap holds.
+test('one compaction per state of the list', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 90_000 })
+  for (let turn = 0; turn < 5; turn++) await turnEnds($, clock)
+  expect(compactions).toHaveLength(1)
+  expect(seen.prompts).toHaveLength(2)
+})
+
+// The maintainer: when a turn keeps mentioning the compaction, that is the time to compact and carry on.
+const STOPS_ON_IT = "I'll pick this up after the compaction."
+
+test('a reply that stops on the compaction past half the point compacts, then gets the prompt', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 60_000 })
+  await turnEnds($, clock, 'answer', STOPS_ON_IT)
+  expect(compactions.map(c => c.promptsBefore)).toEqual([0])
+  expect(seen.prompts).toHaveLength(1)
+  expect(seen.prompts[0]).toContain('task #1 "task 1" needs no one')
+})
+
+test('under half the point a mention compacts nothing', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 40_000 })
+  await turnEnds($, clock, 'answer', STOPS_ON_IT)
+  expect(compactions).toEqual([])
+  expect(seen.prompts).toHaveLength(1)
+})
+
+// Every task on hold: no keep-going prompt would come, so the one after the compaction asks for the open step.
+test('with every task on hold, the compaction a mention asked for is followed by the open-step prompt', async (
+  $,
+  on,
+) => {
+  const { seen, clock } = world(on, [task('1', 'pending', { hold: 'CI' })], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 60_000 })
+  await turnEnds($, clock, 'answer', STOPS_ON_IT)
+  expect(compactions[0]?.instructions).toContain('the step the last turn left open')
+  expect(seen.prompts).toHaveLength(1)
+  expect(seen.prompts[0]).toContain('The session compacted, as the last turn asked')
+})
+
+// The asked compaction reads everything again after it too: a prompt of the person's meanwhile is the next turn.
+test('a prompt the person sends while an asked compaction runs gets no open-step prompt after it', async (
+  $,
+  on,
+) => {
+  const { seen, clock } = world(on, [task('1', 'pending', { hold: 'CI' })], { [CONFIG]: '{}' })
+  const typed = () => $.prompt.submit({ text: 'wait', origin: { kind: 'composer' } } as never)
+  compaction(on, seen.prompts, { tokens: 60_000 }, { meanwhile: typed })
+  await turnEnds($, clock, 'answer', STOPS_ON_IT)
+  expect(seen.prompts).toEqual(['wait'])
+})
+
+// The Stop sees the reply before any refusal: a turn that stops on the compaction ends as it asked when the
+// compaction will follow, and is refused as before when it will not (here, under half the point).
+for (const [tokens, isRefused, compactions] of [[60_000, false, 1], [40_000, true, 0]] as const)
+  test(`a reply that stops on the compaction at ${tokens / 1000}% of the point: refused ${isRefused}`, async (
+    $,
+    on,
+  ) => {
+    const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+    const ran = compaction(on, seen.prompts, { tokens })
+    on('classic.Stop', () => ({}) as never)
+    await $.turn.start({ turnId: 't' } as never)
+    const stop = { hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: STOPS_ON_IT }
+    const result = (await $.classic.Stop(stop as never)) as { block?: string }
+    expect(result.block !== undefined).toBe(isRefused)
+    const end = { turnId: 't', answer: STOPS_ON_IT, durationMs: 1, isAborted: false, reason: 'answer' }
+    await $.turn.complete(end as never)
+    await clock.advance(5_000)
+    expect(ran).toHaveLength(compactions)
+  })
+
+// The latest reply decides: a turn whose last reply says nothing of the compaction asks for none.
+test('an earlier stop that read the phrase does not carry to a turn ending on another reply', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const ran = compaction(on, seen.prompts, { tokens: 60_000 })
+  on('classic.Stop', () => ({}) as never)
+  await $.turn.start({ turnId: 't' } as never)
+  const stop = (reply: string, isRepeat: boolean) =>
+    $.classic.Stop({ hook_event_name: 'Stop', stop_hook_active: isRepeat, last_assistant_message: reply } as never)
+  await stop(STOPS_ON_IT, false)
+  await stop('Done.', true)
+  const end = { turnId: 't', answer: 'Done.', durationMs: 1, isAborted: false, reason: 'answer' }
+  await $.turn.complete(end as never)
+  await clock.advance(5_000)
+  expect(ran).toEqual([])
+})
+
+// Only a compaction that happened is announced: after a veto, with every task on hold, nothing is prompted.
+test('a vetoed asked compaction sends no open-step prompt', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'pending', { hold: 'CI' })], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 60_000 }, { veto: 'busy' })
+  await turnEnds($, clock, 'answer', STOPS_ON_IT)
+  expect(compactions).toHaveLength(1)
+  expect(seen.prompts).toEqual([])
+})
+
+// A turn whose end a hook beneath blocked goes on: its reply was not the last, so it asks for nothing.
+test('a reply at a Stop that a hook beneath blocks asks for no compaction', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 60_000 })
+  on('classic.Stop', () => ({ block: 'a check of the person\'s own' }) as never)
+  await $.turn.start({ turnId: 't' } as never)
+  const stop = { hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: STOPS_ON_IT }
+  await $.classic.Stop(stop as never)
+  const end = { turnId: 't', answer: 'All checks pass.', durationMs: 1, isAborted: false, reason: 'answer' }
+  await $.turn.complete(end as never)
+  await clock.advance(5_000)
+  expect(compactions).toEqual([])
+  expect(seen.prompts).toHaveLength(1)
+})
+
+// The look belongs to the turn that armed it: a turn that starts inside the delay takes over.
+test('a turn that starts before the asked look runs leaves nothing for that look to do', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 60_000 })
+  await $.turn.start({ turnId: 't' } as never)
+  const end = { turnId: 't', answer: STOPS_ON_IT, durationMs: 1, isAborted: false, reason: 'answer' }
+  await $.turn.complete(end as never)
+  await $.turn.start({ turnId: 't2' } as never)
+  await clock.advance(5_000)
+  expect(compactions).toEqual([])
+  expect(seen.prompts).toEqual([])
 })

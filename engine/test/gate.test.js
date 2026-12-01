@@ -102,6 +102,19 @@ test("the guide names the project and follows the escalation choice", async () =
   assert.match(manual, /Automatic escalation is off/);
 });
 
+// The rules lens names files a CI review can read only when they are committed.
+test("the guide gives the deep tier its lenses, the rules one only where the rules are committed", async () => {
+  const rulesLens = /against this project's rules in `CLAUDE\.md` and `\.claude\/rules\/`/;
+  const guide = (await bound(OWN)).get(".github/review-guide.md");
+  assert.match(guide, /## Deep review lenses/);
+  assert.match(guide, rulesLens);
+  const local = structuredClone(OWN);
+  local.advanced = { ...local.advanced, localOnly: true };
+  const localGuide = (await bound(local)).get(".github/review-guide.md");
+  assert.match(localGuide, /## Deep review lenses/);
+  assert.doesNotMatch(localGuide, rulesLens);
+});
+
 test("a trunk project's routine review runs on its one branch", async () => {
   const trunk = structuredClone(OWN);
   trunk.advanced = { ...trunk.advanced, branching: "trunk" };
