@@ -64,7 +64,9 @@ const budgets = (state = {}) => {
   ].join(" · "));
 };
 
-const usage = row("usage", "⏰ resumes 15:10 · after the 5-hour reset · used 5h 94%, week 62%");
+// usage-guard's wake line, red since the usage limit set this wake.
+const usage = row("usage",
+  tone("badt", "⏰ resumes Mon 15:10 · after the 5-hour reset · used 5-hour 94%, weekly 62%"));
 
 // The session row: the model, project and branch. With changes the branch gets a star and
 // a button for the changed files; commits not yet pushed show as a green up arrow.
