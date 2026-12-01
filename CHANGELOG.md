@@ -8,6 +8,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ### Fixed
 
+- **An update stops on a branch that is behind its upstream.** `/bindwright:update` read whatever bind record the checked-out branch held, so on a local branch one merge behind it started from an older version than the project had and the session committed onto the stale branch. It now fetches first and, when the branch is behind its upstream, says so and waits until it is brought up to date.
 - **ci-watch's research refusal says an exempt opening stands alone.** A cascade or the rest of a split update opens without web lookups only when its `gh pr create` is the whole command, and a step before it, such as a `cd`, keeps the research. The refusal named the flags but not that, so a session read a `cd`-led refusal as the exemption failing. ci-watch 1.10.1 says it.
 - **A split update says where its changes wait while the pin lands.** When an update lands `.bindwright/helper.json` in a PR of its own first, `/bindwright:update` now says to stash the rest of the update, leaving the pin out of the stash, before cutting the pin's branch, and to pop it on the update's branch once the pin has merged, which applies cleanly whether the pin was new or changed. Before, a session had to work out how to clear step 2's copy of the pin from its tree, and discarding it was refused as destructive.
 
