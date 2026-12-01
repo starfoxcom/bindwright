@@ -208,6 +208,22 @@ for (const surface of ['terminal', 'desktop'] as const) {
   }
 }
 
+test('a /clear takes the old session\'s card down', async ($, on) => {
+  const { clock, growth, files } = world(on)
+  on('session.end', ($, e) => ({ sessionId: e.sessionId }) as never)
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  await $.turn.start({ turnId: 't1', prompt: 'work' } as never)
+  await clock.advance(60_000)
+  files.set(`${DATA}/tasks/s1.json`, tasks([doneAt(NOW + 60_000), doing]))
+  growth.now = { ...grown(11, 31), firstAt: NOW - 2 * DAY }
+  await stop($, files)
+  const ui = await band($, 'terminal')
+  const dismiss = { key: 'session-facts-fresh-dismiss' }
+  expect(await ui.findAll(dismiss)).toHaveLength(1)
+  await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
+  expect(await ui.find(dismiss)).toBeUndefined()
+})
+
 test('a prompt queued mid-turn leaves the turn start: a task done the turn before is no break', async ($, on) => {
   const { clock, growth, files } = world(on)
   await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
