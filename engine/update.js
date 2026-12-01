@@ -18,6 +18,8 @@ import { missingReport, staleReport, unlinkedReport } from "./missing.js";
 
 // The file in git's folder that holds the pristine record the last update replaced.
 const BEFORE = "bindwright-pristine-before.json";
+// The one holding the record the last update wrote, which the live-check hook reads on any branch.
+const AFTER = "bindwright-pristine-after.json";
 
 // The rendered repo files under the paths they belong at, as the pristine
 // render records them: staged ones without the staging prefix, and none of
@@ -392,15 +394,18 @@ export async function runUpdate(root, { bindWith, version }) {
     if (base in pristine.files) plan.pristine.files[path] = pristine.files[base];
     else delete plan.pristine.files[path];
   }
-  // The replaced record is saved first, so a failure to save it stops the update before any repo write.
-  const before = beforePath(root);
+  // Both records are saved first, so a failure to save one stops the update before any repo write.
+  const record = stateJson(plan.pristine);
+  const before = gitFile(root, BEFORE);
   if (before !== null) writeFileSync(before, saved);
+  const after = gitFile(root, AFTER);
+  if (after !== null) writeFileSync(after, record);
   for (const [path, text] of plan.write) put(root, path, text);
   for (const [path, text] of plan.stage) {
     if (!skipped.includes(path.slice(STAGING.length))) put(root, path, text, "wx");
   }
   for (const path of plan.remove) removeMoved(root, path);
-  put(root, PRISTINE, stateJson(plan.pristine));
+  put(root, PRISTINE, record);
   return {
     ...Object.fromEntries(OUTCOMES.map((o) => [o, plan[o]])),
     renamed: plan.renamed,
@@ -434,12 +439,12 @@ function recordOf(text, what) {
   return record;
 }
 
-// Where an update keeps the record it replaced, as dpkg and ucf keep a config file's previous copy:
-// inside git's own folder, so it is never committed, also where .bindwright/ stays out of git. Null
-// outside a git repo.
-function beforePath(root) {
+// Where an update keeps a record (BEFORE or AFTER), as dpkg and ucf keep a config file's previous
+// copy: inside git's own folder, so it is never committed, also where .bindwright/ stays out of git,
+// and every branch of the clone reads the same file. Null outside a git repo.
+function gitFile(root, name) {
   try {
-    const args = ["-C", root, "rev-parse", "--git-path", BEFORE];
+    const args = ["-C", root, "rev-parse", "--git-path", name];
     const out = execFileSync("git", args, { stdio: ["ignore", "pipe", "ignore"] });
     const path = decode(out, "git's answer").trim();
     return isAbsolute(path) ? path : join(root, path);
@@ -469,7 +474,7 @@ export function keepBase(root, paths) {
   if (bad.length) throw new Error(`Refusing paths outside the repo: ${bad.join(", ")}`);
   const current = reader(root)(PRISTINE);
   if (current === null) throw new Error(`${PRISTINE} is missing: this repo was not set up with /bindwright:setup`);
-  const saved = beforePath(root);
+  const saved = gitFile(root, BEFORE);
   const previous = saved === null ? null : readState(saved, "the record the last update replaced");
   if (previous === null) throw new Error("No record from before the last update: run /bindwright:update first");
   const what = "the record the last update replaced";

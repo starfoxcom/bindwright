@@ -194,6 +194,38 @@ class BoundFiles(HookTest):
                 self.assertEqual(self.hook.observe(dict(event(), cwd=os.path.join(repo, "src"))), expect_note)
 
 
+class UpdateRecord(HookTest):
+    """The record the last update wrote, kept in git's folder, counts on a branch whose own record
+    is older, as on one cut from the default branch before the update merged."""
+    GATE = BoundFiles.GATE
+    OLD = json.dumps({"files": {GATE: "def post(url):\n"}})
+    # name, how the repo finds its git folder, the changed file, a note expected
+    ROWS = [
+        ("a write the last update wrote makes no note", "folder", file_of(GATE, [POST_LINE]), False),
+        ("a worktree reads the folder its .git file names", "worktree", file_of(GATE, [POST_LINE]), False),
+        ("a write the project adds beside it notes",
+         "folder", file_of(GATE, [POST_LINE, "httpx.delete(url)"]), True),
+    ]
+
+    def test_update_record_rows(self):
+        for name, layout, changed, expect_note in self.ROWS:
+            with self.subTest(name), tempfile.TemporaryDirectory() as top:
+                repo = os.path.join(top, "repo")
+                git = os.path.join(top, "main.git", "worktrees", "repo") if layout == "worktree" else None
+                os.makedirs(git or os.path.join(repo, ".git"))
+                os.makedirs(os.path.join(repo, ".bindwright"))
+                if git:
+                    with open(os.path.join(repo, ".git"), "w", encoding="utf-8") as handle:
+                        handle.write("gitdir: %s\n" % git)
+                with open(os.path.join(repo, ".bindwright", "pristine.json"), "w", encoding="utf-8") as handle:
+                    handle.write(self.OLD)
+                after = os.path.join(git or os.path.join(repo, ".git"), "bindwright-pristine-after.json")
+                with open(after, "w", encoding="utf-8") as handle:
+                    handle.write(BoundFiles.RECORD)
+                self.hook.gh = fake_gh(BODY, [changed])
+                self.assertEqual(self.hook.observe(dict(event(), cwd=repo)), expect_note)
+
+
 class WriteLines(HookTest):
     # name, added line, a write expected
     ROWS = [
