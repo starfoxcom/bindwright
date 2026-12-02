@@ -101,8 +101,13 @@ const UPDATE_ROWS: UpdateRow[] = [
     refused: true,
   },
   {
-    name: 'a quoted word ending in a backslash is refused, since it escapes the closing quote',
-    command: OPEN.replace('b.md', String.raw`"C:\dir\" x"`),
+    name: 'a quoted word ending in a backslash is refused, since the backslash escapes the closing quote',
+    command: OPEN.replace('b.md', String.raw`"C:\dir\"`),
+    refused: true,
+  },
+  {
+    name: 'a quoted word ending in two backslashes is refused, since the shell reads them as one',
+    command: OPEN.replace('b.md', String.raw`"C:\dir\\"`),
     refused: true,
   },
 ]
