@@ -90,6 +90,21 @@ const UPDATE_ROWS: UpdateRow[] = [
   { name: 'a --base written as --base=value is refused', command: OPEN.replace('--base ', '--base='), refused: true },
   { name: 'a -B for the base is refused', command: OPEN.replace('--base', '-B'), refused: true },
   { name: 'a create naming two bases is refused', command: `${OPEN} --base main`, refused: true },
+  {
+    name: 'a quoted Windows path for the body opens',
+    command: OPEN.replace('b.md', String.raw`"C:\Users\a\b.md"`),
+    refused: false,
+  },
+  {
+    name: 'a quoted backslash before `$` is refused, since the shell expands what follows',
+    command: OPEN.replace('b.md', String.raw`"C:\$HOME\b.md"`),
+    refused: true,
+  },
+  {
+    name: 'a quoted word ending in a backslash is refused, since it escapes the closing quote',
+    command: OPEN.replace('b.md', String.raw`"C:\dir\" x"`),
+    refused: true,
+  },
 ]
 for (const row of UPDATE_ROWS) {
   test(`opening a PR with ${row.name}`, async ($, on) => {
@@ -109,6 +124,7 @@ test('a step before the command keeps the research, and the refusal says the com
   const answer = (await $.tool.call({ tool: 'Bash', command: `cd x; ${OPEN}` } as never)) as { deny?: string }
   expect(String(answer.deny)).toContain('5 more to go')
   expect(String(answer.deny)).toContain('no step such as a `cd` before it')
+  expect(String(answer.deny)).toContain('not checked for either exemption')
 })
 
 test('a PR after the rest of an update still waits for its own research', async ($, on) => {
