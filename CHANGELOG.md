@@ -8,6 +8,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ### Changed
 
+- **Setup says the review API key pays first, and what that can cost.** The setup question on how the reviews are paid for said that once the key's credits ran out the reviews would cost the plan's usage again, which reads as if the key were a bonus that runs dry. A Console organization's bought credits, or auto-reload, never run dry, so the key keeps paying for every review at API prices and the subscription never takes over. The question, the token script's `--api-key` option and the gate setup's secrets check now say that every review's first run goes to the key, before the subscription, while its organization has credit, and to set a monthly spend limit on its workspace in the Claude Console first; the token script says it before it asks for the key. The reviews spend in the same order as before.
+
+### Changed
+
 - **A push of new work to an open PR waits for research, as opening it does.** The ci-watch mod asked for five web lookups before a PR opened, then let every later push to it through until a review came back red, so a PR could open on research for one design and take commits of another; a PR that opened with no lookups, such as a cascade, could take commits of its own with none at all. A `git push` from the main session that changes the own work of an open PR it watches now waits for five lookups since the last PR opened or took new work, and a clean push spends them. git's own dry run of the push says which refs it sends and where, so a push of another branch goes on. The own work is the PR's diff from where it leaves its base branch, compared as git's patch ID between the head GitHub shows and the local ref the push sends, so merging the base in goes on without lookups; a push the check cannot compare, such as a force push or one on the PowerShell tool, counts as new work. ci-watch 1.11.0.
 
 ### Fixed
