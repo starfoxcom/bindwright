@@ -14,8 +14,9 @@
 # subscription, while the key's Console organization has credit, and with
 # --accounts 0 the key is the only payer. Credits bought in the Console keep
 # the key paying for every review at API prices until they are spent, and
-# auto-reload buys more, so set a monthly spend limit on its workspace in the
-# Console first. A repository that still holds any
+# auto-reload buys more, so set a monthly spend limit in the Console first,
+# on the organization or on a workspace of the key's own (the default
+# workspace cannot have one). A repository that still holds any
 # account token (CLAUDE_CODE_OAUTH_TOKEN to _5) keeps the subscription for the
 # backup, and for the main attempt too while it holds CLAUDE_CODE_OAUTH_TOKEN,
 # so remove each one there to run every attempt on the key.
@@ -167,7 +168,8 @@ read_key() {
   [ "$WITH_KEY" = 1 ] || return 0
   printf '%s\n' "Every review's first run bills this key, before the subscription, while its" \
     "Console organization has credit, at API prices. Auto-reload buys more as it runs low:" \
-    "set a monthly spend limit on its workspace in the Claude Console first." >&2
+    "set a monthly spend limit in the Claude Console first, on the organization or on" \
+    "a workspace of the key's own (the default workspace cannot have one)." >&2
   printf "API key (input hidden): " >&2
   IFS= read -rs KEY \
     || die "no API key: run this in a terminal of your own, where it can ask for it"
