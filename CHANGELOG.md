@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **An update stops on a branch behind the branch its PR targets.** `/bindwright:update` compared the checked-out branch only with its own upstream, so a feature branch cut before the project was set up read as current, and the next check, finding no bind record there, said to run `/bindwright:setup` on a project that is already bound. It now also compares the branch with the remote copy of `develop` under gitflow, or the default branch otherwise, and when the record is missing here but that branch holds it, says the branch predates the setup and to switch.
+
 ## [v7.26.1] — 2026-12-01
 
 ### Fixed
