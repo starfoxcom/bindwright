@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v7.26.1] — 2026-12-01
+
 ### Fixed
 
 - **An update stops on a branch that is behind its upstream.** `/bindwright:update` read whatever bind record the checked-out branch held, so on a local branch one merge behind it started from an older version than the project had and the session committed onto the stale branch. It now fetches first and, when the branch is behind its upstream, says so and waits until it is brought up to date.
