@@ -115,7 +115,8 @@ const NOT_PLAIN =
   'before `$`, a backtick, `"` or `\\` inside double quotes.'
 
 // One entry per main-session push the check found changing a PR's own work, its command, until that push's run is
-// noted: a clean run spends the lookups.
+// noted: a clean run spends the lookups. An entry a run left behind, as one whose hook threw, only spends them
+// early on a later run of the same command, never keeps them.
 const changing: string[] = []
 
 /**
@@ -131,7 +132,6 @@ export async function laterPushRefusal(
   watches: readonly Watch[],
 ): Promise<string | undefined> {
   if (agentId !== undefined || !isPush(command, isPowerShell)) return undefined
-  while (takeEntry(changing, command));
   const changed = await prsChangedBy($, watches, command, isPowerShell)
   if (changed.length === 0) return undefined
   if (counted.topics.length >= SOURCES_NEEDED) {

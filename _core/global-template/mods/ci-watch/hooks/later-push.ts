@@ -2,7 +2,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Watch } from '../types'
 import { gitIn } from './branch'
-import { tipOf } from './nothing-new'
+import { ghApi, tipOf } from './nothing-new'
 import { plainPushNames } from './plain'
 import { prRefsOf, type PrRefs } from './pr-view'
 
@@ -43,11 +43,22 @@ async function updatesOf(
   return updates
 }
 
-// Whether a remote's address may be `repo` (`owner/name`): its last two path parts name it, `.git` aside. An
-// address that does not end in two such parts may be any repo.
-function mayBeRepo(remote: string, repo: string): boolean {
+// Whether a remote's address may be the PR's head repo (`owner/name`): its last two path parts name it, `.git`
+// aside, or GitHub, which follows a rename or transfer, reports them as that repo now. An address that does not end
+// in two such parts, or that GitHub does not answer for, may be any repo.
+async function mayBeHeadRepo($: EngineInterface, remote: string, headRepo: string): Promise<boolean> {
   const [, owner, name] = /([^/:\\]+)[/:\\]([^/:\\]+?)(?:\.git)?[/\\]?$/.exec(remote) ?? []
-  return owner === undefined || `${owner}/${name}`.toLowerCase() === repo.toLowerCase()
+  const named = `${owner}/${name}`.toLowerCase()
+  if (owner === undefined || named === headRepo.toLowerCase()) return true
+  const current = await ghApi($, `repos/${owner}/${name}`, '.full_name')
+  return current === undefined || current.toLowerCase() === headRepo.toLowerCase()
+}
+
+// git's patch ID hashes binary and mode changes from 2.39 on; an older git counts as one that cannot compare.
+async function isGitRecent($: EngineInterface): Promise<boolean> {
+  const version = (await gitIn($, undefined, ['version'])).out
+  const [, major = '0', minor = '0'] = /git version (\d+)\.(\d+)/.exec(version) ?? []
+  return Number(major) > 2 || (Number(major) === 2 && Number(minor) >= 39)
 }
 
 // The PR's own diff from git's plumbing, which reads none of the user's diff settings, with git's default context
@@ -64,23 +75,28 @@ async function patchId($: EngineInterface, base: string, tip: string): Promise<s
   const fork = await gitIn($, undefined, ['merge-base', '--end-of-options', base, tip])
   if (fork.exitCode !== 0 || !fork.out) return undefined
   const diff = await gitIn($, undefined, [...DIFF, fork.out.split('\n')[0]!, tip, '--'])
-  if (diff.exitCode !== 0) return undefined
+  // Output read as text turns bytes that are not UTF-8 into U+FFFD, so two edits could read alike.
+  if (diff.exitCode !== 0 || diff.out.includes('\uFFFD')) return undefined
   if (diff.out === '') return ''
   const id = await gitIn($, undefined, ['patch-id', '--stable'], { stdin: `${diff.out}\n` })
   const first = id.out.split(/\s/)[0] ?? ''
   return id.exitCode === 0 && PATCH_ID.test(first) ? first : undefined
 }
 
-// Whether the updates leave the PR's own work as GitHub shows it: none lands on its branch in its repo, or each one
-// that does carries the same patch ID as its head. Deleting the branch changes it, and so does a push after a
-// commit in the same command, whose work the branch does not hold yet.
+// Whether the updates leave the PR's own work as GitHub shows it: none lands on its branch in its head repo, or each
+// one that does carries the same patch ID as its head. Deleting the branch changes it, and so does a push after a
+// commit in the same command, whose work the branch does not hold yet. The base branch lives in `baseRepo`.
 async function leavesWork(
-  $: EngineInterface, repo: string, pr: PrRefs, updates: readonly Update[], commitsFirst: boolean,
+  $: EngineInterface, baseRepo: string, pr: PrRefs, updates: readonly Update[], commitsFirst: boolean,
 ) {
-  const onPr = updates.filter(u => u.to === `refs/heads/${pr.branch}` && mayBeRepo(u.remote, repo))
+  if (!pr.headRepo) return false
+  const onPr: Update[] = []
+  for (const u of updates) {
+    if (u.to === `refs/heads/${pr.branch}` && (await mayBeHeadRepo($, u.remote, pr.headRepo))) onPr.push(u)
+  }
   if (onPr.length === 0) return true
   if (commitsFirst || !pr.base || !pr.head || onPr.some(u => u.flag === '-' || !u.from)) return false
-  const baseTip = await tipOf($, repo, pr.base)
+  const baseTip = await tipOf($, baseRepo, pr.base)
   const theirs = baseTip === undefined ? undefined : await patchId($, baseTip, pr.head)
   if (baseTip === undefined || theirs === undefined) return false
   for (const update of onPr) if ((await patchId($, baseTip, update.from)) !== theirs) return false
@@ -89,21 +105,27 @@ async function leavesWork(
 
 /**
  * The open PRs of `watches`, as `owner/repo#number`, whose own work a main-session push may change. Only a plain
- * Bash push is dry-run; any other push changes every open PR, as does one GitHub or git cannot read.
+ * Bash push is dry-run, and only while a watched PR is open; any other push changes every open PR, as does one
+ * GitHub or git cannot read.
  */
 export async function prsChangedBy(
   $: EngineInterface, watches: readonly Watch[], command: string, isPowerShell: boolean,
 ): Promise<string[]> {
-  const push = isPowerShell ? null : plainPushNames(command)
-  const updates = push === null ? undefined : await updatesOf($, push.names, push.commitsFirst)
-  const changed: string[] = []
+  const open = new Map<string, { repo: string; pr: PrRefs | undefined }>()
   for (const w of watches) {
     const key = `${w.repo}#${w.number}`
-    if (changed.includes(key)) continue
+    if (open.has(key)) continue
     const pr = await prRefsOf($, w)
-    if (pr?.state === 'MERGED' || pr?.state === 'CLOSED') continue
+    if (pr?.state !== 'MERGED' && pr?.state !== 'CLOSED') open.set(key, { repo: w.repo, pr })
+  }
+  if (open.size === 0) return []
+  const push = isPowerShell ? null : plainPushNames(command)
+  const canRun = push !== null && (await isGitRecent($))
+  const updates = canRun ? await updatesOf($, push.names, push.commitsFirst) : undefined
+  const changed: string[] = []
+  for (const [key, { repo, pr }] of open) {
     const isRead = pr !== undefined && push !== null && updates !== undefined
-    if (!isRead || !(await leavesWork($, w.repo, pr, updates, push.commitsFirst))) changed.push(key)
+    if (!isRead || !(await leavesWork($, repo, pr, updates, push.commitsFirst))) changed.push(key)
   }
   return changed
 }

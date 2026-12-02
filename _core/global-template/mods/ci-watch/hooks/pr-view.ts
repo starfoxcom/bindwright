@@ -38,13 +38,17 @@ export async function prWorkOf($: EngineInterface, w: Watch): Promise<RedPr | un
   return branch === undefined ? undefined : { branch, commits: commits as string[] }
 }
 
-/** A watched PR as GitHub shows it now: its head branch, state, base branch and head commit. */
-export type PrRefs = { branch: string; state?: string; base?: string; head?: string }
+/** A watched PR as GitHub shows it now: its head branch and repo (`owner/name`), state, base branch and head. */
+export type PrRefs = { branch: string; headRepo?: string; state?: string; base?: string; head?: string }
 
-/** A watched PR's head branch, state, base branch and head commit, or undefined when unread. */
+/** A watched PR's head branch and repo, state, base branch and head commit, or undefined when unread. */
 export async function prRefsOf($: EngineInterface, w: Watch): Promise<PrRefs | undefined> {
-  const view = await viewOf($, w, 'headRefName,state,baseRefName,headRefOid')
+  const fields = 'headRefName,headRepository,headRepositoryOwner,state,baseRefName,headRefOid'
+  const view = await viewOf($, w, fields)
   const [branch, state, base, head] = [view?.headRefName, view?.state, view?.baseRefName, view?.headRefOid]
     .map(optionalText)
-  return branch === undefined ? undefined : { branch, state, base, head }
+  const owner = optionalText((view?.headRepositoryOwner as { login?: unknown } | undefined)?.login)
+  const name = optionalText((view?.headRepository as { name?: unknown } | undefined)?.name)
+  const headRepo = owner && name ? `${owner}/${name}` : undefined
+  return branch === undefined ? undefined : { branch, headRepo, state, base, head }
 }

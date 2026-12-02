@@ -123,6 +123,12 @@ export type Seen = {
   dryRun?: string | null
   /** The words of each dry run, from `push` on. */
   dryRuns?: string[]
+  /** The PR's head repo `gh pr view` reports (REPO by default): a fork's for a PR from one. */
+  headRepo?: string
+  /** What GitHub reports as a repo's name now, by the name asked for (the same name without an entry). */
+  renamedRepos?: Record<string, string>
+  /** What `git version` prints (2.56.0 by default). */
+  gitVersion?: string
   /** What `git patch-id` prints instead of the ID of the diff it read. */
   patchIdOut?: string
   /** The head commit `gh pr view` reports (default `a1`). */
@@ -360,7 +366,9 @@ function prView(seen: Seen, repo: string, number: number): string {
   const mergeable = seen.mergeable ?? 'MERGEABLE'
   const head = seen.head ?? 'a1'
   const baseRefName = 'develop'
-  const view = { number, url, headRefOid: head, baseRefName, headRefName: 'feature/x', commits, state, mergeable }
+  const [owner, name] = (seen.headRepo ?? REPO).split('/')
+  const heads = { headRefName: 'feature/x', headRepository: { name }, headRepositoryOwner: { login: owner } }
+  const view = { number, url, headRefOid: head, baseRefName, ...heads, commits, state, mergeable }
   return JSON.stringify(view)
 }
 
@@ -380,6 +388,8 @@ const isOwnRepo = (args: string) => args.includes(`repos/${REPO}/`)
 // The answer to a read of REPO's data on GitHub, or undefined for any other gh call. A read of another repo, or of
 // a path with no rule here, fails, as the real service does.
 function repoAnswer(seen: Seen, args: string) {
+  const asked = /api repos\/([^/\s]+\/[^/\s]+) --jq \.full_name/.exec(args)?.[1]
+  if (asked !== undefined) return ghAnswer(true, `${seen.renamedRepos?.[asked] ?? asked}\n`)
   const isRead = /branches\?protected=true|rules\/branches\/|\/compare\/|\/git\/commits\/|\/branches\//.test(args)
   if (!isRead && !args.includes('/contents/.bindwright/')) return undefined
   if (!isOwnRepo(args)) return ghAnswer(false, '')
@@ -492,6 +502,7 @@ function pushCheckAnswer(
   seen: Seen, folder: string, words: readonly string[], stdin?: string,
 ): [number, string] | undefined {
   const [verb] = words
+  if (verb === 'version') return [0, `${seen.gitVersion ?? 'git version 2.56.0'}\n`]
   if (verb === 'merge-base' && words[1] !== '--is-ancestor') return [0, `${words.at(-2)}\n`]
   if (verb === 'push') {
     seen.dryRuns = [...(seen.dryRuns ?? []), words.join(' ')]

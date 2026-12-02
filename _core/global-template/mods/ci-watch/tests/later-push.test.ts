@@ -84,6 +84,26 @@ const PUSH_ROWS: PushRow[] = [
   },
   { name: 'a push after the PR merged goes on', state: { ...NEW_WORK, prState: 'MERGED' }, refused: false },
   {
+    name: 'a push of new work to a PR from a fork is refused, its branch matched in the fork',
+    state: { ...NEW_WORK, headRepo: 'me/r', dryRun: PUSH_TO_FORK },
+    refused: true,
+  },
+  {
+    name: 'a push of new work through a remote that still names the repo\'s old name is refused',
+    state: {
+      ...NEW_WORK,
+      renamedRepos: { 'o/old': 'o/r' },
+      dryRun: 'To https://github.com/o/old.git\n \trefs/heads/feature/x:refs/heads/feature/x\ta1..b2\nDone',
+    },
+    refused: true,
+  },
+  { name: 'a push is refused under git older than 2.39', state: { gitVersion: 'git version 2.34.1' }, refused: true },
+  {
+    name: 'a diff that comes back with bytes that are not UTF-8 is refused, as one read alike',
+    state: { ownWork: { [LOCAL]: 'diff --git a/x b/x\n+\uFFFD', a1: 'diff --git a/x b/x\n+\uFFFD' } },
+    refused: true,
+  },
+  {
     name: 'a PR of more commits than gh lists is still compared, and a push of its own diff goes on',
     state: { prCommits: Array.from({ length: 120 }, (_, i) => i.toString(16).padStart(7, '0')) },
     refused: false,
@@ -124,6 +144,13 @@ test('the dry run pushes the same names without their options, and both sides st
   expect(await $.tool.call(push as never)).not.toHaveProperty('deny')
   expect(seen.dryRuns).toEqual(['push --dry-run --porcelain --no-verify origin feature/x'])
   expect([...seen.diffRanges].sort()).toEqual([`${DEVELOP_SHA}..a1`, `${DEVELOP_SHA}..${LOCAL}`])
+})
+
+test('a push with no open watched PR makes no dry run', async ($, on) => {
+  const { seen } = await openPr($, on)
+  seen.prState = 'MERGED'
+  expect(await $.tool.call({ tool: 'Bash', command: PUSH } as never)).not.toHaveProperty('deny')
+  expect(seen.dryRuns).toBeUndefined()
 })
 
 test('a push of new work spends the lookups, so the next one waits for its own', async ($, on) => {
