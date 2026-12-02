@@ -259,7 +259,8 @@ async function forgetMerged($: EngineInterface, merged: number): Promise<void> {
 }
 
 // After a push or `gh pr create`: `gh pr create` prints the new PR's URL; otherwise ask about the branch in
-// the folder the command ran in.
+// the folder the command ran in. A branch name can be reused after its PR closed, and gh then answers with
+// that closed PR, so only an open PR (or one whose state gh left out) is watched.
 async function watchPushed($: EngineInterface, command: string, isPowerShell: boolean, output: unknown) {
   const created = PR_URL.exec(JSON.stringify(output ?? ''))
   if (created) {
@@ -269,7 +270,7 @@ async function watchPushed($: EngineInterface, command: string, isPowerShell: bo
   }
   const folder = targetFolder(command, (await $.env.get('OS')) === 'Windows_NT', isPowerShell)
   const pr = (await prOfBranch($, folder)) ?? (await prOfBranch($))
-  if (pr) await startWatch($, pr.repo, pr.number, pr.headSha)
+  if (pr && (pr.state === undefined || pr.state === 'OPEN')) await startWatch($, pr.repo, pr.number, pr.headSha)
 }
 
 // `/ci-watch rounds [<pr>]`, the PR as a number in this folder's repo or as `owner/name#N` in any.

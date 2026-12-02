@@ -6,6 +6,22 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.0.0] — 2026-12-02
+
+### Breaking
+
+- **The subscription reviews skip pull requests from forks.** The review action, now pinned to v1.0.292, skips a pull request whose branch lives in a fork, for every event that names it, comments included, unless the workflow sets `allow_fork_prs`, which the templates leave off: running on a fork's code with the repo's secrets is how a workflow gets taken over. So a deep review asked for on a fork's pull request gets no subscription review, on public repos too, since the deep review runs from comments, which carry the repo's secrets. The routine review on a public repo never had secrets for a fork's run, so nothing changes for it there; on a private repo that sends secrets to fork pull requests, its subscription runs now skip as well. Where a tier's run can read `ANTHROPIC_API_KEY` (the deep review always can, the routine review only where the repo sends secrets to forks), its first attempt still runs on the API credits and reviews the fork. A tier that ends with no verdict keeps `Review gate` red, and nothing overrides it. What to do: read the fork's change, then push its commits to a branch in the repo and open the pull request from there; on a private repo that sends secrets to forks, setting `ANTHROPIC_API_KEY` also works.
+
+### Changed
+
+- **Setup's record of the last render is marked as generated.** The `.gitattributes` setup writes now marks `.bindwright/pristine.json` with `linguist-generated=true`, so GitHub collapses it in pull request diffs and leaves it out of the repo's language stats, and code-search tools that skip generated files stop indexing it. Every update rewrites that file, so its diff was noise in every update's pull request, and its rendered copies of the rules could crowd a search for the rules themselves. The line ships where the `.gitattributes` does, with the guard hooks in the repo.
+
+### Fixed
+
+- **A cancelled review stops its session.** The review workflows pin the review action to v1.0.292, up from v1.0.286. When a review run was cancelled or timed out, the old version left the review session and its commands running; the new one stops them.
+
+- **ci-watch no longer watches a closed PR that used the same branch name.** A push on a branch whose name an earlier, closed PR had used was watched under that closed PR, with its red-round count. ci-watch now watches a pushed branch's PR only while it is open (ci-watch 1.11.2).
+
 ## [v7.28.0] — 2026-12-02
 
 ### Changed

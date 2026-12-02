@@ -6,3 +6,6 @@
 helper/parsers/** -text
 # Husky hooks are shell scripts too.
 _core/project-template/precommit/husky-*.template text eol=lf
+# Setup's record of the last render: GitHub collapses it in diffs, and
+# code-search indexes that skip generated files leave it out.
+.bindwright/pristine.json linguist-generated=true
