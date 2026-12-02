@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Security
+
+- **A cancelled review now stops its session and gives back its token.** The review workflows pin the review action to v1.0.292, up from v1.0.286. When a review run was cancelled or timed out, the old version left the review session running and skipped the step that revokes the run's app token; the new one stops the session and revokes the token. The same version also skips pull requests from forks unless a workflow sets `allow_fork_prs`. A fork's run gets no secrets on a public repo, so nothing changes there, but a private repo that sends secrets to fork pull requests now gets no review on them, and the gate stays closed until the maintainer reviews the change.
+
 ## [v7.28.0] — 2026-12-02
 
 ### Changed
