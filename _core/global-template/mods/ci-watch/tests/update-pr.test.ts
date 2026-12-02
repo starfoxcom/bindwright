@@ -96,7 +96,7 @@ const UPDATE_ROWS: UpdateRow[] = [
     refused: false,
   },
   {
-    name: 'a quoted backslash before `$` is refused, since the shell expands what follows',
+    name: 'a quoted backslash before `$` is refused, since the shell drops that backslash',
     command: OPEN.replace('b.md', String.raw`"C:\$HOME\b.md"`),
     refused: true,
   },
@@ -106,8 +106,8 @@ const UPDATE_ROWS: UpdateRow[] = [
     refused: true,
   },
   {
-    name: 'a quoted word ending in two backslashes is refused, since the shell reads them as one',
-    command: OPEN.replace('b.md', String.raw`"C:\dir\\"`),
+    name: 'a quoted pair of backslashes is refused, since the shell reads them as one',
+    command: OPEN.replace('b.md', String.raw`"C:\\dir\b.md"`),
     refused: true,
   },
 ]

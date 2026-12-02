@@ -919,7 +919,7 @@ test('a plain commit or push is read word by word, and anything else is not plai
     ['git stash && git commit -m x', null], ['git log --output=x && git commit -m y', null],
     ["git show '--outp=.git/config' && git push", null], ['git log --oneline -1 && git commit -m y', false],
     ['git commit -m "C:\\dir\\x" && git push', true], ['git commit -m "a\\" && git push', null],
-    ['git commit -m "a\\\\" && git push', null],
+    ['git commit -m "a\\\\b" && git push', null],
   ]
   for (const [command, isPush] of cases) expect([command, plainPush(command)]).toEqual([command, isPush])
 })
