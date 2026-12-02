@@ -1,6 +1,6 @@
 import { type Engine, expect, test } from 'claude-code/testing'
 
-import { DEVELOP_SHA, type Seen, world } from './world'
+import { DEVELOP_SHA, OWN_WORK, type Seen, world } from './world'
 
 // A push that changes the own work of an open PR this session watches waits for that round's research, as opening
 // the PR did; a push that leaves the PR's own diff as it was, or sends nothing to its branch, goes on.
@@ -20,6 +20,16 @@ const PUSH_ROWS: PushRow[] = [
   { name: 'a push that leaves the PR\'s own diff as it was, as a merge of its base, goes on', refused: false },
   { name: 'a push of new work is refused', state: NEW_WORK, refused: true },
   { name: 'a push of new work after five fresh lookups goes on', state: NEW_WORK, lookups: 5, refused: false },
+  {
+    name: 'a push whose new work only reindents the PR\'s own lines is refused',
+    state: { ownWork: { [LOCAL]: OWN_WORK.replace('+new', '+  new') } },
+    refused: true,
+  },
+  {
+    name: 'a push whose new work only adds spaces at the end of the diff\'s last line is refused',
+    state: { ownWork: { [LOCAL]: `${OWN_WORK}  ` } },
+    refused: true,
+  },
   {
     name: 'a push after a commit in the same command is refused when it sends the PR\'s branch, up to date now',
     state: { dryRun: dryRunOf('=\trefs/heads/feature/x:refs/heads/feature/x\t[up to date]') },

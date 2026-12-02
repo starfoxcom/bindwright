@@ -9,9 +9,9 @@ import { prRefsOf, type PrRefs } from './pr-view'
 // Which open PRs of this session a push changes. git itself says which refs the push would update and where, through
 // a dry run of the same push. A PR is changed when one of those updates lands on its branch in its repo and carries
 // other own work than its head on GitHub: its diff from where it leaves its base branch, at the tip GitHub shows now,
-// read as git's patch ID. Line numbers and whitespace do not count, so a push that only merges the base in leaves it
-// as it was, while the context lines keep where each change sits. Any answer that is not a clean "the same" counts as
-// a change.
+// read as git's patch ID. Line numbers do not count, so a push that only merges the base in leaves it as it was, while
+// whitespace and the context lines keep what each change holds and where it sits. Any answer that is not a clean
+// "the same" counts as a change.
 
 /** One ref a push would update: the remote's address, the local source and remote destination, and git's flag. */
 type Update = { remote: string; from: string; to: string; flag: string }
@@ -74,11 +74,13 @@ const PATCH_ID = /^[0-9a-f]{40,64}$/
 async function patchId($: EngineInterface, base: string, tip: string): Promise<string | undefined> {
   const fork = await gitIn($, undefined, ['merge-base', '--end-of-options', base, tip])
   if (fork.exitCode !== 0 || !fork.out) return undefined
-  const diff = await gitIn($, undefined, [...DIFF, fork.out.split('\n')[0]!, tip, '--'])
+  // Untrimmed, so spaces at the end of the diff's last line count.
+  const diff = await gitIn($, undefined, [...DIFF, fork.out.split('\n')[0]!, tip, '--'], { isTrimmed: false })
   // Output read as text turns bytes that are not UTF-8 into U+FFFD, so two edits could read alike.
   if (diff.exitCode !== 0 || diff.out.includes('\uFFFD')) return undefined
   if (diff.out === '') return ''
-  const id = await gitIn($, undefined, ['patch-id', '--stable'], { stdin: `${diff.out}\n` })
+  // Without --verbatim git drops all whitespace before hashing, so a reindent would read as the same work.
+  const id = await gitIn($, undefined, ['patch-id', '--verbatim'], { stdin: diff.out })
   const first = id.out.split(/\s/)[0] ?? ''
   return id.exitCode === 0 && PATCH_ID.test(first) ? first : undefined
 }
