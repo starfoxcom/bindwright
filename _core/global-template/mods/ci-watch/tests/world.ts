@@ -107,13 +107,16 @@ export type Seen = {
   prRuleBranches?: string[]
   isRulesDown?: boolean
   mergedPrs?: number[]
-  /** The base commit `gh pr view` reports (default DEVELOP_SHA). */
-  base?: string
   /**
    * The PR's own diff git prints from where each tip leaves the base, by tip: the head `gh pr view` reports or
    * `refs/heads/<branch>` (OWN_WORK for a tip without an entry). A tip set to null is a commit the clone lacks.
+   * The base is the tip GitHub reports for the PR's base branch, `develop`.
    */
   ownWork?: Record<string, string | null>
+  /** The diffs git printed, each as its base and tip (`base...tip`). */
+  diffRanges?: string[]
+  /** What `git patch-id` prints instead of the ID of the diff it read. */
+  patchIdOut?: string
   /** The head commit `gh pr view` reports (default `a1`). */
   head?: string
   /** Whether `gh pr view` reports the PR mergeable (default `MERGEABLE`). */
@@ -348,8 +351,8 @@ function prView(seen: Seen, repo: string, number: number): string {
   const commits = (seen.prCommits ?? ['c0ffee0', 'a1a1a1a']).map(oid => ({ oid }))
   const mergeable = seen.mergeable ?? 'MERGEABLE'
   const head = seen.head ?? 'a1'
-  const baseRefOid = seen.base ?? DEVELOP_SHA
-  const view = { number, url, headRefOid: head, baseRefOid, headRefName: 'feature/x', commits, state, mergeable }
+  const baseRefName = 'develop'
+  const view = { number, url, headRefOid: head, baseRefName, headRefName: 'feature/x', commits, state, mergeable }
   return JSON.stringify(view)
 }
 
@@ -461,6 +464,13 @@ const INFO_FOLDER = `${GIT_DIR}/info`
 const INFO_ATTRIBUTES = `${INFO_FOLDER}/attributes`
 const INFO_NAMES = { gitDir: ['info'], info: ['attributes'] }
 
+// A 40-digit hex ID that follows the text, as git's patch ID follows the diff.
+function patchIdOf(text: string): string {
+  let hash = 0
+  for (const char of text.trim()) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
+  return hash.toString(16).padStart(40, '0')
+}
+
 /** The own diff every tip shows unless a test sets another. */
 export const OWN_WORK = 'diff --git a/x.ts b/x.ts\n@@ -1 +1 @@\n-old\n+new'
 
@@ -492,12 +502,14 @@ function gitAnswer(
   if (verb === 'config') return answer(0, seen.gitConfig?.[folder] ?? 'core.bare\nfalse\0')
   // A three-dot diff from the PR's base: the tip's own work, or exit 128 for a commit the clone lacks.
   if (verb === 'diff') {
-    const tip = words.find(word => word.includes('...'))?.split('...')[1] ?? ''
+    const range = words.find(word => word.includes('...')) ?? ''
+    seen.diffRanges = [...(seen.diffRanges ?? []), range]
+    const tip = range.split('...')[1] ?? ''
     const work = seen.ownWork?.[tip] === undefined ? OWN_WORK : seen.ownWork[tip]
     return work === null ? answer(128) : answer(0, `${work}\n`)
   }
   // git's patch ID of the diff on stdin, then the zero commit id: the same diff text gives the same ID.
-  if (verb === 'patch-id') return answer(0, `id-${encodeURIComponent((stdin ?? '').trim())} ${'0'.repeat(40)}\n`)
+  if (verb === 'patch-id') return answer(0, seen.patchIdOut ?? `${patchIdOf(stdin ?? '')} ${'0'.repeat(40)}\n`)
   return answer(0, `${seen.checkedOut?.[folder] ?? 'feature/x'}\n`)
 }
 

@@ -1,6 +1,6 @@
 import { type Engine, expect, test } from 'claude-code/testing'
 
-import { type Seen, world } from './world'
+import { DEVELOP_SHA, type Seen, world } from './world'
 
 // A push that changes the own work of an open PR this session watches waits for that round's research, as opening
 // the PR did; a push that leaves the PR's own diff as it was goes on.
@@ -32,6 +32,21 @@ const PUSH_ROWS: PushRow[] = [
     refused: true,
   },
   { name: 'a push from a clone that lacks the PR\'s head is refused', state: { ownWork: { a1: null } }, refused: true },
+  {
+    name: 'an empty answer from git patch-id for a diff that is not empty is refused, as no ID',
+    state: { patchIdOut: '' },
+    refused: true,
+  },
+  {
+    name: 'a push under push.default=upstream is refused, since it may send another branch to the PR\'s',
+    state: { gitConfig: { 'C:/session': 'push.default\nupstream\0' } },
+    refused: true,
+  },
+  {
+    name: 'a push is refused when GitHub has no tip for the PR\'s base branch',
+    state: { isHeadMissing: true },
+    refused: true,
+  },
   {
     name: 'a push after the PR merged goes on',
     state: { ownWork: { [LOCAL]: 'other' }, prState: 'MERGED' },
@@ -77,6 +92,14 @@ for (const row of PUSH_ROWS) {
     if (row.refused) expect(answer.deny).toContain('5 more to go')
   })
 }
+
+test('both sides are diffed from the tip GitHub shows for the base branch now', async ($, on) => {
+  const { seen } = await openPr($, on)
+  seen.branchTips = { develop: DEVELOP_SHA }
+  seen.diffRanges = []
+  expect(await $.tool.call({ tool: 'Bash', command: PUSH } as never)).not.toHaveProperty('deny')
+  expect(seen.diffRanges).toEqual([`${DEVELOP_SHA}...${LOCAL}`, `${DEVELOP_SHA}...a1`])
+})
 
 test('a push of new work spends the lookups, so the next one waits for its own', async ($, on) => {
   const { seen, search } = await openPr($, on)

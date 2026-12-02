@@ -1,17 +1,20 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Watch } from '../types'
-import { commandSteps, gitIn, mayBeOn, type WorkStep } from './branch'
+import { commandSteps, gitIn, mayBeOn, mayPushElsewhere, type WorkStep } from './branch'
+import { tipOf } from './nothing-new'
 import { prWorkOf, type PrWork } from './pr-view'
 import { hasCommitStep } from './plain'
 
-// Which open PRs of this session a push changes. A PR's own work is its diff from where it leaves its base to its
-// head, read as git's patch ID: line numbers and whitespace do not count, so a push that only merges the base in or
-// rebases the work cleanly leaves it as it was. The local branch the push sends is compared with the head GitHub
-// shows. Any answer that is not a clean "the same" counts as a change.
+// Which open PRs of this session a push changes. A PR's own work is its diff from where it leaves its base branch,
+// at the tip GitHub shows now, to its head, read as git's patch ID: line numbers and whitespace do not count, so a
+// push that only merges the base in leaves it as it was. The local branch the push sends is compared with the head
+// GitHub shows. Any answer that is not a clean "the same" counts as a change.
 
-// The PR's own diff with no context lines, so base changes next to the work do not move its patch ID.
-const DIFF = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', '-U0']
+// The PR's own diff with no context lines, so base changes next to the work do not move its patch ID. Full blob
+// ids let the patch ID tell two versions of a binary file apart.
+const DIFF = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', '--full-index', '-U0']
+const PATCH_ID = /^[0-9a-f]{40,64}$/
 
 // The patch ID of the diff from where `tip` leaves `base` to `tip`, or undefined when git cannot read it, as for a
 // commit this clone lacks. An empty diff has the empty patch ID.
@@ -22,18 +25,22 @@ async function patchId(
   if (diff.exitCode !== 0) return undefined
   if (diff.out === '') return ''
   const id = await gitIn($, folder, ['patch-id', '--stable'], { stdin: `${diff.out}\n` })
-  return id.exitCode === 0 ? (id.out.split(/\s/)[0] ?? '') : undefined
+  const first = id.out.split(/\s/)[0] ?? ''
+  return id.exitCode === 0 && PATCH_ID.test(first) ? first : undefined
 }
 
 // Whether the PR's local branch in the push's folder holds the same own work as its head on GitHub. A push that
-// also commits carries work the branch does not hold yet, so it counts as a change.
+// also commits carries work the branch does not hold yet, and one the config may send from another branch to the
+// PR's, such as under `push.default=upstream`, may carry another branch's work, so both count as a change.
 async function isSameWork(
-  $: EngineInterface, pr: PrWork, steps: readonly WorkStep[] | null, command: string,
+  $: EngineInterface, repo: string, pr: PrWork, steps: readonly WorkStep[] | null, command: string,
 ): Promise<boolean> {
   if (steps === null || steps.length !== 1 || hasCommitStep(command) || !pr.base || !pr.head) return false
   const folder = steps[0]!.folder
-  const local = await patchId($, folder, pr.base, `refs/heads/${pr.branch}`)
-  return local !== undefined && local === (await patchId($, folder, pr.base, pr.head))
+  const baseTip = await tipOf($, repo, pr.base)
+  if (baseTip === undefined || (await mayPushElsewhere($, folder))) return false
+  const local = await patchId($, folder, baseTip, `refs/heads/${pr.branch}`)
+  return local !== undefined && local === (await patchId($, folder, baseTip, pr.head))
 }
 
 /**
@@ -51,7 +58,7 @@ export async function prsChangedBy(
     const pr = await prWorkOf($, w)
     if (pr?.state === 'MERGED' || pr?.state === 'CLOSED') continue
     if (pr && !(await mayBeOn($, pr, steps, command))) continue
-    if (!pr || !(await isSameWork($, pr, steps, command))) changed.push(key)
+    if (!pr || !(await isSameWork($, w.repo, pr, steps, command))) changed.push(key)
   }
   return changed
 }

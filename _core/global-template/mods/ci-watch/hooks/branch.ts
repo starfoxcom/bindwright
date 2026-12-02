@@ -66,6 +66,11 @@ function pushesMore(config: GitAnswer): boolean {
   })
 }
 
+/** Whether a push from `folder` may send a branch to another name than its own, or more than it names. */
+export async function mayPushElsewhere($: EngineInterface, folder: string | undefined): Promise<boolean> {
+  return pushesMore(await gitIn($, folder, ['config', '--null', '--list']))
+}
+
 /** The folder holding the file an edit names, or undefined without a path. A root keeps its separator. */
 export function folderOf(e: unknown): string | undefined {
   const input = e as { file_path?: unknown; notebook_path?: unknown }

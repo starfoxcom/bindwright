@@ -160,11 +160,12 @@ export function laterPushText(prs: readonly string[], topics: readonly string[])
     `a PR does. Look up at least ${SOURCES_NEEDED} different ways others solved this problem ` +
     `(${SOURCES_NEEDED - topics.length} more to go; each WebSearch, WebFetch or web-fetch agent call on a new ` +
     'topic since the last PR opened or took new work counts once), compare them, build the change on the ' +
-    'simplest one that removes the whole class, tell the user which one won and why, then push. A push that ' +
-    "leaves each PR's own diff as it was, such as a merge of its base or a clean rebase, needs none. So does " +
-    'one the check can compare only when it is a plain `git push` on the Bash tool, run on its own after the ' +
-    'commit, in a clone that holds the PR\'s base and head commits (`git fetch` brings them). Where web tools ' +
-    'cannot run in this session, the user pushes it.'
+    'simplest one that removes the whole class, tell the user which one won and why, then push; the push ' +
+    "spends them. A push that leaves each PR's own diff as it was, such as a merge of its base, needs none. " +
+    'The check compares only a plain `git push` on the Bash tool, run on its own after the commit, from a ' +
+    "clone that holds the PR's head and its base branch's tip (`git fetch` brings them), with no push setting " +
+    'that sends a branch to another name; any push it cannot compare, or any GitHub or git read that fails, ' +
+    'counts as new work. Where web tools cannot run in this session, the user pushes it.'
   )
 }
 

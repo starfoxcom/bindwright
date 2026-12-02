@@ -1,7 +1,7 @@
 import { atom, update, type EngineInterface, type Hook, type Register } from 'claude-code'
 
 import type { Watch } from '../types'
-import { commandSteps, folderOf, mayBeOn, type RedPr, type WorkStep } from './branch'
+import { commandSteps, folderOf, mayBeOn, type WorkStep } from './branch'
 import { isCommitOrPush, isPreview, isPushOrPr, mergedNumber, targetFolder } from './command'
 import { laterPushRefusal, noteFirstRoundLookup, noteOpened, notePushed, openingRefusal } from './first-round'
 import { gh, prWorkOf } from './pr-view'
