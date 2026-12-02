@@ -10,9 +10,10 @@ export type Word = { text: string; isQuoted: boolean }
 const SEPARATOR = /[ \t]*(?:&&|;|\n)/y
 // A word ends at a blank, a separator or the end, so a quote glued to more text is no word.
 const WORD_END = String.raw`(?=[ \t;\n]|&&|$)`
-// Printable ASCII without the single quote; without the double quote, `$`, `\` and the backtick.
+// Printable ASCII without the single quote; without the double quote, `$`, `\` and the backtick, plus a `\`
+// the shell keeps as it stands, one not before `$`, the backtick, `"`, `\` or a newline (a Windows path).
 const SINGLE_QUOTED = String.raw`'([\x20-\x26\x28-\x7e]*)'`
-const DOUBLE_QUOTED = String.raw`"([\x20\x21\x23\x25-\x5b\x5d-\x5f\x61-\x7e]*)"`
+const DOUBLE_QUOTED = String.raw`"((?:[\x20\x21\x23\x25-\x5b\x5d-\x5f\x61-\x7e]|\\(?![$\x60"\\\n]))*)"`
 const WORD = new RegExp(String.raw`[ \t]*(?:${SINGLE_QUOTED}|${DOUBLE_QUOTED}|([\w./:=-]+))${WORD_END}`, 'y')
 
 const PUSH_OPTION = /^(?:-[quv]+|--(?:quiet|verbose|set-upstream))$/
