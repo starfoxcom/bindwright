@@ -250,6 +250,17 @@ test('a push starts a watch and the session is woken once when it passes', async
   expect(seen.prompts.length).toBe(1)
 })
 
+for (const state of ['CLOSED', 'MERGED']) {
+  test(`a push on a branch whose only PR is ${state} starts no watch`, async ($, on) => {
+    const { seen } = world(on)
+    seen.prState = state
+    await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+    await $.tool.call({ tool: 'Bash', command: 'git push origin feature/x' } as never)
+    const saved = JSON.parse(seen.files.get('C:/Users/me/.claude/mods-data/ci-watch/s1.json') ?? '{}')
+    expect(saved.watches ?? []).toEqual([])
+  })
+}
+
 test('a PR with no check in a repo with no workflows wakes once after the grace time: no CI', LONG, async ($, on) => {
   const { seen, clock } = world(on)
   Object.assign(seen, { workflows: 0, isCheckless: true, isReadable: true })
