@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v7.26.4] — 2026-12-01
+
 ### Fixed
 
 - **The rest of a split update opens with a Windows path to its PR body.** The ci-watch mod reads a `gh pr create` word by word to see whether it may open without new research, and it counted any backslash inside double quotes as a shell escape, so `--body-file "C:\Users\me\body.md"` fell outside what it reads and the PR waited for lookups it did not need. A backslash the shell keeps as it stands now reads as part of the word, and the refusal for a command that names its head but is not read as one plain step now says so. ci-watch 1.10.2.
