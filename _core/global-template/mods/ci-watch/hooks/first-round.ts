@@ -93,14 +93,23 @@ export async function openingRefusal(
   isPowerShell: boolean,
 ): Promise<string | undefined> {
   if (!isOpening(agentId, command, isPowerShell)) return undefined
-  if (await needsNoResearch($, plainCreateWords(command, isPowerShell) ?? [])) {
+  const words = plainCreateWords(command, isPowerShell)
+  if (await needsNoResearch($, words ?? [])) {
     passed.push(command)
     return undefined
   }
   // An entry an earlier run of the same command left, refused before it ran, must not count for this one.
   while (takePassed(command));
-  return counted.topics.length < SOURCES_NEEDED ? prCreateRefusal(counted.topics) : undefined
+  if (counted.topics.length >= SOURCES_NEEDED) return undefined
+  return prCreateRefusal(counted.topics) + (words === undefined && command.includes('--head') ? NOT_PLAIN : '')
 }
+
+// What a command that names its head must look like for the exemptions to be checked at all.
+const NOT_PLAIN =
+  ' This command was not checked for either exemption. They are checked only for a command on the Bash tool ' +
+  'that starts with `gh pr create` and holds nothing but words, each either bare, of ASCII letters, digits and ' +
+  '`_ . / : = -`, or one whole quoted word of printable ASCII, with no `$`, no backtick and no backslash ' +
+  'before `$`, a backtick, `"` or `\\` inside double quotes.'
 
 /**
  * A main-session `gh pr create` ran, and `hasPrUrl` says it printed a new PR's address, so a PR opened: the next
