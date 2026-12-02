@@ -17,6 +17,11 @@ const PUSH_OR_PR = new RegExp(`${PUSH}|${PR_CREATE}`)
 const PR_CREATE_ONLY = new RegExp(PR_CREATE)
 const PR_MERGE = new RegExp(`${AT_START}gh${GH_OPTS}\\s+pr${GH_OPTS}\\s+merge\\b([^|;&\\n]*)`)
 
+const PUSH_ONLY = new RegExp(PUSH)
+export function isPush(command: string, isPowerShell = false): boolean {
+  return PUSH_ONLY.test(maskCommand(command, isPowerShell))
+}
+
 export function isPushOrPr(command: string, isPowerShell = false): boolean {
   return PUSH_OR_PR.test(maskCommand(command, isPowerShell))
 }

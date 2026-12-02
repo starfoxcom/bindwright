@@ -14,22 +14,23 @@ export type RedPr = { branch: string; commits: readonly string[] }
 
 type GitAnswer = { exitCode: number; out: string }
 const NO_ANSWER: GitAnswer = { exitCode: -1, out: '' }
+type GitOptions = { globals?: readonly string[]; env?: Record<string, string>; stdin?: string; isTrimmed?: boolean }
 
 // What git answers in `folder`, or in the shell's folder when undefined: the one its last `cd` left it in,
 // which the session's folder follows, read again on every call. Replace refs are ignored, so history reads
 // as stored. Output cut at the engine's limit, a timeout or a failure to start is no answer. The output is
-// trimmed.
+// trimmed unless `isTrimmed` is false. `stdin` is the text git reads on its standard input.
 export async function gitIn(
   $: EngineInterface,
   folder: string | undefined,
   args: readonly string[],
-  { globals = [], env }: { globals?: readonly string[]; env?: Record<string, string> } = {},
+  { globals = [], env, stdin, isTrimmed = true }: GitOptions = {},
 ): Promise<GitAnswer> {
   try {
     const cwd = await $.session.cwd()
     const argv = ['git', '--no-replace-objects', '-C', folder ?? cwd, ...globals, ...args]
-    const run = await $.process.run(argv, { cwd, timeoutMs: 10_000, env })
-    const out = run.stdout.trim()
+    const run = await $.process.run(argv, { cwd, timeoutMs: 10_000, env, stdin })
+    const out = isTrimmed ? run.stdout.trim() : run.stdout
     return run.isStdoutTruncated ? NO_ANSWER : { exitCode: run.exitCode, out }
   } catch {
     return NO_ANSWER

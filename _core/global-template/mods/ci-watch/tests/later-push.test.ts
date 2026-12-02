@@ -1,0 +1,173 @@
+import { type Engine, expect, test } from 'claude-code/testing'
+
+import { DEVELOP_SHA, OWN_WORK, type Seen, world } from './world'
+
+// A push that changes the own work of an open PR this session watches waits for that round's research, as opening
+// the PR did; a push that leaves the PR's own diff as it was, or sends nothing to its branch, goes on.
+
+const LOCAL = 'refs/heads/feature/x'
+const PUSH = 'git push origin feature/x'
+const OPEN = 'gh pr create --base develop --title t --body-file b.md'
+const NEW_WORK: Partial<Seen> = { ownWork: { [LOCAL]: 'other' } }
+// A dry run whose only update is `line`, on REPO.
+const dryRunOf = (line: string) => `To https://github.com/o/r.git\n${line}\nDone`
+const PUSH_TO_FORK = 'To git@github.com:me/r.git\n \trefs/heads/feature/x:refs/heads/feature/x\ta1..b2\nDone'
+type On = Parameters<typeof world>[0]
+
+type Call = { tool: string; command: string; agentId?: string }
+type PushRow = { name: string; state?: Partial<Seen>; call?: Partial<Call>; lookups?: number; refused: boolean }
+const PUSH_ROWS: PushRow[] = [
+  { name: 'a push that leaves the PR\'s own diff as it was, as a merge of its base, goes on', refused: false },
+  { name: 'a push of new work is refused', state: NEW_WORK, refused: true },
+  { name: 'a push of new work after five fresh lookups goes on', state: NEW_WORK, lookups: 5, refused: false },
+  {
+    name: 'a push whose new work only reindents the PR\'s own lines is refused',
+    state: { ownWork: { [LOCAL]: OWN_WORK.replace('+new', '+  new') } },
+    refused: true,
+  },
+  {
+    name: 'a push whose new work only adds spaces at the end of the diff\'s last line is refused',
+    state: { ownWork: { [LOCAL]: `${OWN_WORK}  ` } },
+    refused: true,
+  },
+  {
+    name: 'a push after a commit in the same command is refused when it sends the PR\'s branch, up to date now',
+    state: { dryRun: dryRunOf('=\trefs/heads/feature/x:refs/heads/feature/x\t[up to date]') },
+    call: { command: `git commit -m fix && ${PUSH}` },
+    refused: true,
+  },
+  {
+    name: 'a commit after the push in the same command leaves the push compared, and its own diff goes on',
+    call: { command: `${PUSH} && git commit -m later` },
+    refused: false,
+  },
+  {
+    name: 'a push after a commit in the same command goes on when it sends another branch',
+    state: { dryRun: dryRunOf('*\trefs/heads/feature/y:refs/heads/feature/y\t[new branch]') },
+    call: { command: 'git commit -m fix && git push origin feature/y' },
+    refused: false,
+  },
+  { name: 'a push on the PowerShell tool is refused', call: { tool: 'PowerShell' }, refused: true },
+  { name: 'a push whose dry run fails is refused', state: { dryRun: null }, refused: true },
+  {
+    name: 'a push whose dry run does not finish its list is refused',
+    state: { dryRun: 'To x/o/r.git' },
+    refused: true,
+  },
+  { name: 'a push whose diff git cannot read is refused', state: { ownWork: { a1: null } }, refused: true },
+  { name: 'an empty answer from git patch-id is refused, as no ID', state: { patchIdOut: '' }, refused: true },
+  {
+    name: 'a push is refused when GitHub has no tip for the PR\'s base',
+    state: { isHeadMissing: true },
+    refused: true,
+  },
+  {
+    name: 'a push of another branch goes on, though the PR\'s local branch holds new work',
+    state: { ...NEW_WORK, dryRun: dryRunOf('*\trefs/heads/feature/y:refs/heads/feature/y\t[new branch]') },
+    call: { command: 'git push origin feature/y' },
+    refused: false,
+  },
+  {
+    name: 'a push that sends another branch to the PR\'s, as under push.default=upstream, is compared',
+    state: {
+      ownWork: { 'refs/heads/feature/y': 'other' },
+      dryRun: dryRunOf(' \trefs/heads/feature/y:refs/heads/feature/x\ta1..b2'),
+    },
+    call: { command: 'git push' },
+    refused: true,
+  },
+  {
+    name: 'a push to the same branch name in another repo goes on',
+    state: { ...NEW_WORK, dryRun: PUSH_TO_FORK },
+    refused: false,
+  },
+  {
+    name: 'an update the remote would reject goes on, since it changes nothing',
+    state: { ...NEW_WORK, dryRun: dryRunOf('!\trefs/heads/feature/x:refs/heads/feature/x\t[rejected] (fetch first)') },
+    refused: false,
+  },
+  {
+    name: 'a push that deletes the PR\'s branch is refused',
+    state: { dryRun: dryRunOf('-\t:refs/heads/feature/x\t[deleted]') },
+    call: { command: 'git push origin :feature/x' },
+    refused: true,
+  },
+  { name: 'a push after the PR merged goes on', state: { ...NEW_WORK, prState: 'MERGED' }, refused: false },
+  {
+    name: 'a push of new work to a PR from a fork is refused, its branch matched in the fork',
+    state: { ...NEW_WORK, headRepo: 'me/r', dryRun: PUSH_TO_FORK },
+    refused: true,
+  },
+  {
+    name: 'a push of new work through a remote that still names the repo\'s old name is refused',
+    state: {
+      ...NEW_WORK,
+      renamedRepos: { 'o/old': 'o/r' },
+      dryRun: 'To https://github.com/o/old.git\n \trefs/heads/feature/x:refs/heads/feature/x\ta1..b2\nDone',
+    },
+    refused: true,
+  },
+  { name: 'a push is refused under git older than 2.39', state: { gitVersion: 'git version 2.34.1' }, refused: true },
+  {
+    name: 'a diff that comes back with bytes that are not UTF-8 is refused, as one read alike',
+    state: { ownWork: { [LOCAL]: 'diff --git a/x b/x\n+\uFFFD', a1: 'diff --git a/x b/x\n+\uFFFD' } },
+    refused: true,
+  },
+  {
+    name: 'a PR of more commits than gh lists is still compared, and a push of its own diff goes on',
+    state: { prCommits: Array.from({ length: 120 }, (_, i) => i.toString(16).padStart(7, '0')) },
+    refused: false,
+  },
+  { name: 'a subagent\'s push goes on', state: NEW_WORK, call: { agentId: 'helper' }, refused: false },
+]
+
+// The session researches and opens PR 7, which it then watches, so the lookups are spent.
+async function openPr($: Engine, on: On) {
+  const { seen } = world(on)
+  on('tool.call', { tool: 'WebSearch' }, async () => ({ result: 'done' }))
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  const search = (query: string) => $.tool.call({ tool: 'WebSearch', query } as never)
+  for (const query of ['a', 'b', 'c', 'd', 'e']) await search(query)
+  expect(await $.tool.call({ tool: 'Bash', command: OPEN } as never)).not.toHaveProperty('deny')
+  return { seen, search }
+}
+
+for (const row of PUSH_ROWS) {
+  test(row.name, async ($, on) => {
+    const { seen, search } = await openPr($, on)
+    Object.assign(seen, row.state)
+    for (let i = 0; i < (row.lookups ?? 0); i++) await search(`later ${i}`)
+    const answer = (await $.tool.call({ tool: 'Bash', command: PUSH, ...row.call } as never)) as { deny?: string }
+    expect(answer.deny !== undefined).toBe(row.refused)
+    if (row.refused) expect(answer.deny).toContain('5 more to go')
+  })
+}
+
+test('the dry run pushes the same names without their options, and both sides start from the base tip', async (
+  $,
+  on,
+) => {
+  const { seen } = await openPr($, on)
+  seen.branchTips = { develop: DEVELOP_SHA }
+  seen.diffRanges = []
+  const push = { tool: 'Bash', command: 'git push -u origin feature/x' }
+  expect(await $.tool.call(push as never)).not.toHaveProperty('deny')
+  expect(seen.dryRuns).toEqual(['push --dry-run --porcelain --no-verify origin feature/x'])
+  expect([...seen.diffRanges].sort()).toEqual([`${DEVELOP_SHA}..a1`, `${DEVELOP_SHA}..${LOCAL}`])
+})
+
+test('a push with no open watched PR makes no dry run', async ($, on) => {
+  const { seen } = await openPr($, on)
+  seen.prState = 'MERGED'
+  expect(await $.tool.call({ tool: 'Bash', command: PUSH } as never)).not.toHaveProperty('deny')
+  expect(seen.dryRuns).toBeUndefined()
+})
+
+test('a push of new work spends the lookups, so the next one waits for its own', async ($, on) => {
+  const { seen, search } = await openPr($, on)
+  seen.ownWork = { [LOCAL]: 'other' }
+  for (const query of ['f', 'g', 'h', 'i', 'j']) await search(query)
+  expect(await $.tool.call({ tool: 'Bash', command: PUSH } as never)).not.toHaveProperty('deny')
+  seen.ownWork = { [LOCAL]: 'more' }
+  expect(await $.tool.call({ tool: 'Bash', command: PUSH } as never)).toHaveProperty('deny')
+})
