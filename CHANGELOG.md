@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v7.27.0] — 2026-12-02
+
 ### Changed
 
 - **A push of new work to an open PR waits for research, as opening it does.** The ci-watch mod asked for five web lookups before a PR opened, then let every later push to it through until a review came back red, so a PR could open on research for one design and take commits of another; a PR that opened with no lookups, such as a cascade, could take commits of its own with none at all. A `git push` from the main session that changes the own work of an open PR it watches now waits for five lookups since the last PR opened or took new work, and a clean push spends them. git's own dry run of the push says which refs it sends and where, so a push of another branch goes on. The own work is the PR's diff from where it leaves its base branch, compared as git's patch ID between the head GitHub shows and the local ref the push sends, so merging the base in goes on without lookups; a push the check cannot compare, such as a force push or one on the PowerShell tool, counts as new work. ci-watch 1.11.0.
