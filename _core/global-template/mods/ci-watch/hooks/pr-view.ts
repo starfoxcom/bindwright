@@ -10,30 +10,41 @@ export async function gh($: EngineInterface, args: readonly string[], cwd?: stri
   return stdout.trim()
 }
 
-/** A watched PR as GitHub shows it now: its head branch and commits, its state, its base branch and head commit. */
-export type PrWork = RedPr & { state?: string; base?: string; head?: string }
-
 // `gh` lists at most this many of a PR's commits, so a list this long may be cut and counts as unread.
 const LISTED_COMMITS = 100
 const COMMIT_ID = /^[0-9a-f]{7,64}$/i
 const optionalText = (value: unknown) => (typeof value === 'string' && value ? value : undefined)
 
-/**
- * A watched PR's head branch, commits, state, base branch and head commit, read on every call: an amend, rebase or
- * force-push replaces the commits. Undefined when unread, so the caller holds the work.
- */
-export async function prWorkOf($: EngineInterface, w: Watch): Promise<PrWork | undefined> {
+// The fields `gh pr view` reports for a watched PR, or undefined when the read fails.
+async function viewOf($: EngineInterface, w: Watch, fields: string): Promise<Record<string, unknown> | undefined> {
   try {
-    const fields = 'headRefName,commits,state,baseRefName,headRefOid'
-    const view = JSON.parse(await gh($, ['pr', 'view', String(w.number), '--repo', w.repo, '--json', fields]))
-    const commits: unknown[] = Array.isArray(view.commits) ? view.commits.map((c: { oid?: unknown }) => c?.oid) : []
-    const isListed = commits.length > 0 && commits.length < LISTED_COMMITS
-    if (!isListed || !commits.every(c => typeof c === 'string' && COMMIT_ID.test(c))) return undefined
-    const branch = optionalText(view.headRefName)
-    if (branch === undefined) return undefined
-    const [state, base, head] = [view.state, view.baseRefName, view.headRefOid].map(optionalText)
-    return { branch, commits: commits as string[], state, base, head }
+    return JSON.parse(await gh($, ['pr', 'view', String(w.number), '--repo', w.repo, '--json', fields]))
   } catch {
     return undefined
   }
+}
+
+/**
+ * A watched PR's head branch and commits, read on every call: an amend, rebase or force-push replaces the
+ * commits. Undefined when unread, so the caller holds the work.
+ */
+export async function prWorkOf($: EngineInterface, w: Watch): Promise<RedPr | undefined> {
+  const view = await viewOf($, w, 'headRefName,commits')
+  const listed = Array.isArray(view?.commits) ? view.commits : []
+  const commits: unknown[] = listed.map((c: { oid?: unknown }) => c?.oid)
+  const isListed = commits.length > 0 && commits.length < LISTED_COMMITS
+  if (!isListed || !commits.every(c => typeof c === 'string' && COMMIT_ID.test(c))) return undefined
+  const branch = optionalText(view?.headRefName)
+  return branch === undefined ? undefined : { branch, commits: commits as string[] }
+}
+
+/** A watched PR as GitHub shows it now: its head branch, state, base branch and head commit. */
+export type PrRefs = { branch: string; state?: string; base?: string; head?: string }
+
+/** A watched PR's head branch, state, base branch and head commit, or undefined when unread. */
+export async function prRefsOf($: EngineInterface, w: Watch): Promise<PrRefs | undefined> {
+  const view = await viewOf($, w, 'headRefName,state,baseRefName,headRefOid')
+  const [branch, state, base, head] = [view?.headRefName, view?.state, view?.baseRefName, view?.headRefOid]
+    .map(optionalText)
+  return branch === undefined ? undefined : { branch, state, base, head }
 }

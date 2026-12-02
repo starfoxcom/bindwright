@@ -108,17 +108,21 @@ export type Seen = {
   isRulesDown?: boolean
   mergedPrs?: number[]
   /**
-   * The PR's own diff git prints from where each tip leaves the base, by tip: the head `gh pr view` reports or
-   * `refs/heads/<branch>` (OWN_WORK for a tip without an entry). A tip set to null is a commit the clone lacks.
-   * The base is the tip GitHub reports for the PR's base branch, `develop`.
+   * The PR's own diff git prints from where each tip leaves the base, by tip: the head `gh pr view` reports or a
+   * local ref a push sends (OWN_WORK for a tip without an entry). A tip set to null is a commit the clone lacks.
+   * `merge-base` answers the base it is given, the tip GitHub reports for the PR's base branch, `develop`.
    */
   ownWork?: Record<string, string | null>
-  /** The diffs git printed, each as its base and tip (`base...tip`). */
+  /** The diffs git printed, each as where it starts and its tip (`fork..tip`). */
   diffRanges?: string[]
-  /** The commits the clone lacks, which `rev-parse --verify` answers 1 for (none by default). */
-  missingCommits?: string[]
-  /** `rev-parse --verify` fails with git's own error, exit 128, instead of answering. */
-  isVerifyDown?: boolean
+  /**
+   * What `git push --dry-run --porcelain` prints, or null when git fails. By default it updates, on REPO, the branch
+   * the push names after its remote, else the one checked out in the folder. An answer with a `!` line exits 1, as
+   * git does for a push the remote would reject.
+   */
+  dryRun?: string | null
+  /** The words of each dry run, from `push` on. */
+  dryRuns?: string[]
   /** What `git patch-id` prints instead of the ID of the diff it read. */
   patchIdOut?: string
   /** The head commit `gh pr view` reports (default `a1`). */
@@ -477,6 +481,33 @@ function patchIdOf(text: string): string {
 
 /** The own diff every tip shows unless a test sets another. */
 export const OWN_WORK = 'diff --git a/x.ts b/x.ts\n@@ -1 +1 @@\n-old\n+new'
+// A dry run that updates `branch` on REPO from the local branch of the same name.
+const dryRunOf = (branch: string) =>
+  `To https://github.com/o/r.git\n \trefs/heads/${branch}:refs/heads/${branch}\ta1..b2\nDone`
+
+// The git calls a push check makes, as exit code and output, or undefined for any other call: where a tip leaves a
+// base (the base itself), the dry run of a push, the diff of a tip's own work (exit 128 for a commit the clone lacks)
+// and its patch ID, which follows the diff text as git's follows the diff.
+function pushCheckAnswer(
+  seen: Seen, folder: string, words: readonly string[], stdin?: string,
+): [number, string] | undefined {
+  const [verb] = words
+  if (verb === 'merge-base' && words[1] !== '--is-ancestor') return [0, `${words.at(-2)}\n`]
+  if (verb === 'push') {
+    seen.dryRuns = [...(seen.dryRuns ?? []), words.join(' ')]
+    const named = words.filter(word => !word.startsWith('-'))[2]
+    const out = seen.dryRun === undefined ? dryRunOf(named ?? seen.checkedOut?.[folder] ?? 'feature/x') : seen.dryRun
+    return out === null ? [128, ''] : [/^!/m.test(out) ? 1 : 0, `${out}\n`]
+  }
+  if (verb === 'diff-tree') {
+    const [fork = '', tip = ''] = words.slice(words.indexOf('--') - 2, words.indexOf('--'))
+    seen.diffRanges = [...(seen.diffRanges ?? []), `${fork}..${tip}`]
+    const work = seen.ownWork?.[tip] === undefined ? OWN_WORK : seen.ownWork[tip]
+    return work === null ? [128, ''] : [0, `${work}\n`]
+  }
+  if (verb === 'patch-id') return [0, seen.patchIdOut ?? `${patchIdOf(stdin ?? '')} ${'0'.repeat(40)}\n`]
+  return undefined
+}
 
 function gitAnswer(
   seen: Seen, [folder = '', ...args]: readonly string[], env?: Record<string, string>, stdin?: string,
@@ -487,12 +518,9 @@ function gitAnswer(
   if (seen.isGitDown) return answer(128)
   const words = subcommandOf(args)
   const [verb] = words
+  const pushRead = pushCheckAnswer(seen, folder, words, stdin)
+  if (pushRead !== undefined) return answer(...pushRead)
   if (verb === 'rev-parse' && words.includes('--git-path')) return answer(0, `${INFO_FOLDER}\n`)
-  if (verb === 'rev-parse' && words.includes('--verify')) {
-    if (seen.isVerifyDown) return answer(128)
-    const commit = (words.at(-1) ?? '').replace('^{commit}', '')
-    return seen.missingCommits?.includes(commit) ? answer(1) : answer(0, `${commit}\n`)
-  }
   if (verb === 'rev-parse') return answer(0, `${seen.shallow?.includes(folder) === true}\n`)
   if (verb === 'merge-tree') {
     seen.mergeEnv = env
@@ -509,16 +537,6 @@ function gitAnswer(
     return lines.length === 0 ? answer(1) : answer(0, `${lines.join('\n')}\n`)
   }
   if (verb === 'config') return answer(0, seen.gitConfig?.[folder] ?? 'core.bare\nfalse\0')
-  // A three-dot diff from the PR's base: the tip's own work, or exit 128 for a commit the clone lacks.
-  if (verb === 'diff') {
-    const range = words.find(word => word.includes('...')) ?? ''
-    seen.diffRanges = [...(seen.diffRanges ?? []), range]
-    const tip = range.split('...')[1] ?? ''
-    const work = seen.ownWork?.[tip] === undefined ? OWN_WORK : seen.ownWork[tip]
-    return work === null ? answer(128) : answer(0, `${work}\n`)
-  }
-  // git's patch ID of the diff on stdin, then the zero commit id: the same diff text gives the same ID.
-  if (verb === 'patch-id') return answer(0, seen.patchIdOut ?? `${patchIdOf(stdin ?? '')} ${'0'.repeat(40)}\n`)
   return answer(0, `${seen.checkedOut?.[folder] ?? 'feature/x'}\n`)
 }
 

@@ -81,7 +81,16 @@ export function plainPush(command: string): boolean | null {
   return steps.some(step => isBare(step[1], 'push'))
 }
 
-/** Whether a command read under this grammar holds a `git commit` step; false for one outside it. */
-export function hasCommitStep(command: string): boolean {
-  return (stepsOf(command) ?? []).some(step => isBare(step[0], 'git') && isBare(step[1], 'commit'))
+/**
+ * For a plain command with one `git push` step, the names it pushes, its options left out, and whether a step
+ * before it commits; null for any other command.
+ */
+export function plainPushNames(command: string): { names: string[]; commitsFirst: boolean } | null {
+  const steps = stepsOf(command)?.filter(step => step.length > 0)
+  const at = steps?.findIndex(isPushStep) ?? -1
+  if (!steps || at < 0 || !steps.every(isPlainStep) || steps.filter(isPushStep).length !== 1) return null
+  const names = steps[at]!.slice(2).map(word => word.text).filter(text => !text.startsWith('-'))
+  return { names, commitsFirst: steps.slice(0, at).some(step => isBare(step[1], 'commit')) }
 }
+
+const isPushStep = (step: Word[]) => isBare(step[1], 'push')

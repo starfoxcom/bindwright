@@ -161,12 +161,11 @@ export function laterPushText(prs: readonly string[], topics: readonly string[])
     `(${SOURCES_NEEDED - topics.length} more to go; each WebSearch, WebFetch or web-fetch agent call on a new ` +
     'topic since the last PR opened or took new work counts once), compare them, build the change on the ' +
     'simplest one that removes the whole class, tell the user which one won and why, then push; the push ' +
-    "spends them. A push that leaves each PR's own diff as it was, such as a merge of its base, needs none. " +
-    'The check compares only a plain `git push` on the Bash tool, run on its own after the commit, from a ' +
-    "clone that holds the PR's base branch tip (`git fetch` brings it), with no push setting that sends a " +
-    'branch to another name; any push it cannot compare, or any GitHub or git read that fails, counts as new ' +
-    "work. A plain push from a clone that lacks the PR's head cannot move the PR's branch, and needs none. " +
-    'Where web tools cannot run in this session, the user pushes it.'
+    "spends them. A push that leaves each PR's own diff as it was, such as a merge of its base, needs none, " +
+    "and so does one git's dry run shows sends nothing to the PR's branch. Only a plain `git push` on the " +
+    'Bash tool, run on its own after the commit, is dry-run and compared, from a clone that holds the PR\'s ' +
+    'base branch tip (`git fetch` brings it); any other push, or any GitHub or git read that fails, counts ' +
+    'as new work. Where web tools cannot run in this session, the user pushes it.'
   )
 }
 

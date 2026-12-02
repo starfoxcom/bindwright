@@ -1,76 +1,109 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Watch } from '../types'
-import { commandSteps, gitIn, mayBeOn, mayPushElsewhere, type WorkStep } from './branch'
+import { gitIn } from './branch'
 import { tipOf } from './nothing-new'
-import { prWorkOf, type PrWork } from './pr-view'
-import { hasCommitStep } from './plain'
+import { plainPushNames } from './plain'
+import { prRefsOf, type PrRefs } from './pr-view'
 
-// Which open PRs of this session a push changes. A PR's own work is its diff from where it leaves its base branch,
-// at the tip GitHub shows now, to its head, read as git's patch ID: line numbers and whitespace do not count, so a
-// push that only merges the base in leaves it as it was, while the context lines keep where each change sits. The
-// local branch the push sends is compared with the head GitHub shows. Any answer that is not a clean "the same"
-// counts as a change.
+// Which open PRs of this session a push changes. git itself says which refs the push would update and where, through
+// a dry run of the same push. A PR is changed when one of those updates lands on its branch in its repo and carries
+// other own work than its head on GitHub: its diff from where it leaves its base branch, at the tip GitHub shows now,
+// read as git's patch ID. Line numbers and whitespace do not count, so a push that only merges the base in leaves it
+// as it was, while the context lines keep where each change sits. Any answer that is not a clean "the same" counts as
+// a change.
 
-// The PR's own diff with git's default context lines, so moved work changes its patch ID. Full blob ids let the
-// patch ID tell two versions of a binary file apart.
-const DIFF = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', '--full-index']
+/** One ref a push would update: the remote's address, the local source and remote destination, and git's flag. */
+type Update = { remote: string; from: string; to: string; flag: string }
+
+// `--porcelain` prints `To <address>`, then a `<flag>\t<from>:<to>\t<summary>` line per ref, then `Done`. The flag is
+// `=` for a ref already up to date and `!` for one the remote would reject; neither changes the remote.
+const UPDATE_LINE = /^(.)\t([^\t:]*):([^\t]+)\t/
+
+/**
+ * The refs a plain push of `names` from the shell's folder would update, from `git push --dry-run --porcelain`, or
+ * undefined when git gives no full answer. With `commitsFirst`, a commit lands before the push, so a ref up to date
+ * now counts too. The dry run sends nothing, so it skips the push hooks, which the real push runs, and git never
+ * stops to ask for credentials.
+ */
+async function updatesOf(
+  $: EngineInterface, names: readonly string[], commitsFirst: boolean,
+): Promise<Update[] | undefined> {
+  const env = { GIT_TERMINAL_PROMPT: '0' }
+  const run = await gitIn($, undefined, ['push', '--dry-run', '--porcelain', '--no-verify', ...names], { env })
+  const lines = run.out.split(/\r?\n/)
+  if ((run.exitCode !== 0 && run.exitCode !== 1) || lines.at(-1) !== 'Done') return undefined
+  const updates: Update[] = []
+  let remote = ''
+  for (const line of lines) {
+    if (line.startsWith('To ')) remote = line.slice(3)
+    const [, flag = '', from = '', to = ''] = UPDATE_LINE.exec(line) ?? []
+    if (flag && (flag !== '!' && (commitsFirst || flag !== '='))) updates.push({ remote, from, to, flag })
+  }
+  return updates
+}
+
+// Whether a remote's address may be `repo` (`owner/name`): its last two path parts name it, `.git` aside. An
+// address that does not end in two such parts may be any repo.
+function mayBeRepo(remote: string, repo: string): boolean {
+  const [, owner, name] = /([^/:\\]+)[/:\\]([^/:\\]+?)(?:\.git)?[/\\]?$/.exec(remote) ?? []
+  return owner === undefined || `${owner}/${name}`.toLowerCase() === repo.toLowerCase()
+}
+
+// The PR's own diff from git's plumbing, which reads none of the user's diff settings, with git's default context
+// lines, so moved work changes its patch ID. Full blob ids let the patch ID tell two versions of a binary file apart.
+const DIFF = [
+  'diff-tree', '-p', '-r', '--full-index', '--no-renames', '--no-ext-diff', '--no-textconv', '--unified=3',
+  '--ignore-submodules=none',
+]
 const PATCH_ID = /^[0-9a-f]{40,64}$/
 
 // The patch ID of the diff from where `tip` leaves `base` to `tip`, or undefined when git cannot read it, as for a
 // commit this clone lacks. An empty diff has the empty patch ID.
-async function patchId(
-  $: EngineInterface, folder: string | undefined, base: string, tip: string,
-): Promise<string | undefined> {
-  const diff = await gitIn($, folder, [...DIFF, `${base}...${tip}`, '--'])
+async function patchId($: EngineInterface, base: string, tip: string): Promise<string | undefined> {
+  const fork = await gitIn($, undefined, ['merge-base', '--end-of-options', base, tip])
+  if (fork.exitCode !== 0 || !fork.out) return undefined
+  const diff = await gitIn($, undefined, [...DIFF, fork.out.split('\n')[0]!, tip, '--'])
   if (diff.exitCode !== 0) return undefined
   if (diff.out === '') return ''
-  const id = await gitIn($, folder, ['patch-id', '--stable'], { stdin: `${diff.out}\n` })
+  const id = await gitIn($, undefined, ['patch-id', '--stable'], { stdin: `${diff.out}\n` })
   const first = id.out.split(/\s/)[0] ?? ''
   return id.exitCode === 0 && PATCH_ID.test(first) ? first : undefined
 }
 
-// Whether the PR's local branch in the push's folder holds the same own work as its head on GitHub. A push that
-// also commits carries work the branch does not hold yet, and one the config may send from another branch to the
-// PR's, such as under `push.default=upstream`, may carry another branch's work, so both count as a change.
-async function isSameWork(
-  $: EngineInterface, repo: string, pr: PrWork, steps: readonly WorkStep[] | null, command: string,
-): Promise<boolean> {
-  if (steps === null || steps.length !== 1 || hasCommitStep(command) || !pr.base || !pr.head) return false
-  const folder = steps[0]!.folder
+// Whether the updates leave the PR's own work as GitHub shows it: none lands on its branch in its repo, or each one
+// that does carries the same patch ID as its head. Deleting the branch changes it, and so does a push after a
+// commit in the same command, whose work the branch does not hold yet.
+async function leavesWork(
+  $: EngineInterface, repo: string, pr: PrRefs, updates: readonly Update[], commitsFirst: boolean,
+) {
+  const onPr = updates.filter(u => u.to === `refs/heads/${pr.branch}` && mayBeRepo(u.remote, repo))
+  if (onPr.length === 0) return true
+  if (commitsFirst || !pr.base || !pr.head || onPr.some(u => u.flag === '-' || !u.from)) return false
   const baseTip = await tipOf($, repo, pr.base)
-  if (baseTip === undefined || (await mayPushElsewhere($, folder))) return false
-  const local = await patchId($, folder, baseTip, `refs/heads/${pr.branch}`)
-  return local !== undefined && local === (await patchId($, folder, baseTip, pr.head))
-}
-
-// Whether a plain push from `folder` cannot reach the PR: the clone lacks its head commit, so the push could move
-// the PR's branch only by force, and no push setting forces or redirects it. `rev-parse --verify --quiet` exits 1
-// for a commit the clone lacks; any other answer keeps the PR in.
-async function cannotReach($: EngineInterface, pr: PrWork, steps: readonly WorkStep[] | null): Promise<boolean> {
-  if (steps === null || steps.length !== 1 || !pr.head) return false
-  const folder = steps[0]!.folder
-  const head = await gitIn($, folder, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${pr.head}^{commit}`])
-  return head.exitCode === 1 && !(await mayPushElsewhere($, folder))
+  const theirs = baseTip === undefined ? undefined : await patchId($, baseTip, pr.head)
+  if (baseTip === undefined || theirs === undefined) return false
+  for (const update of onPr) if ((await patchId($, baseTip, update.from)) !== theirs) return false
+  return true
 }
 
 /**
- * The open PRs of `watches`, as `owner/repo#number`, whose own work a main-session push may change. A PR the
- * push cannot carry (another branch holding none of its commits, or a clone that lacks its head) is left out; one
- * GitHub or git cannot read is in.
+ * The open PRs of `watches`, as `owner/repo#number`, whose own work a main-session push may change. Only a plain
+ * Bash push is dry-run; any other push changes every open PR, as does one GitHub or git cannot read.
  */
 export async function prsChangedBy(
   $: EngineInterface, watches: readonly Watch[], command: string, isPowerShell: boolean,
 ): Promise<string[]> {
-  const steps = commandSteps(command, isPowerShell)
+  const push = isPowerShell ? null : plainPushNames(command)
+  const updates = push === null ? undefined : await updatesOf($, push.names, push.commitsFirst)
   const changed: string[] = []
   for (const w of watches) {
     const key = `${w.repo}#${w.number}`
     if (changed.includes(key)) continue
-    const pr = await prWorkOf($, w)
+    const pr = await prRefsOf($, w)
     if (pr?.state === 'MERGED' || pr?.state === 'CLOSED') continue
-    if (pr && ((await cannotReach($, pr, steps)) || !(await mayBeOn($, pr, steps, command)))) continue
-    if (!pr || !(await isSameWork($, w.repo, pr, steps, command))) changed.push(key)
+    const isRead = pr !== undefined && push !== null && updates !== undefined
+    if (!isRead || !(await leavesWork($, w.repo, pr, updates, push.commitsFirst))) changed.push(key)
   }
   return changed
 }
