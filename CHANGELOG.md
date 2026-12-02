@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.0.0] — 2026-12-02
+
 ### Breaking
 
 - **The subscription reviews skip pull requests from forks.** The review action, now pinned to v1.0.292, skips a pull request whose branch lives in a fork, for every event that names it, comments included, unless the workflow sets `allow_fork_prs`, which the templates leave off: running on a fork's code with the repo's secrets is how a workflow gets taken over. So a deep review asked for on a fork's pull request gets no subscription review, on public repos too, since the deep review runs from comments, which carry the repo's secrets. The routine review on a public repo never had secrets for a fork's run, so nothing changes for it there; on a private repo that sends secrets to fork pull requests, its subscription runs now skip as well. Where a tier's run can read `ANTHROPIC_API_KEY` (the deep review always can, the routine review only where the repo sends secrets to forks), its first attempt still runs on the API credits and reviews the fork. A tier that ends with no verdict keeps `Review gate` red, and nothing overrides it. What to do: read the fork's change, then push its commits to a branch in the repo and open the pull request from there; on a private repo that sends secrets to forks, setting `ANTHROPIC_API_KEY` also works.
