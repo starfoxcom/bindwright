@@ -627,7 +627,8 @@ async function headCommit($: EngineInterface): Promise<string | undefined> {
 // Whether the shell call's answer is its end, not a run the engine moved to the background.
 function hasFinished(answered: { result?: unknown }): boolean {
   const record = answered.result
-  return !(typeof record === 'object' && record !== null && 'backgroundTaskId' in record)
+  if (typeof record !== 'object' || record === null) return true
+  return typeof (record as { backgroundTaskId?: unknown }).backgroundTaskId !== 'string'
 }
 
 // Whether a commit call nothing refused landed. A shell call's exit code is its last command's, so a HEAD

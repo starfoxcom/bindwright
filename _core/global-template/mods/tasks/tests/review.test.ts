@@ -48,7 +48,8 @@ function world(
   on('tool.call', { tool: ['Bash', 'PowerShell'] }, ($, e) => {
     if (!git.isCommitFailing) git.head += 1
     const isMoved = (e as { timeout?: number }).timeout === 1
-    return { result: isMoved ? { backgroundTaskId: 'b1' } : 'ok' } as never
+    const record = isMoved ? { backgroundTaskId: 'b1' } : { stdout: 'ok', stderr: '', interrupted: false }
+    return { result: record } as never
   })
   on('tool.call', { tool: ['Edit', 'Read'] }, () => ({ result: 'ok' }) as never)
   return clock
@@ -96,7 +97,11 @@ test('a commit keeps the list change only when HEAD where it ran stayed put', as
     [{ tool: 'PowerShell', command: 'Set-Location ../other; git commit -m a' }, true],
     [{ tool: 'Bash', command: 'GIT_DIR=../other/.git git commit -m a' }, true],
     [{ tool: 'PowerShell', command: "$env:git_dir = '../other/.git'; git commit -m a" }, true],
+    [{ tool: 'PowerShell', command: `git commit -m "$($env:GIT_DIR = '../other/.git')a"` }, true],
     [{ tool: 'Bash', command: 'git submodule foreach git commit -m a' }, true],
+    // A step that moves HEAD itself hides whether the commit did.
+    [{ tool: 'Bash', command: 'git commit -m a && git checkout main' }, true],
+    [{ tool: 'Bash', command: 'git pull && git commit -m a' }, true],
     [{ tool: 'Bash', command: 'git commit -m a &' }, true],
     [{ tool: 'Bash', command: 'git commit -m a', run_in_background: true }, true],
     [{ tool: 'Bash', command: 'git commit -m a', timeout: 1 }, true],
