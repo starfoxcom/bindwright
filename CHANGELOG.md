@@ -8,7 +8,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ### Changed
 
-- **Setup says the review API key pays first, and what that can cost.** The setup question on how the reviews are paid for said that once the key's credits ran out the reviews would cost the plan's usage again, which reads as if the key were a bonus that runs dry. A Console organization's bought credits, or auto-reload, never run dry, so the key keeps paying for every review at API prices and the subscription never takes over. The question, the token script's `--api-key` option and the gate setup's secrets check now say that every review's first run goes to the key, before the subscription, while its organization has credit, and to set a monthly spend limit on its workspace in the Claude Console first; the token script says it before it asks for the key. The reviews spend in the same order as before.
+- **Setup says the review API key pays first, and what that can cost.** The setup question on how the reviews are paid for said that once the key's credits ran out the reviews would cost the plan's usage again, which reads as if the key were a bonus that runs dry. Credits bought in the Console keep the key paying for every review at API prices until they are spent, and with auto-reload on the key never runs dry, so the subscription never takes over. The question, the token script's `--api-key` option and the gate setup's secrets check now say that every review's first run goes to the key, before the subscription, while its organization has credit, and to set a monthly spend limit on its workspace in the Claude Console first; the token script says it before it asks for the key. The reviews spend in the same order as before.
 
 ### Changed
 

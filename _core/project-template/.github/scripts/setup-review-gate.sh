@@ -19,7 +19,7 @@ readonly ACTIONS_APP_ID=15368
 readonly LABEL="needs-deep-review"
 readonly TOKEN_SECRET="CLAUDE_CODE_OAUTH_TOKEN"
 readonly KEY_SECRET="ANTHROPIC_API_KEY"
-readonly KEY_SPEND="the key bills every review at API prices while its Console organization has credit; bought credits or auto-reload never run out, so keep a monthly spend limit on its workspace in the Claude Console"
+readonly KEY_SPEND="the key bills every review at API prices while its Console organization has credit; auto-reload buys more as it runs low, so keep a monthly spend limit on its workspace in the Claude Console"
 # Kept current only under `checks: two` in .github/review-gate.yml. Under
 # `checks: one` nothing reports it, so a branch rule requiring it blocks
 # every PR.
