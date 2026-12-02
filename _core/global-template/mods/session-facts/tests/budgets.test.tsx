@@ -37,16 +37,16 @@ test('shortLocal: weekday and time in the host zone', () => {
 
 const CONTEXT_CASES: { name: string; b: Partial<Budgets>; text: RegExp; color?: string }[] = [
   { name: 'unknown before a response', b: { tokens: undefined }, text: /^ctx --$/ },
-  { name: 'calm', b: { tokens: 250_000 }, text: /50% · 217k to compact$/ },
-  { name: 'one step under yellow', b: { tokens: 350_000 }, text: /70%/ },
-  { name: 'yellow at three quarters of the compaction point', b: { tokens: 350_250 }, text: /70%/, color: 'yellow' },
-  { name: 'red at nine tenths', b: { tokens: 420_300 }, text: /84%/, color: 'red' },
-  { name: 'past the point reads 0k left', b: { tokens: 480_000 }, text: /0k to compact$/, color: 'red' },
+  { name: 'calm', b: { tokens: 250_000 }, text: /54% · 217k to compact$/ },
+  { name: 'one step under yellow', b: { tokens: 350_000 }, text: /75% · 117k/ },
+  { name: 'yellow at three quarters of the compaction point', b: { tokens: 350_250 }, text: /75%/, color: 'yellow' },
+  { name: 'red at nine tenths', b: { tokens: 420_300 }, text: /90%/, color: 'red' },
+  { name: 'past the point reads 0k left', b: { tokens: 480_000 }, text: /100% · 0k to compact$/, color: 'red' },
   { name: 'no compaction point falls back to the window', b: { compactsAt: undefined }, text: /^ctx \S+ 50%$/ },
   {
     name: 'a compaction minutes ago is named after the fill',
     b: { tokens: 40_000, compactedAt: NOW - 5 * MINUTE },
-    text: /^ctx ▰▱▱▱▱▱▱▱▱▱ 8% · 427k to compact · just compacted 08:55$/,
+    text: /^ctx ▰▱▱▱▱▱▱▱▱▱ 9% · 427k to compact · just compacted 08:55$/,
   },
   {
     name: 'unknown fill right after a compaction',
@@ -81,11 +81,11 @@ test('the bar takes the fill tone, the empty cells gray; the facts line draws th
     { text: 'ctx ' },
     { text: '▰▰▰▰▰', color: 'green' },
     { text: '▱▱▱▱▱', color: 'gray' },
-    { text: ' 50% · 217k to compact' },
+    { text: ' 54% · 217k to compact' },
   ])
-  expect(contextText(250_000, 500_000, 467_000, true)).toBe('ctx 🟩🟩🟩🟩🟩⬜⬜⬜⬜⬜ 50% · 217k to compact')
-  expect(contextText(360_000, 500_000, 467_000, true)).toBe('ctx 🟨🟨🟨🟨🟨🟨🟨🟨⬜⬜ 72% · 107k to compact')
-  expect(contextText(440_000, 500_000, 467_000, true)).toBe('ctx 🟥🟥🟥🟥🟥🟥🟥🟥🟥⬜ 88% · 27k to compact')
+  expect(contextText(250_000, 500_000, 467_000, true)).toBe('ctx 🟩🟩🟩🟩🟩⬜⬜⬜⬜⬜ 54% · 217k to compact')
+  expect(contextText(360_000, 500_000, 467_000, true)).toBe('ctx 🟨🟨🟨🟨🟨🟨🟨🟨⬜⬜ 77% · 107k to compact')
+  expect(contextText(440_000, 500_000, 467_000, true)).toBe('ctx 🟥🟥🟥🟥🟥🟥🟥🟥🟥⬜ 94% · 27k to compact')
   expect(contextText(undefined, 500_000, 467_000, true)).toBe('ctx --')
 })
 
@@ -297,7 +297,7 @@ test('the phone text is the row as squares, with every reset time and the cache 
   ]
   expect(phoneText({ ...B, limits, cacheExpiresAt: NOW + 42 * MINUTE }, NOW).split('\n')).toEqual([
     '📊 Budgets · 09:00',
-    'ctx 🟩🟩🟩🟩🟩⬜⬜⬜⬜⬜ 50% · 217k to compact',
+    'ctx 🟩🟩🟩🟩🟩⬜⬜⬜⬜⬜ 54% · 217k to compact',
     '5-hour 🟩⬜⬜⬜⬜⬜⬜⬜⬜⬜ 12% · resets Fri 11:00',
     'week 🟨🟨🟨🟨🟨🟨🟨🟨⬜⬜ 80% · resets Sat 09:00',
     'cache: warm · 42m left',
