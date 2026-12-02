@@ -171,3 +171,15 @@ test('a push of new work spends the lookups, so the next one waits for its own',
   seen.ownWork = { [LOCAL]: 'more' }
   expect(await $.tool.call({ tool: 'Bash', command: PUSH } as never)).toHaveProperty('deny')
 })
+
+// A branch name reused after its PR closed: gh answers with the closed PR, which is never watched.
+for (const state of ['CLOSED', 'MERGED']) {
+  test(`a push on a branch whose only PR is ${state} starts no watch`, async ($, on) => {
+    const { seen } = world(on)
+    seen.prState = state
+    await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+    await $.tool.call({ tool: 'Bash', command: PUSH } as never)
+    const saved = JSON.parse(seen.files.get('C:/Users/me/.claude/mods-data/ci-watch/s1.json') ?? '{}')
+    expect(saved.watches ?? []).toEqual([])
+  })
+}
