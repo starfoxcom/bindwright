@@ -31,7 +31,22 @@ const PUSH_ROWS: PushRow[] = [
     call: { tool: 'PowerShell' },
     refused: true,
   },
-  { name: 'a push from a clone that lacks the PR\'s head is refused', state: { ownWork: { a1: null } }, refused: true },
+  { name: 'a push whose diff git cannot read is refused', state: { ownWork: { a1: null } }, refused: true },
+  {
+    name: 'a push from a clone that lacks the PR\'s head, as one of another repo, goes on',
+    state: { ownWork: { [LOCAL]: 'other' }, missingCommits: ['a1'] },
+    refused: false,
+  },
+  {
+    name: 'a push of new work is refused when git cannot say whether the clone holds the PR\'s head',
+    state: { ownWork: { [LOCAL]: 'other' }, isVerifyDown: true },
+    refused: true,
+  },
+  {
+    name: 'a push from a clone that lacks the PR\'s head is refused when a push setting may force or redirect it',
+    state: { missingCommits: ['a1'], gitConfig: { 'C:/session': 'remote.origin.push\n+refs/heads/*:refs/heads/*\0' } },
+    refused: true,
+  },
   {
     name: 'an empty answer from git patch-id for a diff that is not empty is refused, as no ID',
     state: { patchIdOut: '' },

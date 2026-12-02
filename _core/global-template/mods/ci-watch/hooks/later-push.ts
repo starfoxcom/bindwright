@@ -8,12 +8,13 @@ import { hasCommitStep } from './plain'
 
 // Which open PRs of this session a push changes. A PR's own work is its diff from where it leaves its base branch,
 // at the tip GitHub shows now, to its head, read as git's patch ID: line numbers and whitespace do not count, so a
-// push that only merges the base in leaves it as it was. The local branch the push sends is compared with the head
-// GitHub shows. Any answer that is not a clean "the same" counts as a change.
+// push that only merges the base in leaves it as it was, while the context lines keep where each change sits. The
+// local branch the push sends is compared with the head GitHub shows. Any answer that is not a clean "the same"
+// counts as a change.
 
-// The PR's own diff with no context lines, so base changes next to the work do not move its patch ID. Full blob
-// ids let the patch ID tell two versions of a binary file apart.
-const DIFF = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', '--full-index', '-U0']
+// The PR's own diff with git's default context lines, so moved work changes its patch ID. Full blob ids let the
+// patch ID tell two versions of a binary file apart.
+const DIFF = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', '--full-index']
 const PATCH_ID = /^[0-9a-f]{40,64}$/
 
 // The patch ID of the diff from where `tip` leaves `base` to `tip`, or undefined when git cannot read it, as for a
@@ -43,9 +44,20 @@ async function isSameWork(
   return local !== undefined && local === (await patchId($, folder, baseTip, pr.head))
 }
 
+// Whether a plain push from `folder` cannot reach the PR: the clone lacks its head commit, so the push could move
+// the PR's branch only by force, and no push setting forces or redirects it. `rev-parse --verify --quiet` exits 1
+// for a commit the clone lacks; any other answer keeps the PR in.
+async function cannotReach($: EngineInterface, pr: PrWork, steps: readonly WorkStep[] | null): Promise<boolean> {
+  if (steps === null || steps.length !== 1 || !pr.head) return false
+  const folder = steps[0]!.folder
+  const head = await gitIn($, folder, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${pr.head}^{commit}`])
+  return head.exitCode === 1 && !(await mayPushElsewhere($, folder))
+}
+
 /**
  * The open PRs of `watches`, as `owner/repo#number`, whose own work a main-session push may change. A PR the
- * push cannot carry (another branch, holding none of its commits) is left out; one GitHub or git cannot read is in.
+ * push cannot carry (another branch holding none of its commits, or a clone that lacks its head) is left out; one
+ * GitHub or git cannot read is in.
  */
 export async function prsChangedBy(
   $: EngineInterface, watches: readonly Watch[], command: string, isPowerShell: boolean,
@@ -57,7 +69,7 @@ export async function prsChangedBy(
     if (changed.includes(key)) continue
     const pr = await prWorkOf($, w)
     if (pr?.state === 'MERGED' || pr?.state === 'CLOSED') continue
-    if (pr && !(await mayBeOn($, pr, steps, command))) continue
+    if (pr && ((await cannotReach($, pr, steps)) || !(await mayBeOn($, pr, steps, command)))) continue
     if (!pr || !(await isSameWork($, w.repo, pr, steps, command))) changed.push(key)
   }
   return changed

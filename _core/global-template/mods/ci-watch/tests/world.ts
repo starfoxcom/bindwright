@@ -115,6 +115,10 @@ export type Seen = {
   ownWork?: Record<string, string | null>
   /** The diffs git printed, each as its base and tip (`base...tip`). */
   diffRanges?: string[]
+  /** The commits the clone lacks, which `rev-parse --verify` answers 1 for (none by default). */
+  missingCommits?: string[]
+  /** `rev-parse --verify` fails with git's own error, exit 128, instead of answering. */
+  isVerifyDown?: boolean
   /** What `git patch-id` prints instead of the ID of the diff it read. */
   patchIdOut?: string
   /** The head commit `gh pr view` reports (default `a1`). */
@@ -484,6 +488,11 @@ function gitAnswer(
   const words = subcommandOf(args)
   const [verb] = words
   if (verb === 'rev-parse' && words.includes('--git-path')) return answer(0, `${INFO_FOLDER}\n`)
+  if (verb === 'rev-parse' && words.includes('--verify')) {
+    if (seen.isVerifyDown) return answer(128)
+    const commit = (words.at(-1) ?? '').replace('^{commit}', '')
+    return seen.missingCommits?.includes(commit) ? answer(1) : answer(0, `${commit}\n`)
+  }
   if (verb === 'rev-parse') return answer(0, `${seen.shallow?.includes(folder) === true}\n`)
   if (verb === 'merge-tree') {
     seen.mergeEnv = env
