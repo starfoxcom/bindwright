@@ -9,6 +9,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 ### Fixed
 
 - **The rest of a split update opens with a Windows path to its PR body.** The ci-watch mod reads a `gh pr create` word by word to see whether it may open without new research, and it counted any backslash inside double quotes as a shell escape, so `--body-file "C:\Users\me\body.md"` fell outside what it reads and the PR waited for lookups it did not need. A backslash the shell keeps as it stands now reads as part of the word, and the refusal for a command that names its head but is not read as one plain step now says so. ci-watch 1.10.2.
+- **An update stops on a branch whose bind record is older than the project's.** Under gitflow, `/bindwright:update` stopped only on a branch behind every base an update can land on, and a feature branch cut from `develop` usually holds all of `main`, so one far behind `develop` passed. It now compares the bind record's version on this branch with the record on each base and on its upstream, and stops when any of them is newer, naming the branch and both versions. When only `develop` is newer and this branch matches `main`, it asks whether this is the later PR that ships a workflow file from `main`, with "No, stop" first. Commit counts are shown as context and no longer decide.
 
 ## [v7.26.3] — 2026-12-01
 
