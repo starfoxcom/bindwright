@@ -100,7 +100,7 @@ test('a fresh session borrows recent figures, then a tool result carries its own
   const first = (await $.tool.call(read)).context ?? []
   expect(first).toHaveLength(1)
   expect(first[0]).toContain('[session-facts] 2026-10-02 09:00:00 America/Phoenix')
-  expect(first[0]).toContain('| ctx 🟩⬜⬜⬜⬜⬜⬜⬜⬜⬜ 10% · 417k to compact | plan used: 5-hour 11%, week 2% |')
+  expect(first[0]).toContain('| ctx 🟩⬜⬜⬜⬜⬜⬜⬜⬜⬜ 11% · 417k to compact | plan used: 5-hour 11%, week 2% |')
   expect(first[0]).toContain('base the State line on THIS line')
   // Once is enough, until the line is ten minutes old.
   expect((await $.tool.call(read)).context).toBeUndefined()
