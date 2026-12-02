@@ -1063,7 +1063,11 @@ test("guard hooks and settings follow the hook location and the attribution guar
       assert.equal(files.has(".claude/hooks/live-check.py"), repoHooks, `${label}: live check`);
       assert.equal(files.has(".claude/hooks/no-ai-attribution.py"), repoHooks && attributionGuard, `${label}: attribution guard`);
       assert.equal(files.has(`${STAGING}.gitattributes`), repoHooks, `${label}: .gitattributes`);
-      if (repoHooks) assert.match(files.get(`${STAGING}.gitattributes`), /^\*\.sh text eol=lf$/m, label);
+      if (repoHooks) {
+        const attributes = files.get(`${STAGING}.gitattributes`);
+        assert.match(attributes, /^\*\.sh text eol=lf$/m, label);
+        assert.match(attributes, /^\.bindwright\/pristine\.json linguist-generated=true$/m, label);
+      }
       assert.equal(files.get(".claude/rules/git.md").includes("No AI-attribution lines"), attributionGuard, `${label}: git.md rule`);
       // The review workflow ships unchanged; the gate's switch carries the choice.
       const gate = files.get(".github/review-gate.yml");
