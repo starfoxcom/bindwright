@@ -26,6 +26,11 @@ const PUSH_ROWS: PushRow[] = [
     refused: true,
   },
   {
+    name: 'a push whose new work only adds spaces at the end of the diff\'s last line is refused',
+    state: { ownWork: { [LOCAL]: `${OWN_WORK}  ` } },
+    refused: true,
+  },
+  {
     name: 'a push after a commit in the same command is refused when it sends the PR\'s branch, up to date now',
     state: { dryRun: dryRunOf('=\trefs/heads/feature/x:refs/heads/feature/x\t[up to date]') },
     call: { command: `git commit -m fix && ${PUSH}` },

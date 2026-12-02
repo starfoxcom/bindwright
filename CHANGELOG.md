@@ -12,7 +12,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ### Fixed
 
-- **A push that only reindents a PR's own lines counts as new work.** git's patch ID drops all whitespace before hashing unless told otherwise, so ci-watch read a push whose only change to the PR's own lines was spacing, such as a reindent, as the same work and let it through without research. It now hashes the diff with whitespace kept (`git patch-id --verbatim`); merging the base in still goes on. ci-watch 1.11.1.
+- **A push that only reindents a PR's own lines counts as new work.** git's patch ID drops all whitespace before hashing unless told otherwise, so ci-watch read a push whose only change to the PR's own lines was spacing, such as a reindent, as the same work and let it through without research. It now hashes the diff exactly as git prints it, whitespace kept (`git patch-id --verbatim`); merging the base in still goes on. ci-watch 1.11.1.
 
 ## [v7.26.4] — 2026-12-01
 

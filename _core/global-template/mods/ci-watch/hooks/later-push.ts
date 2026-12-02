@@ -74,12 +74,13 @@ const PATCH_ID = /^[0-9a-f]{40,64}$/
 async function patchId($: EngineInterface, base: string, tip: string): Promise<string | undefined> {
   const fork = await gitIn($, undefined, ['merge-base', '--end-of-options', base, tip])
   if (fork.exitCode !== 0 || !fork.out) return undefined
-  const diff = await gitIn($, undefined, [...DIFF, fork.out.split('\n')[0]!, tip, '--'])
+  // Untrimmed, so spaces at the end of the diff's last line count.
+  const diff = await gitIn($, undefined, [...DIFF, fork.out.split('\n')[0]!, tip, '--'], { isTrimmed: false })
   // Output read as text turns bytes that are not UTF-8 into U+FFFD, so two edits could read alike.
   if (diff.exitCode !== 0 || diff.out.includes('\uFFFD')) return undefined
   if (diff.out === '') return ''
   // Without --verbatim git drops all whitespace before hashing, so a reindent would read as the same work.
-  const id = await gitIn($, undefined, ['patch-id', '--verbatim'], { stdin: `${diff.out}\n` })
+  const id = await gitIn($, undefined, ['patch-id', '--verbatim'], { stdin: diff.out })
   const first = id.out.split(/\s/)[0] ?? ''
   return id.exitCode === 0 && PATCH_ID.test(first) ? first : undefined
 }

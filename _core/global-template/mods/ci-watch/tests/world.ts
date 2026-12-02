@@ -485,7 +485,7 @@ const INFO_NAMES = { gitDir: ['info'], info: ['attributes'] }
 // A 40-digit hex ID that follows the text, as git's patch ID follows the diff.
 function patchIdOf(text: string): string {
   let hash = 0
-  for (const char of text.trim()) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
+  for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
   return hash.toString(16).padStart(40, '0')
 }
 
