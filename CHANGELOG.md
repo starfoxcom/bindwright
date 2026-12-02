@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v7.26.3] — 2026-12-01
+
 ### Fixed
 
 - **An update leaves alone a hand-off file the project's own session steps keep.** Under GitHub tracking, `/bindwright:update` said `/start-session` no longer reads a `*-CONTEXT_*.md` file at the repo root and offered to turn it into issues and delete it, though a project can keep one on purpose through `.bindwright/session-steps.md`. The offer now skips a file those steps name, by its name or a `-CONTEXT_` pattern that matches it.
