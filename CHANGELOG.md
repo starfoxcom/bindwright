@@ -14,7 +14,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 - **A cancelled review stops its session.** The review workflows pin the review action to v1.0.292, up from v1.0.286. When a review run was cancelled or timed out, the old version left the review session and its commands running; the new one stops them.
 
-- **ci-watch no longer watches a closed PR that used the same branch name.** A push on a branch whose name an earlier, closed PR had used was watched under that closed PR, with its red-round count, and the PR opened next got no watch. ci-watch now watches a pushed branch's PR only while it is open (ci-watch 1.11.2).
+- **ci-watch no longer watches a closed PR that used the same branch name.** A push on a branch whose name an earlier, closed PR had used was watched under that closed PR, with its red-round count. ci-watch now watches a pushed branch's PR only while it is open (ci-watch 1.11.2).
 
 ## [v7.28.0] — 2026-12-02
 
