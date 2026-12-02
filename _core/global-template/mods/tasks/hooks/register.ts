@@ -8,6 +8,7 @@ import {
 import { builtInName, hasListTool, registerOwnTools } from './owntools'
 import {
   commitRefusal, EDIT_TOOLS, editNote, isAmend, isCommit, noteCommitted, noteListChanged, resetReview,
+  isPlainGitSequence,
 } from './review'
 import { givenDir, applyFile, register as settings, SETTINGS_PANE } from './settings'
 import { PANE, phoneText } from './view'
@@ -596,41 +597,88 @@ async function commitHold($: EngineInterface, isAmending: boolean): Promise<stri
   return (await hasListTool($)) ? commitRefusal(await mirrorOf($), await $.clock.now(), isAmending) : undefined
 }
 
+// Whether a shell call commits: 'amend' when every commit in it amends the last one, 'new' otherwise.
+function commitKind(e: { tool: string }): 'new' | 'amend' | undefined {
+  const command = shellCommand(e)
+  const isPowerShell = e.tool === 'PowerShell'
+  if (!isCommit(command, isPowerShell)) return undefined
+  return isAmend(command, isPowerShell) ? 'amend' : 'new'
+}
+
+// Whether HEAD in the session's folder can show what a commit call did: the call is asked to run in the
+// foreground and is only plain git steps.
+function isHeadTelling(e: { tool: string }): boolean {
+  if ((e as { run_in_background?: unknown }).run_in_background === true) return false
+  return isPlainGitSequence(shellCommand(e), e.tool === 'PowerShell')
+}
+
+// The commit HEAD names in the folder the session's shell is in, or undefined where git names none (no
+// repo, no commit yet, no git) or the read fails.
+async function headCommit($: EngineInterface): Promise<string | undefined> {
+  try {
+    const argv = ['git', 'rev-parse', '--verify', '--quiet', 'HEAD']
+    const read = await $.process.run(argv, { cwd: await $.session.cwd(), timeoutMs: 10_000 })
+    return read.exitCode === 0 ? read.stdout.trim() : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// Whether the shell call's answer is its end, not a run the engine moved to the background.
+function hasFinished(answered: { result?: unknown }): boolean {
+  const record = answered.result
+  if (typeof record !== 'object' || record === null) return true
+  return typeof (record as { backgroundTaskId?: unknown }).backgroundTaskId !== 'string'
+}
+
+// Whether a commit call nothing refused landed. A shell call's exit code is its last command's, so a HEAD
+// read before it (`headBefore`) answers instead once the call has finished: the commit failed only when
+// HEAD stayed put. Without both, a clean exit counts, so a commit the mod cannot see still waits for the
+// next list change.
+async function hasCommitLanded(
+  $: EngineInterface,
+  answered: { result?: unknown; isError?: boolean },
+  headBefore?: string,
+): Promise<boolean> {
+  if (headBefore === undefined || !hasFinished(answered)) return !answered.isError
+  return (await headCommit($)) !== headBefore
+}
+
 // Registers the task tools' answers, the tool-call checks and the hold description.
 function registerTools(on: On): void {
   on('tool.call', async ($, e, next) => {
     // The stand-ins' `taskmod_` names are this mod's alone; any other tool passes through as it is.
     const tool = builtInName(e.tool)
-    // The own tools serve the main session's list only; a subagent keeps the engine's tools, if any.
-    if (tool !== e.tool && e.agentId) return { deny: 'This task list belongs to the main session.' } as never
-    if (TASK_TOOLS.has(tool) && !e.agentId) {
+    // The own tools serve the main session's list only; a subagent's calls, task calls included, run on
+    // the engine's own tools, so its list stays out of this session's.
+    if (e.agentId) {
+      return tool !== e.tool ? ({ deny: 'This task list belongs to the main session.' } as never) : next(e)
+    }
+    if (TASK_TOOLS.has(tool)) {
       return (await answerTaskCall($, tool, e as unknown as TaskArgs, tool !== e.tool)) as never
     }
-    const isCommitCall = !e.agentId && isCommit(shellCommand(e), e.tool === 'PowerShell')
-    const isAmending = isCommitCall && isAmend(shellCommand(e), e.tool === 'PowerShell')
-    const refusal = isCommitCall ? await commitHold($, isAmending) : undefined
+    const commit = commitKind(e)
+    const refusal = commit ? await commitHold($, commit === 'amend') : undefined
     if (refusal) return { deny: refusal } as never
+    const headBefore = commit === 'new' && isHeadTelling(e) ? await headCommit($) : undefined
     const answered = await next(e)
-    if (e.agentId) return answered
-    const isDone = !('deny' in answered) && !(answered as { isError?: boolean }).isError
-    if (isDone && isCommitCall && !isAmending) noteCommitted()
-    const result = isDone && EDIT_TOOLS.has(e.tool) ? withContext(answered, editNote(await mirrorOf($))) : answered
-    if (!TASK_TOOLS.has(tool)) {
-      if (UNCOUNTED_TOOLS.has(e.tool)) return result
-      if (live.checkOverlap) {
-        live.checkOverlap = false
-        const overlap = overlapText(await mirrorOf($))
-        if (overlap) return withContext(result, overlap)
-      }
-      live.toolsThisTurn += 1
-      if (live.nudgeAfter <= 0 || live.isNudged || live.sawTaskTool || live.toolsThisTurn < live.nudgeAfter)
-        return result
-      if (openTasks(await mirrorOf($)).length > 0) return result
-      live.isNudged = true
-      return withContext(result, nudgeText(live.toolsThisTurn))
+    if (commit === 'new' && !('deny' in answered) && (await hasCommitLanded($, answered, headBefore))) {
+      noteCommitted()
     }
-    // A subagent's task call ran on the engine's own tools; its list stays out of this session's.
-    return result
+    const isDone = !('deny' in answered) && !(answered as { isError?: boolean }).isError
+    const result = isDone && EDIT_TOOLS.has(e.tool) ? withContext(answered, editNote(await mirrorOf($))) : answered
+    if (UNCOUNTED_TOOLS.has(e.tool)) return result
+    if (live.checkOverlap) {
+      live.checkOverlap = false
+      const overlap = overlapText(await mirrorOf($))
+      if (overlap) return withContext(result, overlap)
+    }
+    live.toolsThisTurn += 1
+    if (live.nudgeAfter <= 0 || live.isNudged || live.sawTaskTool || live.toolsThisTurn < live.nudgeAfter)
+      return result
+    if (openTasks(await mirrorOf($)).length > 0) return result
+    live.isNudged = true
+    return withContext(result, nudgeText(live.toolsThisTurn))
   })
 
   // The task tool itself knows no hold state; its description teaches the convention.
