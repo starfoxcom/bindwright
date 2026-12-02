@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **An update stops on a branch whose bind record is older than the project's.** Under gitflow, `/bindwright:update` stopped only on a branch behind every base an update can land on, and a feature branch cut from `develop` usually holds all of `main`, so one far behind `develop` passed. It now compares the bind record's version on this branch with the record on each base and on its upstream, and stops when any of them is newer, naming the branch and both versions. When only `develop` is newer and this branch matches `main`, it asks whether this is the later PR that ships a workflow file from `main`, with "No, stop" first. Commit counts are shown as context and no longer decide.
+
 ## [v7.26.3] — 2026-12-01
 
 ### Fixed
