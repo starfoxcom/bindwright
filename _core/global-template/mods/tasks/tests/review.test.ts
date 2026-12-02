@@ -5,8 +5,13 @@ import { expect, mock, test } from 'claude-code/testing'
 type Answer = { deny?: string; context?: string[] }
 
 // Just enough engine for the task list to save and for shell and edit calls to answer. `offered` is the
-// session's tool list.
-function world(on: On, offered = ['TaskCreate', 'TaskUpdate', 'Bash']): ReturnType<typeof mock.clock> {
+// session's tool list; `git.head` is the repo's HEAD, which every shell call moves as a commit does,
+// unless `git.isCommitFailing`.
+function world(
+  on: On,
+  offered = ['TaskCreate', 'TaskUpdate', 'Bash'],
+  git = { head: 0, isCommitFailing: false },
+): ReturnType<typeof mock.clock> {
   on('tool.list', () => ({ value: offered.map(name => ({ name })) }) as never)
   const files = new Map<string, string>()
   const key = (path: string) => path.replaceAll('\\', '/')
@@ -22,9 +27,15 @@ function world(on: On, offered = ['TaskCreate', 'TaskUpdate', 'Bash']): ReturnTy
     return { value: undefined }
   })
   on('fs.list', () => ({ value: [] }) as never)
-  on('process.run', () => ({
-    value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
-  }))
+  // The repo is the session's folder; git outside it finds none and exits 128, as `rev-parse --verify` does.
+  on('process.run', ($, e) => {
+    const { argv, init } = e as never as { argv: string[]; init?: { cwd?: string } }
+    const isHeadRead = argv.includes('rev-parse')
+    const exitCode = isHeadRead && init?.cwd !== 'C:/Repos/x' ? 128 : 0
+    const stdout = isHeadRead && exitCode === 0 ? `${git.head}\n` : ''
+    return { value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('session.cwd', () => ({ value: 'C:/Repos/x' }))
   on('session.id', () => ({ value: 'sess-a' }))
   on('session.root', () => ({ value: 'C:/Repos/x' }))
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -33,7 +44,14 @@ function world(on: On, offered = ['TaskCreate', 'TaskUpdate', 'Bash']): ReturnTy
   on('tool.call', { tool: 'TaskCreate' }, () => ({ result: {} }) as never)
   on('tool.call', { tool: 'TaskUpdate' }, () => ({ result: {} }) as never)
   on('tool.call', { tool: 'TaskList' }, () => ({ result: { tasks: [] } }) as never)
-  on('tool.call', { tool: ['Bash', 'PowerShell', 'Edit', 'Read'] }, () => ({ result: 'ok' }) as never)
+  // A call that outruns its timeout goes on in the background, and its answer names the run.
+  on('tool.call', { tool: ['Bash', 'PowerShell'] }, ($, e) => {
+    if (!git.isCommitFailing) git.head += 1
+    const isMoved = (e as { timeout?: number }).timeout === 1
+    const record = isMoved ? { backgroundTaskId: 'b1' } : { stdout: 'ok', stderr: '', interrupted: false }
+    return { result: record } as never
+  })
+  on('tool.call', { tool: ['Edit', 'Read'] }, () => ({ result: 'ok' }) as never)
   return clock
 }
 
@@ -60,6 +78,40 @@ test('a commit waits for a list change since the last commit, and shows each ope
   expect((await call($, { tool: 'Bash', command: 'git commit -m "fix: b"' })).deny).toContain('before this commit')
   await call($, { tool: 'TaskUpdate', taskId: '1', description: 'PR #12 open, fix b committed' })
   expect((await call($, { tool: 'PowerShell', command: 'git commit -m "fix: b"' })).deny).toBe(undefined)
+})
+
+test('a commit keeps the list change only when HEAD where it ran stayed put', async ($, on) => {
+  // HEAD in the session's folder never moves, so each row's commit failed there or ran elsewhere.
+  const git = { head: 0, isCommitFailing: true }
+  world(on, ['TaskCreate', 'TaskUpdate', 'Bash', 'PowerShell'], git)
+  await started($)
+  // [shell call, whether the next commit still needs a list change]
+  const rows: [Record<string, unknown>, boolean][] = [
+    // With nothing staged the commit fails, but the call exits 0 since the log ran last.
+    [{ tool: 'Bash', command: 'git commit -m "fix: a"; git log -1' }, false],
+    [{ tool: 'Bash', command: 'git add -u && git commit -m "cd elsewhere" || git status' }, false],
+    // Any other shape may commit in another repo or after the call returns: a clean exit counts.
+    [{ tool: 'Bash', command: 'git -C ../other commit -m a' }, true],
+    [{ tool: 'Bash', command: 'cd ../other && git commit -m a' }, true],
+    [{ tool: 'Bash', command: 'env --chdir=../other git commit -m a' }, true],
+    [{ tool: 'PowerShell', command: 'Set-Location ../other; git commit -m a' }, true],
+    [{ tool: 'Bash', command: 'GIT_DIR=../other/.git git commit -m a' }, true],
+    [{ tool: 'PowerShell', command: "$env:git_dir = '../other/.git'; git commit -m a" }, true],
+    [{ tool: 'PowerShell', command: `git commit -m "$($env:GIT_DIR = '../other/.git')a"` }, true],
+    [{ tool: 'Bash', command: 'git submodule foreach git commit -m a' }, true],
+    // A step that moves HEAD itself hides whether the commit did.
+    [{ tool: 'Bash', command: 'git commit -m a && git checkout main' }, true],
+    [{ tool: 'Bash', command: 'git pull && git commit -m a' }, true],
+    [{ tool: 'Bash', command: 'git commit -m a &' }, true],
+    [{ tool: 'Bash', command: 'git commit -m a', run_in_background: true }, true],
+    [{ tool: 'Bash', command: 'git commit -m a', timeout: 1 }, true],
+  ]
+  for (const [index, [input, isSpent]] of rows.entries()) {
+    await call($, { tool: 'TaskUpdate', taskId: '1', description: `before row ${index}` })
+    expect((await call($, input)).deny).toBe(undefined)
+    const next = await call($, { tool: 'Bash', command: 'git commit -m next' })
+    expect([input.command, next.deny !== undefined]).toEqual([input.command, isSpent])
+  }
 })
 
 test('only a git commit waits', async ($, on) => {
