@@ -104,11 +104,12 @@ export async function openingRefusal(
   return prCreateRefusal(counted.topics) + (words === undefined && command.includes('--head') ? NOT_PLAIN : '')
 }
 
-// Why a command that names its head was not checked for the exemptions: it was not read as plain words.
+// What a command that names its head must look like for the exemptions to be checked at all.
 const NOT_PLAIN =
-  ' This command was not checked for either exemption, since it is not one plain step: it runs on the ' +
-  'PowerShell tool, or holds a word with `$`, a backtick, a glob or another shell character, or a quoted ' +
-  'word with `$`, a backtick or a backslash before `$`, a backtick, `"` or `\\`.'
+  ' This command was not checked for either exemption. They are checked only for a command on the Bash tool ' +
+  'that starts with `gh pr create` and holds nothing but words, each either bare, of ASCII letters, digits and ' +
+  '`_ . / : = -`, or one whole quoted word of printable ASCII, with no `$`, no backtick and no backslash ' +
+  'before `$`, a backtick, `"` or `\\` inside double quotes.'
 
 /**
  * A main-session `gh pr create` ran, and `hasPrUrl` says it printed a new PR's address, so a PR opened: the next
