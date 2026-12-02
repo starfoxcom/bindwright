@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **The context percentage counts to the compaction point, as its bar does.** The budgets row and the facts line filled the context bar against the point where the session compacts but printed the percentage against the whole window, so with a 500k window that compacts near 467k the two disagreed (at 250k the bar was half full and the text said 50% when the session was 54% of the way to its compaction) and the text topped out near 94%, never 100%. Read on the phone, where the bar has no color, a session at "84%" looked to have a sixth of its room left when it had about a tenth. Both now come from one figure, so 100% is where the session compacts; the full window stands in only when the compaction point is unknown. session-facts 1.5.3.
+
 ## [v7.27.0] — 2026-12-02
 
 ### Changed

@@ -31,13 +31,14 @@ export function fillTone(ratio: number): Tone {
 }
 
 /**
- * Context fill against the compaction point, the figure the app's context meter shows. The row
- * draws the filled cells in the fill's tone; the facts line, read on the phone where text has no
- * color, draws the same cells as colored squares (`isSquares`). Same figures, same tone.
+ * Context fill against the compaction point, so 100% is where the session compacts; the full window
+ * stands in only when no compaction point is known. The bar and the percentage share that one ratio.
+ * The row draws the filled cells in the fill's tone; the facts line, read on the phone where text
+ * has no color, draws the same cells as colored squares (`isSquares`). Same figures, same tone.
  */
 export function contextParts(tokens: number | undefined, size: number, compactsAt?: number, isSquares = false): Part[] {
   if (tokens === undefined) return [{ text: 'ctx --' }]
-  const ratio = tokens / (compactsAt ?? size)
+  const ratio = Math.min(1, tokens / (compactsAt ?? size))
   const tone = fillTone(ratio)
   const filled = Math.min(BAR_CELLS, Math.max(0, Math.round(ratio * BAR_CELLS)))
   const [full, empty] = isSquares ? [SQUARES[tone], '⬜'] : ['▰', '▱']
@@ -46,7 +47,7 @@ export function contextParts(tokens: number | undefined, size: number, compactsA
     { text: 'ctx ' },
     { text: full.repeat(filled), color: tone },
     { text: empty.repeat(BAR_CELLS - filled), color: 'gray' },
-    { text: ` ${Math.round((tokens / size) * 100)}%${left}` },
+    { text: ` ${Math.round(ratio * 100)}%${left}` },
   ]
 }
 
