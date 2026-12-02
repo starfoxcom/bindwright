@@ -6,15 +6,15 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Changed
+
+- **Setup says the review API key pays first, and what that can cost.** The setup question on how the reviews are paid for said that once the key's credits ran out the reviews would cost the plan's usage again, which reads as if the key were a bonus that runs dry. Credits bought in the Console keep the key paying for every review at API prices until they are spent, and with auto-reload on the key never runs dry, so the subscription never takes over. The question, the token script's `--api-key` option and the gate setup's secrets check now say that every review's first run goes to the key, before the subscription, while its organization has credit, and to set a monthly spend limit on its workspace in the Claude Console first; the token script says it before it asks for the key. The reviews spend in the same order as before.
+
 ### Fixed
 
 - **The context percentage counts to the compaction point, as its bar does.** The budgets row and the facts line filled the context bar against the point where the session compacts but printed the percentage against the whole window, so with a 500k window that compacts near 467k the two disagreed (at 250k the bar was half full and the text said 50% when the session was 54% of the way to its compaction) and the text topped out near 94%, never 100%. Read on the phone, where the bar has no color, a session at "84%" looked to have a sixth of its room left when it had about a tenth. Both now come from one figure, so 100% is where the session compacts; the full window stands in only when the compaction point is unknown. session-facts 1.5.3.
 
 ## [v7.27.0] — 2026-12-02
-
-### Changed
-
-- **Setup says the review API key pays first, and what that can cost.** The setup question on how the reviews are paid for said that once the key's credits ran out the reviews would cost the plan's usage again, which reads as if the key were a bonus that runs dry. Credits bought in the Console keep the key paying for every review at API prices until they are spent, and with auto-reload on the key never runs dry, so the subscription never takes over. The question, the token script's `--api-key` option and the gate setup's secrets check now say that every review's first run goes to the key, before the subscription, while its organization has credit, and to set a monthly spend limit on its workspace in the Claude Console first; the token script says it before it asks for the key. The reviews spend in the same order as before.
 
 ### Changed
 
