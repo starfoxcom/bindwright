@@ -1,15 +1,18 @@
 // A PR opens only after its first round's research: the distinct web lookups the main session ran since it last
-// opened one. A PR that brings nothing new opens without them when its command names its repo and head (see
-// nothing-new.ts), and so does the rest of an update whose pin already landed when it also names its base (see
-// update-pr.ts). `counted` and `passed` live in memory, so losing them fails closed: a restarted session
-// researches again.
+// opened one or pushed new work to one. A PR that brings nothing new opens without them when its command names its
+// repo and head (see nothing-new.ts), and so does the rest of an update whose pin already landed when it also names
+// its base (see update-pr.ts). A push that changes an open PR's own work waits for them too (see later-push.ts).
+// `counted`, `passed` and `changing` live in memory, so losing them fails closed: a restarted session researches
+// again.
 
 import type { EngineInterface } from 'claude-code'
 
-import { isPrCreate } from './command'
+import type { Watch } from '../types'
+import { isPrCreate, isPush } from './command'
+import { prsChangedBy } from './later-push'
 import { bringsNothingNew } from './nothing-new'
 import { lonePlainWords } from './plain'
-import { prCreateRefusal, SOURCES_NEEDED, withTopic } from './rounds'
+import { laterPushText, prCreateRefusal, SOURCES_NEEDED, withTopic } from './rounds'
 import { finishesAnUpdate } from './update-pr'
 
 const counted = { topics: [] as string[] }
@@ -17,10 +20,10 @@ const counted = { topics: [] as string[] }
 // Each call holds its own entry, so openings in flight together never take each other's.
 const passed: string[] = []
 
-// Takes one entry for `command` off `passed`, and says whether there was one.
-function takePassed(command: string): boolean {
-  const at = passed.indexOf(command)
-  if (at >= 0) passed.splice(at, 1)
+// Takes one entry for `command` off `entries`, and says whether there was one.
+function takeEntry(entries: string[], command: string): boolean {
+  const at = entries.indexOf(command)
+  if (at >= 0) entries.splice(at, 1)
   return at >= 0
 }
 
@@ -99,7 +102,7 @@ export async function openingRefusal(
     return undefined
   }
   // An entry an earlier run of the same command left, refused before it ran, must not count for this one.
-  while (takePassed(command));
+  while (takeEntry(passed, command));
   if (counted.topics.length >= SOURCES_NEEDED) return undefined
   return prCreateRefusal(counted.topics) + (words === undefined && command.includes('--head') ? NOT_PLAIN : '')
 }
@@ -111,6 +114,38 @@ const NOT_PLAIN =
   '`_ . / : = -`, or one whole quoted word of printable ASCII, with no `$`, no backtick and no backslash ' +
   'before `$`, a backtick, `"` or `\\` inside double quotes.'
 
+// One entry per main-session push the check found changing a PR's own work, its command, until that push's run is
+// noted: a clean run spends the lookups.
+const changing: string[] = []
+
+/**
+ * The refusal for a main-session push that changes the own work of an open PR in `watches` before research, or
+ * undefined. The lookups count since the last PR opened or the last push that changed one; a push that leaves
+ * every PR's work as it was, such as a merge of the base, needs none.
+ */
+export async function laterPushRefusal(
+  $: EngineInterface,
+  agentId: unknown,
+  command: string,
+  isPowerShell: boolean,
+  watches: readonly Watch[],
+): Promise<string | undefined> {
+  if (agentId !== undefined || !isPush(command, isPowerShell)) return undefined
+  while (takeEntry(changing, command));
+  const changed = await prsChangedBy($, watches, command, isPowerShell)
+  if (changed.length === 0) return undefined
+  if (counted.topics.length >= SOURCES_NEEDED) {
+    changing.push(command)
+    return undefined
+  }
+  return laterPushText(changed, counted.topics)
+}
+
+/** A main-session push ran, cleanly when `isClean`: one that changed a PR's own work spends the lookups. */
+export function notePushed(agentId: unknown, command: string, isClean: boolean): void {
+  if (agentId === undefined && takeEntry(changing, command) && isClean) counted.topics = []
+}
+
 /**
  * A main-session `gh pr create` ran, and `hasPrUrl` says it printed a new PR's address, so a PR opened: the next
  * one waits for research of its own, unless this one opened without research. `--help`, `--dry-run` and other runs
@@ -118,6 +153,6 @@ const NOT_PLAIN =
  */
 export function noteOpened(agentId: unknown, command: string, isPowerShell: boolean, hasPrUrl: boolean): void {
   if (!isOpening(agentId, command, isPowerShell)) return
-  const isExempt = takePassed(command)
+  const isExempt = takeEntry(passed, command)
   if (hasPrUrl && !isExempt) counted.topics = []
 }

@@ -144,12 +144,27 @@ export function prCreateRefusal(topics: readonly string[]): string {
   return (
     `Opening a PR waits for its first round's research. Look up at least ${SOURCES_NEEDED} different ways ` +
     `others solved this problem (${SOURCES_NEEDED - topics.length} more to go; each WebSearch, WebFetch or ` +
-    'web-fetch agent call on a new topic since the last PR opened counts once), compare them, build the ' +
-    'change on the simplest one that removes the whole class, tell the user which one won and why, then ' +
+    'web-fetch agent call on a new topic since the last PR opened or took new work counts once), compare them, ' +
+    'build the change on the simplest one that removes the whole class, tell the user which one won and why, then ' +
     'open the PR. Where web tools cannot run in this session, the user opens it. A PR that brings nothing new, ' +
     'such as a cascade, opens without the lookups when written `gh pr create --repo <owner/repo> --head <branch>`, ' +
     'and so does the rest of a Bindwright update whose helper pin already landed, when the command also names ' +
     '`--base <branch>`. Either is the whole command, run on its own with no step such as a `cd` before it.'
+  )
+}
+
+/** The refusal for a push that changes the own work of the open PRs `prs` before that round's research. */
+export function laterPushText(prs: readonly string[], topics: readonly string[]): string {
+  return (
+    `This push changes the work ${prs.join(' and ')} shows, so it waits for that round's research, as opening ` +
+    `a PR does. Look up at least ${SOURCES_NEEDED} different ways others solved this problem ` +
+    `(${SOURCES_NEEDED - topics.length} more to go; each WebSearch, WebFetch or web-fetch agent call on a new ` +
+    'topic since the last PR opened or took new work counts once), compare them, build the change on the ' +
+    'simplest one that removes the whole class, tell the user which one won and why, then push. A push that ' +
+    "leaves each PR's own diff as it was, such as a merge of its base or a clean rebase, needs none. So does " +
+    'one the check can compare only when it is a plain `git push` on the Bash tool, run on its own after the ' +
+    'commit, in a clone that holds the PR\'s base and head commits (`git fetch` brings them). Where web tools ' +
+    'cannot run in this session, the user pushes it.'
   )
 }
 

@@ -3,7 +3,8 @@ import { atom, update, type EngineInterface, type Hook, type Register } from 'cl
 import type { Watch } from '../types'
 import { commandSteps, folderOf, mayBeOn, type RedPr, type WorkStep } from './branch'
 import { isCommitOrPush, isPreview, isPushOrPr, mergedNumber, targetFolder } from './command'
-import { noteFirstRoundLookup, noteOpened, openingRefusal } from './first-round'
+import { laterPushRefusal, noteFirstRoundLookup, noteOpened, notePushed, openingRefusal } from './first-round'
+import { gh, prWorkOf } from './pr-view'
 import { actionsIncident, STATUS_EVERY_MS, STATUS_SCRIPT, STUCK_MS } from './incident'
 import {
   hardStopRefusal, isHardStop, lookupTopic, redStreak, researchRefusal, roundsText, stepBackOf, withTopic,
@@ -174,12 +175,6 @@ async function stopOne($: EngineInterface, key: string): Promise<void> {
   await save($)
 }
 
-async function gh($: EngineInterface, args: readonly string[], cwd?: string): Promise<string> {
-  // `gh pr checks` exits non-zero while checks are pending; its JSON is still on stdout.
-  const { stdout } = await $.process.run(['gh', ...args], { timeoutMs: 30_000, ...(cwd ? { cwd } : {}) })
-  return stdout.trim()
-}
-
 // The PR of the folder's branch, or PR `number`; `inRepo` (owner/name) looks in that repo instead.
 async function prOfBranch(
   $: EngineInterface,
@@ -223,26 +218,6 @@ async function headOf($: EngineInterface, repo: string, number: number): Promise
   }
 }
 
-// `gh` lists at most this many of a PR's commits, so a list this long may be cut and counts as unread.
-const LISTED_COMMITS = 100
-const COMMIT_ID = /^[0-9a-f]{7,64}$/i
-
-// A watched PR's head branch and commits, read on every call: an amend, rebase or force-push replaces the
-// commits. Undefined when unread, so the caller holds the work.
-async function redPrOf($: EngineInterface, w: Watch): Promise<RedPr | undefined> {
-  try {
-    const args = ['pr', 'view', String(w.number), '--repo', w.repo, '--json', 'headRefName,commits']
-    const view = JSON.parse(await gh($, args))
-    const commits: unknown[] = Array.isArray(view.commits) ? view.commits.map((c: { oid?: unknown }) => c?.oid) : []
-    const isListed = commits.length > 0 && commits.length < LISTED_COMMITS
-    if (!isListed || !commits.every(c => typeof c === 'string' && COMMIT_ID.test(c))) return undefined
-    return typeof view.headRefName === 'string' && view.headRefName
-      ? { branch: view.headRefName, commits: commits as string[] }
-      : undefined
-  } catch {
-    return undefined
-  }
-}
 
 // The refusal for an edit, commit or push on a PR of this session with a step back latched, or
 // undefined. A closed PR owes nothing, and work on another branch goes on.
@@ -253,7 +228,7 @@ async function owedResearch(
 ): Promise<string | undefined> {
   for (const w of live.watches.filter(w => w.stepBackTopics)) {
     if (await isClosed($, w.repo, w.number)) continue
-    if (!(await mayBeOn($, await redPrOf($, w), steps, command))) continue
+    if (!(await mayBeOn($, await prWorkOf($, w), steps, command))) continue
     return researchRefusal(`${w.repo}#${w.number}`, await redRoundsOf($, w), w.stepBackNeeded, w.stepBackTopics)
   }
   return undefined
@@ -642,13 +617,14 @@ async function readSettings($: EngineInterface): Promise<void> {
   applyFile(String(file), String(await manifest('/.claude-plugin').catch(() => manifest('').catch(() => ''))))
 }
 
-// Why a shell command waits, or undefined: a commit or push owed a step back or a rebuild, or a new PR owed its first
-// round's research.
+// Why a shell command waits, or undefined: a commit or push owed a step back or a rebuild, a new PR owed its first
+// round's research, or a push of new work to an open PR owed that round's.
 async function shellRefusal($: EngineInterface, agentId: unknown, command: string, isPowerShell: boolean) {
   const isHeld = agentId === undefined && isCommitOrPush(command, isPowerShell)
   const steps = isHeld ? commandSteps(command, isPowerShell) : []
   const held = isHeld ? (await owedResearch($, steps, command)) ?? (await owedRebuild($)) : undefined
-  return held ?? (await openingRefusal($, agentId, command, isPowerShell))
+  const opening = held ?? (await openingRefusal($, agentId, command, isPowerShell))
+  return opening ?? (await laterPushRefusal($, agentId, command, isPowerShell, live.watches))
 }
 
 // The settings come from the mod's own file over the loaded options, read again as it changes.
@@ -742,6 +718,7 @@ export const register: Register = (on, options) => {
     const notes = e.agentId !== undefined || 'deny' in answered ? [] : await takeNotes($)
     const isPlain = 'deny' in answered || notes.length === 0
     const result = isPlain ? answered : { ...answered, context: [...(answered.context ?? []), ...notes] }
+    notePushed(e.agentId, command, result.deny === undefined && !result.isError)
     if (result.deny !== undefined || result.isError) return result
     noteOpened(e.agentId, command, isPowerShell, hasOpenedPr(command, isPowerShell, result.result))
     await noteRun($, e, result)

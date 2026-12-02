@@ -107,6 +107,13 @@ export type Seen = {
   prRuleBranches?: string[]
   isRulesDown?: boolean
   mergedPrs?: number[]
+  /** The base commit `gh pr view` reports (default DEVELOP_SHA). */
+  base?: string
+  /**
+   * The PR's own diff git prints from where each tip leaves the base, by tip: the head `gh pr view` reports or
+   * `refs/heads/<branch>` (OWN_WORK for a tip without an entry). A tip set to null is a commit the clone lacks.
+   */
+  ownWork?: Record<string, string | null>
   /** The head commit `gh pr view` reports (default `a1`). */
   head?: string
   /** Whether `gh pr view` reports the PR mergeable (default `MERGEABLE`). */
@@ -251,7 +258,7 @@ export function world(on: On) {
     }
     const folderAt = e.argv.indexOf('-C')
     if (e.argv[0] === 'git' && folderAt > 0) {
-      return { value: gitAnswer(seen, e.argv.slice(folderAt + 1), e.init?.env) }
+      return { value: gitAnswer(seen, e.argv.slice(folderAt + 1), e.init?.env, e.init?.stdin) }
     }
     if (e.argv[0] === 'gh') seen.ghCalls.push(args)
     if (args.includes('pr checks')) seen.checksRead++
@@ -341,7 +348,9 @@ function prView(seen: Seen, repo: string, number: number): string {
   const commits = (seen.prCommits ?? ['c0ffee0', 'a1a1a1a']).map(oid => ({ oid }))
   const mergeable = seen.mergeable ?? 'MERGEABLE'
   const head = seen.head ?? 'a1'
-  return JSON.stringify({ number, url, headRefOid: head, headRefName: 'feature/x', commits, state, mergeable })
+  const baseRefOid = seen.base ?? DEVELOP_SHA
+  const view = { number, url, headRefOid: head, baseRefOid, headRefName: 'feature/x', commits, state, mergeable }
+  return JSON.stringify(view)
 }
 
 // A branch's rules read, as its jq prints the count of pull request rules: one for a branch that requires one.
@@ -452,7 +461,12 @@ const INFO_FOLDER = `${GIT_DIR}/info`
 const INFO_ATTRIBUTES = `${INFO_FOLDER}/attributes`
 const INFO_NAMES = { gitDir: ['info'], info: ['attributes'] }
 
-function gitAnswer(seen: Seen, [folder = '', ...args]: readonly string[], env?: Record<string, string>) {
+/** The own diff every tip shows unless a test sets another. */
+export const OWN_WORK = 'diff --git a/x.ts b/x.ts\n@@ -1 +1 @@\n-old\n+new'
+
+function gitAnswer(
+  seen: Seen, [folder = '', ...args]: readonly string[], env?: Record<string, string>, stdin?: string,
+) {
   const answer = (exitCode: number, stdout = '') =>
     ({ exitCode, stdout, stderr: '', isStdoutTruncated: seen.isGitCut === true, isStderrTruncated: false })
   seen.gitCalls.push(args.join(' '))
@@ -476,6 +490,14 @@ function gitAnswer(seen: Seen, [folder = '', ...args]: readonly string[], env?: 
     return lines.length === 0 ? answer(1) : answer(0, `${lines.join('\n')}\n`)
   }
   if (verb === 'config') return answer(0, seen.gitConfig?.[folder] ?? 'core.bare\nfalse\0')
+  // A three-dot diff from the PR's base: the tip's own work, or exit 128 for a commit the clone lacks.
+  if (verb === 'diff') {
+    const tip = words.find(word => word.includes('...'))?.split('...')[1] ?? ''
+    const work = seen.ownWork?.[tip] === undefined ? OWN_WORK : seen.ownWork[tip]
+    return work === null ? answer(128) : answer(0, `${work}\n`)
+  }
+  // git's patch ID of the diff on stdin, then the zero commit id: the same diff text gives the same ID.
+  if (verb === 'patch-id') return answer(0, `id-${encodeURIComponent((stdin ?? '').trim())} ${'0'.repeat(40)}\n`)
   return answer(0, `${seen.checkedOut?.[folder] ?? 'feature/x'}\n`)
 }
 

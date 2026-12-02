@@ -80,3 +80,8 @@ export function plainPush(command: string): boolean | null {
   if (!steps || !steps.some(isCommitOrPush) || !steps.every(isPlainStep)) return null
   return steps.some(step => isBare(step[1], 'push'))
 }
+
+/** Whether a command read under this grammar holds a `git commit` step; false for one outside it. */
+export function hasCommitStep(command: string): boolean {
+  return (stepsOf(command) ?? []).some(step => isBare(step[0], 'git') && isBare(step[1], 'commit'))
+}
