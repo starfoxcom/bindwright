@@ -516,8 +516,17 @@ function pushCheckAnswer(
     const work = seen.ownWork?.[tip] === undefined ? OWN_WORK : seen.ownWork[tip]
     return work === null ? [128, ''] : [0, `${work}\n`]
   }
-  if (verb === 'patch-id') return [0, seen.patchIdOut ?? `${patchIdOf(stdin ?? '')} ${'0'.repeat(40)}\n`]
+  if (verb === 'patch-id') return patchIdAnswer(seen, words.slice(1), stdin ?? '')
   return undefined
+}
+
+// git patch-id takes one mode at most and drops all whitespace before hashing, unless the mode is --verbatim.
+function patchIdAnswer(seen: Seen, modes: readonly string[], diff: string): [number, string] {
+  const known = ['--stable', '--unstable', '--verbatim']
+  if (modes.length > 1 || modes.some(mode => !known.includes(mode))) return [129, '']
+  if (seen.patchIdOut !== undefined) return [0, seen.patchIdOut]
+  const hashed = modes[0] === '--verbatim' ? diff : diff.replace(/\s/g, '')
+  return [0, `${patchIdOf(hashed)} ${'0'.repeat(40)}\n`]
 }
 
 function gitAnswer(
