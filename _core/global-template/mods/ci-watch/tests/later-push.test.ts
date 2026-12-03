@@ -15,6 +15,11 @@ const dryRunOf = (line: string) => `To https://github.com/o/r.git\n${line}\nDone
 const HEAD_BLOB = '1111111'
 const BASE_BLOB = '3333333'
 const PUSH_TO_FORK ='To git@github.com:me/r.git\n \trefs/heads/feature/x:refs/heads/feature/x\ta1..b2\nDone'
+// git prints a change of type as a deletion and an addition under the same `diff --git` line.
+const TYPE_CHANGE = [
+  'diff --git a/f b/f\ndeleted file mode 100644\nindex 1111111..0000000\n--- a/f\n+++ /dev/null\n@@ -1 +0,0 @@\n-hello',
+  'diff --git a/f b/f\nnew file mode 120000\nindex 0000000..2222222\n--- /dev/null\n+++ b/f\n@@ -0,0 +1 @@\n+target',
+].join('\n')
 type On = Parameters<typeof world>[0]
 
 type Call = { tool: string; command: string; agentId?: string }
@@ -146,6 +151,11 @@ const PUSH_ROWS: PushRow[] = [
     name: 'a changed line of its own in a file the base changed too is refused',
     state: changelogMerge({ from: BASE_BLOB, line: '+- mine, reworded' }),
     refused: true,
+  },
+  {
+    name: 'a merge of the base into a PR that turns a file into a symlink goes on, its two parts read as one file',
+    state: { ownWork: { a1: TYPE_CHANGE, [LOCAL]: TYPE_CHANGE } },
+    refused: false,
   },
 ]
 

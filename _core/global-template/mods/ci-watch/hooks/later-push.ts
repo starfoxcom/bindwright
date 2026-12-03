@@ -102,12 +102,17 @@ async function fileWork(
   const diff = await gitIn($, undefined, args, { isTrimmed: false })
   // Output read as text turns bytes that are not UTF-8 into U+FFFD, so two edits could read alike.
   if (diff.exitCode !== 0 || diff.out.includes('\uFFFD')) return undefined
-  const work = new Map<string, FileWork>()
+  // A change of type, as from a file to a symlink, prints a deletion and an addition under the same line: one file.
+  const files = new Map<string, string>()
   for (const part of diff.out.split(FILE_START).filter(text => text !== '')) {
     const header = part.split('\n', 1)[0]!
-    const id = await patchIdOf($, part)
-    if (!header.startsWith('diff --git ') || work.has(header) || id === undefined) return undefined
-    work.set(header, { from: /\nindex ([0-9a-f]+)\.\./.exec(part)?.[1] ?? '', id })
+    files.set(header, (files.get(header) ?? '') + part)
+  }
+  const work = new Map<string, FileWork>()
+  for (const [header, file] of files) {
+    const id = await patchIdOf($, file)
+    if (!header.startsWith('diff --git ') || id === undefined) return undefined
+    work.set(header, { from: /\nindex ([0-9a-f]+)\.\./.exec(file)?.[1] ?? '', id })
   }
   return work
 }
