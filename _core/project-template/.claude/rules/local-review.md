@@ -16,9 +16,9 @@ Save the change first: `git diff <base>...HEAD` to a file in the session's scrat
 - that it reads and reports only: it posts, comments, labels, commits and pushes nothing, on GitHub or anywhere else, and returns its verdict to the session;
 - that a long test run may move to the background, and the verdict waits for its result.
 
-The **routine reviewer** reads the whole diff for correctness and for breaches of the project's rules, and runs the project's tests and its size check when it has one.
+The **routine reviewer** reads the whole diff for correctness and for breaches of the project's rules, and runs the project's tests and its size check when it has one. It runs first, and lists any point it could not settle as a question, apart from its findings: a question is not a finding and leaves its verdict as it is.
 
-The **deep reviewer** reviews the whole diff adversarially: how it breaks on edge cases, under concurrency, at trust boundaries (user input, files, the network) and in what it removes. The session may add focus points, but never narrows that scope.
+The **deep reviewer** reviews the whole diff adversarially: how it breaks on edge cases, under concurrency, at trust boundaries (user input, files, the network) and in what it removes. The session may add focus points, but never narrows that scope. The routine reviewer's questions go to it as focus points for the deep review to settle.
 
 ## The bar
 
@@ -26,7 +26,7 @@ A finding blocks only when this change causes it: a regression from the base bra
 
 ## The verdict
 
-Each reviewer ends with one line: `🟢 LGTM` only when the review is fully clean, with no caveats and no nits; otherwise `🔴 Blocking`, after its findings, each with the file and line. "LGTM with caveats" is 🔴. Style preferences are dropped, not listed.
+Each reviewer ends with one line: `🟢 LGTM` only when the review is fully clean, with no caveats and no nits; otherwise `🔴 Blocking`, after its findings, each with the file and line. "LGTM with caveats" is 🔴. Style preferences are dropped, not listed. The routine reviewer's questions are not caveats: the deep review settles them.
 
 ## After a 🔴
 
