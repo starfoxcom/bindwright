@@ -59,16 +59,21 @@ const CD = /(?:^|[;&|\n]\s*)(?:cd|Set-Location|Push-Location|pushd)\s+(?:-Path\s
 const PUSH_AT = /\bgit\b[^;&|\n]*\bpush\b|\bgh\s+pr\s+create\b/
 const ABSOLUTE = /^(?:[a-zA-Z]:|[/\\~])/
 
+/**
+ * A folder as a process on this system reads it: on Windows a Git Bash path (/c/Users/...) means nothing to
+ * a Windows process, so it becomes C:/Users/...; elsewhere `/u/me` is a real one-letter folder.
+ */
+export function systemPath(path: string, isWindows: boolean): string {
+  return isWindows ? path.replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:') : path
+}
+
 // The patterns run on the masked command, so text inside quotes or here-docs steers nothing; each path
 // is then read from the command at the same place.
 export function targetFolder(command: string, isWindows: boolean, isPowerShell = false): string | undefined {
-  // Git Bash paths (/c/Users/...) mean nothing to a Windows process: turn them into C:/Users/...
-  // Only on Windows: elsewhere `/u/me` is a real one-letter folder.
   const masked = maskCommand(command, isPowerShell)
   const pathAt = (match: RegExpExecArray | RegExpMatchArray, offset = 0) => {
     const at = offset + (match.index ?? 0) + match[0].length - match[1]!.length
-    const bare = command.slice(at, at + match[1]!.length).replace(/^["']|["']$/g, '')
-    return isWindows ? bare.replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:') : bare
+    return systemPath(command.slice(at, at + match[1]!.length).replace(/^["']|["']$/g, ''), isWindows)
   }
   const push = PUSH_AT.exec(masked)
   // `git -C <dir>` on the push itself wins.

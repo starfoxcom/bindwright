@@ -121,8 +121,9 @@ export type Seen = {
    * git does for a push the remote would reject.
    */
   dryRun?: string | null
-  /** The words of each dry run, from `push` on. */
+  /** The words of each dry run, from `push` on, and the folder each ran in. */
   dryRuns?: string[]
+  dryRunFolders?: string[]
   /** The PR's head repo `gh pr view` reports (REPO by default): a fork's for a PR from one. */
   headRepo?: string
   /** What GitHub reports as a repo's name now, by the name asked for (the same name without an entry). */
@@ -532,6 +533,7 @@ function pushCheckAnswer(
   if (verb === 'merge-base' && words[1] !== '--is-ancestor') return [0, `${words.at(-2)}\n`]
   if (verb === 'push') {
     seen.dryRuns = [...(seen.dryRuns ?? []), words.join(' ')]
+    seen.dryRunFolders = [...(seen.dryRunFolders ?? []), folder]
     const named = words.filter(word => !word.startsWith('-'))[2]
     const out = seen.dryRun === undefined ? dryRunOf(named ?? seen.checkedOut?.[folder] ?? 'feature/x') : seen.dryRun
     return out === null ? [128, ''] : [/^!/m.test(out) ? 1 : 0, `${out}\n`]

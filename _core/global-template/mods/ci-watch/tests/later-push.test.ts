@@ -121,6 +121,36 @@ const PUSH_ROWS: PushRow[] = [
   { name: 'a subagent\'s push goes on', state: NEW_WORK, call: { agentId: 'helper' }, refused: false },
 ]
 
+// The same push of the PR's own diff, written the ways a session writes it around its output.
+const SHAPE_ROWS: { name: string; command: string; refused: boolean }[] = [
+  { name: 'its output filtered', command: `${PUSH} 2>&1 | grep -v "^remote:" | head -3`, refused: false },
+  { name: 'an echo and a comment after it', command: `${PUSH}; echo pushed # note`, refused: false },
+  { name: 'its output piped into a command that is no filter', command: `${PUSH} | sh`, refused: true },
+  { name: 'a filter not reading a pipe', command: `${PUSH}; tail -1 log.txt`, refused: true },
+  { name: 'a pipe into the push', command: `echo y | ${PUSH}`, refused: true },
+  { name: 'a step that runs only when it fails', command: `${PUSH} || echo failed`, refused: true },
+  { name: 'its errors sent to a file', command: `${PUSH} 2>log.txt`, refused: true },
+  { name: 'a relative cd before it', command: `cd repo && ${PUSH}`, refused: true },
+  { name: 'an absolute cd joined by `;`', command: `cd /p/repo; ${PUSH}`, refused: true },
+  { name: 'an absolute cd, whose clone this one cannot compare', command: `cd /p/repo && ${PUSH}`, refused: true },
+]
+for (const row of SHAPE_ROWS) {
+  test(`a push of the PR's own diff with ${row.name} ${row.refused ? 'is refused' : 'goes on'}`, async ($, on) => {
+    await openPr($, on)
+    const answer = (await $.tool.call({ tool: 'Bash', command: row.command } as never)) as { deny?: string }
+    expect(answer.deny !== undefined).toBe(row.refused)
+  })
+}
+
+test('a push from another repo\'s clone goes on, its dry run made in that folder', async ($, on) => {
+  const { seen } = await openPr($, on)
+  Object.assign(seen, NEW_WORK)
+  seen.dryRun = 'To https://github.com/o/pins.git\n*\trefs/heads/pin:refs/heads/pin\t[new branch]\nDone'
+  const command = 'cd /p/Repos/pins && git push -q -u origin pin 2>&1 | grep -v "^remote:"'
+  expect(await $.tool.call({ tool: 'Bash', command } as never)).not.toHaveProperty('deny')
+  expect(seen.dryRunFolders).toEqual(['/p/Repos/pins'])
+})
+
 // The session researches and opens PR 7, which it then watches, so the lookups are spent.
 async function openPr($: Engine, on: On) {
   const { seen } = world(on)

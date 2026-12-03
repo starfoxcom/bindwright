@@ -2,9 +2,12 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Watch } from '../types'
 import { gitIn } from './branch'
+import { systemPath } from './command'
 import { ghApi, tipOf } from './nothing-new'
 import { plainPushNames } from './plain'
 import { prRefsOf, type PrRefs } from './pr-view'
+
+type PlainPush = NonNullable<ReturnType<typeof plainPushNames>>
 
 // Which open PRs of this session a push changes. git itself says which refs the push would update and where, through
 // a dry run of the same push. A PR is changed when one of those updates lands on its branch in its repo and carries
@@ -21,16 +24,17 @@ type Update = { remote: string; from: string; to: string; flag: string }
 const UPDATE_LINE = /^(.)\t([^\t:]*):([^\t]+)\t/
 
 /**
- * The refs a plain push of `names` from the shell's folder would update, from `git push --dry-run --porcelain`, or
- * undefined when git gives no full answer. With `commitsFirst`, a commit lands before the push, so a ref up to date
- * now counts too. The dry run sends nothing, so it skips the push hooks, which the real push runs, and git never
- * stops to ask for credentials.
+ * The refs a plain push of `names` would update from `folder`, or the shell's folder, from `git push --dry-run
+ * --porcelain`, or undefined when git gives no full answer. With `commitsFirst`, a commit lands before the push, so a
+ * ref up to date now counts too. The dry run sends nothing, so it skips the push hooks, which the real push runs, and
+ * git never stops to ask for credentials.
  */
 async function updatesOf(
-  $: EngineInterface, names: readonly string[], commitsFirst: boolean,
+  $: EngineInterface, { names, commitsFirst, folder }: PlainPush,
 ): Promise<Update[] | undefined> {
   const env = { GIT_TERMINAL_PROMPT: '0' }
-  const run = await gitIn($, undefined, ['push', '--dry-run', '--porcelain', '--no-verify', ...names], { env })
+  const at = folder === undefined ? undefined : systemPath(folder, (await $.env.get('OS')) === 'Windows_NT')
+  const run = await gitIn($, at, ['push', '--dry-run', '--porcelain', '--no-verify', ...names], { env })
   const lines = run.out.split(/\r?\n/)
   if ((run.exitCode !== 0 && run.exitCode !== 1) || lines.at(-1) !== 'Done') return undefined
   const updates: Update[] = []
@@ -87,9 +91,10 @@ async function patchId($: EngineInterface, base: string, tip: string): Promise<s
 
 // Whether the updates leave the PR's own work as GitHub shows it: none lands on its branch in its head repo, or each
 // one that does carries the same patch ID as its head. Deleting the branch changes it, and so does a push after a
-// commit in the same command, whose work the branch does not hold yet. The base branch lives in `baseRepo`.
+// commit in the same command, whose work the branch does not hold yet, or a push from another folder, whose refs the
+// shell's clone does not read. The base branch lives in `baseRepo`.
 async function leavesWork(
-  $: EngineInterface, baseRepo: string, pr: PrRefs, updates: readonly Update[], commitsFirst: boolean,
+  $: EngineInterface, baseRepo: string, pr: PrRefs, updates: readonly Update[], push: PlainPush,
 ) {
   if (!pr.headRepo) return false
   const onPr: Update[] = []
@@ -97,7 +102,8 @@ async function leavesWork(
     if (u.to === `refs/heads/${pr.branch}` && (await mayBeHeadRepo($, u.remote, pr.headRepo))) onPr.push(u)
   }
   if (onPr.length === 0) return true
-  if (commitsFirst || !pr.base || !pr.head || onPr.some(u => u.flag === '-' || !u.from)) return false
+  const isComparable = !push.commitsFirst && push.folder === undefined
+  if (!isComparable || !pr.base || !pr.head || onPr.some(u => u.flag === '-' || !u.from)) return false
   const baseTip = await tipOf($, baseRepo, pr.base)
   const theirs = baseTip === undefined ? undefined : await patchId($, baseTip, pr.head)
   if (baseTip === undefined || theirs === undefined) return false
@@ -123,11 +129,11 @@ export async function prsChangedBy(
   if (open.size === 0) return []
   const push = isPowerShell ? null : plainPushNames(command)
   const canRun = push !== null && (await isGitRecent($))
-  const updates = canRun ? await updatesOf($, push.names, push.commitsFirst) : undefined
+  const updates = canRun ? await updatesOf($, push) : undefined
   const changed: string[] = []
   for (const [key, { repo, pr }] of open) {
     const isRead = pr !== undefined && push !== null && updates !== undefined
-    if (!isRead || !(await leavesWork($, repo, pr, updates, push.commitsFirst))) changed.push(key)
+    if (!isRead || !(await leavesWork($, repo, pr, updates, push))) changed.push(key)
   }
   return changed
 }
