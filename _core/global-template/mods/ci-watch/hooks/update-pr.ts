@@ -115,9 +115,9 @@ const USES = /^([-+])\s*(?:-\s+)?uses:\s*["']?([^\s"'@]+)@([^\s"'#]+)/
 /**
  * The pins the PR's workflow files swap, as each old text and its new one: for an action whose `uses:` lines in a
  * recorded file under `.github/workflows/` lose exactly one ref and gain exactly one other, `<action>@<old>` becomes
- * `<action>@<new>`, and the old ref alone becomes the new one.
+ * `<action>@<new>`, and the old ref alone becomes the new one, unless two actions move that ref to different ones.
  */
-function pinSwaps(files: readonly ChangedFile[], recorded: ReadonlySet<string>): [string, string][] {
+function pinSwaps(files: readonly ChangedFile[], recorded: ReadonlySet<string>): Map<string, string> {
   const refs = new Map<string, { '-': Set<string>; '+': Set<string> }>()
   for (const { paths, patch } of files) {
     if (!paths.every(isRecordedWorkflow(recorded))) continue
@@ -129,30 +129,31 @@ function pinSwaps(files: readonly ChangedFile[], recorded: ReadonlySet<string>):
       refs.set(action, seen)
     }
   }
-  const whole: [string, string][] = []
-  const bare: [string, string][] = []
+  const swaps = new Map<string, string>()
+  const bare = new Map<string, string | null>()
   for (const [action, seen] of refs) {
     const [old = '', next = ''] = [[...seen['-']][0], [...seen['+']][0]]
     if (seen['-'].size !== 1 || seen['+'].size !== 1 || old === next) continue
-    whole.push([`${action}@${old}`, `${action}@${next}`])
-    bare.push([old, next])
+    swaps.set(`${action}@${old}`, `${action}@${next}`)
+    bare.set(old, bare.has(old) && bare.get(old) !== next ? null : next)
   }
-  return [...whole, ...bare]
+  for (const [old, next] of bare) if (next !== null) swaps.set(old, next)
+  return swaps
 }
 
-// The line with every swap made: whole `<action>@<ref>` texts first, then a ref standing as a word of its own. A
-// period after a text ends it unless more of a name or version follows, as at the end of a sentence.
-function swapped(line: string, swaps: readonly [string, string][]): string {
-  return swaps.reduce((text, [old, next]) => {
-    const escaped = old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    return text.replace(new RegExp(String.raw`(?<![\w.@/-])${escaped}(?![\w-]|\.\w)`, 'g'), next)
-  }, line)
+// The line with every swap made in one pass, so no swap rewrites another's output: at each place the longest old
+// text that stands as a word of its own wins. A period after a text ends it unless more of a name or version
+// follows, as at the end of a sentence.
+function swapped(line: string, swaps: ReadonlyMap<string, string>): string {
+  const olds = [...swaps.keys()].sort((a, b) => b.length - a.length)
+  const escaped = olds.map(old => old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
+  return line.replace(new RegExp(String.raw`(?<![\w.@/-])(?:${escaped})(?![\w-]|\.\w)`, 'g'), old => swaps.get(old)!)
 }
 
 // Whether a modified file's patch only swaps pins: every run of removed lines is followed by as many added lines,
 // each the removed line at its place with the swaps made, and at least one line changes.
-function onlySwapsPins({ status, patch }: ChangedFile, swaps: readonly [string, string][]): boolean {
-  if (status !== 'modified' || patch === null || swaps.length === 0) return false
+function onlySwapsPins({ status, patch }: ChangedFile, swaps: ReadonlyMap<string, string>): boolean {
+  if (status !== 'modified' || patch === null || swaps.size === 0) return false
   let removed: string[] = []
   let added = 0
   for (const line of patch.split('\n')) {
@@ -205,7 +206,7 @@ export async function pathsKeepingResearch(
   const files = listed.some(mayBeSwap)
     ? await withPatches($, compare, listed, file => mayBeSwap(file) || isPinSource(file))
     : listed
-  const swaps = files === undefined ? [] : pinSwaps(files, recorded)
+  const swaps = files === undefined ? new Map<string, string>() : pinSwaps(files, recorded)
   const kept = (files ?? listed).filter(file => isOutside(file) && !(mayBeSwap(file) && onlySwapsPins(file, swaps)))
   return kept.flatMap(file => file.paths.filter(path => !isRecorded(path)))
 }

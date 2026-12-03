@@ -103,8 +103,11 @@ function isPlainStep({ words: [git, verb, ...args], joint }: Step): boolean {
   return isBare(verb, 'push') && args.every(a => !a.isQuoted && (PUSH_OPTION.test(a.text) || PUSH_NAME.test(a.text)))
 }
 
-const isCommitOrPush = ({ words }: Step) => isBare(words[1], 'commit') || isBare(words[1], 'push')
-const isPushStep = ({ words }: Step) => isBare(words[1], 'push')
+// Whether a step runs `git <verb>`: the command is the first word, so `echo push` or `grep commit` is none.
+const isGit = ({ words: [git, verb] }: Step, name: string) => isBare(git, 'git') && isBare(verb, name)
+const isCommitStep = (step: Step) => isGit(step, 'commit')
+const isPushStep = (step: Step) => isGit(step, 'push')
+const isCommitOrPush = (step: Step) => isCommitStep(step) || isPushStep(step)
 
 // The steps that hold words, or null when the command falls outside the grammar.
 const wordSteps = (command: string) => stepsOf(command)?.filter(step => step.words.length > 0) ?? null
@@ -141,6 +144,6 @@ export function plainPushNames(
   const at = steps.findIndex(isPushStep)
   if (at < 0 || !steps.every(isPlainStep) || steps.filter(isPushStep).length !== 1) return null
   const names = steps[at]!.words.slice(2).map(word => word.text).filter(text => !text.startsWith('-'))
-  const commitsFirst = steps.slice(0, at).some(step => isBare(step.words[1], 'commit'))
+  const commitsFirst = steps.slice(0, at).some(isCommitStep)
   return folder === undefined ? { names, commitsFirst } : { names, commitsFirst, folder }
 }

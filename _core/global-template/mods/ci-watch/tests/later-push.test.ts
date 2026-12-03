@@ -155,6 +155,13 @@ function changelogMerge({ from, line = '+- mine' }: { from: string; line?: strin
 const SHAPE_ROWS: { name: string; command: string; refused: boolean }[] = [
   { name: 'its output filtered', command: `${PUSH} 2>&1 | grep -v "^remote:" | head -3`, refused: false },
   { name: 'an echo and a comment after it', command: `${PUSH}; echo pushed # note`, refused: false },
+  { name: 'an echo whose first word is push', command: `${PUSH} && echo push done`, refused: false },
+  { name: 'its output filtered for the word push', command: `${PUSH} 2>&1 | grep push`, refused: false },
+  {
+    name: 'a step reading the word commit before it',
+    command: `git status | grep commit && ${PUSH}`,
+    refused: false,
+  },
   { name: 'its output piped into a command that is no filter', command: `${PUSH} | sh`, refused: true },
   { name: 'a filter not reading a pipe', command: `${PUSH}; tail -1 log.txt`, refused: true },
   { name: 'a pipe into the push', command: `echo y | ${PUSH}`, refused: true },

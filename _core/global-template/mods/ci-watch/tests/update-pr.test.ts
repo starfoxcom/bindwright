@@ -34,7 +34,9 @@ const withDoc = (lines: string[], status?: string, workflowPatch = SWAP): Partia
   ]),
   records: { ...records('7.25.0', '7.25.2'), [DEVELOP_SHA]: { version: '7.25.0', paths: [...RULES, WORKFLOW] } },
 })
-const DOC_SWAP = ['-Runs `a/review@v1.0.1`, pinned at v1.0.1.', '+Runs `a/review@v1.0.2`, pinned at v1.0.2.']
+// Two actions whose refs chain: one moves v1 to v2, the other v2 to v3.
+const CHAINED = '@@ -4,2 +4,2 @@\n-  - uses: a/x@v1\n-  - uses: b/x@v2\n+  - uses: a/x@v2\n+  - uses: b/x@v3'
+const DOC_SWAP =['-Runs `a/review@v1.0.1`, pinned at v1.0.1.', '+Runs `a/review@v1.0.2`, pinned at v1.0.2.']
 
 type UpdateRow = { name: string; state?: Partial<Seen>; command?: string; refused: boolean; names?: string }
 const UPDATE_ROWS: UpdateRow[] = [
@@ -51,6 +53,21 @@ const UPDATE_ROWS: UpdateRow[] = [
     state: withDoc([...DOC_SWAP, '+One more line.']),
     refused: true,
     names: DOC,
+  },
+  {
+    name: 'a doc moving a ref along one chained swap opens, as the swaps are made at once',
+    state: withDoc(['-Pinned at v1.', '+Pinned at v2.'], undefined, CHAINED),
+    refused: false,
+  },
+  {
+    name: 'a doc moving a ref along two chained swaps is refused',
+    state: withDoc(['-Pinned at v1.', '+Pinned at v3.'], undefined, CHAINED),
+    refused: true,
+  },
+  {
+    name: 'a doc moving a ref that two actions move to different refs is refused',
+    state: withDoc(['-Pinned at v1.', '+Pinned at v2.'], undefined, `${SWAP}\n-  - uses: b/x@v1\n+  - uses: b/x@v3`),
+    refused: true,
   },
   {
     name: 'a doc swapping a pin no workflow file swaps is refused',
