@@ -11,7 +11,10 @@ const OPEN = 'gh pr create --base develop --title t --body-file b.md'
 const NEW_WORK: Partial<Seen> = { ownWork: { [LOCAL]: 'other' } }
 // A dry run whose only update is `line`, on REPO.
 const dryRunOf = (line: string) => `To https://github.com/o/r.git\n${line}\nDone`
-const PUSH_TO_FORK = 'To git@github.com:me/r.git\n \trefs/heads/feature/x:refs/heads/feature/x\ta1..b2\nDone'
+// The blob a changelog change starts from where the head leaves its base, and at the base's tip.
+const HEAD_BLOB = '1111111'
+const BASE_BLOB = '3333333'
+const PUSH_TO_FORK ='To git@github.com:me/r.git\n \trefs/heads/feature/x:refs/heads/feature/x\ta1..b2\nDone'
 type On = Parameters<typeof world>[0]
 
 type Call = { tool: string; command: string; agentId?: string }
@@ -119,7 +122,34 @@ const PUSH_ROWS: PushRow[] = [
     refused: false,
   },
   { name: 'a subagent\'s push goes on', state: NEW_WORK, call: { agentId: 'helper' }, refused: false },
+  {
+    name: 'a merge of the base that kept both sides of a changelog conflict goes on',
+    state: changelogMerge({ from: BASE_BLOB }),
+    refused: false,
+  },
+  {
+    name: 'other context lines in a file the base left alone are refused, as moved work',
+    state: changelogMerge({ from: HEAD_BLOB }),
+    refused: true,
+  },
+  {
+    name: 'a changed line of its own in a file the base changed too is refused',
+    state: changelogMerge({ from: BASE_BLOB, line: '+- mine, reworded' }),
+    refused: true,
+  },
 ]
+
+// The PR adds a changelog line, and the base has since added one beside it.
+function changelogMerge({ from, line = '+- mine' }: { from: string; line?: string }): Partial<Seen> {
+  const file = (blob: string, hunk: string) => `diff --git a/C.md b/C.md\nindex ${blob}..9999999 100644\n${hunk}`
+  return {
+    ownWork: {
+      a1: file(HEAD_BLOB, '@@ -2,2 +2,3 @@\n ### Fixed\n+- mine\n - old'),
+      [LOCAL]: file(from, `@@ -2,3 +2,4 @@\n ### Fixed\n${line}\n - base\n - old`),
+    },
+    bareWork: { a1: file(HEAD_BLOB, '@@ -2,0 +3 @@\n+- mine'), [LOCAL]: file(from, `@@ -2,0 +3 @@\n${line}`) },
+  }
+}
 
 // The same push of the PR's own diff, written the ways a session writes it around its output.
 const SHAPE_ROWS: { name: string; command: string; refused: boolean }[] = [

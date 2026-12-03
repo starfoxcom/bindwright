@@ -12,9 +12,9 @@ type PlainPush = NonNullable<ReturnType<typeof plainPushNames>>
 // Which open PRs of this session a push changes. git itself says which refs the push would update and where, through
 // a dry run of the same push. A PR is changed when one of those updates lands on its branch in its repo and carries
 // other own work than its head on GitHub: its diff from where it leaves its base branch, at the tip GitHub shows now,
-// read as git's patch ID. Line numbers do not count, so a push that only merges the base in leaves it as it was, while
-// whitespace and the context lines keep what each change holds and where it sits. Any answer that is not a clean
-// "the same" counts as a change.
+// read as git's patch ID of each file. Line numbers do not count, so a push that only merges the base in leaves it as
+// it was, while whitespace and the context lines keep what each change holds and where it sits; only in a file the
+// base changed too may the context lines differ. Any answer that is not a clean "the same" counts as a change.
 
 /** One ref a push would update: the remote's address, the local source and remote destination, and git's flag. */
 type Update = { remote: string; from: string; to: string; flag: string }
@@ -65,28 +65,70 @@ async function isGitRecent($: EngineInterface): Promise<boolean> {
   return Number(major) > 2 || (Number(major) === 2 && Number(minor) >= 39)
 }
 
-// The PR's own diff from git's plumbing, which reads none of the user's diff settings, with git's default context
-// lines, so moved work changes its patch ID. Full blob ids let the patch ID tell two versions of a binary file apart.
+// The PR's own diff from git's plumbing, which reads none of the user's diff settings. Full blob ids let the patch ID
+// tell two versions of a binary file apart, and show the blob each file's change starts from.
 const DIFF = [
-  'diff-tree', '-p', '-r', '--full-index', '--no-renames', '--no-ext-diff', '--no-textconv', '--unified=3',
-  '--ignore-submodules=none',
+  'diff-tree', '-p', '-r', '--full-index', '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none',
 ]
+// git's default context lines, so work moved within a file changes its patch ID.
+const CONTEXT = 3
 const PATCH_ID = /^[0-9a-f]{40,64}$/
+const FILE_START = /^(?=diff --git )/m
 
-// The patch ID of the diff from where `tip` leaves `base` to `tip`, or undefined when git cannot read it, as for a
-// commit this clone lacks. An empty diff has the empty patch ID.
-async function patchId($: EngineInterface, base: string, tip: string): Promise<string | undefined> {
-  const fork = await gitIn($, undefined, ['merge-base', '--end-of-options', base, tip])
-  if (fork.exitCode !== 0 || !fork.out) return undefined
-  // Untrimmed, so spaces at the end of the diff's last line count.
-  const diff = await gitIn($, undefined, [...DIFF, fork.out.split('\n')[0]!, tip, '--'], { isTrimmed: false })
-  // Output read as text turns bytes that are not UTF-8 into U+FFFD, so two edits could read alike.
-  if (diff.exitCode !== 0 || diff.out.includes('\uFFFD')) return undefined
-  if (diff.out === '') return ''
+/** One file's part of a diff: the blob its change starts from (empty when the diff names none), and its patch ID. */
+type FileWork = { from: string; id: string }
+
+// The patch ID of a diff, or undefined when git gives none.
+async function patchIdOf($: EngineInterface, diff: string): Promise<string | undefined> {
   // Without --verbatim git drops all whitespace before hashing, so a reindent would read as the same work.
-  const id = await gitIn($, undefined, ['patch-id', '--verbatim'], { stdin: diff.out })
+  const id = await gitIn($, undefined, ['patch-id', '--verbatim'], { stdin: diff })
   const first = id.out.split(/\s/)[0] ?? ''
   return id.exitCode === 0 && PATCH_ID.test(first) ? first : undefined
+}
+
+// The diff from where `tip` leaves `base` to `tip`, at `context` lines, by file, each keyed by its `diff --git` line;
+// or undefined when git cannot read it, as for a commit this clone lacks. An empty diff has no files.
+async function fileWork(
+  $: EngineInterface, base: string, tip: string, context: number,
+): Promise<Map<string, FileWork> | undefined> {
+  const fork = await gitIn($, undefined, ['merge-base', '--end-of-options', base, tip])
+  if (fork.exitCode !== 0 || !fork.out) return undefined
+  const args = [...DIFF, `--unified=${context}`, fork.out.split('\n')[0]!, tip, '--']
+  // Untrimmed, so spaces at the end of the diff's last line count.
+  const diff = await gitIn($, undefined, args, { isTrimmed: false })
+  // Output read as text turns bytes that are not UTF-8 into U+FFFD, so two edits could read alike.
+  if (diff.exitCode !== 0 || diff.out.includes('\uFFFD')) return undefined
+  const work = new Map<string, FileWork>()
+  for (const part of diff.out.split(FILE_START).filter(text => text !== '')) {
+    const header = part.split('\n', 1)[0]!
+    const id = await patchIdOf($, part)
+    if (!header.startsWith('diff --git ') || work.has(header) || id === undefined) return undefined
+    work.set(header, { from: /^index ([0-9a-f]+)\.\./m.exec(part)?.[1] ?? '', id })
+  }
+  return work
+}
+
+// Whether `tip` carries the head's own work, `theirs`: each file's patch ID matches, or the base changed that file
+// under the PR's lines (its change starts from another blob) and its changed lines alone match, so only the context
+// lines the base wrote differ, as after a merge that resolved a changelog conflict by keeping both sides.
+async function isSameWork(
+  $: EngineInterface, baseTip: string, head: string, theirs: Map<string, FileWork>, tip: string,
+): Promise<boolean> {
+  const ours = await fileWork($, baseTip, tip, CONTEXT)
+  if (ours === undefined || ours.size !== theirs.size) return false
+  const moved: string[] = []
+  for (const [file, work] of theirs) {
+    const own = ours.get(file)
+    if (own === undefined || (own.id !== work.id && own.from === work.from)) return false
+    if (own.id !== work.id) moved.push(file)
+  }
+  if (moved.length === 0) return true
+  const theirsBare = await fileWork($, baseTip, head, 0)
+  const oursBare = await fileWork($, baseTip, tip, 0)
+  return moved.every(file => {
+    const id = theirsBare?.get(file)?.id
+    return id !== undefined && id === oursBare?.get(file)?.id
+  })
 }
 
 // Whether the updates leave the PR's own work as GitHub shows it: none lands on its branch in its head repo, or each
@@ -105,9 +147,9 @@ async function leavesWork(
   const isComparable = !push.commitsFirst && push.folder === undefined
   if (!isComparable || !pr.base || !pr.head || onPr.some(u => u.flag === '-' || !u.from)) return false
   const baseTip = await tipOf($, baseRepo, pr.base)
-  const theirs = baseTip === undefined ? undefined : await patchId($, baseTip, pr.head)
+  const theirs = baseTip === undefined ? undefined : await fileWork($, baseTip, pr.head, CONTEXT)
   if (baseTip === undefined || theirs === undefined) return false
-  for (const update of onPr) if ((await patchId($, baseTip, update.from)) !== theirs) return false
+  for (const update of onPr) if (!(await isSameWork($, baseTip, pr.head, theirs, update.from))) return false
   return true
 }
 

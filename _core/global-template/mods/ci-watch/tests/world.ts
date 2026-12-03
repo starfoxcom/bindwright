@@ -113,6 +113,8 @@ export type Seen = {
    * `merge-base` answers the base it is given, the tip GitHub reports for the PR's base branch, `develop`.
    */
   ownWork?: Record<string, string | null>
+  /** The own diff git prints at no context lines, by tip (ownWork's answer for a tip without an entry). */
+  bareWork?: Record<string, string>
   /** The diffs git printed, each as where it starts and its tip (`fork..tip`). */
   diffRanges?: string[]
   /**
@@ -541,19 +543,22 @@ function pushCheckAnswer(
   if (verb === 'diff-tree') {
     const [fork = '', tip = ''] = words.slice(words.indexOf('--') - 2, words.indexOf('--'))
     seen.diffRanges = [...(seen.diffRanges ?? []), `${fork}..${tip}`]
-    const work = seen.ownWork?.[tip] === undefined ? OWN_WORK : seen.ownWork[tip]
+    const bare = words.includes('--unified=0') ? seen.bareWork?.[tip] : undefined
+    const work = bare ?? (seen.ownWork?.[tip] === undefined ? OWN_WORK : seen.ownWork[tip])
     return work === null ? [128, ''] : [0, `${work}\n`]
   }
   if (verb === 'patch-id') return patchIdAnswer(seen, words.slice(1), stdin ?? '')
   return undefined
 }
 
-// git patch-id takes one mode at most and drops all whitespace before hashing, unless the mode is --verbatim.
+// git patch-id takes one mode at most and drops all whitespace before hashing, unless the mode is --verbatim. It
+// hashes the blob ids of a binary file's `index` line, and skips that line for a text file.
 function patchIdAnswer(seen: Seen, modes: readonly string[], diff: string): [number, string] {
   const known = ['--stable', '--unstable', '--verbatim']
   if (modes.length > 1 || modes.some(mode => !known.includes(mode))) return [129, '']
   if (seen.patchIdOut !== undefined) return [0, seen.patchIdOut]
-  const hashed = modes[0] === '--verbatim' ? diff : diff.replace(/\s/g, '')
+  const read = /^Binary files /m.test(diff) ? diff : diff.replace(/^index .*\n/gm, '')
+  const hashed = modes[0] === '--verbatim' ? read : read.replace(/\s/g, '')
   return [0, `${patchIdOf(hashed)} ${'0'.repeat(40)}\n`]
 }
 
