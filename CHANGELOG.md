@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **A session start no longer shows a failed call when an optional file is missing.** `/start-session` reads the pending tracker writes, the hand-off file and the session steps when they exist. Sessions tended to chain those reads into one shell call, so a missing last file ended the call in an error and the whole call showed in red, though every read before it printed. The skill now says to list which of them exist first, with a listing that cannot fail, and read each one in its own call.
+
 ## [v8.0.1] — 2026-12-02
 
 ### Fixed
