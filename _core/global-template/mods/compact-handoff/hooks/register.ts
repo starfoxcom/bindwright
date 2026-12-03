@@ -204,6 +204,17 @@ export function personWords(
   return [head, ...kept].join(MESSAGE_SPLIT)
 }
 
+// Whether the engine takes a tool's traits (`isReadOnly`, `isConcurrencySafe`): Claude Code 2.1.334 or newer. An
+// older or unreadable version registers the tool without them.
+async function hasToolTraits($: EngineInterface): Promise<boolean> {
+  try {
+    const [major = 0, minor = 0, patch = 0] = ((await $.session.version()).base ?? '').split(/[.-]/).map(Number)
+    return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 334)))
+  } catch {
+    return false
+  }
+}
+
 async function budgetTokens($: EngineInterface): Promise<number> {
   try {
     const { context } = await $.session.usage({ breakdown: 'summary' })
@@ -382,8 +393,7 @@ export const register: Register = (on, options) => {
         required: ['query'],
       },
       // It only reads the transcript, so it changes nothing and may run beside other reads.
-      isReadOnly: true,
-      isConcurrencySafe: true,
+      ...((await hasToolTraits($)) ? { isReadOnly: true, isConcurrencySafe: true } as const : {}),
     })
     void dataDir($)
       .then(dir => helper($, ['sweep', dir, String(KEEP_FILES), String(MAX_AGE_DAYS)]))

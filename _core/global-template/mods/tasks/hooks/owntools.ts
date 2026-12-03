@@ -84,6 +84,17 @@ export async function hasListTool($: EngineInterface): Promise<boolean> {
   return Boolean(tools?.some(tool => tool.name === 'TaskCreate' || BUILT_IN_OF.has(tool.name)))
 }
 
+// Whether the engine takes a tool's traits: Claude Code 2.1.334 or newer. An older or unreadable version registers
+// the tools without them, so the set stays whole.
+async function hasToolTraits($: EngineInterface): Promise<boolean> {
+  try {
+    const [major = 0, minor = 0, patch = 0] = ((await $.session.version()).base ?? '').split(/[.-]/).map(Number)
+    return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 334)))
+  } catch {
+    return false
+  }
+}
+
 /**
  * Registers the own list tools when the session offers no TaskCreate, and says whether it did. A tool
  * list that cannot be read registers nothing, so the model never sees two sets.
@@ -93,9 +104,10 @@ export async function registerOwnTools($: EngineInterface, holdHelp: string): Pr
   // Already offered (registered earlier in this process) or held by another server: register nothing.
   const isTaken = (name: string) => name === 'TaskCreate' || BUILT_IN_OF.has(name)
   if (!tools || tools.some(tool => isTaken(tool.name))) return false
+  const takesTraits = await hasToolTraits($)
   for (const spec of SPECS) {
     const description = spec.builtIn === 'TaskUpdate' ? `${spec.description}\n\n${holdHelp}` : spec.description
-    const traits = 'traits' in spec ? spec.traits : {}
+    const traits = takesTraits && 'traits' in spec ? spec.traits : {}
     const { name, inputSchema } = spec
     await $.tool.register({ name, description, inputSchema, isDeferred: false, ...traits })
   }
