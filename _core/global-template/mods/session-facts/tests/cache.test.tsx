@@ -93,11 +93,13 @@ function world(on: On, env: Record<string, string> = {}) {
     const stdout = path ? transcript.lines : '420 America/Phoenix\n'
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  // `usage.isDown`: the engine cannot answer, so the row keeps its last reading.
-  const usage = { isDown: false }
+  // `usage.isDown`: the engine cannot answer, so the row keeps its last reading. `usage.promptCache`: the
+  // cache as the engine reports it; none by default, as on a version that reports none.
+  const usage: { isDown: boolean; promptCache?: object } = { isDown: false }
   on('session.usage', () => {
     if (usage.isDown) throw new Error('usage is down')
-    return { value: { startedAt: 0, context: { tokens: 250_000, window: 500_000 }, rateLimits: [] } }
+    const { promptCache } = usage
+    return { value: { startedAt: 0, context: { tokens: 250_000, window: 500_000 }, rateLimits: [], promptCache } }
   })
   // The merged settings; a test adds keys (`autoCompactEnabled`).
   const settings: Record<string, unknown> = {}
@@ -260,6 +262,28 @@ test('the countdown runs on the lifetime the transcript shows, not the setting',
   const ui = await row($)
   const text = /^cache 5m left · cold start 250k$/
   expect(await findSoon(ui, { type: 'Text', text, color: 'yellow' } as never)).toBeDefined()
+})
+
+test('the countdown runs to the expiry and lifetime the engine reports, with no transcript read', async ($, on) => {
+  const { transcript, usage } = world(on)
+  transcript.lines = ONE_HOUR
+  usage.promptCache = { isWarm: true, expiresAt: NOW + 4 * MINUTE, ttl: '5m' }
+  await start($)
+  await turn($)
+  await $.classic.Stop(STOP)
+  const ui = await row($)
+  expect(await ui.find({ type: 'Text', text: /^cache 4m left · cold start 250k$/ })).toBeDefined()
+  expect(transcript.reads).toEqual([])
+})
+
+test('the idle compaction times itself off the reported expiry', async ($, on) => {
+  const { clock, compactions, usage } = world(on)
+  usage.promptCache = { isWarm: true, expiresAt: NOW + 30 * MINUTE, ttl: '1h' }
+  await start($)
+  await turn($)
+  // Nine tenths into the hour that ends at the reported expiry is 24 minutes from now, plus the grace minute.
+  await clock.advance(25 * MINUTE + 30_000)
+  expect(compactions).toHaveLength(1)
 })
 
 test('an unreadable transcript keeps the setting', async ($, on) => {

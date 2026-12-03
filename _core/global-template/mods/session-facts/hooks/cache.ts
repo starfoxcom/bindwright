@@ -5,6 +5,13 @@ import type { CacheCheck, CacheMiss } from '../types'
 /** The prompt cache's short lifetime; a plan past its included usage gets this one. */
 export const SHORT_LIFETIME_MS = 5 * 60_000
 
+const LONG_LIFETIME_MS = 60 * 60_000
+
+/** The lifetime Claude Code reports for the main conversation's cache, in milliseconds. */
+export function reportedLifetime(ttl: '5m' | '1h'): number {
+  return ttl === '5m' ? SHORT_LIFETIME_MS : LONG_LIFETIME_MS
+}
+
 /** What is known about the first request after a prompt, beside the API's counts. */
 export type CacheContext = {
   at: number
@@ -35,8 +42,6 @@ export function checkCache(usage: ModelUsage, c: CacheContext): CacheCheck {
   return { at: c.at, resent, miss: missCause(c) }
 }
 
-const LONG_LIFETIME_MS = 60 * 60_000
-
 // Claude Code compacts an idle conversation before a one-hour cache goes cold: nine tenths into the
 // lifetime, once the context holds at least the minimum (200k by default; its
 // `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` raises or lowers it, never under 100k).
@@ -53,17 +58,18 @@ export function idleCompactMin(raw: string | undefined): number {
 
 /**
  * When Claude Code should compact the idle conversation instead of letting the cache go cold:
- * only on the one-hour lifetime and at the minimum size. Its own clock may run a little apart from
- * the last response, so the row calls the time approximate.
+ * only on the one-hour lifetime and at the minimum size, counted from when the cache was last
+ * written. Its own clock may run a little apart from that moment, so the row calls the time
+ * approximate.
  */
 export function idleCompactAt(
-  lastResponseAt: number,
+  cachedAt: number,
   lifetimeMs: number,
   tokens: number | undefined,
   minTokens: number,
 ): number | undefined {
   if (lifetimeMs !== LONG_LIFETIME_MS || tokens === undefined || tokens < minTokens) return undefined
-  return lastResponseAt + lifetimeMs * IDLE_COMPACT_FRACTION
+  return cachedAt + lifetimeMs * IDLE_COMPACT_FRACTION
 }
 
 // The engine's own idle compaction gets this long past its time before the mod steps in.

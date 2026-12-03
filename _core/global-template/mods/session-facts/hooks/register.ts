@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, TurnUsage } from 'claude-code'
+import type { EngineInterface, Register, SessionPromptCache, TurnUsage } from 'claude-code'
 
 import type { Budgets, CacheCheck } from '../types'
 import { type Account, accountText, nextAccount, readAccount } from './account'
@@ -12,6 +12,7 @@ import {
   isIdleCompactDue,
   nextLifetime,
   parseMemory,
+  reportedLifetime,
   SWEEP_SCRIPT,
   READ_CACHE_LINES,
   writtenLifetime,
@@ -176,6 +177,9 @@ const live: {
   // The lifetime came from the transcript: the guess from misses no longer moves it.
   isLifetimeRead: boolean
   cacheCheck?: CacheCheck
+  // The main conversation's cache as Claude Code reports it at the newest reading; absent on a version that
+  // reports none, and before the session's first response.
+  reportedCache?: SessionPromptCache
   // The context size Claude Code's idle compaction starts at.
   idleCompactMinTokens: number
   // The reply the mod's own idle compaction last ran for: once per reply.
@@ -243,20 +247,33 @@ async function readPausedUntil($: EngineInterface): Promise<number | undefined> 
   }
 }
 
-// The countdown runs from the last response. A compaction since then starts the cache over by design,
-// so the countdown waits for the next response.
+// The countdown runs to the expiry Claude Code reports, or else from the last response. A compaction since
+// then starts the cache over by design, so the countdown waits for the next response.
 function cacheTimes(tokens: number | undefined): Pick<Budgets, 'cacheExpiresAt' | 'idleCompactAt'> {
   if (live.lastResponseAt === undefined || live.isWindowFresh) return {}
-  const { lastResponseAt, cacheLifetimeMs } = live
+  const { lastResponseAt, cacheLifetimeMs, reportedCache } = live
+  const expiresAt = reportedCache ? reportedCache.expiresAt : lastResponseAt + cacheLifetimeMs
+  if (expiresAt === undefined) return {}
   return {
-    cacheExpiresAt: lastResponseAt + cacheLifetimeMs,
-    idleCompactAt: idleCompactAt(lastResponseAt, cacheLifetimeMs, tokens, live.idleCompactMinTokens),
+    cacheExpiresAt: expiresAt,
+    idleCompactAt: idleCompactAt(expiresAt - cacheLifetimeMs, cacheLifetimeMs, tokens, live.idleCompactMinTokens),
   }
+}
+
+// What Claude Code reports about the cache replaces the transcript read and the guess from misses. Before the
+// first response it reports nothing, and the lifetime known so far stands.
+function noteReportedCache(cache: SessionPromptCache | undefined): void {
+  live.reportedCache = cache
+  if (!cache) return
+  live.cacheLifetimeMs = reportedLifetime(cache.ttl)
+  live.isLifetimeRead = true
 }
 
 async function refreshBudgets($: EngineInterface): Promise<void> {
   try {
-    const [{ context, rateLimits }, wrapUpAt] = await Promise.all([$.session.usage(), readWrapUpAt($)])
+    const [usage, wrapUpAt] = await Promise.all([$.session.usage(), readWrapUpAt($)])
+    const { context, rateLimits } = usage
+    noteReportedCache(usage.promptCache)
     const next: Budgets = {
       tokens: context.tokens,
       size: live.window?.size ?? context.window,
@@ -518,6 +535,8 @@ function registerTurns(on: Parameters<Register>[0]): void {
     live.isWindowFresh = false
     live.hasReplied = true
     live.lastResponseAt = await $.clock.now()
+    // A reading from before this reply holds an older expiry: the countdown runs from the reply until a new one.
+    live.reportedCache = undefined
     live.sharedPlan = undefined
     await saveMemory($)
     await saveSharedPlan($)
@@ -582,7 +601,7 @@ export const register: Register = (on, options) => {
   on('classic.Stop', async ($, e, next) => {
     const result = await next(e)
     if (e.transcript_path) {
-      void readLifetime($, e.transcript_path)
+      if (!live.reportedCache) void readLifetime($, e.transcript_path)
       void checkFreshStart($, e.transcript_path).catch(() => undefined)
     }
     return result
