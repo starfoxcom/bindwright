@@ -100,10 +100,11 @@ function contextPart(tokens: number | undefined, fullWindow: number, now: number
 
 // `isPartial`: a figure is unknown or borrowed, so a later line in the same turn can do better.
 // `account`: the account the line shows, recorded only once the line goes out, so a switch is noted on a sent line.
-type FactsLine = { text: string; isPartial: boolean; account?: Account }
+// `ctx`: the context text the State line copies, so a later line goes out once it reads differently.
+type FactsLine = { text: string; isPartial: boolean; ctx?: string; account?: Account }
 
 function markSent(line: FactsLine, at: number): void {
-  live.lastLine = { at, isPartial: line.isPartial }
+  live.lastLine = { at, isPartial: line.isPartial, ctx: line.ctx }
   if (line.account) live.account = line.account
 }
 
@@ -125,7 +126,7 @@ async function factsLine($: EngineInterface, isCompacting = false): Promise<Fact
     const account = accountText(seen.account, seen.isSwitched)
     const wake = wakePart(now, live.zone.offsetMinutes, wakeHeld)
     const text = `${time} | ${ctx.text}${plan.text}${account}${wake}`
-    return { text, isPartial: !ctx.isKnown || !plan.isOwn, account: seen.account }
+    return { text, isPartial: !ctx.isKnown || !plan.isOwn, ctx: ctx.text, account: seen.account }
   } catch {
     return { text: `${time} | ctx unreadable`, isPartial: true }
   }
@@ -194,8 +195,8 @@ const live: {
   isWindowFresh: boolean
   // Another session's plan figures, borrowed until this one replies.
   sharedPlan?: SharedPlan
-  // When the newest facts line went out, and whether it had a figure to improve on.
-  lastLine?: { at: number; isPartial: boolean }
+  // When the newest facts line went out, whether it had a figure to improve on, and the context text it showed.
+  lastLine?: { at: number; isPartial: boolean; ctx?: string }
   // The signed-in account the newest facts line showed.
   account?: Account
 } = {
@@ -641,17 +642,20 @@ export const register: Register = (on, options) => {
     return next({ ...e, context: [...(e.context ?? []), fact] })
   })
 
-  // The prompt's line is read before the first response; a fresh session's has no figures of its own,
-  // and in a long turn its time falls behind. So once the figures are in, or the line is a while old,
-  // a newer one rides on the next tool result of main's turn.
+  // The prompt's line is read before the first response: a fresh session's has no figures of its own, every
+  // response of the turn grows the context past it, and in a long turn its time falls behind. So once the figures
+  // are in, the context text reads differently, or the line is a while old, a newer one rides on the next tool
+  // result of main's turn. A parallel batch reads one context, so only its first result carries the line.
   on('tool.call', async ($, e, next) => {
     const result = await next(e)
     if (e.agentId !== undefined || 'deny' in result || !live.lastLine) return result
     const now = await $.clock.now()
-    const isOld = now - live.lastLine.at >= REFRESH_LINE_AFTER_MS
-    if (!live.lastLine.isPartial && !isOld) return result
     const line = await factsLine($)
-    if (line.isPartial && !isOld) return result
+    // Read after the last await, so results run side by side see the line the first of them sent.
+    const last = live.lastLine
+    const isOld = now - last.at >= REFRESH_LINE_AFTER_MS
+    const isNewer = !line.isPartial && (last.isPartial || line.ctx !== last.ctx)
+    if (!isOld && !isNewer) return result
     markSent(line, now)
     const fact = `[session-facts] ${line.text} | newer than the prompt's line: base the State line on THIS line`
     return { ...result, context: [...(result.context ?? []), fact] }

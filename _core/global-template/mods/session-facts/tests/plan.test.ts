@@ -41,9 +41,9 @@ test('the plan part names own figures, borrowed ones with their time, or none', 
   })
 })
 
-// A UTC-7 host whose engine has no figures until `usage.isReplied`; `files` is the disk.
+// A UTC-7 host whose engine has no figures until `usage.isReplied`, then `usage.tokens`; `files` is the disk.
 function host(on: On) {
-  const usage = { isReplied: false }
+  const usage = { isReplied: false, tokens: 50_000 }
   const files = new Map<string, string>()
   const clock = mock.clock(on, { now: NOW })
   mock.env(on, { USERPROFILE: 'C:/Users/me' })
@@ -53,7 +53,7 @@ function host(on: On) {
     value: {
       startedAt: 0,
       context: {
-        tokens: usage.isReplied ? 50_000 : undefined,
+        tokens: usage.isReplied ? usage.tokens : undefined,
         window: 1_000_000,
         ...(e.breakdown ? { breakdown: BREAKDOWN } : {}),
       },
@@ -112,6 +112,22 @@ test('a fresh session borrows recent figures, then a tool result carries its own
   // The turn's end records this session's own figures for the next fresh session.
   await $.turn.complete({ turnId: 't', answer: '', durationMs: 1, reason: 'answer' } as never)
   expect(parseSharedPlan(files.get(SHARED) ?? '', NOW + 10 * 60_000)?.limits[0]?.percentUsed).toBe(11)
+})
+
+test("a tool result carries a newer line once the turn's growth changes the context text", async ($, on) => {
+  const { usage } = host(on)
+  usage.isReplied = true
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'hello' } as never)
+  // Growth too small to change the text, and every result after the first of a parallel batch, carry nothing.
+  usage.tokens = 50_400
+  expect((await $.tool.call(read)).context).toBeUndefined()
+  usage.tokens = 56_000
+  const batch = await Promise.all([$.tool.call(read), $.tool.call(read)])
+  const grown = batch.flatMap(result => result.context ?? [])
+  expect(grown).toHaveLength(1)
+  expect(grown[0]).toContain('| ctx 🟩⬜⬜⬜⬜⬜⬜⬜⬜⬜ 12% · 411k to compact |')
+  expect((await $.tool.call(read)).context).toBeUndefined()
 })
 
 test('figures too old to borrow leave the plan unknown', async ($, on) => {
