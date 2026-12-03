@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.2.0] — 2026-12-03
+
 ### Changed
 
 - **A session no longer stops near the compaction point because its context is full.** Sessions that had finished every task on their list, or put the rest on hold, still ended turns at 90% or more of the compaction point with work left, in words such as "context is at 96%, so this is a good place to stop", which neither the keep-going prompt nor the check for a reply that stops on the compaction catches. Now a turn that ends at 75% or more of the point, with no task left that needs no one, nothing coming to wake the session and auto-compaction on, compacts the session whatever its reply says, and a prompt tells the session a full context is no reason to stop and to carry on the step it left open, or to say in one line what waits on a person (tasks 1.9.0).
