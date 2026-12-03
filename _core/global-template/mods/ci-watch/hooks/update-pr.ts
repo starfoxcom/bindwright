@@ -7,8 +7,9 @@ import { ghApi, requiresPullRequest, tipOf } from './nothing-new'
 // answer comes from GitHub, and what a file may be comes from the base alone, which the PR cannot write. The base
 // requires a pull request, so its pin went through one; the head holds the base's tip; the head's bind record moves
 // forward to the version the base's pin names; and every path the PR changes, both sides of a rename, is the bind
-// record or a file the base's record names. Any answer that is not a clean yes is no, so an update that adds a file
-// keeps the research.
+// record or a file the base's record names, or a project file whose only change swaps a workflow pin that a recorded
+// workflow file of the same PR swaps, as when a doc names it. Any answer that is not a clean yes is no, so an update
+// that adds a file keeps the research.
 
 const PIN = '.bindwright/helper.json'
 const RECORD = '.bindwright/pristine.json'
@@ -46,27 +47,93 @@ async function recordedPaths($: EngineInterface, repo: string, sha: string): Pro
   return paths && new Set(paths)
 }
 
-// The paths the head changes against the base, both sides of a rename, when the head holds the base's tip and
-// GitHub listed every file. Undefined otherwise.
-async function changedPaths(
+/** A file the PR changes: its path and a rename's old path, GitHub's status, and its patch where GitHub has one. */
+type ChangedFile = { paths: string[]; status: string; patch: string | null }
+
+const isChangedFile = (file: unknown): file is ChangedFile => {
+  const { paths, status, patch } = (file ?? {}) as Partial<ChangedFile>
+  const isPaths = Array.isArray(paths) && paths.length > 0 && paths.every(path => typeof path === 'string')
+  return isPaths && typeof status === 'string' && (patch === null || typeof patch === 'string')
+}
+
+// The files the head changes against the base, when the head holds the base's tip and GitHub listed every file.
+// Undefined otherwise.
+async function changedFiles(
   $: EngineInterface,
   repo: string,
   baseTip: string,
   headTip: string,
-): Promise<string[] | undefined> {
+): Promise<ChangedFile[] | undefined> {
   const summary = String.raw`"\(.status) \(.behind_by) \(.files | length)"`
-  const jq = `${summary}, (.files[] | [.filename, .previous_filename // empty] | tojson)`
+  const file = '{paths: [.filename, .previous_filename // empty], status, patch: (.patch // null)}'
+  const jq = `${summary}, (.files[] | ${file} | tojson)`
   const text = await ghApi($, `repos/${repo}/compare/${baseTip}...${headTip}`, jq)
   const [header = '', ...lines] = (text ?? '').split('\n')
   const counts = /^ahead 0 (\d+)$/.exec(header)
   if (!counts || Number(counts[1]) >= MAX_FILES || lines.length !== Number(counts[1])) return undefined
   try {
     const files: unknown[] = lines.map(line => JSON.parse(line))
-    const isPaths = files.every(file => Array.isArray(file) && file.every(path => typeof path === 'string'))
-    return isPaths ? (files as string[][]).flat() : undefined
+    return files.every(isChangedFile) ? files : undefined
   } catch {
     return undefined
   }
+}
+
+// A `uses:` line of a workflow patch, removed or added: the action and the ref after its `@`.
+const USES = /^([-+])\s*(?:-\s+)?uses:\s*["']?([^\s"'@]+)@([^\s"'#]+)/
+
+/**
+ * The pins the PR's workflow files swap, as each old text and its new one: for an action whose `uses:` lines in a
+ * recorded file under `.github/workflows/` lose exactly one ref and gain exactly one other, `<action>@<old>` becomes
+ * `<action>@<new>`, and the old ref alone becomes the new one.
+ */
+function pinSwaps(files: readonly ChangedFile[], recorded: ReadonlySet<string>): [string, string][] {
+  const refs = new Map<string, { '-': Set<string>; '+': Set<string> }>()
+  for (const { paths, patch } of files) {
+    if (!paths.every(path => recorded.has(path) && path.startsWith('.github/workflows/'))) continue
+    for (const line of (patch ?? '').split('\n')) {
+      const [, side, action, ref] = USES.exec(line) ?? []
+      if (!action || !ref) continue
+      const seen = refs.get(action) ?? { '-': new Set<string>(), '+': new Set<string>() }
+      seen[side as '-' | '+'].add(ref)
+      refs.set(action, seen)
+    }
+  }
+  const whole: [string, string][] = []
+  const bare: [string, string][] = []
+  for (const [action, seen] of refs) {
+    const [old = '', next = ''] = [[...seen['-']][0], [...seen['+']][0]]
+    if (seen['-'].size !== 1 || seen['+'].size !== 1 || old === next) continue
+    whole.push([`${action}@${old}`, `${action}@${next}`])
+    bare.push([old, next])
+  }
+  return [...whole, ...bare]
+}
+
+// The line with every swap made: whole `<action>@<ref>` texts first, then a ref standing as a word of its own. A
+// period after a text ends it unless more of a name or version follows, as at the end of a sentence.
+function swapped(line: string, swaps: readonly [string, string][]): string {
+  return swaps.reduce((text, [old, next]) => {
+    const escaped = old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return text.replace(new RegExp(String.raw`(?<![\w.@/-])${escaped}(?![\w-]|\.\w)`, 'g'), next)
+  }, line)
+}
+
+// Whether a modified file's patch only swaps pins: every run of removed lines is followed by as many added lines,
+// each the removed line at its place with the swaps made, and at least one line changes.
+function onlySwapsPins({ status, patch }: ChangedFile, swaps: readonly [string, string][]): boolean {
+  if (status !== 'modified' || patch === null || swaps.length === 0) return false
+  let removed: string[] = []
+  let added = 0
+  for (const line of patch.split('\n')) {
+    const mark = line[0]
+    if (mark === '-' && added > 0) return false
+    if (mark === '-') removed.push(line.slice(1))
+    else if (mark === '+' && swapped(removed[added] ?? '', swaps) === line.slice(1)) added++
+    else if (mark === '+' || mark === '\\' || added !== removed.length) return false
+    else [removed, added] = [[], 0]
+  }
+  return added === removed.length && /^\+/m.test(patch)
 }
 
 // Whether version `later` comes after `earlier`; both match VERSION.
@@ -77,25 +144,31 @@ function isAfter(later: string, earlier: string): boolean {
 }
 
 /**
- * Whether a PR from `head` into `base` of `repo` lands the rest of a Bindwright update whose helper pin `base`
- * already holds: the head's bind record moves forward to the pinned version, and every file the PR changes is the
- * record or one the base's record names.
+ * For a PR from `head` into `base` of `repo` that lands the rest of a Bindwright update whose helper pin `base`
+ * already holds (the head's bind record moves forward to the pinned version), the paths it changes that are neither
+ * the record, nor one the base's record names, nor in a file whose only change swaps a pin its workflow files swap:
+ * empty when it opens without research. Undefined for any other PR.
  */
-export async function finishesAnUpdate(
+export async function pathsKeepingResearch(
   $: EngineInterface,
   repo: string,
   base: string,
   head: string,
-): Promise<boolean> {
-  if (!(await requiresPullRequest($, repo, base))) return false
+): Promise<string[] | undefined> {
+  if (!(await requiresPullRequest($, repo, base))) return undefined
   const baseTip = await tipOf($, repo, base)
   const headTip = await tipOf($, repo, head)
-  if (baseTip === undefined || headTip === undefined) return false
-  const paths = await changedPaths($, repo, baseTip, headTip)
-  const pinned = paths && (await versionAt($, repo, PIN, baseTip))
+  if (baseTip === undefined || headTip === undefined) return undefined
+  const files = await changedFiles($, repo, baseTip, headTip)
+  const pinned = files && (await versionAt($, repo, PIN, baseTip))
   const before = pinned && (await versionAt($, repo, RECORD, baseTip))
   const after = before && (await versionAt($, repo, RECORD, headTip))
-  if (!paths || !pinned || !before || after !== pinned || !isAfter(pinned, before)) return false
+  if (!files || !pinned || !before || after !== pinned || !isAfter(pinned, before)) return undefined
   const recorded = await recordedPaths($, repo, baseTip)
-  return recorded !== undefined && paths.every(path => path === RECORD || recorded.has(path))
+  if (recorded === undefined) return undefined
+  const swaps = pinSwaps(files, recorded)
+  const isRecorded = (path: string) => path === RECORD || recorded.has(path)
+  const isSwap = (file: ChangedFile) => !file.paths.includes(PIN) && onlySwapsPins(file, swaps)
+  const kept = files.filter(file => !file.paths.every(isRecorded) && !isSwap(file))
+  return kept.flatMap(file => file.paths.filter(path => !isRecorded(path)))
 }
