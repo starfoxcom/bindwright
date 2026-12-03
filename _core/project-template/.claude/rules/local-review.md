@@ -18,7 +18,7 @@ Save the change first: `git diff <base>...HEAD` to a file in the session's scrat
 
 The **routine reviewer** reads the whole diff for correctness and for breaches of the project's rules, and runs the project's tests and its size check when it has one.
 
-The **deep reviewer** reviews the whole diff adversarially: how it breaks on edge cases, under concurrency, at trust boundaries (user input, files, the network) and in what it removes. The session may add focus points, but never narrows that scope.
+The **deep reviewer** reviews the whole diff adversarially: how it breaks on edge cases, under concurrency, at trust boundaries (user input, files, the network) and in what it removes. The session may add focus points, but never narrows that scope. The routine reviewer runs first, and whatever it would escalate or could not settle goes to the deep reviewer as a focus point for the deep review to settle.
 
 ## The bar
 
