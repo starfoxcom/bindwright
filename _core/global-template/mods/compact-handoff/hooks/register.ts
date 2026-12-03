@@ -381,6 +381,9 @@ export const register: Register = (on, options) => {
         properties: { query: { type: 'string', description: 'Words that must all appear in the passage.' } },
         required: ['query'],
       },
+      // It only reads the transcript, so it changes nothing and may run beside other reads.
+      isReadOnly: true,
+      isConcurrencySafe: true,
     })
     void dataDir($)
       .then(dir => helper($, ['sweep', dir, String(KEEP_FILES), String(MAX_AGE_DAYS)]))

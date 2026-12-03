@@ -9,8 +9,10 @@ const PREFIX = 'mcp__tasks__'
 
 const STATUS = { type: 'string', enum: ['pending', 'in_progress', 'completed', 'deleted'] }
 const IDS = { type: 'array', items: { type: 'string' } }
+// A tool that only reads the list, as the built-in it stands for: it changes nothing and runs beside other reads.
+const READS = { isReadOnly: true, isConcurrencySafe: true } as const
 
-/** Each own tool's short name, the built-in tool it stands for, and its input schema. */
+/** Each own tool's short name, the built-in tool it stands for, its input schema, and a reader's traits. */
 const SPECS = [
   {
     name: 'taskmod_create',
@@ -54,6 +56,7 @@ const SPECS = [
     builtIn: 'TaskList',
     description: 'Lists this session\'s tasks (the TaskList tool, which this session lacks).',
     inputSchema: { type: 'object', properties: {} },
+    traits: READS,
   },
   {
     name: 'taskmod_get',
@@ -64,6 +67,7 @@ const SPECS = [
       properties: { taskId: { type: 'string', description: 'The ID of the task to retrieve' } },
       required: ['taskId'],
     },
+    traits: READS,
   },
 ] as const
 
@@ -91,7 +95,9 @@ export async function registerOwnTools($: EngineInterface, holdHelp: string): Pr
   if (!tools || tools.some(tool => isTaken(tool.name))) return false
   for (const spec of SPECS) {
     const description = spec.builtIn === 'TaskUpdate' ? `${spec.description}\n\n${holdHelp}` : spec.description
-    await $.tool.register({ name: spec.name, description, inputSchema: spec.inputSchema, isDeferred: false })
+    const traits = 'traits' in spec ? spec.traits : {}
+    const { name, inputSchema } = spec
+    await $.tool.register({ name, description, inputSchema, isDeferred: false, ...traits })
   }
   return true
 }

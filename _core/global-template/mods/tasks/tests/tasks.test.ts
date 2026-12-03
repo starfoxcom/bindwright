@@ -590,16 +590,20 @@ test('a bare /task-list typed over Remote Control answers with the phone text', 
 test('the own list tools stand in only where the built-in task tools are missing', async ($, on) => {
   const seen = world(on)
   const registered: string[] = []
+  // The tools registered as changing nothing and safe to run beside other reads, as the built-ins they stand for.
+  const readers: string[] = []
   let offered = ['Read', 'Bash']
   on('tool.list', () => ({ value: offered.map(name => ({ name })) }) as never)
   on('tool.register', ($, e) => {
     registered.push(e.name)
+    if (e.isReadOnly && e.isConcurrencySafe) readers.push(e.name)
     return { value: { tool: `mcp__tasks__${e.name}` } }
   })
   // A user's own MCP server named `tasks`: its tools are never the mod's to answer.
   on('tool.call', { tool: /^mcp__tasks__create$/ }, () => ({ result: 'from the server' }) as never)
   await $.session.start({ cwd: 'C:/Repos/x' } as never)
   expect(registered).toEqual(['taskmod_create', 'taskmod_update', 'taskmod_list', 'taskmod_get'])
+  expect(readers).toEqual(['taskmod_list', 'taskmod_get'])
   await turn($)
   const made = (await $.tool.call({ tool: 'mcp__tasks__taskmod_create', subject: 'one', description: 'first' } as
     never)) as never as { result: unknown }

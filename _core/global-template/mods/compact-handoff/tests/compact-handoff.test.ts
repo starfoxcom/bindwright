@@ -35,6 +35,8 @@ type World = {
   runs: (readonly string[])[]
   forks: string[]
   registered: string[]
+  // The tools registered as changing nothing and safe to run beside other reads.
+  readers: string[]
   commands: { name: string; argumentHint?: string }[]
   opened: string[]
   clock: ReturnType<typeof mock.clock>
@@ -43,7 +45,7 @@ type Run = { exitCode: number; stdout: string } | 'reject'
 
 function world(on: On, helperRuns: Record<string, Run> = {}): World {
   const clock = mock.clock(on, { now: Date.UTC(2026, 9, 2, 17, 0, 0) })
-  const seen: World = { writes: [], runs: [], forks: [], registered: [], commands: [], opened: [], clock }
+  const seen: World = { writes: [], runs: [], forks: [], registered: [], readers: [], commands: [], opened: [], clock }
   mock.env(on, { USERPROFILE: 'C:/Users/me' })
   on('session.id', () => ({ value: SESSION }))
   on('session.usage', () => ({
@@ -70,6 +72,7 @@ function world(on: On, helperRuns: Record<string, Run> = {}): World {
   })
   on('tool.register', ($, e) => {
     seen.registered.push(e.name)
+    if (e.isReadOnly && e.isConcurrencySafe) seen.readers.push(e.name)
     return { value: { tool: `mcp__compact-handoff__${e.name}` } }
   })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -182,6 +185,7 @@ test('the recall tool searches the transcript through the helper', { options: { 
   const seen = world(on)
   await start($)
   expect(seen.registered).toEqual(['recall'])
+  expect(seen.readers).toEqual(['recall'])
   const answer = await $.tool.call({ tool: 'mcp__compact-handoff__recall', query: 'far rings' } as never)
 
   expect((answer as { result?: unknown }).result).toBe('found it')
