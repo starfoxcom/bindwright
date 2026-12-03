@@ -32,22 +32,17 @@ export async function readPause($: EngineInterface): Promise<Pause | undefined> 
 }
 
 /**
- * The version a file stands at, to write it only while nobody wrote it since (Claude Code 2.1.334 and later):
- * 0 for a missing file, undefined on a build that reports none or a stat that fails otherwise, where the write
- * is a plain one.
+ * The version a file stands at, to write it only while nobody wrote it since: only a stat that answers one
+ * (Claude Code 2.1.334 and later) shows the build takes the condition. Undefined for a missing file, a build
+ * that reports none or a stat that fails, where the write is a plain one.
  */
 export async function versionOf($: EngineInterface, path: string): Promise<number | undefined> {
-  try {
-    return (await $.fs.stat(path)).version
-  } catch (error) {
-    return /ENOENT/.test(`${(error as { code?: string })?.code ?? ''} ${String(error)}`) ? 0 : undefined
-  }
+  return (await $.fs.stat(path).catch(() => undefined))?.version
 }
 
 /**
  * Writes `text` only while the file stands at `version`, or plainly when `version` is undefined. False when
- * another write landed since that version was read, or the write failed. A build before 2.1.334 answers a
- * conditional write with nothing, having written it plainly.
+ * another write landed since that version was read; a write that fails rejects, as a plain one does.
  */
 export async function writeAtVersion(
   $: EngineInterface,
@@ -55,13 +50,8 @@ export async function writeAtVersion(
   text: string,
   version: number | undefined,
 ): Promise<boolean> {
-  try {
-    if (version === undefined) return (await $.fs.write(path, text), true)
-    const written = await $.fs.write(path, text, { ifVersion: version })
-    return written?.isSet ?? true
-  } catch {
-    return false
-  }
+  if (version === undefined) return (await $.fs.write(path, text), true)
+  return (await $.fs.write(path, text, { ifVersion: version })).isSet
 }
 
 /** How many times a change is read and tried again when other sessions keep writing the file meanwhile. */

@@ -195,6 +195,19 @@ test('keeping saved work another session dropped meanwhile leaves it dropped', L
   expect(await ui.find({ type: 'Text', text: /^That saved work changed meanwhile/ })).toBeDefined()
 })
 
+test('a keep whose write fails says so, not that another session answered', LONG, async ($, on) => {
+  const seen = world(on)
+  seen.versions = new Map()
+  leaveSaved(seen)
+  await start($)
+  const ui = await offered($, seen)
+  seen.failWrite = OLD_FILE
+  await ui.press({ key: 'usage-adopt-keep' })
+  await seen.clock.advance(1_000)
+  expect(seen.files.get(OLD_FILE)).toBe(JSON.stringify(SAVED))
+  expect(await ui.find({ type: 'Text', text: /^Could not update that saved work/ })).toBeDefined()
+})
+
 // The closed session's note sits in its saved resume, beside its saved work.
 const NOTED = { key: KEY, resetsAt: RESET, wakeAt: SAVED.wakeAt, setAt: NOW - 60_000, note: 'finish the parser fix' }
 const NOTE_CASES: [string, 'take' | 'kept', boolean, string][] = [

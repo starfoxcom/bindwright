@@ -77,6 +77,8 @@ export type World = {
    * it on; without it, `fs.stat` answers none and a write ignores the condition, as an earlier build does.
    */
   versions?: Map<string, number>
+  /** A file every write of which fails, as a full disk or a refused permission does. */
+  failWrite?: string
 }
 
 /** Another session writing a file, as a write that lands moves its version on. */
@@ -211,6 +213,7 @@ function fakeWrites(on: On, seen: World): void {
   on('fs.write', ($, e) => {
     if (seen.isArmsDirMissing && key(e.path).includes('/arms/')) throw new Error('ENOENT')
     const path = key(e.path)
+    if (path === seen.failWrite) throw new Error('EACCES')
     const standing = seen.files.has(path) ? (seen.versions?.get(path) ?? 1) : 0
     const isConditional = seen.versions !== undefined && e.ifVersion !== undefined
     if (isConditional && e.ifVersion !== standing) return { value: { isSet: false, version: standing } as never }

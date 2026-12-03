@@ -156,7 +156,7 @@ async function answerArm($: EngineInterface, offer: AdoptOffer, isAdopted: boole
   else if (won === null) note = 'Could not confirm no other session resumed it, so it was not resumed here.'
   else if (isAdopted) note = 'Resuming the closed session’s work here.'
   // Cleared only while it is still the arm that was offered: one its session saved again meanwhile stays.
-  if (won === true) await writeAtVersion($, file, 'null', version)
+  if (won === true) await writeAtVersion($, file, 'null', version).catch(() => false)
   if (isAdopted && won === true)
     submitLater($, adoptReason(armFor(offer.arm.kind), when, offer.owner, offer.arm.reason))
   return note
@@ -182,7 +182,7 @@ async function answerSaved($: EngineInterface, offer: SavedOffer, choice: Choice
   const won = await claimOnce($, resumeClaim(now))
   if (won === false) return 'Another session already resumed that work.'
   if (won === null) return 'Could not confirm no other session resumed it, so it was not taken over here.'
-  await writeAtVersion($, file, 'null', version)
+  await writeAtVersion($, file, 'null', version).catch(() => false)
   submitLater($, takeOverReason(now, await timeText($, offer.dueAt), await savedNote($, now.key, now.session)))
   return 'Taking the closed session’s work over here.'
 }
