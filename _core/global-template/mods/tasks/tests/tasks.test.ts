@@ -590,16 +590,21 @@ test('a bare /task-list typed over Remote Control answers with the phone text', 
 test('the own list tools stand in only where the built-in task tools are missing', async ($, on) => {
   const seen = world(on)
   const registered: string[] = []
+  // The tools registered as changing nothing and safe to run beside other reads, as the built-ins they stand for.
+  const readers: string[] = []
   let offered = ['Read', 'Bash']
   on('tool.list', () => ({ value: offered.map(name => ({ name })) }) as never)
+  on('session.version', () => ({ value: { version: '2.1.334', base: '2.1.334', builtAt: '' } }) as never)
   on('tool.register', ($, e) => {
     registered.push(e.name)
+    if (e.isReadOnly && e.isConcurrencySafe) readers.push(e.name)
     return { value: { tool: `mcp__tasks__${e.name}` } }
   })
   // A user's own MCP server named `tasks`: its tools are never the mod's to answer.
   on('tool.call', { tool: /^mcp__tasks__create$/ }, () => ({ result: 'from the server' }) as never)
   await $.session.start({ cwd: 'C:/Repos/x' } as never)
   expect(registered).toEqual(['taskmod_create', 'taskmod_update', 'taskmod_list', 'taskmod_get'])
+  expect(readers).toEqual(['taskmod_list', 'taskmod_get'])
   await turn($)
   const made = (await $.tool.call({ tool: 'mcp__tasks__taskmod_create', subject: 'one', description: 'first' } as
     never)) as never as { result: unknown }
@@ -627,4 +632,18 @@ test('the own list tools stand in only where the built-in task tools are missing
     await $.session.start({ cwd: 'C:/Repos/x' } as never)
     expect(registered).toEqual([])
   }
+})
+
+// A Claude Code before 2.1.334 knows no tool traits, so the stand-ins register without them and the set stays whole.
+test('the own list tools register without traits before Claude Code 2.1.334', async ($, on) => {
+  world(on)
+  const registered: string[] = []
+  on('tool.list', () => ({ value: [{ name: 'Read' }] }) as never)
+  on('session.version', () => ({ value: { version: '2.1.333', base: '2.1.333', builtAt: '' } }) as never)
+  on('tool.register', ($, e) => {
+    registered.push(`${e.name}${e.isReadOnly || e.isConcurrencySafe ? ' with traits' : ''}`)
+    return { value: { tool: `mcp__tasks__${e.name}` } }
+  })
+  await $.session.start({ cwd: 'C:/Repos/x' } as never)
+  expect(registered).toEqual(['taskmod_create', 'taskmod_update', 'taskmod_list', 'taskmod_get'])
 })

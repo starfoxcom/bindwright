@@ -35,6 +35,8 @@ type World = {
   runs: (readonly string[])[]
   forks: string[]
   registered: string[]
+  // The tools registered as changing nothing and safe to run beside other reads.
+  readers: string[]
   commands: { name: string; argumentHint?: string }[]
   opened: string[]
   clock: ReturnType<typeof mock.clock>
@@ -43,7 +45,7 @@ type Run = { exitCode: number; stdout: string } | 'reject'
 
 function world(on: On, helperRuns: Record<string, Run> = {}): World {
   const clock = mock.clock(on, { now: Date.UTC(2026, 9, 2, 17, 0, 0) })
-  const seen: World = { writes: [], runs: [], forks: [], registered: [], commands: [], opened: [], clock }
+  const seen: World = { writes: [], runs: [], forks: [], registered: [], readers: [], commands: [], opened: [], clock }
   mock.env(on, { USERPROFILE: 'C:/Users/me' })
   on('session.id', () => ({ value: SESSION }))
   on('session.usage', () => ({
@@ -70,6 +72,7 @@ function world(on: On, helperRuns: Record<string, Run> = {}): World {
   })
   on('tool.register', ($, e) => {
     seen.registered.push(e.name)
+    if (e.isReadOnly && e.isConcurrencySafe) seen.readers.push(e.name)
     return { value: { tool: `mcp__compact-handoff__${e.name}` } }
   })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -178,16 +181,24 @@ test(
   },
 )
 
-test('the recall tool searches the transcript through the helper', { options: { mode: 'on' } }, async ($, on) => {
-  const seen = world(on)
-  await start($)
-  expect(seen.registered).toEqual(['recall'])
-  const answer = await $.tool.call({ tool: 'mcp__compact-handoff__recall', query: 'far rings' } as never)
+// From Claude Code 2.1.334 it registers as read-only and safe beside other reads; before, without those traits.
+for (const [version, readers] of [['2.1.334', ['recall']], ['2.1.333', []]] as const) {
+  test(`the recall tool searches the transcript through the helper, on ${version}`, { options: { mode: 'on' } }, async (
+    $,
+    on,
+  ) => {
+    const seen = world(on)
+    on('session.version', () => ({ value: { version, base: version, builtAt: '' } }) as never)
+    await start($)
+    expect(seen.registered).toEqual(['recall'])
+    expect(seen.readers).toEqual(readers)
+    const answer = await $.tool.call({ tool: 'mcp__compact-handoff__recall', query: 'far rings' } as never)
 
-  expect((answer as { result?: unknown }).result).toBe('found it')
-  const call = seen.runs.find(argv => argv.includes('recall'))
-  expect(call?.slice(2)).toEqual(['recall', SESSION, '6000', 'far rings'])
-})
+    expect((answer as { result?: unknown }).result).toBe('found it')
+    const call = seen.runs.find(argv => argv.includes('recall'))
+    expect(call?.slice(2)).toEqual(['recall', SESSION, '6000', 'far rings'])
+  })
+}
 
 test('the transcript list is used when the helper finds it', { options: { mode: 'on' } }, async ($, on) => {
   world(on, { persons: { exitCode: 0, stdout: '["typed while a turn ran"]\n' } })
@@ -411,6 +422,19 @@ test('the mode saved in the settings file applies from the session start', { opt
   await start($)
   const shown = await $.command.run({ command: 'compact-handoff', args: '' } as never)
   expect(shown).toEqual({ text: 'Mode off: stock compaction.' })
+})
+
+// Recall may run beside other calls, so the second of two at once must wait for the first one's read too.
+test('after a reload, two recalls at once both wait for the saved mode off', { options: { mode: 'on' } }, async (
+  $,
+  on,
+) => {
+  world(on)
+  savedOff(on)
+  const call = { tool: 'mcp__compact-handoff__recall', query: 'far rings' }
+  const recall = () => $.tool.call(call as never) as Promise<{ deny?: string }>
+  const answers = await Promise.all([recall(), recall()])
+  expect(answers.map(answer => answer.deny)).toEqual(['compact-handoff is off.', 'compact-handoff is off.'])
 })
 
 test(
