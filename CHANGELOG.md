@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **The routine review now reads a changed `REVIEW.md` in full instead of only scanning it as low-risk docs,** like `CLAUDE.md` and `AGENTS.md`, since the file steers every local and hosted review that follows it (#1752).
+
 ## [v8.3.0] — 2026-12-03
 
 ### Changed
