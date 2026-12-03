@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, TurnUsage } from 'claude-code'
+import type { EngineInterface, Register, SessionPromptCache, TurnUsage } from 'claude-code'
 
 import type { Budgets, CacheCheck } from '../types'
 import { type Account, accountText, nextAccount, readAccount } from './account'
@@ -12,6 +12,7 @@ import {
   isIdleCompactDue,
   nextLifetime,
   parseMemory,
+  reportedLifetime,
   SWEEP_SCRIPT,
   READ_CACHE_LINES,
   writtenLifetime,
@@ -173,9 +174,12 @@ const live: {
   // The configured cache lifetime, and the one the countdown runs on (5 min once a miss proves it).
   cacheTtlMs: number
   cacheLifetimeMs: number
-  // The lifetime came from the transcript: the guess from misses no longer moves it.
+  // The lifetime came from the transcript or Claude Code: the guess from misses no longer moves it.
   isLifetimeRead: boolean
   cacheCheck?: CacheCheck
+  // The main conversation's cache as Claude Code reports it at the newest reading; absent on a version that
+  // reports none, and before the session's first response.
+  reportedCache?: SessionPromptCache
   // The context size Claude Code's idle compaction starts at.
   idleCompactMinTokens: number
   // The reply the mod's own idle compaction last ran for: once per reply.
@@ -243,20 +247,36 @@ async function readPausedUntil($: EngineInterface): Promise<number | undefined> 
   }
 }
 
-// The countdown runs from the last response. A compaction since then starts the cache over by design,
-// so the countdown waits for the next response.
+// The countdown runs to the expiry Claude Code reports, or else from the last response. A compaction since
+// then starts the cache over by design, so the countdown waits for the next response.
 function cacheTimes(tokens: number | undefined): Pick<Budgets, 'cacheExpiresAt' | 'idleCompactAt'> {
   if (live.lastResponseAt === undefined || live.isWindowFresh) return {}
-  const { lastResponseAt, cacheLifetimeMs } = live
+  const { lastResponseAt, cacheLifetimeMs, reportedCache } = live
+  const expiresAt = reportedCache?.expiresAt ?? lastResponseAt + cacheLifetimeMs
+  // A report without an expiry holds nothing cached to compact before; the row still counts from the reply.
+  if (reportedCache && reportedCache.expiresAt === undefined) return { cacheExpiresAt: expiresAt }
   return {
-    cacheExpiresAt: lastResponseAt + cacheLifetimeMs,
-    idleCompactAt: idleCompactAt(lastResponseAt, cacheLifetimeMs, tokens, live.idleCompactMinTokens),
+    cacheExpiresAt: expiresAt,
+    idleCompactAt: idleCompactAt(expiresAt - cacheLifetimeMs, cacheLifetimeMs, tokens, live.idleCompactMinTokens),
   }
+}
+
+// What Claude Code reports about the cache replaces the transcript read and the guess from misses. Before the
+// first response it reports nothing, and the lifetime known so far stands.
+function noteReportedCache(cache: SessionPromptCache | undefined): void {
+  live.reportedCache = cache
+  if (!cache) return
+  live.cacheLifetimeMs = reportedLifetime(cache.ttl)
+  live.isLifetimeRead = true
 }
 
 async function refreshBudgets($: EngineInterface): Promise<void> {
   try {
-    const [{ context, rateLimits }, wrapUpAt] = await Promise.all([$.session.usage(), readWrapUpAt($)])
+    const readFor = live.lastResponseAt
+    const [usage, wrapUpAt] = await Promise.all([$.session.usage(), readWrapUpAt($)])
+    const { context, rateLimits } = usage
+    // A reply that landed during the reading made it older than that reply: it must not bring back an old expiry.
+    if (live.lastResponseAt === readFor) noteReportedCache(usage.promptCache)
     const next: Budgets = {
       tokens: context.tokens,
       size: live.window?.size ?? context.window,
@@ -339,11 +359,11 @@ async function isAutoCompactOn($: EngineInterface): Promise<boolean> {
 
 // The first request after a prompt is the one a cold cache makes pay for the whole conversation.
 // `at` is when it was sent: the API judged the cache then, not once the reply was done.
-function noteCache(usage: TurnUsage, at: number): void {
+function noteCache(usage: TurnUsage, at: number, lifetimeMs: number): void {
   const sinceLastMs = live.lastResponseAt === undefined ? undefined : at - live.lastResponseAt
   const isModelChange = live.lastModel !== undefined && live.lastModel !== usage.model
   const isFreshWindow = live.isWindowFresh || isModelChange
-  const { cacheLifetimeMs: lifetimeMs, isLifetimeRead } = live
+  const { isLifetimeRead } = live
   live.cacheCheck = checkCache(usage, { at, sinceLastMs, lifetimeMs, isFreshWindow, isLifetimeRead })
   if (!live.isLifetimeRead)
     live.cacheLifetimeMs = nextLifetime(live.cacheCheck, sinceLastMs, live.cacheLifetimeMs, live.cacheTtlMs)
@@ -518,6 +538,8 @@ function registerTurns(on: Parameters<Register>[0]): void {
     live.isWindowFresh = false
     live.hasReplied = true
     live.lastResponseAt = await $.clock.now()
+    // A reading from before this reply holds an older expiry: the countdown runs from the reply until a new one.
+    live.reportedCache = undefined
     live.sharedPlan = undefined
     await saveMemory($)
     await saveSharedPlan($)
@@ -582,7 +604,7 @@ export const register: Register = (on, options) => {
   on('classic.Stop', async ($, e, next) => {
     const result = await next(e)
     if (e.transcript_path) {
-      void readLifetime($, e.transcript_path)
+      if (!live.reportedCache) void readLifetime($, e.transcript_path)
       void checkFreshStart($, e.transcript_path).catch(() => undefined)
     }
     return result
@@ -591,8 +613,10 @@ export const register: Register = (on, options) => {
   // Main's own requests only; a subagent keeps a cache of its own.
   on('turn.step', async function* ($, e, next) {
     const sentAt = await $.clock.now()
+    // The lifetime the cache was written with: a reading during the request may already name the next one.
+    const lifetimeMs = live.cacheLifetimeMs
     const result = yield* next(e)
-    if (e.agentId === undefined && e.index === 0 && result.usage) noteCache(result.usage, sentAt)
+    if (e.agentId === undefined && e.index === 0 && result.usage) noteCache(result.usage, sentAt, lifetimeMs)
     // Only a request that read or wrote the cache keeps it warm: with caching off there is none to keep.
     const used = result.usage
     const cached = used && (used.cache_read_input_tokens ?? 0) + (used.cache_creation_input_tokens ?? 0)

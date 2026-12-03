@@ -26,7 +26,7 @@ export type Budgets = {
   /** When the last compaction of the main conversation ran. */
   compactedAt?: number
   limits: PlanWindow[]
-  /** When the prompt cache goes cold: the last response plus the cache lifetime. */
+  /** When the prompt cache goes cold: the reported expiry, else the last response plus the cache lifetime. */
   cacheExpiresAt?: number
   /** When Claude Code should compact the idle conversation before the cache goes cold; absent when it would not. */
   idleCompactAt?: number
