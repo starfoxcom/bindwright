@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.1.0] — 2026-12-03
+
 ### Changed
 
 - **The prompt-cache countdown and idle compaction use the cache figures Claude Code reports.** From 2.1.334, Claude Code tells mods when the main conversation's prompt cache expires and how long it lives. session-facts now counts down to that expiry and times its idle compaction from it, instead of counting from the last reply on a lifetime read from the session transcript or guessed from earlier misses. So the countdown no longer says `cache lasts 5m` on a guess, and the lifetime is no longer read from the transcript after each reply. On an older Claude Code, and before a session's first reply, the old reading stays (session-facts 1.6.0).
