@@ -84,6 +84,8 @@ export type Seen = {
   // far the head is behind, and the paths it lists. Unset, that compare fails.
   // A renamed file is its new path, then its old one.
   fileCompare?: { status: string; behindBy: number; files: CompareFile[] }
+  /** The files each pick of patches by name asked for. */
+  patchPicks?: string[][]
   // The helper pin's version and the bind record GitHub holds at each commit id; a commit without one has no file.
   pins?: Record<string, string>
   records?: Record<string, { version: string; paths: string[] }>
@@ -475,20 +477,26 @@ function compareAnswer(seen: Seen, args: string) {
   return ghAnswer(true, [`${total} ${rows.length}`, ...rows.map(row => row.join(' '))].join('\n') + '\n')
 }
 
-// The compare's file list as its jq prints it: status, how far behind and the count, then each file as a JSON
-// object of its paths (a rename's old path second), its status and its patch, or null where GitHub shows none. A
-// jq that asks for other fields gets nothing. Unset, or a tip the tests do not set, fails.
+// The compare's files as its jq asks for them. A list: status, how far behind and the count, then each file as a JSON
+// object of its paths (a rename's old path second) and its status. A pick of files by name: each named file's name
+// and patch, null where GitHub shows none. Unset, or a tip the tests do not set, fails, as does any other jq.
 function fileCompareAnswer(seen: Seen, tip: string, args: string) {
   const compare = seen.fileCompare
-  const isAsked = ['previous_filename', 'status', '.patch'].every(field => args.includes(field))
-  if (compare === undefined || tip !== HEAD_SHA || !isAsked) return ghAnswer(false, '')
-  const rows = compare.files.map(file => {
+  if (compare === undefined || tip !== HEAD_SHA) return ghAnswer(false, '')
+  const files = compare.files.map(file => {
     if (typeof file === 'string') return { paths: [file], status: 'modified', patch: null }
     if (Array.isArray(file)) return { paths: file, status: 'renamed', patch: null }
     return { paths: [file.path], status: file.status ?? 'modified', patch: file.patch ?? null }
   })
+  if (args.includes('select(')) {
+    const picked = files.filter(file => args.includes(`.filename == ${JSON.stringify(file.paths[0])}`))
+    seen.patchPicks = [...(seen.patchPicks ?? []), picked.map(file => file.paths[0]!)]
+    return ghAnswer(true, picked.map(file => `${JSON.stringify([file.paths[0], file.patch])}\n`).join(''))
+  }
+  if (!args.includes('previous_filename') || !args.includes('status')) return ghAnswer(false, '')
   const header = `${compare.status} ${compare.behindBy} ${compare.files.length}`
-  return ghAnswer(true, [header, ...rows.map(row => JSON.stringify(row))].join('\n') + '\n')
+  const rows = files.map(({ paths, status }) => JSON.stringify({ paths, status }))
+  return ghAnswer(true, [header, ...rows].join('\n') + '\n')
 }
 
 // The tree GitHub's git data reports for the commit in the path: the default tree, or one a test sets.

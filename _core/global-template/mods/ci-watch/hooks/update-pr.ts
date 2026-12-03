@@ -47,37 +47,67 @@ async function recordedPaths($: EngineInterface, repo: string, sha: string): Pro
   return paths && new Set(paths)
 }
 
-/** A file the PR changes: its path and a rename's old path, GitHub's status, and its patch where GitHub has one. */
+/**
+ * A file the PR changes: its path and a rename's old path, GitHub's status, and its patch, null where GitHub has
+ * none or it was not asked for.
+ */
 type ChangedFile = { paths: string[]; status: string; patch: string | null }
 
-const isChangedFile = (file: unknown): file is ChangedFile => {
-  const { paths, status, patch } = (file ?? {}) as Partial<ChangedFile>
+const isListedFile = (file: unknown): file is Omit<ChangedFile, 'patch'> => {
+  const { paths, status } = (file ?? {}) as Partial<ChangedFile>
   const isPaths = Array.isArray(paths) && paths.length > 0 && paths.every(path => typeof path === 'string')
-  return isPaths && typeof status === 'string' && (patch === null || typeof patch === 'string')
+  return isPaths && typeof status === 'string'
 }
 
-// The files the head changes against the base, when the head holds the base's tip and GitHub listed every file.
-// Undefined otherwise.
-async function changedFiles(
-  $: EngineInterface,
-  repo: string,
-  baseTip: string,
-  headTip: string,
-): Promise<ChangedFile[] | undefined> {
-  const summary = String.raw`"\(.status) \(.behind_by) \(.files | length)"`
-  const file = '{paths: [.filename, .previous_filename // empty], status, patch: (.patch // null)}'
-  const jq = `${summary}, (.files[] | ${file} | tojson)`
-  const text = await ghApi($, `repos/${repo}/compare/${baseTip}...${headTip}`, jq)
-  const [header = '', ...lines] = (text ?? '').split('\n')
-  const counts = /^ahead 0 (\d+)$/.exec(header)
-  if (!counts || Number(counts[1]) >= MAX_FILES || lines.length !== Number(counts[1])) return undefined
+// Each line read as JSON, or undefined when a line is not JSON.
+function jsonLines(lines: readonly string[]): unknown[] | undefined {
   try {
-    const files: unknown[] = lines.map(line => JSON.parse(line))
-    return files.every(isChangedFile) ? files : undefined
+    return lines.map(line => JSON.parse(line))
   } catch {
     return undefined
   }
 }
+
+// The files the head changes against the base, without their patches, when the head holds the base's tip and GitHub
+// listed every file. Undefined otherwise.
+async function changedFiles($: EngineInterface, compare: string): Promise<ChangedFile[] | undefined> {
+  const summary = String.raw`"\(.status) \(.behind_by) \(.files | length)"`
+  const jq = `${summary}, (.files[] | {paths: [.filename, .previous_filename // empty], status} | tojson)`
+  const text = await ghApi($, compare, jq)
+  const [header = '', ...lines] = (text ?? '').split('\n')
+  const counts = /^ahead 0 (\d+)$/.exec(header)
+  if (!counts || Number(counts[1]) >= MAX_FILES || lines.length !== Number(counts[1])) return undefined
+  const files = jsonLines(lines)
+  return files?.every(isListedFile) ? files.map(file => ({ ...file, patch: null })) : undefined
+}
+
+/**
+ * The files with GitHub's patch filled in for each one `isWanted` names, asked for by name so a large update's
+ * answer holds only those. Undefined when the answer misses a wanted file or cannot be read.
+ */
+async function withPatches(
+  $: EngineInterface,
+  compare: string,
+  files: readonly ChangedFile[],
+  isWanted: (file: ChangedFile) => boolean,
+): Promise<ChangedFile[] | undefined> {
+  const names = files.filter(isWanted).map(file => file.paths[0]!)
+  if (names.length === 0) return [...files]
+  // A JSON string is a jq string literal: both escape the same characters, and JSON writes no `\(`.
+  const wanted = names.map(name => `.filename == ${JSON.stringify(name)}`).join(' or ')
+  const text = await ghApi($, compare, `.files[] | select(${wanted}) | [.filename, (.patch // null)] | tojson`)
+  const rows = text === undefined ? undefined : jsonLines(text === '' ? [] : text.split('\n'))
+  const isRow = (row: unknown): row is [string, string | null] =>
+    Array.isArray(row) && typeof row[0] === 'string' && (row[1] === null || typeof row[1] === 'string')
+  if (!rows?.every(isRow)) return undefined
+  const patches = new Map(rows)
+  if (names.some(name => !patches.has(name))) return undefined
+  return files.map(file => (isWanted(file) ? { ...file, patch: patches.get(file.paths[0]!) ?? null } : file))
+}
+
+// Whether a path is a workflow file the base's bind record names.
+const isRecordedWorkflow = (recorded: ReadonlySet<string>) => (path: string) =>
+  recorded.has(path) && path.startsWith('.github/workflows/')
 
 // A `uses:` line of a workflow patch, removed or added: the action and the ref after its `@`.
 const USES = /^([-+])\s*(?:-\s+)?uses:\s*["']?([^\s"'@]+)@([^\s"'#]+)/
@@ -90,7 +120,7 @@ const USES = /^([-+])\s*(?:-\s+)?uses:\s*["']?([^\s"'@]+)@([^\s"'#]+)/
 function pinSwaps(files: readonly ChangedFile[], recorded: ReadonlySet<string>): [string, string][] {
   const refs = new Map<string, { '-': Set<string>; '+': Set<string> }>()
   for (const { paths, patch } of files) {
-    if (!paths.every(path => recorded.has(path) && path.startsWith('.github/workflows/'))) continue
+    if (!paths.every(isRecordedWorkflow(recorded))) continue
     for (const line of (patch ?? '').split('\n')) {
       const [, side, action, ref] = USES.exec(line) ?? []
       if (!action || !ref) continue
@@ -159,16 +189,23 @@ export async function pathsKeepingResearch(
   const baseTip = await tipOf($, repo, base)
   const headTip = await tipOf($, repo, head)
   if (baseTip === undefined || headTip === undefined) return undefined
-  const files = await changedFiles($, repo, baseTip, headTip)
-  const pinned = files && (await versionAt($, repo, PIN, baseTip))
+  const compare = `repos/${repo}/compare/${baseTip}...${headTip}`
+  const listed = await changedFiles($, compare)
+  const pinned = listed && (await versionAt($, repo, PIN, baseTip))
   const before = pinned && (await versionAt($, repo, RECORD, baseTip))
   const after = before && (await versionAt($, repo, RECORD, headTip))
-  if (!files || !pinned || !before || after !== pinned || !isAfter(pinned, before)) return undefined
+  if (!listed || !pinned || !before || after !== pinned || !isAfter(pinned, before)) return undefined
   const recorded = await recordedPaths($, repo, baseTip)
   if (recorded === undefined) return undefined
-  const swaps = pinSwaps(files, recorded)
   const isRecorded = (path: string) => path === RECORD || recorded.has(path)
-  const isSwap = (file: ChangedFile) => !file.paths.includes(PIN) && onlySwapsPins(file, swaps)
-  const kept = files.filter(file => !file.paths.every(isRecorded) && !isSwap(file))
+  const isOutside = (file: ChangedFile) => !file.paths.every(isRecorded)
+  const mayBeSwap = (file: ChangedFile) => isOutside(file) && file.status === 'modified' && !file.paths.includes(PIN)
+  const isWorkflow = isRecordedWorkflow(recorded)
+  const isPinSource = (file: ChangedFile) => file.status === 'modified' && file.paths.every(isWorkflow)
+  const files = listed.some(mayBeSwap)
+    ? await withPatches($, compare, listed, file => mayBeSwap(file) || isPinSource(file))
+    : listed
+  const swaps = files === undefined ? [] : pinSwaps(files, recorded)
+  const kept = (files ?? listed).filter(file => isOutside(file) && !(mayBeSwap(file) && onlySwapsPins(file, swaps)))
   return kept.flatMap(file => file.paths.filter(path => !isRecorded(path)))
 }

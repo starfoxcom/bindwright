@@ -169,6 +169,20 @@ test('a step before the command keeps the research, and the refusal says the com
   expect(String(answer.deny)).toContain('not checked for either exemption')
 })
 
+test('patches are asked for only where a pin swap is read, and never for an update of recorded files', async (
+  $,
+  on,
+) => {
+  const { seen } = world(on)
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  Object.assign(seen, UPDATE)
+  expect(await $.tool.call({ tool: 'Bash', command: OPEN } as never)).not.toHaveProperty('deny')
+  expect(seen.patchPicks).toBeUndefined()
+  Object.assign(seen, withDoc(DOC_SWAP))
+  expect(await $.tool.call({ tool: 'Bash', command: OPEN } as never)).not.toHaveProperty('deny')
+  expect(seen.patchPicks).toEqual([[WORKFLOW, DOC]])
+})
+
 test('a PR after the rest of an update still waits for its own research', async ($, on) => {
   const { seen } = world(on)
   await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })

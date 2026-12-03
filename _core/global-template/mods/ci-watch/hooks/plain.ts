@@ -45,6 +45,12 @@ function endOf(pattern: RegExp, command: string, at: number): number {
   return pattern.test(command) ? pattern.lastIndex : -1
 }
 
+// Whether the separator `next` may follow `step`. Newlines after an operator continue it, as in `cmd |⏎grep x`, so
+// they leave an empty step's joint as it is; any other separator right after `|` is a syntax error.
+function isSeparatorAfter(step: Step, next: string): boolean {
+  return step.words.length > 0 || next === '\n' || step.joint !== '|'
+}
+
 // The command's steps, an empty one where a separator stands alone, or null when any part of it falls outside
 // the grammar. Comments and `2>&1` are dropped, since neither changes what a step does.
 function stepsOf(command: string): Step[] | null {
@@ -56,8 +62,11 @@ function stepsOf(command: string): Step[] | null {
     const separator = SEPARATOR.exec(command)
     const skipped = separator ? -1 : Math.max(endOf(COMMENT, command, at), endOf(MERGED_ERRORS, command, at))
     const found = separator || skipped >= 0 ? null : WORD.exec(command)
-    if (separator) {
-      steps.push({ words: [], joint: separator[1]! })
+    const last = steps.at(-1)!
+    if (separator && !isSeparatorAfter(last, separator[1]!)) {
+      return null
+    } else if (separator) {
+      if (last.words.length > 0 || separator[1] !== '\n') steps.push({ words: [], joint: separator[1]! })
       at = SEPARATOR.lastIndex
     } else if (skipped >= 0) {
       at = skipped
@@ -71,7 +80,7 @@ function stepsOf(command: string): Step[] | null {
       return null
     }
   }
-  return steps
+  return isSeparatorAfter(steps.at(-1)!, ';') ? steps : null
 }
 
 /** The words of a command that is one plain step with no separator at all, or null for anything else. */
