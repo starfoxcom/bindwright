@@ -11,7 +11,15 @@ const OPEN = 'gh pr create --base develop --title t --body-file b.md'
 const NEW_WORK: Partial<Seen> = { ownWork: { [LOCAL]: 'other' } }
 // A dry run whose only update is `line`, on REPO.
 const dryRunOf = (line: string) => `To https://github.com/o/r.git\n${line}\nDone`
-const PUSH_TO_FORK = 'To git@github.com:me/r.git\n \trefs/heads/feature/x:refs/heads/feature/x\ta1..b2\nDone'
+// The blob a changelog change starts from where the head leaves its base, and at the base's tip.
+const HEAD_BLOB = '1111111'
+const BASE_BLOB = '3333333'
+const PUSH_TO_FORK ='To git@github.com:me/r.git\n \trefs/heads/feature/x:refs/heads/feature/x\ta1..b2\nDone'
+// git prints a change of type as a deletion and an addition under the same `diff --git` line.
+const TYPE_CHANGE = [
+  'diff --git a/f b/f\ndeleted file mode 100644\nindex 1111111..0000000\n--- a/f\n+++ /dev/null\n@@ -1 +0,0 @@\n-hello',
+  'diff --git a/f b/f\nnew file mode 120000\nindex 0000000..2222222\n--- /dev/null\n+++ b/f\n@@ -0,0 +1 @@\n+target',
+].join('\n')
 type On = Parameters<typeof world>[0]
 
 type Call = { tool: string; command: string; agentId?: string }
@@ -119,7 +127,114 @@ const PUSH_ROWS: PushRow[] = [
     refused: false,
   },
   { name: 'a subagent\'s push goes on', state: NEW_WORK, call: { agentId: 'helper' }, refused: false },
+  {
+    name: 'a merge of the base that kept both sides of a changelog conflict goes on',
+    state: changelogMerge({ from: BASE_BLOB }),
+    refused: false,
+  },
+  {
+    name: 'other context lines in a file the base left alone are refused, as moved work',
+    state: changelogMerge({ from: HEAD_BLOB }),
+    refused: true,
+  },
+  ...['\r', ' '].map(mark => ({
+    name: `a file header hidden after a ${JSON.stringify(mark)} inside a changed line is refused`,
+    state: {
+      ownWork: {
+        [LOCAL]: `${OWN_WORK}${mark}diff --git a/q b/q\n+new`,
+        a1: `${OWN_WORK}${mark}diff --git a/q b/q\n+old`,
+      },
+    },
+    refused: true,
+  })),
+  {
+    name: 'a changed line of its own in a file the base changed too is refused',
+    state: changelogMerge({ from: BASE_BLOB, line: '+- mine, reworded' }),
+    refused: true,
+  },
+  {
+    name: 'a merge of the base into a PR that turns a file into a symlink goes on, its two parts read as one file',
+    state: { ownWork: { a1: TYPE_CHANGE, [LOCAL]: TYPE_CHANGE } },
+    refused: false,
+  },
 ]
+
+// The PR adds a changelog line, and the base has since added one beside it.
+function changelogMerge({ from, line = '+- mine' }: { from: string; line?: string }): Partial<Seen> {
+  const file = (blob: string, hunk: string) => `diff --git a/C.md b/C.md\nindex ${blob}..9999999 100644\n${hunk}`
+  return {
+    ownWork: {
+      a1: file(HEAD_BLOB, '@@ -2,2 +2,3 @@\n ### Fixed\n+- mine\n - old'),
+      [LOCAL]: file(from, `@@ -2,3 +2,4 @@\n ### Fixed\n${line}\n - base\n - old`),
+    },
+    bareWork: { a1: file(HEAD_BLOB, '@@ -2,0 +3 @@\n+- mine'), [LOCAL]: file(from, `@@ -2,0 +3 @@\n${line}`) },
+  }
+}
+
+// The same push of the PR's own diff, written the ways a session writes it around its output.
+const SHAPE_ROWS: { name: string; command: string; refused: boolean }[] = [
+  { name: 'its output filtered', command: `${PUSH} 2>&1 | grep -v "^remote:" | head -3`, refused: false },
+  { name: 'an echo and a comment after it', command: `${PUSH}; echo pushed # note`, refused: false },
+  { name: 'an echo whose first word is push', command: `${PUSH} && echo push done`, refused: false },
+  { name: 'its output filtered for the word push', command: `${PUSH} 2>&1 | grep push`, refused: false },
+  {
+    name: 'a step reading the word commit before it',
+    command: `git status | grep commit && ${PUSH}`,
+    refused: false,
+  },
+  { name: 'its output piped into a command that is no filter', command: `${PUSH} | sh`, refused: true },
+  { name: 'a filter not reading a pipe', command: `${PUSH}; tail -1 log.txt`, refused: true },
+  { name: 'a pipe into the push', command: `echo y | ${PUSH}`, refused: true },
+  { name: 'a pipe into the push across a newline', command: `echo y |\n${PUSH}`, refused: true },
+  { name: 'its output piped into a filter across a newline', command: `${PUSH} |\ntail -1`, refused: false },
+  { name: 'a pipe that ends the command', command: `${PUSH} |`, refused: true },
+  { name: 'a step that runs only when it fails', command: `${PUSH} || echo failed`, refused: true },
+  { name: 'its errors sent to a file', command: `${PUSH} 2>log.txt`, refused: true },
+  { name: 'a relative cd before it', command: `cd repo && ${PUSH}`, refused: true },
+  { name: 'an absolute cd joined by `;`', command: `cd /p/repo; ${PUSH}`, refused: true },
+  { name: 'an absolute cd through `..`', command: `cd /p/link/.. && git push origin pin`, refused: true },
+  { name: 'an absolute cd, whose clone this one cannot compare', command: `cd /p/repo && ${PUSH}`, refused: true },
+]
+for (const row of SHAPE_ROWS) {
+  test(`a push of the PR's own diff with ${row.name} ${row.refused ? 'is refused' : 'goes on'}`, async ($, on) => {
+    await openPr($, on)
+    const answer = (await $.tool.call({ tool: 'Bash', command: row.command } as never)) as { deny?: string }
+    expect(answer.deny !== undefined).toBe(row.refused)
+  })
+}
+
+// A push from another clone is read from where that clone's config sends it, with no dry run there, since a dry run
+// contacts the remote and so runs what the clone configures for that before the command is approved.
+const PINS = 'https://github.com/o/pins.git'
+const ELSEWHERE_ROWS = [
+  { name: 'to another repo goes on', folder: '/p/Repos/pins', urls: [PINS], refused: false },
+  {
+    name: 'that also sends to the PR\'s repo is refused',
+    folder: '/p/Repos/pins',
+    urls: [PINS, 'git@github.com:o/r.git'],
+    refused: true,
+  },
+  {
+    name: 'from a Windows drive path goes on',
+    folder: '/c/Repos/pins',
+    os: 'Windows_NT',
+    urls: [PINS],
+    refused: false,
+  },
+  { name: 'from a bare Windows drive is refused', folder: '/c', os: 'Windows_NT', urls: [PINS], refused: true },
+]
+for (const row of ELSEWHERE_ROWS) {
+  test(`a push from another repo's clone ${row.name}, with no dry run made`, async ($, on) => {
+    const { seen } = await openPr($, on)
+    if (row.os) seen.env.OS = row.os
+    // A bare `c:` is that drive's current folder: git would read the clone there.
+    seen.pushUrls = { [row.os ? `c:${row.folder.slice(2)}` : row.folder]: { origin: row.urls } }
+    const command = `cd ${row.folder} && git push -q -u origin pin 2>&1 | grep -v "^remote:"`
+    const answer = (await $.tool.call({ tool: 'Bash', command } as never)) as { deny?: string }
+    expect(answer.deny !== undefined).toBe(row.refused)
+    expect(seen.dryRuns).toBeUndefined()
+  })
+}
 
 // The session researches and opens PR 7, which it then watches, so the lookups are spent.
 async function openPr($: Engine, on: On) {

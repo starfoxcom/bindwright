@@ -204,6 +204,17 @@ export function personWords(
   return [head, ...kept].join(MESSAGE_SPLIT)
 }
 
+// Whether the engine takes a tool's traits (`isReadOnly`, `isConcurrencySafe`): Claude Code 2.1.334 or newer. An
+// older or unreadable version registers the tool without them.
+async function hasToolTraits($: EngineInterface): Promise<boolean> {
+  try {
+    const [major = 0, minor = 0, patch = 0] = ((await $.session.version()).base ?? '').split(/[.-]/).map(Number)
+    return major > 2 || (major === 2 && (minor > 1 || (minor === 1 && patch >= 334)))
+  } catch {
+    return false
+  }
+}
+
 async function budgetTokens($: EngineInterface): Promise<number> {
   try {
     const { context } = await $.session.usage({ breakdown: 'summary' })
@@ -333,14 +344,19 @@ async function replace(
   return { ...result, messages: summary ? [summary, carried, ...rest] : [carried, ...rest] }
 }
 
-// The mode in effect: the settings file can change it while the session runs. `isRead`: the file was read
-// since this module loaded.
-const live = { mode: 'on' as Mode, isRead: false }
+// The mode in effect: the settings file can change it while the session runs. `read`: the read of the file since
+// this module loaded, kept as its promise so every caller, two recalls at once included, waits for it to apply.
+const live: { mode: Mode; read?: Promise<void> } = { mode: 'on' }
+
+// The settings file's read in progress or done, started once.
+function settingsRead($: EngineInterface): Promise<void> {
+  live.read ??= readSettings($).catch(() => undefined)
+  return live.read
+}
 
 // The settings file at the session's start, before any tool call: the settings module follows it from
 // there. Read here, since an engine handle is never passed into another file.
 async function readSettings($: EngineInterface): Promise<void> {
-  live.isRead = true
   const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? '.'
   const config = (givenDir(await $.env.get('CLAUDE_CONFIG_DIR'))) ?? `${home}/.claude`
   const file = await $.fs.read(`${config}/mods-data/compact-handoff/settings.json`.replace(/\\/g, '/')).catch(() => '')
@@ -366,7 +382,8 @@ export const register: Register = (on, options) => {
   // The command registers in every mode, so mode off can still be turned back on from its pane.
   on('session.start', async ($, e, next) => {
     // A settings file that cannot be read never costs the start: the loaded options stand.
-    await readSettings($).catch(() => undefined)
+    live.read = readSettings($).catch(() => undefined)
+    await live.read
     const description = 'The compaction hand-off: its mode'
     await $.command.register({ name: 'compact-handoff', description, argumentHint: HINT })
     if (live.mode === 'off') return next(e)
@@ -381,6 +398,8 @@ export const register: Register = (on, options) => {
         properties: { query: { type: 'string', description: 'Words that must all appear in the passage.' } },
         required: ['query'],
       },
+      // It only reads the transcript, so it changes nothing and may run beside other reads.
+      ...((await hasToolTraits($)) ? { isReadOnly: true, isConcurrencySafe: true } as const : {}),
     })
     void dataDir($)
       .then(dir => helper($, ['sweep', dir, String(KEEP_FILES), String(MAX_AGE_DAYS)]))
@@ -390,7 +409,7 @@ export const register: Register = (on, options) => {
 
   // After a reload no session.start runs: the first recall or compaction reads the file before the mode.
   on('tool.call', { tool: RECALL_TOOL }, async ($, e) => {
-    if (!live.isRead) await readSettings($).catch(() => undefined)
+    await settingsRead($)
     const query = String((e as { query?: unknown }).query ?? '').trim()
     if (live.mode === 'off') return { deny: 'compact-handoff is off.' }
     if (!query) return { deny: 'recall needs a query.' }
@@ -399,7 +418,7 @@ export const register: Register = (on, options) => {
   })
 
   on('session.compact', async ($, e, next) => {
-    if (!live.isRead) await readSettings($).catch(() => undefined)
+    await settingsRead($)
     if (e.agentId !== undefined || live.mode === 'off') return next(e)
     if (e.trigger === 'precompute') return live.mode === 'on' ? precompute($, e, next) : next(e)
     return live.mode === 'on' ? replace($, e, next) : shadow($, e, next)
