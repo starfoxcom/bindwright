@@ -85,8 +85,11 @@ const live: {
   promptedAt?: number
   // Prompts the person sent, typed or from the phone, since the mod loaded.
   personPrompts: number
-  // The list's state (its changedAt, as text) when this mod last started a compaction: one per state.
+  // The list's state (its changedAt, as text) when this mod last started a compaction, by any path: one per
+  // state, cleared by a prompt of the person's.
   compactedFor?: string
+  // The turn in which this mod last started a compaction: the fill read after one is stale until a turn ran.
+  compactedTurn?: number
   // The turn whose closing reply stopped on the compaction, read once no hook beneath blocked its end.
   askedTurn?: number
   // The last turn's end left background work or a scheduled wake that will wake the session (Stop event).
@@ -319,6 +322,7 @@ async function compactThenLook(
 ): Promise<void> {
   const [turn, personPrompts] = [live.turn, live.personPrompts]
   live.compactedFor = state
+  live.compactedTurn = turn
   const isCompacted = await compactSession($, instructions)
   // A summary is a fresh start, so the prompts count from zero; a veto or a refusal changes nothing.
   if (isCompacted) live.idlePrompts = 0
@@ -333,7 +337,7 @@ async function afterTurn($: EngineInterface, turn: number): Promise<void> {
   if (live.turn !== turn || live.isTurnRunning || !(await isOwner($).catch(() => false))) return
   const mirror = await mirrorOf($)
   if (!(await isAskedCompaction($, mirror))) return keepGoing($)
-  const look = (isCompacted: boolean) => lookAfterAsked($, isCompacted)
+  const look = (isCompacted: boolean) => lookAfterCompaction($, isCompacted)
   await compactThenLook($, String(mirror.changedAt), compactInstructions(workable(mirror)), look)
 }
 
@@ -346,9 +350,10 @@ async function isAskedCompaction($: EngineInterface, mirror: Mirror): Promise<bo
   return !(await isPauseComing($)) && (await mayCompact($, ASKED_FLOOR))
 }
 
-// After a compaction a turn asked for: the keep-going look, or, with no task left that needs no one and the
-// compaction done, a prompt to carry on the step the turn left open, unless something else wakes the session.
-async function lookAfterAsked($: EngineInterface, isCompacted: boolean): Promise<void> {
+// After a compaction a turn asked for, or one an idle session with no task left started: the keep-going look,
+// or, with no task left that needs no one and the compaction done, a prompt to carry on the step the turn
+// left open, unless something else wakes the session.
+async function lookAfterCompaction($: EngineInterface, isCompacted: boolean): Promise<void> {
   if (workable(await mirrorOf($)).length > 0) return keepGoing($)
   if (!isCompacted || live.isTurnRunning || live.hasEngineWake) return
   if ((await isPauseComing($)) || (await isWatchComing($))) return
@@ -359,12 +364,13 @@ async function lookAfterAsked($: EngineInterface, isCompacted: boolean): Promise
 // wakes the session (background work, a scheduled wake, a CI watch, a plan-limit pause) or the last prompts
 // changed nothing on the list. A CI wake still coming is looked at again while the session stays idle, so
 // one that never arrives cannot hold the prompt back for good; a pause is usage-guard's to end. Near the
-// compaction point the session compacts first.
+// compaction point the session compacts first, and with no task left it compacts and is asked to carry on.
 async function keepGoing($: EngineInterface): Promise<void> {
   if (live.isTurnRunning) return
   const mirror = await mirrorOf($)
   const tasks = workable(mirror)
-  if (live.hasEngineWake || tasks.length === 0 || (await isPauseComing($))) return
+  if (live.hasEngineWake || (await isPauseComing($))) return
+  if (tasks.length === 0) return compactIdleNearLimit($, String(mirror.changedAt))
   if (await isWatchComing($)) return recheckLater($)
   const state = String(mirror.changedAt)
   if (live.compactedFor !== state && (await mayCompact($, NEAR_COMPACTION)))
@@ -374,6 +380,19 @@ async function keepGoing($: EngineInterface): Promise<void> {
   live.idlePrompts = isIdle ? live.idlePrompts + 1 : 1
   live.promptedAt = mirror.changedAt
   await $.prompt.submit({ text: keepGoingText(tasks) })
+}
+
+// A turn that ended near the compaction point with no task left that needs no one and nothing coming to wake
+// the session: turns were seen stopping there only because the context was full, in words no phrase check
+// knows. The session compacts and is asked to carry on, once until the list changes or the person writes:
+// a context still past the line after a compaction, or a veto, then waits for them instead of looping. Never
+// in the turn of another compaction, whose look may land here when the last task went on hold meanwhile.
+async function compactIdleNearLimit($: EngineInterface, state: string): Promise<void> {
+  if (live.compactedTurn === live.turn || live.compactedFor === state) return
+  if (await isWatchComing($)) return
+  if (!(await mayCompact($, NEAR_COMPACTION))) return
+  const look = (isCompacted: boolean) => lookAfterCompaction($, isCompacted)
+  await compactThenLook($, state, compactInstructions([]), look)
 }
 
 // One look per turn; a turn that starts meanwhile, turning keepGoing off, or a newer copy cancels it.

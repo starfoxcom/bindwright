@@ -228,10 +228,10 @@ export function compactInstructions(tasks: readonly MirrorTask[]): string {
   )
 }
 
-/** The prompt after a compaction that was asked for, when no task on the list needs no one. */
+/** The prompt after a compaction this mod started, when no task on the list needs no one. */
 export function compactedText(): string {
   return (
-    '[tasks] The session compacted, as the last turn asked. Carry on the step it left open now. If ' +
-    'what is left waits on a person, say so in one line and end the turn.'
+    '[tasks] The session compacted, so a full context is no reason to stop. Carry on the ' +
+    'step the last turn left open now. If what is left waits on a person, say so in one line and end the turn.'
   )
 }
