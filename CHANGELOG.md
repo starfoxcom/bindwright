@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **The update's branch check names the default branch as where a later workflow file lands.** Under gitflow, `/bindwright:update` checks the branch against both `develop` and `main`, and gave as the reason that a workflow file it ships later lands on `main`. Its own later step sends that file to the default branch first, which in a project whose default is `develop` is `develop`, with no hotfix or cascade. The check itself was right either way; the reason now says the default branch, and the question it asks about a branch cut from `main` applies only where `main` is the default.
+
 ## [v8.0.0] — 2026-12-02
 
 ### Breaking
