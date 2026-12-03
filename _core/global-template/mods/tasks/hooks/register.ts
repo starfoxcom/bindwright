@@ -85,14 +85,11 @@ const live: {
   promptedAt?: number
   // Prompts the person sent, typed or from the phone, since the mod loaded.
   personPrompts: number
-  // The list's state (its changedAt, as text) when this mod last started a compaction: one per state.
+  // The list's state (its changedAt, as text) when this mod last started a compaction, by any path: one per
+  // state, cleared by a prompt of the person's.
   compactedFor?: string
   // The turn in which this mod last started a compaction: the fill read after one is stale until a turn ran.
   compactedTurn?: number
-  // The list's state and the count of the person's prompts when this mod last started a compaction, by any
-  // path: an idle session with no task left compacts once per pair, so the turn the prompt after any of this
-  // mod's compactions starts can never set off another.
-  compactedKey?: string
   // The turn whose closing reply stopped on the compaction, read once no hook beneath blocked its end.
   askedTurn?: number
   // The last turn's end left background work or a scheduled wake that will wake the session (Stop event).
@@ -316,8 +313,7 @@ async function mayCompact($: EngineInterface, line: number): Promise<boolean> {
 // a minute, so nothing read before it stands. `look` runs only while this copy still owns the session and no
 // turn, prompt of the person's or switch of the setting came meanwhile, and is told whether it compacted.
 // One compaction per state of the list: until the list changes or the person writes, later looks go
-// straight to the prompt and its cap. With no task left, the caller guards on the list and the person's
-// prompts together.
+// straight to the prompt and its cap.
 async function compactThenLook(
   $: EngineInterface,
   state: string,
@@ -327,7 +323,6 @@ async function compactThenLook(
   const [turn, personPrompts] = [live.turn, live.personPrompts]
   live.compactedFor = state
   live.compactedTurn = turn
-  live.compactedKey = `${state}:${personPrompts}`
   const isCompacted = await compactSession($, instructions)
   // A summary is a fresh start, so the prompts count from zero; a veto or a refusal changes nothing.
   if (isCompacted) live.idlePrompts = 0
@@ -393,7 +388,7 @@ async function keepGoing($: EngineInterface): Promise<void> {
 // a context still past the line after a compaction, or a veto, then waits for them instead of looping. Never
 // in the turn of another compaction, whose look may land here when the last task went on hold meanwhile.
 async function compactIdleNearLimit($: EngineInterface, state: string): Promise<void> {
-  if (live.compactedTurn === live.turn || live.compactedKey === `${state}:${live.personPrompts}`) return
+  if (live.compactedTurn === live.turn || live.compactedFor === state) return
   if (await isWatchComing($)) return
   if (!(await mayCompact($, NEAR_COMPACTION))) return
   const look = (isCompacted: boolean) => lookAfterCompaction($, isCompacted)
