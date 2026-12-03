@@ -252,8 +252,9 @@ async function readPausedUntil($: EngineInterface): Promise<number | undefined> 
 function cacheTimes(tokens: number | undefined): Pick<Budgets, 'cacheExpiresAt' | 'idleCompactAt'> {
   if (live.lastResponseAt === undefined || live.isWindowFresh) return {}
   const { lastResponseAt, cacheLifetimeMs, reportedCache } = live
-  const expiresAt = reportedCache ? reportedCache.expiresAt : lastResponseAt + cacheLifetimeMs
-  if (expiresAt === undefined) return {}
+  const expiresAt = reportedCache?.expiresAt ?? lastResponseAt + cacheLifetimeMs
+  // A report without an expiry holds nothing cached to compact before; the row still counts from the reply.
+  if (reportedCache && reportedCache.expiresAt === undefined) return { cacheExpiresAt: expiresAt }
   return {
     cacheExpiresAt: expiresAt,
     idleCompactAt: idleCompactAt(expiresAt - cacheLifetimeMs, cacheLifetimeMs, tokens, live.idleCompactMinTokens),

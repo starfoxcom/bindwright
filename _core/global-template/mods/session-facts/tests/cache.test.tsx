@@ -286,6 +286,31 @@ test('the idle compaction times itself off the reported expiry', async ($, on) =
   expect(compactions).toHaveLength(1)
 })
 
+test('a lifetime reported during a request leaves the miss judged on the lifetime it was written with', async ($, on) => {
+  const { clock, reply, usage } = world(on)
+  usage.promptCache = { isWarm: true, expiresAt: NOW + 5 * MINUTE, ttl: '5m' }
+  await start($)
+  await turn($)
+  await clock.advance(10 * MINUTE)
+  usage.promptCache = { isWarm: true, expiresAt: NOW + 70 * MINUTE, ttl: '1h' }
+  reply.usage = COLD
+  reply.thinkMs = 10_000
+  await turn($)
+  const ui = await row($)
+  expect(await ui.find({ type: 'Text', text: /^cache expired · resent 230k$/ })).toBeDefined()
+})
+
+test('a report without an expiry still counts down from the reply, with no idle compaction', async ($, on) => {
+  const { clock, compactions, usage } = world(on)
+  usage.promptCache = { isWarm: false, ttl: '1h' }
+  await start($)
+  await turn($)
+  await clock.advance(55 * MINUTE + 30_000)
+  const ui = await row($)
+  expect(await ui.find({ type: 'Text', text: /^cache 4m left · cold start 250k$/ })).toBeDefined()
+  expect(compactions).toEqual([])
+})
+
 test('an unreadable transcript keeps the setting', async ($, on) => {
   const { transcript } = world(on)
   transcript.lines = 'not json'
