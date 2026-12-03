@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Changed
+
+- **The two local reviewers now hand off: the routine reviewer runs first, and the points it could not settle go to the deep reviewer as focus points.** This holds for a PR that edits the review workflow, where that includes what the routine reviewer would escalate, and for projects reviewed locally without CI, where the routine reviewer lists those points as questions apart from its findings and its verdict, so a question the routine review leaves open is settled by the deep review instead of being lost. The deep review still covers the whole diff.
+
 ## [v8.4.0] — 2026-12-03
 
 ### Added
