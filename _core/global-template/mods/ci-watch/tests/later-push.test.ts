@@ -132,6 +132,16 @@ const PUSH_ROWS: PushRow[] = [
     state: changelogMerge({ from: HEAD_BLOB }),
     refused: true,
   },
+  ...['\r', ' '].map(mark => ({
+    name: `a file header hidden after a ${JSON.stringify(mark)} inside a changed line is refused`,
+    state: {
+      ownWork: {
+        [LOCAL]: `${OWN_WORK}${mark}diff --git a/q b/q\n+new`,
+        a1: `${OWN_WORK}${mark}diff --git a/q b/q\n+old`,
+      },
+    },
+    refused: true,
+  })),
   {
     name: 'a changed line of its own in a file the base changed too is refused',
     state: changelogMerge({ from: BASE_BLOB, line: '+- mine, reworded' }),
@@ -172,6 +182,7 @@ const SHAPE_ROWS: { name: string; command: string; refused: boolean }[] = [
   { name: 'its errors sent to a file', command: `${PUSH} 2>log.txt`, refused: true },
   { name: 'a relative cd before it', command: `cd repo && ${PUSH}`, refused: true },
   { name: 'an absolute cd joined by `;`', command: `cd /p/repo; ${PUSH}`, refused: true },
+  { name: 'an absolute cd through `..`', command: `cd /p/link/.. && git push origin pin`, refused: true },
   { name: 'an absolute cd, whose clone this one cannot compare', command: `cd /p/repo && ${PUSH}`, refused: true },
 ]
 for (const row of SHAPE_ROWS) {

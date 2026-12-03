@@ -33,7 +33,10 @@ async function updatesOf(
   $: EngineInterface, { names, commitsFirst, folder }: PlainPush,
 ): Promise<Update[] | undefined> {
   const env = { GIT_TERMINAL_PROMPT: '0' }
-  const at = folder === undefined ? undefined : systemPath(folder, (await $.env.get('OS')) === 'Windows_NT')
+  const isWindows = (await $.env.get('OS')) === 'Windows_NT'
+  // On Windows only a Git Bash drive path (/c/...) has a Windows form here; a mount such as /tmp would not.
+  if (folder !== undefined && isWindows && /^\/(?![A-Za-z](?:\/|$))/.test(folder)) return undefined
+  const at = folder === undefined ? undefined : systemPath(folder, isWindows)
   const run = await gitIn($, at, ['push', '--dry-run', '--porcelain', '--no-verify', ...names], { env })
   const lines = run.out.split(/\r?\n/)
   if ((run.exitCode !== 0 && run.exitCode !== 1) || lines.at(-1) !== 'Done') return undefined
@@ -73,7 +76,8 @@ const DIFF = [
 // git's default context lines, so work moved within a file changes its patch ID.
 const CONTEXT = 3
 const PATCH_ID = /^[0-9a-f]{40,64}$/
-const FILE_START = /^(?=diff --git )/m
+// After a line feed only: with the `m` flag `^` also matches after a CR, U+2028 and U+2029, inside a diff line.
+const FILE_START = /(?<=\n)(?=diff --git )/
 
 /** One file's part of a diff: the blob its change starts from (empty when the diff names none), and its patch ID. */
 type FileWork = { from: string; id: string }
@@ -103,7 +107,7 @@ async function fileWork(
     const header = part.split('\n', 1)[0]!
     const id = await patchIdOf($, part)
     if (!header.startsWith('diff --git ') || work.has(header) || id === undefined) return undefined
-    work.set(header, { from: /^index ([0-9a-f]+)\.\./m.exec(part)?.[1] ?? '', id })
+    work.set(header, { from: /\nindex ([0-9a-f]+)\.\./.exec(part)?.[1] ?? '', id })
   }
   return work
 }

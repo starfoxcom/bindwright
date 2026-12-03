@@ -122,11 +122,14 @@ export function plainPush(command: string): boolean | null {
   return steps.some(isPushStep)
 }
 
+// A `.` or `..` part, which `cd` resolves by the text and git by the file system, so a symlink sends them apart.
+const DOT_PART = /(?:^|[/\\])\.\.?(?:[/\\]|$)/
+
 // The absolute folder of a first step `cd <folder>` that the next step follows only on success, or undefined.
 function cdFolder([first, second]: Step[]): string | undefined {
   const [cd, folder, ...rest] = first?.words ?? []
   const isCd = isBare(cd, 'cd') && folder !== undefined && rest.length === 0 && second?.joint === '&&'
-  return isCd && ABSOLUTE.test(folder.text) ? folder.text : undefined
+  return isCd && ABSOLUTE.test(folder.text) && !DOT_PART.test(folder.text) ? folder.text : undefined
 }
 
 /**

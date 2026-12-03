@@ -573,7 +573,10 @@ function patchIdAnswer(seen: Seen, modes: readonly string[], diff: string): [num
   const known = ['--stable', '--unstable', '--verbatim']
   if (modes.length > 1 || modes.some(mode => !known.includes(mode))) return [129, '']
   if (seen.patchIdOut !== undefined) return [0, seen.patchIdOut]
-  const read = /^Binary files /m.test(diff) ? diff : diff.replace(/^index .*\n/gm, '')
+  const kept = /^Binary files /m.test(diff) ? diff : diff.replace(/^index .*\n/gm, '')
+  // git reads a header before a file's hunks: a content line straight after `diff --git` ends the patch there.
+  const [header = '', next] = kept.split('\n', 2)
+  const read = next !== undefined && /^[ +-](?!--)/.test(next) ? header : kept
   const hashed = modes[0] === '--verbatim' ? read : read.replace(/\s/g, '')
   return [0, `${patchIdOf(hashed)} ${'0'.repeat(40)}\n`]
 }
