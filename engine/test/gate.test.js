@@ -31,7 +31,7 @@ const SHIPPED = [
   ".github/scripts/pick_account.py",
   ".github/workflows/pin-check.yml",
 ];
-const GATE_FILES = [...SHIPPED, ".github/review-gate.yml", ".github/review-guide.md"];
+const GATE_FILES = [...SHIPPED, ".github/review-gate.yml", ".github/review-guide.md", "REVIEW.md"];
 
 // This repo's own choices: Gitflow on main and develop, both review tiers,
 // automatic escalation and the attribution guard.
@@ -89,6 +89,11 @@ test("the escalation and attribution choices map to the two switches, and the he
   assert.notEqual(flipped, own);
   assert.equal(settings(text), flipped);
   assert.deepEqual(unnamedInHeader(text), []);
+});
+
+// A local review reads REVIEW.md from the default branch, so it must reach the guide the CI review follows.
+test("REVIEW.md sends a local review to the CI review's guide", async () => {
+  assert.match((await bound(OWN)).get("REVIEW.md"), /read `\.github\/review-guide\.md`/);
 });
 
 test("the guide names the project and follows the escalation choice", async () => {
