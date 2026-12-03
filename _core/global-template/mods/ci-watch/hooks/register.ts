@@ -19,7 +19,7 @@ import { wakeText } from './wake'
 import { claimWake, isRecorded, wakeKey } from './wakes'
 import { keyOf, phoneText, registerView, STOP_PREFIX, summary } from './view'
 import { isJudgedPass, isNothingToWatch, readChecks, withMergeable, withWorkflows } from './checks'
-import { claim, followId, ownerOf } from './owner'
+import { claim, followId, ownerAfterTakeover } from './owner'
 import { HELP, HINT } from './help'
 import { checkRuns, noteRun, registerRuns, takeRunNotes } from './runs'
 export { HELP } from './help'
@@ -103,9 +103,7 @@ export async function isRetired($: EngineInterface): Promise<boolean> {
   if (live.isRetiredForGood) return true
   try {
     const folder = await dataFolder($)
-    const owner = await ownerOf($, folder)
-    if (owner === 'older') await claim($, folder)
-    if (owner === 'newer') return true
+    if ((await ownerAfterTakeover($, folder)) === 'newer') return true
     await followSession($)
     return false
   } catch {

@@ -162,6 +162,14 @@ export type Seen = {
   sizes: Map<string, number>
   /** Runs inside each `fs.stat`, before it answers: something else acting while a run is measured. */
   duringStat?: () => unknown
+  /**
+   * Each file's version, as Claude Code 2.1.334 and later reports it: set it to have `fs.stat` answer a
+   * version and a write with `ifVersion` land only at that version (0: only while absent). Every write that
+   * lands moves it on.
+   */
+  versions?: Map<string, number>
+  /** Runs inside each owner file read, after the text is read: another load claiming meanwhile. */
+  duringOwnerRead?: () => unknown
 }
 
 // The head's first gate run starts at the test clock's zero.
@@ -244,9 +252,13 @@ export function world(on: On) {
   })
   on('fs.write', ($, e) => {
     if (seen.isWriteDown) throw new Error('ENOENT')
-    seen.files.set(e.path.replaceAll('\\', '/'), e.text)
-    seen.order.push(`write ${e.path.replaceAll('\\', '/')}`)
-    return { value: undefined }
+    const path = e.path.replaceAll('\\', '/')
+    const standing = seen.versions && (seen.files.has(path) ? (seen.versions.get(path) ?? 1) : 0)
+    if (e.ifVersion !== undefined && e.ifVersion !== standing) return { value: { isSet: false, version: standing } }
+    seen.files.set(path, e.text)
+    seen.versions?.set(path, (standing ?? 0) + 1)
+    seen.order.push(`write ${path}`)
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version: (standing ?? 0) + 1 } } as never
   })
   on('fs.read', async ($, e) => {
     const path = e.path.replaceAll('\\', '/')
@@ -258,6 +270,7 @@ export function world(on: On) {
     if (text === undefined) throw new Error('ENOENT')
     // The read already holds the old text when the change lands.
     if (path.endsWith('.json')) await seen.duringStateRead?.()
+    if (path.endsWith('.owner')) await seen.duringOwnerRead?.()
     return { value: text }
   })
   on('process.run', async ($, e) => {
@@ -350,7 +363,12 @@ export function world(on: On) {
   })
   on('fs.stat', async ($, e) => {
     await seen.duringStat?.()
-    const size = seen.sizes.get(e.path.replaceAll('\\', '/'))
+    const path = e.path.replaceAll('\\', '/')
+    if (seen.versions && seen.files.has(path)) {
+      const version = seen.versions.get(path) ?? 1
+      return { value: { kind: 'file', size: seen.sizes.get(path) ?? 0, version } as never }
+    }
+    const size = seen.sizes.get(path)
     if (size === undefined) throw new Error('ENOENT')
     return { value: { size } as never }
   })
