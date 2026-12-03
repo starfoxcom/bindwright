@@ -8,6 +8,9 @@ import { MKDIR_SCRIPT, SWEEP_SCRIPT } from '../hooks/register'
 export const LONG = { timeoutMs: 15_000 }
 
 // The engine beneath ci-watch in its tests: gh, the state files, the clock and the session's prompts.
+/** A file GitHub's compare lists: a modified path, a rename's new and old paths, or a path with its patch. */
+export type CompareFile = string | [string, string] | { path: string; status?: string; patch?: string }
+
 export type Seen = {
   prompts: string[]
   files: Map<string, string>
@@ -80,7 +83,9 @@ export type Seen = {
   // GitHub's compare of the base's tip with the head's as an update's file list reads it: the compare's status, how
   // far the head is behind, and the paths it lists. Unset, that compare fails.
   // A renamed file is its new path, then its old one.
-  fileCompare?: { status: string; behindBy: number; files: (string | [string, string])[] }
+  fileCompare?: { status: string; behindBy: number; files: CompareFile[] }
+  /** The files each pick of patches by name asked for. */
+  patchPicks?: string[][]
   // The helper pin's version and the bind record GitHub holds at each commit id; a commit without one has no file.
   pins?: Record<string, string>
   records?: Record<string, { version: string; paths: string[] }>
@@ -113,6 +118,8 @@ export type Seen = {
    * `merge-base` answers the base it is given, the tip GitHub reports for the PR's base branch, `develop`.
    */
   ownWork?: Record<string, string | null>
+  /** The own diff git prints at no context lines, by tip (ownWork's answer for a tip without an entry). */
+  bareWork?: Record<string, string>
   /** The diffs git printed, each as where it starts and its tip (`fork..tip`). */
   diffRanges?: string[]
   /**
@@ -123,6 +130,10 @@ export type Seen = {
   dryRun?: string | null
   /** The words of each dry run, from `push` on. */
   dryRuns?: string[]
+  /** The environment the plugin reads, which a test may change after the world starts. */
+  env: Record<string, string>
+  /** The push URLs of each remote `git remote get-url --push --all` prints, by folder and remote name. */
+  pushUrls?: Record<string, Record<string, string[]>>
   /** The PR's head repo `gh pr view` reports (REPO by default): a fork's for a PR from one. */
   headRepo?: string
   /** What GitHub reports as a repo's name now, by the name asked for (the same name without an entry). */
@@ -241,9 +252,11 @@ export function world(on: On) {
     gitCalls: [],
     session: 's1',
     sizes: new Map(),
+    env: { USERPROFILE: 'C:/Users/me' },
   }
   const clock = mock.clock(on, { now: 1_000 })
-  mock.env(on, { USERPROFILE: 'C:/Users/me' })
+  // Read at each call, unlike mock.env's copy, so a test can set a variable once the world runs.
+  on('env.get', ($, e) => ({ value: seen.env[e.name] }))
   on('session.id', () => ({ value: seen.session }))
   on('session.cwd', () => ({ value: seen.cwd ?? 'C:/session' }))
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -469,15 +482,26 @@ function compareAnswer(seen: Seen, args: string) {
   return ghAnswer(true, [`${total} ${rows.length}`, ...rows.map(row => row.join(' '))].join('\n') + '\n')
 }
 
-// The compare's file list as its jq prints it: status, how far behind and the count, then each file as a JSON list,
-// a rename's old path in it only when the jq asks for it. Unset, or a tip the tests do not set, fails.
+// The compare's files as its jq asks for them. A list: status, how far behind and the count, then each file as a JSON
+// object of its paths (a rename's old path second) and its status. A pick of files by name: each named file's name
+// and patch, null where GitHub shows none. Unset, or a tip the tests do not set, fails, as does any other jq.
 function fileCompareAnswer(seen: Seen, tip: string, args: string) {
   const compare = seen.fileCompare
   if (compare === undefined || tip !== HEAD_SHA) return ghAnswer(false, '')
-  const isOldAsked = args.includes('previous_filename')
-  const rows = compare.files.map(file => (typeof file === 'string' ? [file] : isOldAsked ? file : [file[0]]))
+  const files = compare.files.map(file => {
+    if (typeof file === 'string') return { paths: [file], status: 'modified', patch: null }
+    if (Array.isArray(file)) return { paths: file, status: 'renamed', patch: null }
+    return { paths: [file.path], status: file.status ?? 'modified', patch: file.patch ?? null }
+  })
+  if (args.includes('select(')) {
+    const picked = files.filter(file => args.includes(`.filename == ${JSON.stringify(file.paths[0])}`))
+    seen.patchPicks = [...(seen.patchPicks ?? []), picked.map(file => file.paths[0]!)]
+    return ghAnswer(true, picked.map(file => `${JSON.stringify([file.paths[0], file.patch])}\n`).join(''))
+  }
+  if (!args.includes('previous_filename') || !args.includes('status')) return ghAnswer(false, '')
   const header = `${compare.status} ${compare.behindBy} ${compare.files.length}`
-  return ghAnswer(true, [header, ...rows.map(row => JSON.stringify(row))].join('\n') + '\n')
+  const rows = files.map(({ paths, status }) => JSON.stringify({ paths, status }))
+  return ghAnswer(true, [header, ...rows].join('\n') + '\n')
 }
 
 // The tree GitHub's git data reports for the commit in the path: the default tree, or one a test sets.
@@ -523,7 +547,7 @@ const dryRunOf = (branch: string) =>
 
 // The git calls a push check makes, as exit code and output, or undefined for any other call: where a tip leaves a
 // base (the base itself), the dry run of a push, the diff of a tip's own work (exit 128 for a commit the clone lacks)
-// and its patch ID, which follows the diff text as git's follows the diff.
+// and its patch ID, which follows the diff text as git's follows the diff, and the push URLs of a folder's remote.
 function pushCheckAnswer(
   seen: Seen, folder: string, words: readonly string[], stdin?: string,
 ): [number, string] | undefined {
@@ -539,20 +563,42 @@ function pushCheckAnswer(
   if (verb === 'diff-tree') {
     const [fork = '', tip = ''] = words.slice(words.indexOf('--') - 2, words.indexOf('--'))
     seen.diffRanges = [...(seen.diffRanges ?? []), `${fork}..${tip}`]
-    const work = seen.ownWork?.[tip] === undefined ? OWN_WORK : seen.ownWork[tip]
+    const bare = words.includes('--unified=0') ? seen.bareWork?.[tip] : undefined
+    const work = bare ?? (seen.ownWork?.[tip] === undefined ? OWN_WORK : seen.ownWork[tip])
     return work === null ? [128, ''] : [0, `${work}\n`]
   }
   if (verb === 'patch-id') return patchIdAnswer(seen, words.slice(1), stdin ?? '')
+  if (verb === 'remote' && words[1] === 'get-url') return pushUrlsAnswer(seen, folder, words)
   return undefined
 }
 
-// git patch-id takes one mode at most and drops all whitespace before hashing, unless the mode is --verbatim.
-function patchIdAnswer(seen: Seen, modes: readonly string[], diff: string): [number, string] {
+// Exit 2 and nothing printed for a remote the clone does not have, and only the first URL without --all, as git.
+function pushUrlsAnswer(seen: Seen, folder: string, words: readonly string[]): [number, string] {
+  const urls = seen.pushUrls?.[folder]?.[words.at(-1) ?? '']
+  const shown = words.includes('--all') ? urls : urls?.slice(0, 1)
+  return shown === undefined ? [2, ''] : [0, `${shown.join('\n')}\n`]
+}
+
+// git patch-id takes one mode at most and drops all whitespace before hashing, unless the mode is --verbatim. A
+// `commit <id>` line starts a patch, and git prints one `<patch ID> <commit id>` line for each.
+function patchIdAnswer(seen: Seen, modes: readonly string[], input: string): [number, string] {
   const known = ['--stable', '--unstable', '--verbatim']
   if (modes.length > 1 || modes.some(mode => !known.includes(mode))) return [129, '']
   if (seen.patchIdOut !== undefined) return [0, seen.patchIdOut]
-  const hashed = modes[0] === '--verbatim' ? diff : diff.replace(/\s/g, '')
-  return [0, `${patchIdOf(hashed)} ${'0'.repeat(40)}\n`]
+  const [before = '', ...marked] = input.split(/^commit ([0-9a-f]{40})\n/m)
+  const patches: [string, string][] = before === '' ? [] : [['0'.repeat(40), before]]
+  for (let at = 0; at < marked.length; at += 2) patches.push([marked[at]!, marked[at + 1] ?? ''])
+  const lines = patches.map(([commit, diff]) => `${patchIdOf(hashedPart(diff, modes[0]))} ${commit}\n`)
+  return [0, lines.join('')]
+}
+
+// What git hashes of one patch: the blob ids of a binary file's `index` line, but not a text file's.
+function hashedPart(diff: string, mode: string | undefined): string {
+  const kept = /^Binary files /m.test(diff) ? diff : diff.replace(/^index .*\n/gm, '')
+  // git reads a header before a file's hunks: a content line straight after `diff --git` ends the patch there.
+  const [header = '', next] = kept.split('\n', 2)
+  const read = next !== undefined && /^[ +-](?!--)/.test(next) ? header : kept
+  return mode === '--verbatim' ? read : read.replace(/\s/g, '')
 }
 
 function gitAnswer(

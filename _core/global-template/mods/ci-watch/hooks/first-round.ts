@@ -13,7 +13,7 @@ import { prsChangedBy } from './later-push'
 import { bringsNothingNew } from './nothing-new'
 import { lonePlainWords } from './plain'
 import { laterPushText, prCreateRefusal, SOURCES_NEEDED, withTopic } from './rounds'
-import { finishesAnUpdate } from './update-pr'
+import { pathsKeepingResearch } from './update-pr'
 
 const counted = { topics: [] as string[] }
 // One entry per opening whose check passed, its command, until that opening's run is noted: it keeps the lookups.
@@ -66,13 +66,25 @@ function namedBase(words: readonly string[]): string | undefined {
   return bases.length === 1 && base !== '' && !base.startsWith('-') ? base : undefined
 }
 
-// Whether the PR opens without research: it brings nothing new, or it lands the rest of an update whose pin landed.
-async function needsNoResearch($: EngineInterface, words: readonly string[]): Promise<boolean> {
+// The paths that keep a PR's research: none when it brings nothing new, else those of the rest of an update whose
+// pin landed that its exemption does not cover, empty when it covers them all. Undefined when neither applies.
+async function pathsKeeping($: EngineInterface, words: readonly string[]): Promise<string[] | undefined> {
   const named = namedRepoAndHead(words)
-  if (named === undefined) return false
-  if (await bringsNothingNew($, named.repo, named.head)) return true
+  if (named === undefined) return undefined
+  if (await bringsNothingNew($, named.repo, named.head)) return []
   const base = namedBase(words)
-  return base !== undefined && (await finishesAnUpdate($, named.repo, base, named.head))
+  return base === undefined ? undefined : await pathsKeepingResearch($, named.repo, base, named.head)
+}
+
+// Shown paths at most, so a long list stays readable.
+const MAX_SHOWN = 5
+
+// Why the rest of an update kept its research: the files it changes past what its exemption covers.
+function keptText(paths: readonly string[]): string {
+  const shown = paths.slice(0, MAX_SHOWN).map(path => `\`${path}\``).join(', ')
+  const more = paths.length > MAX_SHOWN ? ` and ${paths.length - MAX_SHOWN} more` : ''
+  return ` This PR lands the rest of a Bindwright update, but these files keep the research, since its base's bind ` +
+    `record does not name them and their change is more than a workflow pin this PR swaps: ${shown}${more}.`
 }
 
 // The words after `gh pr create` when the command is exactly one such step in the session's folder, or undefined.
@@ -97,14 +109,16 @@ export async function openingRefusal(
 ): Promise<string | undefined> {
   if (!isOpening(agentId, command, isPowerShell)) return undefined
   const words = plainCreateWords(command, isPowerShell)
-  if (await needsNoResearch($, words ?? [])) {
+  const kept = await pathsKeeping($, words ?? [])
+  if (kept?.length === 0) {
     passed.push(command)
     return undefined
   }
   // An entry an earlier run of the same command left, refused before it ran, must not count for this one.
   while (takeEntry(passed, command));
   if (counted.topics.length >= SOURCES_NEEDED) return undefined
-  return prCreateRefusal(counted.topics) + (words === undefined && command.includes('--head') ? NOT_PLAIN : '')
+  const why = kept === undefined ? '' : keptText(kept)
+  return prCreateRefusal(counted.topics) + why + (words === undefined && command.includes('--head') ? NOT_PLAIN : '')
 }
 
 // What a command that names its head must look like for the exemptions to be checked at all.
