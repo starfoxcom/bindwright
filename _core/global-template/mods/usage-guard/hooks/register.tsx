@@ -17,7 +17,7 @@ import { notePauseArm, savedNote } from './pausearm'
 import { noteText, planPause, projectOf, reasonText, resetKey, resumePrompt } from './plan'
 import { publishWake, submitPrompt } from './wakestate'
 import { stopCommandsFor } from './rules'
-import { dataDir, pausePath, readFence, readJson, readPause, writeFence, writePause } from './files'
+import { changeFence, changePause, dataDir, pausePath, readFence, readJson, readPause } from './files'
 import { drawArmLine, drawCards } from './cards'
 import { adoptCards, register as adopt } from './adopt'
 import { register as phone } from './phone'
@@ -93,9 +93,10 @@ async function refresh($: EngineInterface): Promise<void> {
 async function disarmGlobal($: EngineInterface): Promise<string> {
   await writeMark($, 'disarm', await $.clock.now())
   await disarm($)
-  const pause = await readPause($)
-  if (pause?.status === 'active') {
-    await writePause($, { ...pause, status: 'cancelled' })
+  const { value: pause, isWritten } = await changePause($, current =>
+    current?.status === 'active' ? { ...current, status: 'cancelled' } : undefined,
+  )
+  if (pause && isWritten) {
     setStatus($, undefined)
     await showCard($, `cancelled:${pause.resetsAt}`, CANCELLED_TEXT)
   }
@@ -165,7 +166,10 @@ async function resume($: EngineInterface, resetsAt: string, isArmed = false, wor
   // timer beside this one. The shared `done` status cannot be the claim: every session resumes.
   const won = await tryClaim($, `resume-${resetKey(pause)}-${await $.session.id()}`)
   if (won === false) return
-  if (pause.status === 'active') await writePause($, { ...pause, status: 'done' })
+  // Only while it is still this reset's: a pause another session extended meanwhile goes on holding.
+  await changePause($, current =>
+    current?.resetsAt === resetsAt && current.status === 'active' ? { ...current, status: 'done' } : undefined,
+  )
   setStatus($, undefined)
   const { opening, armedFor } = endedBy(pause)
   await showCard($, `reset:${resetsAt}`, `${opening}. Sessions are resuming their saved work.`)
@@ -407,12 +411,10 @@ async function act($: EngineInterface, pause: Pause): Promise<void> {
 async function endIfResetEarly($: EngineInterface, pause: Pause, now: number): Promise<Pause> {
   const { rateLimits } = await $.session.usage().catch(() => ({ rateLimits: [] }))
   if (!isResetEarly(pause, rateLimits, live.wrapUpAt, now)) return pause
-  const current = await readPause($)
-  const forward = bringForward(pause, current, now)
-  if (!forward) return current ?? pause
-  await writePause($, forward)
-  await writeFence($, fenceAfter(await readFence($), forward))
-  return forward
+  const { value, isWritten } = await changePause($, current => bringForward(pause, current, now))
+  if (!value || !isWritten) return value ?? pause
+  await changeFence($, fence => fenceAfter(fence, value))
+  return value
 }
 
 const HELD_BY_PAUSE = 'A pause still holds, so every arm keeps its time: lift it once the pause ends.'
@@ -452,10 +454,9 @@ async function holdForLift($: EngineInterface, held: ArmedWake, pause: Pause): P
   await scheduleArm($, onPause)
   await raiseSwitchCard($, onPause.wakeAt)
   // Ended, so a session opened meanwhile meets no pause it would read as a missed reset.
-  const current = await readPause($)
-  if (current?.status === 'active' && resetKey(current) === resetKey(pause)) {
-    await writePause($, { ...current, status: 'done' })
-  }
+  await changePause($, current =>
+    current?.status === 'active' && resetKey(current) === resetKey(pause) ? { ...current, status: 'done' } : undefined,
+  )
 }
 
 // A wake brought forward (an early reset, a switch) resumes this session now, if the pause still holds its resume. An
@@ -503,15 +504,17 @@ async function check($: EngineInterface): Promise<void> {
     // Of several sessions crossing the line together, one writes the pause. The others write the same pause
     // only if the winner has not yet, so a cancel written in between is not undone.
     await claim($, `pause-${resetKey(planned)}`)
-    // Read again after the claim: another session may have paused for a different reset meanwhile.
-    const shared = await readPause($)
-    const isSharedLive = shared?.status === 'active' && shared.wakeAt > now
-    if (isSharedLive) {
-      pause = joinPause(shared, planned)
-      if (pause !== shared) await writePause($, pause)
-    } else if (!covers(shared, planned)) {
-      await writePause($, pause)
-    } else return // A cancel written since the winner's pause, or since it was extended, is honoured.
+    // Read again after the claim: another session may have paused for a different reset, extended the pause or
+    // cancelled it meanwhile, and a write over what was read is never lost.
+    pause = (
+      await changePause($, shared => {
+        if (shared?.status !== 'active' || shared.wakeAt <= now) return covers(shared, planned) ? undefined : planned
+        const joined = joinPause(shared, planned)
+        return joined !== shared ? joined : undefined
+      })
+    ).value
+    // A cancel written since the winner's pause, or since it was extended, is honoured.
+    if (pause?.status !== 'active' || pause.wakeAt <= now) return
   }
   if (pause) await act($, pause)
   // What this check moved or dropped, for the next facts line, before the 2-second tick comes round.
@@ -545,8 +548,12 @@ async function startOnce($: EngineInterface): Promise<void> {
 // A session that starts during a pause: it has nothing to save yet, so it only waits for the reset.
 // One that starts after the reset is told to resume by hand.
 async function meetPause($: EngineInterface, pause: Pause): Promise<void> {
-  if (pause.wakeAt <= (await $.clock.now())) {
-    await writePause($, { ...pause, status: 'done' })
+  const now = await $.clock.now()
+  if (pause.wakeAt <= now) {
+    // Not over a pause another session extended to a later wake meanwhile.
+    await changePause($, current =>
+      current && current.status !== 'done' && current.wakeAt <= now ? { ...current, status: 'done' } : undefined,
+    )
     const text = `${endedBy(pause).opening} since the last wrap-up. Run /start-session (or /session-start) to resume.`
     await showCard($, `missed:${pause.resetsAt}`, text)
     await notice($, text)

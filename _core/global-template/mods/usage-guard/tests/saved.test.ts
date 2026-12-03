@@ -6,7 +6,7 @@ import type { Pause } from '../hooks/plan'
 import { KEPT_MAX_AGE_MS, parseSaved, pickSaved, SAVED_FILE, shouldResumeOwn } from '../hooks/saved'
 import type { World } from './world'
 import { CLAIMS_DIR, doWork, endTurn, KEY, mountCard, NOW, PAUSE_FILE, RESET, start, WAKE } from './world'
-import { world } from './world'
+import { world, writeElsewhere } from './world'
 
 // A session that saved its work at a pause's wrap-up and was closed before the reset: a later session in
 // the same project offers the work (take it here, keep it for that session, or drop it), never by itself.
@@ -175,6 +175,37 @@ test('dropping saved work clears it without a resume', LONG, async ($, on) => {
   await seen.clock.advance(1_000)
   expect(seen.files.get(OLD_FILE)).toBe('null')
   expect(seen.prompts).toEqual([])
+})
+
+test('keeping saved work another session dropped meanwhile leaves it dropped', LONG, async ($, on) => {
+  const seen = world(on)
+  seen.versions = new Map()
+  leaveSaved(seen)
+  await start($)
+  const ui = await offered($, seen)
+  // The person drops it in another session after this one read the record and before it writes the keep.
+  seen.duringRead = path => {
+    if (path !== OLD_FILE) return
+    seen.duringRead = undefined
+    writeElsewhere(seen, OLD_FILE, 'null')
+  }
+  await ui.press({ key: 'usage-adopt-keep' })
+  await seen.clock.advance(1_000)
+  expect(seen.files.get(OLD_FILE)).toBe('null')
+  expect(await ui.find({ type: 'Text', text: /^That saved work changed meanwhile/ })).toBeDefined()
+})
+
+test('a keep whose write fails says so, not that another session answered', LONG, async ($, on) => {
+  const seen = world(on)
+  seen.versions = new Map()
+  leaveSaved(seen)
+  await start($)
+  const ui = await offered($, seen)
+  seen.failWrite = OLD_FILE
+  await ui.press({ key: 'usage-adopt-keep' })
+  await seen.clock.advance(1_000)
+  expect(seen.files.get(OLD_FILE)).toBe(JSON.stringify(SAVED))
+  expect(await ui.find({ type: 'Text', text: /^Could not update that saved work/ })).toBeDefined()
 })
 
 // The closed session's note sits in its saved resume, beside its saved work.

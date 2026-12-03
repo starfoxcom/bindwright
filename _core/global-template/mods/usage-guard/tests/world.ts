@@ -71,6 +71,21 @@ export type World = {
   duringRead?: (path: string) => unknown
   /** The Claude Code release the session reports, 2.1.330 by default; `null` for a build that cannot say. */
   version?: string | null
+  /**
+   * Each file's version, as Claude Code 2.1.334 and later reports it: set it to have `fs.stat` answer a version
+   * and a write with `ifVersion` land only at that version (0: only while absent). Every write that lands moves
+   * it on; without it, `fs.stat` answers none and a write ignores the condition, as an earlier build does.
+   */
+  versions?: Map<string, number>
+  /** A file every write of which fails, as a full disk or a refused permission does. */
+  failWrite?: string
+}
+
+/** Another session writing a file, as a write that lands moves its version on. */
+export function writeElsewhere(seen: World, path: string, text: string): void {
+  const standing = seen.files.has(path) ? (seen.versions?.get(path) ?? 1) : 0
+  seen.files.set(path, text)
+  seen.versions?.set(path, standing + 1)
 }
 
 function versionOf(seen: World) {
@@ -142,11 +157,7 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
     if (!seen.hasTasksMod || key(e.path) !== TASKS_DIR) throw new Error('ENOENT')
     return { value: [] as never }
   })
-  on('fs.write', ($, e) => {
-    if (seen.isArmsDirMissing && key(e.path).includes('/arms/')) throw new Error('ENOENT')
-    seen.files.set(key(e.path), e.text)
-    return { value: undefined }
-  })
+  fakeWrites(on, seen)
   on('process.run', ($, e) => processRun(seen, e.argv))
   on('session.id', () => ({ value: seen.sessionId }))
   on('session.version', () => versionOf(seen))
@@ -194,6 +205,27 @@ export function world(on: On, root = 'C:/Repos/my-game'): World {
   on('tool.call', { tool: 'Edit' }, () => ({ result: {} as never }) as never)
   on('tool.call', { tool: 'Read' }, () => ({ result: {} as never, isReadOnly: true }) as never)
   return seen
+}
+
+// File writes and stats, with the version a build from 2.1.334 keeps per file when `versions` is set.
+function fakeWrites(on: On, seen: World): void {
+  const key = (path: string) => path.replaceAll('\\', '/')
+  on('fs.write', ($, e) => {
+    if (seen.isArmsDirMissing && key(e.path).includes('/arms/')) throw new Error('ENOENT')
+    const path = key(e.path)
+    if (path === seen.failWrite) throw new Error('EACCES')
+    const standing = seen.files.has(path) ? (seen.versions?.get(path) ?? 1) : 0
+    const isConditional = seen.versions !== undefined && e.ifVersion !== undefined
+    if (isConditional && e.ifVersion !== standing) return { value: { isSet: false, version: standing } as never }
+    writeElsewhere(seen, path, e.text)
+    return { value: (isConditional ? { isSet: true, version: standing + 1 } : undefined) as never }
+  })
+  on('fs.stat', ($, e) => {
+    const text = seen.files.get(key(e.path))
+    if (text === undefined) throw new Error('ENOENT')
+    const version = seen.versions && (seen.versions.get(key(e.path)) ?? 1)
+    return { value: { kind: 'file', size: text.length, mtimeMs: 0, isLink: false, version } as never }
+  })
 }
 
 // What the mod tells the person: the status line, its notes in the transcript and its notifications.
