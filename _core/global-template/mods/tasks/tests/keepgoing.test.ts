@@ -569,37 +569,64 @@ for (const [name, tasks] of NO_TASK_LEFT)
     expect(seen.prompts[0]).toContain('a full context is no reason to stop')
   })
 
-const NO_TASK_SKIPPED: [string, number, string | undefined][] = [
-  ['below the line', 70_000, undefined],
-  ['a CI watch is coming', 96_000, JSON.stringify({ watches: [{ polledAt: 9e12 }] })],
-]
-for (const [name, tokens, watch] of NO_TASK_SKIPPED)
-  test(`with no task left, no compaction when ${name}`, async ($, on) => {
-    const files: Record<string, string> = { [CONFIG]: '{}' }
-    if (watch) files[`${DATA}/ci-watch/sess-a.json`] = watch
-    const { seen, clock } = world(on, [task('1', 'completed')], files)
+// The line itself counts, one step under it does not.
+for (const [tokens, count] of [[75_000, 1], [74_999, 0]] as const)
+  test(`with no task left, a turn that ends at ${tokens} of 100,000 compacts ${count} time(s)`, async ($, on) => {
+    const { seen, clock } = world(on, [task('1', 'completed')], { [CONFIG]: '{}' })
     const compactions = compaction(on, seen.prompts, { tokens })
     await turnEnds($, clock)
+    expect(compactions).toHaveLength(count)
+    expect(seen.prompts).toHaveLength(count)
+  })
+
+const PAUSE_FILE = `${DATA}/usage-guard/pause.json`
+const WATCH_FILE = `${DATA}/ci-watch/sess-a.json`
+const NO_TASK_SKIPPED: [string, Record<string, string>, unknown[]][] = [
+  ['a CI watch is coming', { [CONFIG]: '{}', [WATCH_FILE]: JSON.stringify({ watches: [{ polledAt: 9e12 }] }) }, []],
+  ['a plan-limit pause holds the session', { [CONFIG]: '{}', [PAUSE_FILE]: PAUSE }, []],
+  ['background work will wake the session', { [CONFIG]: '{}' }, [{ id: 'b1', type: 'shell', status: 'running' }]],
+  ['auto-compaction is off', { [CONFIG]: '{"autoCompactEnabled":false}' }, []],
+]
+for (const [name, files, inFlight] of NO_TASK_SKIPPED)
+  test(`with no task left, no compaction and no prompt when ${name}`, async ($, on) => {
+    const { seen, clock } = world(on, [task('1', 'completed')], files)
+    const compactions = compaction(on, seen.prompts, { tokens: 96_000 })
+    on('classic.Stop', () => ({}) as never)
+    await $.turn.start({ turnId: 't' } as never)
+    await $.classic.Stop({ hook_event_name: 'Stop', background_tasks: inFlight, session_crons: [] } as never)
+    await $.turn.complete({ turnId: 't', answer: '', durationMs: 1, isAborted: false, reason: 'answer' } as never)
+    await clock.advance(5_000)
     expect(compactions).toEqual([])
     expect(seen.prompts).toEqual([])
   })
 
-// The list may never change, so the once-per-state rule would allow one compaction a session: the guard is
-// the turn. A context that refills past the line compacts again, and a vetoed one is not retried until a turn.
-test('with no task left, a context that refills compacts again; a veto waits for the next turn', async ($, on) => {
+// A context still past the line after the compaction (a lowered compaction point, a large fixed context) must
+// not loop: the turn the mod's own prompt starts ends past the line too, and waits for the person or the list.
+test('with no task left, a context that stays past the line compacts once until the person writes', async (
+  $,
+  on,
+) => {
   const { seen, clock } = world(on, [task('1', 'completed')], { [CONFIG]: '{}' })
-  const fill = { tokens: 90_000 }
-  const answer: Answer = {}
-  const compactions = compaction(on, seen.prompts, fill, answer)
-  await turnEnds($, clock)
-  fill.tokens = 20_000
-  await turnEnds($, clock)
-  fill.tokens = 90_000
-  answer.veto = 'busy'
-  await turnEnds($, clock)
-  await clock.advance(10 * 60_000)
-  expect(compactions).toHaveLength(2)
+  const compactions = compaction(on, seen.prompts, { tokens: 96_000 })
+  for (let turn = 0; turn < 4; turn++) await turnEnds($, clock)
+  expect(compactions).toHaveLength(1)
   expect(seen.prompts).toHaveLength(1)
+  await $.prompt.submit({ text: 'go on', origin: { kind: 'composer' } } as never)
+  await turnEnds($, clock)
+  expect(compactions).toHaveLength(2)
+})
+
+// A veto is not retried by the turns that follow on their own; a change to the list allows one more try.
+test('with no task left, a vetoed compaction waits for a change to the list', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'completed')], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 96_000 }, { veto: 'busy' })
+  for (let turn = 0; turn < 3; turn++) await turnEnds($, clock)
+  expect(compactions).toHaveLength(1)
+  await $.tool.call({ tool: 'TaskCreate', subject: 'next', description: 'next' } as never)
+  await $.tool.call({ tool: 'TaskUpdate', taskId: '2', status: 'completed' } as never)
+  await turnEnds($, clock)
+  expect(compactions).toHaveLength(2)
+  expect(seen.prompts).toEqual([])
 })
 
 // The asked compaction reads everything again after it too: a prompt of the person's meanwhile is the next turn.

@@ -87,9 +87,11 @@ const live: {
   personPrompts: number
   // The list's state (its changedAt, as text) when this mod last started a compaction: one per state.
   compactedFor?: string
-  // The turn in which this mod last started a compaction: an idle session with no task left compacts once
-  // per turn, since its list may never change, and the fill it reads is stale until a turn has run.
+  // The turn in which this mod last started a compaction: the fill read after one is stale until a turn ran.
   compactedTurn?: number
+  // The list's state and the count of the person's prompts when an idle session with no task left last
+  // compacted: once per pair, so the turn its own prompt starts can never set off another.
+  idleCompactedFor?: string
   // The turn whose closing reply stopped on the compaction, read once no hook beneath blocked its end.
   askedTurn?: number
   // The last turn's end left background work or a scheduled wake that will wake the session (Stop event).
@@ -313,7 +315,8 @@ async function mayCompact($: EngineInterface, line: number): Promise<boolean> {
 // a minute, so nothing read before it stands. `look` runs only while this copy still owns the session and no
 // turn, prompt of the person's or switch of the setting came meanwhile, and is told whether it compacted.
 // One compaction per state of the list: until the list changes or the person writes, later looks go
-// straight to the prompt and its cap.
+// straight to the prompt and its cap. With no task left, the caller guards on the list and the person's
+// prompts together.
 async function compactThenLook(
   $: EngineInterface,
   state: string,
@@ -384,11 +387,15 @@ async function keepGoing($: EngineInterface): Promise<void> {
 
 // A turn that ended near the compaction point with no task left that needs no one and nothing coming to wake
 // the session: turns were seen stopping there only because the context was full, in words no phrase check
-// knows. The session compacts and is asked to carry on, once per turn, so a vetoed compaction is not retried
-// until another turn has run.
+// knows. The session compacts and is asked to carry on, once until the list changes or the person writes:
+// a context still past the line after a compaction, or a veto, then waits for them instead of looping. Never
+// in the turn of another compaction, whose look may land here when the last task went on hold meanwhile.
 async function compactIdleNearLimit($: EngineInterface, state: string): Promise<void> {
-  if (live.compactedTurn === live.turn || (await isWatchComing($))) return
+  const key = `${state}:${live.personPrompts}`
+  if (live.compactedTurn === live.turn || live.idleCompactedFor === key) return
+  if (await isWatchComing($)) return
   if (!(await mayCompact($, NEAR_COMPACTION))) return
+  live.idleCompactedFor = key
   const look = (isCompacted: boolean) => lookAfterCompaction($, isCompacted)
   await compactThenLook($, state, compactInstructions([]), look)
 }
