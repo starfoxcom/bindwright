@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **ci-watch's research gate no longer asks for new lookups before four kinds of push or PR that bring no new work.** A push written with its output filtered (`2>&1 | grep -v "^remote:" | head -3`), a closing `echo` or a comment was not read as a plain push, so it counted as new work for every open PR; now a pipe into `grep`, `head`, `tail` or `cat`, `2>&1`, an `echo` step and a comment are read through. A push from another repository's clone (`cd /abs/path && git push ...`) was charged to this repository's open PR; now its dry run runs in that folder, and it counts only when it lands on a watched PR's branch. A merge of the base whose only conflict was the changelog counted as new work, since the PR's entry sat beside the base's new ones; now each file is compared on its own, and a file the base also changed may differ in its context lines as long as its changed lines match. And the rest of a Bindwright update after its helper pin was refused when it also fixed a project doc that names a workflow pin the update moves; now a file whose only change swaps a pin the PR's own workflow files swap passes, and a refusal names the files that kept the research (ci-watch 1.11.4).
+
 ## [v8.2.1] — 2026-12-03
 
 ### Fixed
