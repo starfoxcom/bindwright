@@ -128,9 +128,12 @@ export type Seen = {
    * git does for a push the remote would reject.
    */
   dryRun?: string | null
-  /** The words of each dry run, from `push` on, and the folder each ran in. */
+  /** The words of each dry run, from `push` on. */
   dryRuns?: string[]
-  dryRunFolders?: string[]
+  /** The environment the plugin reads, which a test may change after the world starts. */
+  env: Record<string, string>
+  /** The push URLs of each remote `git remote get-url --push --all` prints, by folder and remote name. */
+  pushUrls?: Record<string, Record<string, string[]>>
   /** The PR's head repo `gh pr view` reports (REPO by default): a fork's for a PR from one. */
   headRepo?: string
   /** What GitHub reports as a repo's name now, by the name asked for (the same name without an entry). */
@@ -249,9 +252,11 @@ export function world(on: On) {
     gitCalls: [],
     session: 's1',
     sizes: new Map(),
+    env: { USERPROFILE: 'C:/Users/me' },
   }
   const clock = mock.clock(on, { now: 1_000 })
-  mock.env(on, { USERPROFILE: 'C:/Users/me' })
+  // Read at each call, unlike mock.env's copy, so a test can set a variable once the world runs.
+  on('env.get', ($, e) => ({ value: seen.env[e.name] }))
   on('session.id', () => ({ value: seen.session }))
   on('session.cwd', () => ({ value: seen.cwd ?? 'C:/session' }))
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -542,7 +547,7 @@ const dryRunOf = (branch: string) =>
 
 // The git calls a push check makes, as exit code and output, or undefined for any other call: where a tip leaves a
 // base (the base itself), the dry run of a push, the diff of a tip's own work (exit 128 for a commit the clone lacks)
-// and its patch ID, which follows the diff text as git's follows the diff.
+// and its patch ID, which follows the diff text as git's follows the diff, and the push URLs of a folder's remote.
 function pushCheckAnswer(
   seen: Seen, folder: string, words: readonly string[], stdin?: string,
 ): [number, string] | undefined {
@@ -551,7 +556,6 @@ function pushCheckAnswer(
   if (verb === 'merge-base' && words[1] !== '--is-ancestor') return [0, `${words.at(-2)}\n`]
   if (verb === 'push') {
     seen.dryRuns = [...(seen.dryRuns ?? []), words.join(' ')]
-    seen.dryRunFolders = [...(seen.dryRunFolders ?? []), folder]
     const named = words.filter(word => !word.startsWith('-'))[2]
     const out = seen.dryRun === undefined ? dryRunOf(named ?? seen.checkedOut?.[folder] ?? 'feature/x') : seen.dryRun
     return out === null ? [128, ''] : [/^!/m.test(out) ? 1 : 0, `${out}\n`]
@@ -564,21 +568,37 @@ function pushCheckAnswer(
     return work === null ? [128, ''] : [0, `${work}\n`]
   }
   if (verb === 'patch-id') return patchIdAnswer(seen, words.slice(1), stdin ?? '')
+  if (verb === 'remote' && words[1] === 'get-url') return pushUrlsAnswer(seen, folder, words)
   return undefined
 }
 
-// git patch-id takes one mode at most and drops all whitespace before hashing, unless the mode is --verbatim. It
-// hashes the blob ids of a binary file's `index` line, and skips that line for a text file.
-function patchIdAnswer(seen: Seen, modes: readonly string[], diff: string): [number, string] {
+// Exit 2 and nothing printed for a remote the clone does not have, and only the first URL without --all, as git.
+function pushUrlsAnswer(seen: Seen, folder: string, words: readonly string[]): [number, string] {
+  const urls = seen.pushUrls?.[folder]?.[words.at(-1) ?? '']
+  const shown = words.includes('--all') ? urls : urls?.slice(0, 1)
+  return shown === undefined ? [2, ''] : [0, `${shown.join('\n')}\n`]
+}
+
+// git patch-id takes one mode at most and drops all whitespace before hashing, unless the mode is --verbatim. A
+// `commit <id>` line starts a patch, and git prints one `<patch ID> <commit id>` line for each.
+function patchIdAnswer(seen: Seen, modes: readonly string[], input: string): [number, string] {
   const known = ['--stable', '--unstable', '--verbatim']
   if (modes.length > 1 || modes.some(mode => !known.includes(mode))) return [129, '']
   if (seen.patchIdOut !== undefined) return [0, seen.patchIdOut]
+  const [before = '', ...marked] = input.split(/^commit ([0-9a-f]{40})\n/m)
+  const patches: [string, string][] = before === '' ? [] : [['0'.repeat(40), before]]
+  for (let at = 0; at < marked.length; at += 2) patches.push([marked[at]!, marked[at + 1] ?? ''])
+  const lines = patches.map(([commit, diff]) => `${patchIdOf(hashedPart(diff, modes[0]))} ${commit}\n`)
+  return [0, lines.join('')]
+}
+
+// What git hashes of one patch: the blob ids of a binary file's `index` line, but not a text file's.
+function hashedPart(diff: string, mode: string | undefined): string {
   const kept = /^Binary files /m.test(diff) ? diff : diff.replace(/^index .*\n/gm, '')
   // git reads a header before a file's hunks: a content line straight after `diff --git` ends the patch there.
   const [header = '', next] = kept.split('\n', 2)
   const read = next !== undefined && /^[ +-](?!--)/.test(next) ? header : kept
-  const hashed = modes[0] === '--verbatim' ? read : read.replace(/\s/g, '')
-  return [0, `${patchIdOf(hashed)} ${'0'.repeat(40)}\n`]
+  return mode === '--verbatim' ? read : read.replace(/\s/g, '')
 }
 
 function gitAnswer(

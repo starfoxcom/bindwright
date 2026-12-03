@@ -10,13 +10,18 @@ import { prRefsOf, type PrRefs } from './pr-view'
 type PlainPush = NonNullable<ReturnType<typeof plainPushNames>>
 
 // Which open PRs of this session a push changes. git itself says which refs the push would update and where, through
-// a dry run of the same push. A PR is changed when one of those updates lands on its branch in its repo and carries
-// other own work than its head on GitHub: its diff from where it leaves its base branch, at the tip GitHub shows now,
-// read as git's patch ID of each file. Line numbers do not count, so a push that only merges the base in leaves it as
-// it was, while whitespace and the context lines keep what each change holds and where it sits; only in a file the
-// base changed too may the context lines differ. Any answer that is not a clean "the same" counts as a change.
+// a dry run of the same push; for a push from another folder, that clone's config says only where it sends, so one
+// that may reach a PR's repo changes it. A PR is changed when one of those updates lands on its branch in its repo and
+// carries other own work than its head on GitHub: its diff from where it leaves its base branch, at the tip GitHub
+// shows now, read as git's patch ID of each file. Line numbers do not count, so a push that only merges the base in
+// leaves it as it was, while whitespace and the context lines keep what each change holds and where it sits; only in
+// a file the base changed too may the context lines differ. Any answer that is not a clean "the same" counts as a
+// change.
 
-/** One ref a push would update: the remote's address, the local source and remote destination, and git's flag. */
+/**
+ * One ref a push would update: the remote's address, the local source and remote destination, and git's flag. A push
+ * from another folder updates refs this clone cannot name, so its source and destination are empty.
+ */
 type Update = { remote: string; from: string; to: string; flag: string }
 
 // `--porcelain` prints `To <address>`, then a `<flag>\t<from>:<to>\t<summary>` line per ref, then `Done`. The flag is
@@ -24,20 +29,14 @@ type Update = { remote: string; from: string; to: string; flag: string }
 const UPDATE_LINE = /^(.)\t([^\t:]*):([^\t]+)\t/
 
 /**
- * The refs a plain push of `names` would update from `folder`, or the shell's folder, from `git push --dry-run
- * --porcelain`, or undefined when git gives no full answer. With `commitsFirst`, a commit lands before the push, so a
- * ref up to date now counts too. The dry run sends nothing, so it skips the push hooks, which the real push runs, and
- * git never stops to ask for credentials.
+ * The refs a plain push of `names` from the shell's folder would update, from `git push --dry-run --porcelain`, or
+ * undefined when git gives no full answer. With `commitsFirst`, a commit lands before the push, so a ref up to date
+ * now counts too. The dry run sends nothing, so it skips the push hooks, which the real push runs, and git never stops
+ * to ask for credentials.
  */
-async function updatesOf(
-  $: EngineInterface, { names, commitsFirst, folder }: PlainPush,
-): Promise<Update[] | undefined> {
+async function updatesOf($: EngineInterface, { names, commitsFirst }: PlainPush): Promise<Update[] | undefined> {
   const env = { GIT_TERMINAL_PROMPT: '0' }
-  const isWindows = (await $.env.get('OS')) === 'Windows_NT'
-  // On Windows only a Git Bash drive path (/c/...) has a Windows form here; a mount such as /tmp would not.
-  if (folder !== undefined && isWindows && /^\/(?![A-Za-z](?:\/|$))/.test(folder)) return undefined
-  const at = folder === undefined ? undefined : systemPath(folder, isWindows)
-  const run = await gitIn($, at, ['push', '--dry-run', '--porcelain', '--no-verify', ...names], { env })
+  const run = await gitIn($, undefined, ['push', '--dry-run', '--porcelain', '--no-verify', ...names], { env })
   const lines = run.out.split(/\r?\n/)
   if ((run.exitCode !== 0 && run.exitCode !== 1) || lines.at(-1) !== 'Done') return undefined
   const updates: Update[] = []
@@ -48,6 +47,27 @@ async function updatesOf(
     if (flag && (flag !== '!' && (commitsFirst || flag !== '='))) updates.push({ remote, from, to, flag })
   }
   return updates
+}
+
+/**
+ * Every address a push from another `folder` would send to: the push URLs of the remote it names first, read from
+ * that clone's config, which contacts no remote and runs nothing the clone configures before the command is approved.
+ * Undefined when it names no remote or git cannot say.
+ */
+async function pushAddressesOf($: EngineInterface, { names, folder = '' }: PlainPush): Promise<string[] | undefined> {
+  const isWindows = (await $.env.get('OS')) === 'Windows_NT'
+  // On Windows only a Git Bash drive path (/c/...) has a Windows form here: a mount such as /tmp has none, and a bare
+  // `C:` would be that drive's current folder, not its root.
+  if (names.length === 0 || (isWindows && /^\/(?![A-Za-z]\/)/.test(folder))) return undefined
+  const run = await gitIn($, systemPath(folder, isWindows), ['remote', 'get-url', '--push', '--all', names[0]!])
+  const addresses = run.out.split(/\r?\n/).filter(line => line !== '')
+  return run.exitCode === 0 && addresses.length > 0 ? addresses : undefined
+}
+
+// The updates of a push from another folder: a ref this clone cannot name at each address it sends to.
+async function elsewhere($: EngineInterface, push: PlainPush): Promise<Update[] | undefined> {
+  const addresses = await pushAddressesOf($, push)
+  return addresses?.map(remote => ({ remote, from: '', to: '', flag: '' }))
 }
 
 // Whether a remote's address may be the PR's head repo (`owner/name`): its last two path parts name it, `.git`
@@ -82,12 +102,24 @@ const FILE_START = /(?<=\n)(?=diff --git )/
 /** One file's part of a diff: the blob its change starts from (empty when the diff names none), and its patch ID. */
 type FileWork = { from: string; id: string }
 
-// The patch ID of a diff, or undefined when git gives none.
-async function patchIdOf($: EngineInterface, diff: string): Promise<string | undefined> {
+// The patch ID of each diff from one git run, in order, or undefined when git does not give exactly one for each.
+// patch-id reads `git log -p` output, so a `commit <id>` line before each diff starts a patch, and git prints one
+// `<patch ID> <commit id>` line per patch.
+async function patchIdsOf($: EngineInterface, diffs: readonly string[]): Promise<string[] | undefined> {
+  if (diffs.length === 0) return []
+  // Every diff ends its last line, so no marker is glued onto a line of the diff before it.
+  if (diffs.some(diff => !diff.endsWith('\n'))) return undefined
+  const marker = (at: number) => (at + 1).toString(16).padStart(40, '0')
+  const stdin = diffs.map((diff, at) => `commit ${marker(at)}\n${diff}`).join('')
   // Without --verbatim git drops all whitespace before hashing, so a reindent would read as the same work.
-  const id = await gitIn($, undefined, ['patch-id', '--verbatim'], { stdin: diff })
-  const first = id.out.split(/\s/)[0] ?? ''
-  return id.exitCode === 0 && PATCH_ID.test(first) ? first : undefined
+  const run = await gitIn($, undefined, ['patch-id', '--verbatim'], { stdin })
+  const lines = run.out.split(/\r?\n/).filter(line => line !== '')
+  if (run.exitCode !== 0 || lines.length !== diffs.length) return undefined
+  const ids = lines.map((line, at) => {
+    const [id = '', commit] = line.split(' ')
+    return PATCH_ID.test(id) && commit === marker(at) ? id : undefined
+  })
+  return ids.every(id => id !== undefined) ? ids : undefined
 }
 
 // The diff from where `tip` leaves `base` to `tip`, at `context` lines, by file, each keyed by its `diff --git` line;
@@ -108,13 +140,10 @@ async function fileWork(
     const header = part.split('\n', 1)[0]!
     files.set(header, (files.get(header) ?? '') + part)
   }
-  const work = new Map<string, FileWork>()
-  for (const [header, file] of files) {
-    const id = await patchIdOf($, file)
-    if (!header.startsWith('diff --git ') || id === undefined) return undefined
-    work.set(header, { from: /\nindex ([0-9a-f]+)\.\./.exec(file)?.[1] ?? '', id })
-  }
-  return work
+  const ids = await patchIdsOf($, [...files.values()])
+  if (ids === undefined || [...files.keys()].some(header => !header.startsWith('diff --git '))) return undefined
+  const fromOf = (file: string) => /\nindex ([0-9a-f]+)\.\./.exec(file)?.[1] ?? ''
+  return new Map([...files].map(([header, file], at) => [header, { from: fromOf(file), id: ids[at]! }]))
 }
 
 // Whether `tip` carries the head's own work, `theirs`: each file's patch ID matches, or the base changed that file
@@ -142,19 +171,19 @@ async function isSameWork(
 
 // Whether the updates leave the PR's own work as GitHub shows it: none lands on its branch in its head repo, or each
 // one that does carries the same patch ID as its head. Deleting the branch changes it, and so does a push after a
-// commit in the same command, whose work the branch does not hold yet, or a push from another folder, whose refs the
-// shell's clone does not read. The base branch lives in `baseRepo`.
+// commit in the same command, whose work the branch does not hold yet, or a push from another folder to its head repo,
+// whose refs the shell's clone does not read. The base branch lives in `baseRepo`.
 async function leavesWork(
   $: EngineInterface, baseRepo: string, pr: PrRefs, updates: readonly Update[], push: PlainPush,
 ) {
   if (!pr.headRepo) return false
   const onPr: Update[] = []
   for (const u of updates) {
-    if (u.to === `refs/heads/${pr.branch}` && (await mayBeHeadRepo($, u.remote, pr.headRepo))) onPr.push(u)
+    const mayLand = u.to === '' || u.to === `refs/heads/${pr.branch}`
+    if (mayLand && (await mayBeHeadRepo($, u.remote, pr.headRepo))) onPr.push(u)
   }
   if (onPr.length === 0) return true
-  const isComparable = !push.commitsFirst && push.folder === undefined
-  if (!isComparable || !pr.base || !pr.head || onPr.some(u => u.flag === '-' || !u.from)) return false
+  if (push.commitsFirst || !pr.base || !pr.head || onPr.some(u => u.flag === '-' || !u.from)) return false
   const baseTip = await tipOf($, baseRepo, pr.base)
   const theirs = baseTip === undefined ? undefined : await fileWork($, baseTip, pr.head, CONTEXT)
   if (baseTip === undefined || theirs === undefined) return false
@@ -180,7 +209,7 @@ export async function prsChangedBy(
   if (open.size === 0) return []
   const push = isPowerShell ? null : plainPushNames(command)
   const canRun = push !== null && (await isGitRecent($))
-  const updates = canRun ? await updatesOf($, push) : undefined
+  const updates = !canRun ? undefined : push.folder === undefined ? await updatesOf($, push) : await elsewhere($, push)
   const changed: string[] = []
   for (const [key, { repo, pr }] of open) {
     const isRead = pr !== undefined && push !== null && updates !== undefined

@@ -203,14 +203,38 @@ for (const row of SHAPE_ROWS) {
   })
 }
 
-test('a push from another repo\'s clone goes on, its dry run made in that folder', async ($, on) => {
-  const { seen } = await openPr($, on)
-  Object.assign(seen, NEW_WORK)
-  seen.dryRun = 'To https://github.com/o/pins.git\n*\trefs/heads/pin:refs/heads/pin\t[new branch]\nDone'
-  const command = 'cd /p/Repos/pins && git push -q -u origin pin 2>&1 | grep -v "^remote:"'
-  expect(await $.tool.call({ tool: 'Bash', command } as never)).not.toHaveProperty('deny')
-  expect(seen.dryRunFolders).toEqual(['/p/Repos/pins'])
-})
+// A push from another clone is read from where that clone's config sends it, with no dry run there, since a dry run
+// contacts the remote and so runs what the clone configures for that before the command is approved.
+const PINS = 'https://github.com/o/pins.git'
+const ELSEWHERE_ROWS = [
+  { name: 'to another repo goes on', folder: '/p/Repos/pins', urls: [PINS], refused: false },
+  {
+    name: 'that also sends to the PR\'s repo is refused',
+    folder: '/p/Repos/pins',
+    urls: [PINS, 'git@github.com:o/r.git'],
+    refused: true,
+  },
+  {
+    name: 'from a Windows drive path goes on',
+    folder: '/c/Repos/pins',
+    os: 'Windows_NT',
+    urls: [PINS],
+    refused: false,
+  },
+  { name: 'from a bare Windows drive is refused', folder: '/c', os: 'Windows_NT', urls: [PINS], refused: true },
+]
+for (const row of ELSEWHERE_ROWS) {
+  test(`a push from another repo's clone ${row.name}, with no dry run made`, async ($, on) => {
+    const { seen } = await openPr($, on)
+    if (row.os) seen.env.OS = row.os
+    // A bare `c:` is that drive's current folder: git would read the clone there.
+    seen.pushUrls = { [row.os ? `c:${row.folder.slice(2)}` : row.folder]: { origin: row.urls } }
+    const command = `cd ${row.folder} && git push -q -u origin pin 2>&1 | grep -v "^remote:"`
+    const answer = (await $.tool.call({ tool: 'Bash', command } as never)) as { deny?: string }
+    expect(answer.deny !== undefined).toBe(row.refused)
+    expect(seen.dryRuns).toBeUndefined()
+  })
+}
 
 // The session researches and opens PR 7, which it then watches, so the lookups are spent.
 async function openPr($: Engine, on: On) {
