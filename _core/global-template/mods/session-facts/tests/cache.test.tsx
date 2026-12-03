@@ -1,4 +1,4 @@
-import type { On } from 'claude-code'
+import type { On, SessionPromptCache } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 
@@ -95,7 +95,7 @@ function world(on: On, env: Record<string, string> = {}) {
   })
   // `usage.isDown`: the engine cannot answer, so the row keeps its last reading. `usage.promptCache`: the
   // cache as the engine reports it; none by default, as on a version that reports none.
-  const usage: { isDown: boolean; promptCache?: object } = { isDown: false }
+  const usage: { isDown: boolean; promptCache?: SessionPromptCache } = { isDown: false }
   on('session.usage', () => {
     if (usage.isDown) throw new Error('usage is down')
     const { promptCache } = usage

@@ -271,9 +271,11 @@ function noteReportedCache(cache: SessionPromptCache | undefined): void {
 
 async function refreshBudgets($: EngineInterface): Promise<void> {
   try {
+    const readFor = live.lastResponseAt
     const [usage, wrapUpAt] = await Promise.all([$.session.usage(), readWrapUpAt($)])
     const { context, rateLimits } = usage
-    noteReportedCache(usage.promptCache)
+    // A reply that landed during the reading made it older than that reply: it must not bring back an old expiry.
+    if (live.lastResponseAt === readFor) noteReportedCache(usage.promptCache)
     const next: Budgets = {
       tokens: context.tokens,
       size: live.window?.size ?? context.window,
@@ -356,11 +358,11 @@ async function isAutoCompactOn($: EngineInterface): Promise<boolean> {
 
 // The first request after a prompt is the one a cold cache makes pay for the whole conversation.
 // `at` is when it was sent: the API judged the cache then, not once the reply was done.
-function noteCache(usage: TurnUsage, at: number): void {
+function noteCache(usage: TurnUsage, at: number, lifetimeMs: number): void {
   const sinceLastMs = live.lastResponseAt === undefined ? undefined : at - live.lastResponseAt
   const isModelChange = live.lastModel !== undefined && live.lastModel !== usage.model
   const isFreshWindow = live.isWindowFresh || isModelChange
-  const { cacheLifetimeMs: lifetimeMs, isLifetimeRead } = live
+  const { isLifetimeRead } = live
   live.cacheCheck = checkCache(usage, { at, sinceLastMs, lifetimeMs, isFreshWindow, isLifetimeRead })
   if (!live.isLifetimeRead)
     live.cacheLifetimeMs = nextLifetime(live.cacheCheck, sinceLastMs, live.cacheLifetimeMs, live.cacheTtlMs)
@@ -610,8 +612,10 @@ export const register: Register = (on, options) => {
   // Main's own requests only; a subagent keeps a cache of its own.
   on('turn.step', async function* ($, e, next) {
     const sentAt = await $.clock.now()
+    // The lifetime the cache was written with: a reading during the request may already name the next one.
+    const lifetimeMs = live.cacheLifetimeMs
     const result = yield* next(e)
-    if (e.agentId === undefined && e.index === 0 && result.usage) noteCache(result.usage, sentAt)
+    if (e.agentId === undefined && e.index === 0 && result.usage) noteCache(result.usage, sentAt, lifetimeMs)
     // Only a request that read or wrote the cache keeps it warm: with caching off there is none to keep.
     const used = result.usage
     const cached = used && (used.cache_read_input_tokens ?? 0) + (used.cache_creation_input_tokens ?? 0)
