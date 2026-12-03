@@ -160,7 +160,10 @@ export type Seen = {
   toolAnswer?: { result: object; text: string }
   /** Each file's size as `fs.stat` reports it; a file without an entry cannot be read. */
   sizes: Map<string, number>
-  /** Runs inside each `fs.stat`, before it answers: something else acting while a run is measured. */
+  /**
+   * Runs inside each `fs.stat` but the owner file's, before it answers: something else acting while a run is
+   * measured, never while an entry check reads the owner.
+   */
   duringStat?: () => unknown
   /**
    * Each file's version, as Claude Code 2.1.334 and later reports it: set it to have `fs.stat` answer a
@@ -250,16 +253,7 @@ export function world(on: On) {
     seen.commands.push({ name: e.name, argumentHint: e.argumentHint })
     return { value: { command: e.name } as never }
   })
-  on('fs.write', ($, e) => {
-    if (seen.isWriteDown) throw new Error('ENOENT')
-    const path = e.path.replaceAll('\\', '/')
-    const standing = seen.versions && (seen.files.has(path) ? (seen.versions.get(path) ?? 1) : 0)
-    if (e.ifVersion !== undefined && e.ifVersion !== standing) return { value: { isSet: false, version: standing } }
-    seen.files.set(path, e.text)
-    seen.versions?.set(path, (standing ?? 0) + 1)
-    seen.order.push(`write ${path}`)
-    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version: (standing ?? 0) + 1 } } as never
-  })
+  fakeWritesAndStats(on, seen)
   on('fs.read', async ($, e) => {
     const path = e.path.replaceAll('\\', '/')
     if (path === INFO_ATTRIBUTES && seen.isInfoUnreadable) throw new Error('EACCES')
@@ -361,20 +355,34 @@ export function world(on: On) {
     if (direct.length === 0 && folder !== GIT_DIR) throw new Error('ENOENT')
     return { value: direct.map(name => ({ name, kind: 'file', size: 0, mtimeMs: 0, isLink: false })) as never }
   })
-  on('fs.stat', async ($, e) => {
-    await seen.duringStat?.()
+  // The engine's own band beneath the plugins: empty.
+  on('ui.render', () => ({ type: 'Box', children: [] }) as never)
+  return { seen, clock }
+}
+
+// File writes and stats, with the version a build from 2.1.334 keeps per file when `versions` is set.
+function fakeWritesAndStats(on: On, seen: Seen): void {
+  on('fs.write', ($, e) => {
+    if (seen.isWriteDown) throw new Error('ENOENT')
     const path = e.path.replaceAll('\\', '/')
+    const standing = seen.files.has(path) ? (seen.versions?.get(path) ?? 1) : 0
+    const isConditional = seen.versions !== undefined && e.ifVersion !== undefined
+    if (isConditional && e.ifVersion !== standing) return { value: { isSet: false, version: standing } as never }
+    seen.files.set(path, e.text)
+    seen.versions?.set(path, standing + 1)
+    seen.order.push(`write ${path}`)
+    return { value: (isConditional ? { isSet: true, version: standing + 1 } : undefined) as never }
+  })
+  on('fs.stat', async ($, e) => {
+    const path = e.path.replaceAll('\\', '/')
+    if (!path.endsWith('.owner')) await seen.duringStat?.()
     if (seen.versions && seen.files.has(path)) {
-      const version = seen.versions.get(path) ?? 1
-      return { value: { kind: 'file', size: seen.sizes.get(path) ?? 0, version } as never }
+      return { value: { size: seen.sizes.get(path) ?? 0, version: seen.versions.get(path) ?? 1 } as never }
     }
     const size = seen.sizes.get(path)
     if (size === undefined) throw new Error('ENOENT')
     return { value: { size } as never }
   })
-  // The engine's own band beneath the plugins: empty.
-  on('ui.render', () => ({ type: 'Box', children: [] }) as never)
-  return { seen, clock }
 }
 
 function prView(seen: Seen, repo: string, number: number): string {
