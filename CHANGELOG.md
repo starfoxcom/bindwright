@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.3.0] — 2026-12-03
+
 ### Changed
 
 - **compact-handoff's `recall` and the tasks mod's own `taskmod_list` and `taskmod_get` now tell Claude Code they only read,** so a call to one runs beside other read-only calls, such as a few `Read` calls in the same reply, instead of waiting for them. They register as read-only and safe to run side by side (`isReadOnly`, `isConcurrencySafe`, from Claude Code 2.1.334), as the built-in `TaskList` and `TaskGet` already are. The permission check is unchanged, since Claude Code still treats a mod's tool as one that writes (compact-handoff 1.1.0, tasks 1.10.0).
