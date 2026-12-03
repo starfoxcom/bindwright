@@ -2,7 +2,7 @@ import type { Engine } from 'claude-code/testing'
 import { expect, test } from 'claude-code/testing'
 import { ADOPT_GRACE_MS, ADOPT_MAX_AGE_MS, parseSavedArm, pickOffer } from '../hooks/arms'
 import type { World } from './world'
-import { ARM_FILE, ARMS_DIR, mountCard, NOW, RESET, resumes, start, WAKE, world } from './world'
+import { ARM_FILE, ARMS_DIR, mountCard, NOW, RESET, resumes, start, WAKE, world, writeElsewhere } from './world'
 
 // A closed session's arm that never ran: a later session in the same project offers it, and resumes it
 // only when the person says so.
@@ -120,6 +120,21 @@ for (const [how, changed] of CHANGES) {
     })
   }
 }
+
+test('an arm its session saves again while it is resumed here is not cleared', LONG, async ($, on) => {
+  const seen = world(on)
+  seen.versions = new Map()
+  leaveMissedArm(seen)
+  await start($)
+  const ui = await offered($, seen)
+  // The closed session, opened again, sets a new arm while this one claims the missed one.
+  const again = { ...MISSED, wakeAt: NOW + 3_600_000 }
+  seen.duringClaim = () => writeElsewhere(seen, OLD_FILE, JSON.stringify(again))
+  await ui.press({ key: 'usage-adopt-yes' })
+  await seen.clock.advance(1_000)
+  expect(seen.files.get(OLD_FILE)).toBe(JSON.stringify(again))
+  expect(adoptPrompts(seen)).toHaveLength(1)
+})
 
 test('dropping a missed arm clears it without a resume', LONG, async ($, on) => {
   const seen = world(on)
