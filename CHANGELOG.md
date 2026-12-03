@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.4.0] — 2026-12-03
+
 ### Added
 
 - **A `REVIEW.md` at the repo root gives a local `/code-review`, and Claude's hosted Code Review, the bar the CI review gate uses.** It tells a review to read `.github/review-guide.md` as the change's base branch holds it, as the gate does, check the change against the guide's project invariants and the checklist items whose trigger the diff matches, leave out style preferences, and report a gap the base branch already has as pre-existing. It lands with the review gate, so a project without it, or without GitHub Actions, gets none; a repo that already has a `REVIEW.md` gets the new text staged for merging, never written over it. The gate now always reviews a PR that changes a `REVIEW.md`, as it does `CLAUDE.md` and `AGENTS.md`, since the file steers every later review (#1750).
