@@ -72,6 +72,7 @@
   "CONTRIBUTING.md",
   "LICENSE.template",
   "README.md.template",
+  "REVIEW.md",
   "docs/ci-watching.md",
   "docs/comment-audit.md",
   "docs/docs-audit.md",
