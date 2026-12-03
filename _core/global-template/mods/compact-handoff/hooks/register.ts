@@ -344,14 +344,19 @@ async function replace(
   return { ...result, messages: summary ? [summary, carried, ...rest] : [carried, ...rest] }
 }
 
-// The mode in effect: the settings file can change it while the session runs. `isRead`: the file was read
-// since this module loaded.
-const live = { mode: 'on' as Mode, isRead: false }
+// The mode in effect: the settings file can change it while the session runs. `read`: the read of the file since
+// this module loaded, kept as its promise so every caller, two recalls at once included, waits for it to apply.
+const live: { mode: Mode; read?: Promise<void> } = { mode: 'on' }
+
+// The settings file's read in progress or done, started once.
+function settingsRead($: EngineInterface): Promise<void> {
+  live.read ??= readSettings($).catch(() => undefined)
+  return live.read
+}
 
 // The settings file at the session's start, before any tool call: the settings module follows it from
 // there. Read here, since an engine handle is never passed into another file.
 async function readSettings($: EngineInterface): Promise<void> {
-  live.isRead = true
   const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? '.'
   const config = (givenDir(await $.env.get('CLAUDE_CONFIG_DIR'))) ?? `${home}/.claude`
   const file = await $.fs.read(`${config}/mods-data/compact-handoff/settings.json`.replace(/\\/g, '/')).catch(() => '')
@@ -377,7 +382,8 @@ export const register: Register = (on, options) => {
   // The command registers in every mode, so mode off can still be turned back on from its pane.
   on('session.start', async ($, e, next) => {
     // A settings file that cannot be read never costs the start: the loaded options stand.
-    await readSettings($).catch(() => undefined)
+    live.read = readSettings($).catch(() => undefined)
+    await live.read
     const description = 'The compaction hand-off: its mode'
     await $.command.register({ name: 'compact-handoff', description, argumentHint: HINT })
     if (live.mode === 'off') return next(e)
@@ -403,7 +409,7 @@ export const register: Register = (on, options) => {
 
   // After a reload no session.start runs: the first recall or compaction reads the file before the mode.
   on('tool.call', { tool: RECALL_TOOL }, async ($, e) => {
-    if (!live.isRead) await readSettings($).catch(() => undefined)
+    await settingsRead($)
     const query = String((e as { query?: unknown }).query ?? '').trim()
     if (live.mode === 'off') return { deny: 'compact-handoff is off.' }
     if (!query) return { deny: 'recall needs a query.' }
@@ -412,7 +418,7 @@ export const register: Register = (on, options) => {
   })
 
   on('session.compact', async ($, e, next) => {
-    if (!live.isRead) await readSettings($).catch(() => undefined)
+    await settingsRead($)
     if (e.agentId !== undefined || live.mode === 'off') return next(e)
     if (e.trigger === 'precompute') return live.mode === 'on' ? precompute($, e, next) : next(e)
     return live.mode === 'on' ? replace($, e, next) : shadow($, e, next)

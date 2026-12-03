@@ -424,6 +424,19 @@ test('the mode saved in the settings file applies from the session start', { opt
   expect(shown).toEqual({ text: 'Mode off: stock compaction.' })
 })
 
+// Recall may run beside other calls, so the second of two at once must wait for the first one's read too.
+test('after a reload, two recalls at once both wait for the saved mode off', { options: { mode: 'on' } }, async (
+  $,
+  on,
+) => {
+  world(on)
+  savedOff(on)
+  const call = { tool: 'mcp__compact-handoff__recall', query: 'far rings' }
+  const recall = () => $.tool.call(call as never) as Promise<{ deny?: string }>
+  const answers = await Promise.all([recall(), recall()])
+  expect(answers.map(answer => answer.deny)).toEqual(['compact-handoff is off.', 'compact-handoff is off.'])
+})
+
 test(
   'after a reload, with no session start, a compaction reads the saved mode first',
   { options: { mode: 'on' } },
