@@ -616,6 +616,16 @@ test('with no task left, a context that stays past the line compacts once until 
   expect(compactions).toHaveLength(2)
 })
 
+// The same holds when the first compaction was the one a reply asked for: one record covers every path.
+test('with no task left, a compaction a reply asked for is the one before the person writes', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'pending', { hold: 'CI' })], { [CONFIG]: '{}' })
+  const compactions = compaction(on, seen.prompts, { tokens: 96_000 })
+  await turnEnds($, clock, 'answer', STOPS_ON_IT)
+  for (let turn = 0; turn < 3; turn++) await turnEnds($, clock)
+  expect(compactions).toHaveLength(1)
+  expect(seen.prompts).toHaveLength(1)
+})
+
 // A veto is not retried by the turns that follow on their own; a change to the list allows one more try.
 test('with no task left, a vetoed compaction waits for a change to the list', async ($, on) => {
   const { seen, clock } = world(on, [task('1', 'completed')], { [CONFIG]: '{}' })

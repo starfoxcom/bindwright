@@ -89,9 +89,10 @@ const live: {
   compactedFor?: string
   // The turn in which this mod last started a compaction: the fill read after one is stale until a turn ran.
   compactedTurn?: number
-  // The list's state and the count of the person's prompts when an idle session with no task left last
-  // compacted: once per pair, so the turn its own prompt starts can never set off another.
-  idleCompactedFor?: string
+  // The list's state and the count of the person's prompts when this mod last started a compaction, by any
+  // path: an idle session with no task left compacts once per pair, so the turn the prompt after any of this
+  // mod's compactions starts can never set off another.
+  compactedKey?: string
   // The turn whose closing reply stopped on the compaction, read once no hook beneath blocked its end.
   askedTurn?: number
   // The last turn's end left background work or a scheduled wake that will wake the session (Stop event).
@@ -326,6 +327,7 @@ async function compactThenLook(
   const [turn, personPrompts] = [live.turn, live.personPrompts]
   live.compactedFor = state
   live.compactedTurn = turn
+  live.compactedKey = `${state}:${personPrompts}`
   const isCompacted = await compactSession($, instructions)
   // A summary is a fresh start, so the prompts count from zero; a veto or a refusal changes nothing.
   if (isCompacted) live.idlePrompts = 0
@@ -391,11 +393,9 @@ async function keepGoing($: EngineInterface): Promise<void> {
 // a context still past the line after a compaction, or a veto, then waits for them instead of looping. Never
 // in the turn of another compaction, whose look may land here when the last task went on hold meanwhile.
 async function compactIdleNearLimit($: EngineInterface, state: string): Promise<void> {
-  const key = `${state}:${live.personPrompts}`
-  if (live.compactedTurn === live.turn || live.idleCompactedFor === key) return
+  if (live.compactedTurn === live.turn || live.compactedKey === `${state}:${live.personPrompts}`) return
   if (await isWatchComing($)) return
   if (!(await mayCompact($, NEAR_COMPACTION))) return
-  live.idleCompactedFor = key
   const look = (isCompacted: boolean) => lookAfterCompaction($, isCompacted)
   await compactThenLook($, state, compactInstructions([]), look)
 }
