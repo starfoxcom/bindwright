@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **The context fill in a reply's State line now matches the budgets row at the end of the turn instead of the start.** During a turn session-facts handed Claude a newer facts line only once the last one was 10 minutes old, so a short turn with many tool calls wrote the fill from the start of the turn: one turn grew from 206k to 212k tokens and its State line read 56% while the row read 58%. A newer line now rides on the next tool result of the turn whenever the context text it shows has changed, at most once per batch of tool calls run together, and the 10-minute refresh still keeps the time current. The State line can still trail the row by what the turn's last tool result and the reply itself add (session-facts 1.6.1, #1760).
+
 ## [v8.5.0] — 2026-12-03
 
 ### Changed
