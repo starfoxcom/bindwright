@@ -9,6 +9,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 ### Fixed
 
 - **usage-guard no longer loses a change another session made to the shared pause at the same moment.** A session read the shared pause file, decided, and wrote the whole file back, so a pause another session had just extended to a later reset could be marked done or cancelled at its old reset, and a person's answer to a closed session's saved work or missed resume could wipe an answer or a new resume written in between. On Claude Code 2.1.334 or later every write of the pause file and the early-reset fence now lands only while the file still holds what was read, and is read and tried again otherwise; keeping or dropping saved work that changed meanwhile says so and changes nothing, and a resume set again meanwhile is no longer cleared (usage-guard 1.4.1).
+- **A copy of ci-watch that a newer one replaced no longer takes the session back.** After a hot reload, a copy that read an older copy's name in the session's owner file wrote its own over it, and a newer copy's name written in between was lost, so two copies polled the same PRs until the newer one checked again. On Claude Code 2.1.334 or later the takeover now writes only while the file still holds the name it read, and a copy that misses reads the file again and stands down (ci-watch 1.11.3).
 
 ## [v8.2.0] — 2026-12-03
 

@@ -28,16 +28,43 @@ export async function claim($: EngineInterface, folder: string): Promise<void> {
   }
 }
 
-/** Reads the owner file of the session's current id; an unreadable or empty one names nobody. */
-export async function ownerOf($: EngineInterface, folder: string): Promise<Owner> {
+// Who the owner file names, and the version it stood at before that read (stat first, then read), so a
+// takeover writes only over the name it judged. No version on a build before Claude Code 2.1.334, or when
+// the stat fails: the takeover is then a plain write.
+async function readOwner($: EngineInterface, file: string): Promise<{ owner: Owner; version?: number }> {
   try {
-    const owner = String(await $.fs.read(await ownerFile($, folder))).trim()
-    if (owner === '') return 'none'
-    if (owner === INSTANCE) return 'this'
-    return Number(owner.split('-')[0]) < LOADED_AT ? 'older' : 'newer'
+    const version = (await $.fs.stat(file).catch(() => undefined))?.version
+    const owner = String(await $.fs.read(file)).trim()
+    if (owner === '') return { owner: 'none', version }
+    if (owner === INSTANCE) return { owner: 'this', version }
+    return { owner: Number(owner.split('-')[0]) < LOADED_AT ? 'older' : 'newer', version }
   } catch {
-    return 'none'
+    return { owner: 'none' }
   }
+}
+
+// Replaces an older owner's name with this one's, only while the file still holds the name that was read:
+// two instances that both read the same older name never both win, and a newer load's claim written in
+// between is never overwritten. False when the file moved meanwhile.
+async function takeOver($: EngineInterface, file: string, version: number | undefined): Promise<boolean> {
+  try {
+    if (version === undefined) return (await $.fs.write(file, INSTANCE), true)
+    return (await $.fs.write(file, INSTANCE, { ifVersion: version })).isSet
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Who owns the session's current id once this instance has taken over from an older owner, if the file
+ * named one. A takeover that misses reads the file again, so a newer load that claimed meanwhile retires
+ * this instance; an older name read again waits for the next check. An unreadable or empty file names nobody.
+ */
+export async function ownerAfterTakeover($: EngineInterface, folder: string): Promise<Owner> {
+  const file = await ownerFile($, folder)
+  const seen = await readOwner($, file)
+  if (seen.owner !== 'older' || (await takeOver($, file, seen.version))) return seen.owner
+  return (await readOwner($, file)).owner
 }
 
 /** What the instance holds in memory about the session's watches, kept in the mod's live state. */
