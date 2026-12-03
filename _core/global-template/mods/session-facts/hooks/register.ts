@@ -174,7 +174,7 @@ const live: {
   // The configured cache lifetime, and the one the countdown runs on (5 min once a miss proves it).
   cacheTtlMs: number
   cacheLifetimeMs: number
-  // The lifetime came from the transcript: the guess from misses no longer moves it.
+  // The lifetime came from the transcript or Claude Code: the guess from misses no longer moves it.
   isLifetimeRead: boolean
   cacheCheck?: CacheCheck
   // The main conversation's cache as Claude Code reports it at the newest reading; absent on a version that

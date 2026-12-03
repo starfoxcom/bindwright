@@ -21,7 +21,7 @@ export type CacheContext = {
   lifetimeMs: number
   /** A compaction or a model change since the last response: the cache starts over by design. */
   isFreshWindow: boolean
-  /** The transcript confirmed the lifetime, so a miss inside it is a break, never a shorter cache. */
+  /** The transcript or Claude Code confirmed the lifetime, so a miss inside it is a break, never a shorter cache. */
   isLifetimeRead?: boolean
 }
 

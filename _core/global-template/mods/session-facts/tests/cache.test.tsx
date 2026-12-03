@@ -286,7 +286,7 @@ test('the idle compaction times itself off the reported expiry', async ($, on) =
   expect(compactions).toHaveLength(1)
 })
 
-test('a lifetime reported during a request leaves the miss judged on the lifetime it was written with', async ($, on) => {
+test('a miss is judged on the lifetime its request was sent under', async ($, on) => {
   const { clock, reply, usage } = world(on)
   usage.promptCache = { isWarm: true, expiresAt: NOW + 5 * MINUTE, ttl: '5m' }
   await start($)
