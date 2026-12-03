@@ -94,6 +94,7 @@ function included(path, a, flags) {
     ".github/workflows/pin-check.yml": gate,
     ".github/review-gate.yml.template": gate,
     ".github/review-guide.md.template": gate,
+    "REVIEW.md": gate && flags.github_actions,
     ".claude/hooks/run-hook.sh": flags.guard_hooks_repo,
     ".claude/hooks/push-guard.py": flags.guard_hooks_repo,
     ".claude/hooks/tool-rules.py": flags.guard_hooks_repo,
