@@ -96,6 +96,22 @@ test("REVIEW.md sends a local review to the CI review's guide", async () => {
   assert.match((await bound(OWN)).get("REVIEW.md"), /read `\.github\/review-guide\.md`/);
 });
 
+// The pre-screen keeps its own copy of the gate's always-reviewed list: a file the gate forces a
+// review of must never be filed for the reviewer as low-risk docs to scan.
+test("the routine pre-screen reads in full every file the gate always reviews", async () => {
+  const gate = live(".github/scripts/review_gate.py").match(/ALWAYS_REVIEWED = re\.compile\(r"([^"]*)"\s*r"([^"]*)"/);
+  const review = (await bound(OWN)).get(".github/workflows/claude-code-review.yml");
+  const arch = review.match(/ARCH = re\.compile\(r'([^']*)'/);
+  const always = new RegExp(gate[1] + gate[2], "i");
+  const read = new RegExp(arch[1], "i");
+  const samples = [".github/scripts/x.py", ".github/review-guide.md", ".claude/rules/a.md", "a/.claude/x.md",
+    "CLAUDE.md", "a/CLAUDE.local.md", "AGENTS.md", "REVIEW.md", "docs/Review.MD"];
+  for (const path of samples) {
+    assert.match(path, always, `the gate no longer always reviews ${path}: update this list`);
+    assert.match(path, read, path);
+  }
+});
+
 test("the guide names the project and follows the escalation choice", async () => {
   const guide = (await bound(OWN)).get(".github/review-guide.md");
   assert.match(guide, /\*\*my-project\*\*/);
