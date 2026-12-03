@@ -8,7 +8,7 @@ import { isOpenToTake, savedNote } from './pausearm'
 import type { Pause } from './plan'
 import { submitPrompt } from './wakestate'
 import { armClaim, armFor, CLAIM, resumePrompt } from './plan'
-import { dataDir, readPause } from './files'
+import { dataDir, readPause, versionOf, writeAtVersion } from './files'
 import { keptReason, parseSaved, pickSaved, resumeClaim, SAVED_FILE, savedOfferText } from './saved'
 import { shouldResumeOwn, takeOverReason, workClaims } from './saved'
 import type { Card } from './texts'
@@ -145,6 +145,7 @@ async function resumeOwnKept($: EngineInterface): Promise<void> {
 async function answerArm($: EngineInterface, offer: AdoptOffer, isAdopted: boolean): Promise<string> {
   const when = await timeText($, offer.arm.wakeAt)
   const file = `${await dataDir($)}/arms/${offer.owner}.json`
+  const version = await versionOf($, file)
   const saved = parseSavedArm(String(await $.fs.read(file).catch(() => '')))
   const isSame = saved?.resetsAt === offer.arm.resetsAt && saved.wakeAt === offer.arm.wakeAt
   const claim = armClaim(offer.arm, offer.owner)
@@ -154,7 +155,8 @@ async function answerArm($: EngineInterface, offer: AdoptOffer, isAdopted: boole
   else if (won === false) note = 'Another session already resumed that work.'
   else if (won === null) note = 'Could not confirm no other session resumed it, so it was not resumed here.'
   else if (isAdopted) note = 'Resuming the closed session’s work here.'
-  if (won === true) await $.fs.write(file, 'null').catch(() => undefined)
+  // Cleared only while it is still the arm that was offered: one its session saved again meanwhile stays.
+  if (won === true) await writeAtVersion($, file, 'null', version)
   if (isAdopted && won === true)
     submitLater($, adoptReason(armFor(offer.arm.kind), when, offer.owner, offer.arm.reason))
   return note
@@ -164,21 +166,23 @@ async function answerArm($: EngineInterface, offer: AdoptOffer, isAdopted: boole
 // session; take claims its one resume and runs it here; drop clears it, so nothing resumes it.
 async function answerSaved($: EngineInterface, offer: SavedOffer, choice: Choice): Promise<string> {
   const file = await savedPath($, offer.record)
+  const version = await versionOf($, file)
   const now = parseSaved(String(await $.fs.read(file).catch(() => '')))
-  if (!now || now.isKept || now.wakeAt !== offer.record.wakeAt)
-    return 'That saved work changed meanwhile (kept, taken or dropped elsewhere): nothing was done.'
+  const changed = 'That saved work changed meanwhile (kept, taken or dropped elsewhere): nothing was done.'
+  if (!now || now.isKept || now.wakeAt !== offer.record.wakeAt) return changed
+  // Keep and drop write only over the record as read: another session's answer written meanwhile stands.
   if (choice === 'keep') {
-    await $.fs.write(file, JSON.stringify({ ...now, isKept: true }, null, 2))
+    if (!(await writeAtVersion($, file, JSON.stringify({ ...now, isKept: true }, null, 2), version))) return changed
     return 'Kept: that session resumes the work when you open it again.'
   }
   if (choice === 'drop') {
-    await $.fs.write(file, 'null')
+    if (!(await writeAtVersion($, file, 'null', version))) return changed
     return 'Dropped: that saved work will not be offered or resumed again.'
   }
   const won = await claimOnce($, resumeClaim(now))
   if (won === false) return 'Another session already resumed that work.'
   if (won === null) return 'Could not confirm no other session resumed it, so it was not taken over here.'
-  await $.fs.write(file, 'null').catch(() => undefined)
+  await writeAtVersion($, file, 'null', version)
   submitLater($, takeOverReason(now, await timeText($, offer.dueAt), await savedNote($, now.key, now.session)))
   return 'Taking the closed session’s work over here.'
 }

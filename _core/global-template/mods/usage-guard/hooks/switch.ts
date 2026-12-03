@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 
 import { type Account, isLiftedBySwitch, readAccount } from './account'
 import { readMark } from './armstore'
-import { readPause, writePause } from './files'
+import { changePause } from './files'
 import { live } from './live'
 import { bringForward, type Pause } from './plan'
 import { notice } from './say'
@@ -25,13 +25,14 @@ export async function endIfSwitched($: EngineInterface, pause: Pause, seen: Swit
   if (!pause.account || !seen.account || seen.account.id === pause.account) return pause
   const { rateLimits } = await $.session.usage().catch(() => ({ rateLimits: [] }))
   if (!isLiftedBySwitch(pause, seen.account, rateLimits, { ...seen, wrapUpAt: live.wrapUpAt })) return pause
-  const current = await readPause($)
-  const forward = bringForward(pause, current, seen.now)
-  if (!forward) return current ?? pause
-  const lifted = { ...forward, isAccountLift: true }
-  await writePause($, lifted)
-  await notice($, `Signed in with an account that has room left (${seen.account.label}): the pause ends now.`)
-  return lifted
+  const lifted = await changePause($, current => {
+    const forward = bringForward(pause, current, seen.now)
+    return forward && { ...forward, isAccountLift: true }
+  })
+  if (lifted.isWritten) {
+    await notice($, `Signed in with an account that has room left (${seen.account.label}): the pause ends now.`)
+  }
+  return lifted.value ?? pause
 }
 
 export async function seeLogin($: EngineInterface, now: number): Promise<SwitchSeen> {
