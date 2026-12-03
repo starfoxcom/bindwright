@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **A copy of ci-watch that a newer one replaced no longer takes the session back.** After a hot reload, a copy that read an older copy's name in the session's owner file wrote its own over it, and a newer copy's name written in between was lost, so two copies polled the same PRs until the newer one checked again. On Claude Code 2.1.334 or later the takeover now writes only while the file still holds the name it read, and a copy that misses reads the file again and stands down (ci-watch 1.11.3).
+
 ## [v8.2.0] — 2026-12-03
 
 ### Changed
