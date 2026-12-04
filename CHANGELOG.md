@@ -11,6 +11,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 ### Fixed
 
 - **Setup and update no longer count Bindwright's own files as the project's code when they fit the code-size rule's file types,** so a project whose only shell files are the guard hooks' `run-hook.sh` and the review gate's setup scripts is no longer offered `.sh` for the rule (#1766).
+- **The shipped `REVIEW.md` checks the review guide's checklist only when the guide has one,** so a project whose own guide has no checklist section no longer gets a deep review blocked on a section that is not there (#1767).
 
 ## [v8.5.1] — 2026-12-03
 
