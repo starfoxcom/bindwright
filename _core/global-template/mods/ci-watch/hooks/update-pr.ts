@@ -51,7 +51,7 @@ async function recordedPaths($: EngineInterface, repo: string, sha: string): Pro
  * A file the PR changes: its path and a rename's old path, GitHub's status, and its patch, null where GitHub has
  * none or it was not asked for.
  */
-type ChangedFile = { paths: string[]; status: string; patch: string | null }
+export type ChangedFile = { paths: string[]; status: string; patch: string | null }
 
 const isListedFile = (file: unknown): file is Omit<ChangedFile, 'patch'> => {
   const { paths, status } = (file ?? {}) as Partial<ChangedFile>
@@ -68,14 +68,20 @@ function jsonLines(lines: readonly string[]): unknown[] | undefined {
   }
 }
 
-// The files the head changes against the base, without their patches, when the head holds the base's tip and GitHub
-// listed every file. Undefined otherwise.
-async function changedFiles($: EngineInterface, compare: string): Promise<ChangedFile[] | undefined> {
+/**
+ * The files the head changes since it left the base, without their patches, when GitHub listed every file and, unless
+ * `mayBeBehind`, the head holds the base's tip. Undefined otherwise.
+ */
+export async function changedFiles(
+  $: EngineInterface,
+  compare: string,
+  mayBeBehind = false,
+): Promise<ChangedFile[] | undefined> {
   const summary = String.raw`"\(.status) \(.behind_by) \(.files | length)"`
   const jq = `${summary}, (.files[] | {paths: [.filename, .previous_filename // empty], status} | tojson)`
   const text = await ghApi($, compare, jq)
   const [header = '', ...lines] = (text ?? '').split('\n')
-  const counts = /^ahead 0 (\d+)$/.exec(header)
+  const counts = (mayBeBehind ? /^(?:ahead 0|diverged \d+) (\d+)$/ : /^ahead 0 (\d+)$/).exec(header)
   if (!counts || Number(counts[1]) >= MAX_FILES || lines.length !== Number(counts[1])) return undefined
   const files = jsonLines(lines)
   return files?.every(isListedFile) ? files.map(file => ({ ...file, patch: null })) : undefined

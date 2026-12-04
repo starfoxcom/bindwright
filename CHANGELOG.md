@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Changed
+
+- **A PR of only Markdown, images and fonts now opens without the first round's research,** when the command names `--repo`, `--head` and `--base`. The research gate refused a session hand-off PR because it had a commit of its own, so every session close needed five unrelated web lookups. A PR opens this way when every file it changes, both sides of a rename, is one the review gate passes without a review: the instruction files (`.claude/`, `CLAUDE.md`, `AGENTS.md`, `REVIEW.md`), the gate's scripts and guide, the review workflow and the project's own always-reviewed paths still keep the research, and so does a later push that changes such a PR's work. So does a base branch without the gate's own script and settings, and a file name with anything but letters, digits, `.`, `_`, `-` and `/`. The shipped `review-tiers.md` names the case beside the cascade (ci-watch 1.12.0, #1773).
+
 ## [v8.5.2] — 2026-12-03
 
 ### Fixed
