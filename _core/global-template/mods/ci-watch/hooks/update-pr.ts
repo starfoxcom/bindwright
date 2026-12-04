@@ -1,71 +1,32 @@
 import type { EngineInterface } from 'claude-code'
 
+import { isAfter, jsonLines, jsonStrings, PIN, pinAt, RECORD, readAt, versionAt } from './bind-reads'
+import { landsHeldFiles } from './held-pr'
 import { ghApi, requiresPullRequest, tipOf } from './nothing-new'
+import { landsPublishedPin, releaseDigests } from './pin-pr'
 
-// Whether a PR lands the rest of a Bindwright update whose helper pin already landed in a PR of its own: the update
-// skill splits an update that moves `.bindwright/helper.json` that way, and the pin's PR carried the research. Every
-// answer comes from GitHub, and what a file may be comes from the base alone, which the PR cannot write. The base
-// requires a pull request, so its pin went through one; the head holds the base's tip; the head's bind record moves
-// forward to the version the base's pin names; and every path the PR changes, both sides of a rename, is the bind
-// record or a file the base's record names, or a project file whose only change swaps a workflow pin that a recorded
-// workflow file of the same PR swaps, as when a doc names it. Any answer that is not a clean yes is no, so an update
-// that adds a file keeps the research.
+// Whether a PR takes the research off the files of a Bindwright update, by one of three exemptions, each a clean yes
+// or no. Files the base's bind record holds back, each changed to its held text (held-pr.ts). A helper pin moved to a
+// published release, the only file changed (pin-pr.ts). The rest of an update whose pin the base already holds: the
+// head's bind record moves forward to the version the base's pin names, or to a published release when the base has
+// no pin, and every path the PR changes is the bind record or a file the base's record names, or a project file whose
+// only change swaps a workflow pin that a recorded workflow file of the same PR swaps, as when a doc names it. The
+// base requires a pull request, so its files went through one; the head holds the base's tip. Any answer that is not
+// a clean yes is no, so an update that adds a file keeps the research.
 
-const PIN = '.bindwright/helper.json'
-const RECORD = '.bindwright/pristine.json'
-// A large bind record comes whole only as raw content.
-const RAW = 'application/vnd.github.raw'
-const VERSION = /^(\d+)\.(\d+)\.(\d+)$/
 // GitHub's compare lists at most this many files, so a list this long may be cut.
 const MAX_FILES = 300
 
-// A file's JSON at a commit, read through `jq`, or undefined on any failure.
-function readAt($: EngineInterface, repo: string, path: string, sha: string, jq: string) {
-  return ghApi($, `repos/${repo}/contents/${path}?ref=${sha}`, jq, false, RAW)
-}
-
-// Each line read as one JSON string, or undefined when a line is not one.
-function jsonStrings(lines: readonly string[]): string[] | undefined {
-  try {
-    const parsed: unknown[] = lines.map(line => JSON.parse(line))
-    return parsed.every(item => typeof item === 'string') ? (parsed as string[]) : undefined
-  } catch {
-    return undefined
-  }
-}
-
-// The version a file at a commit names in `.version`, or undefined.
-async function versionAt($: EngineInterface, repo: string, path: string, sha: string): Promise<string | undefined> {
-  const version = await readAt($, repo, path, sha, '.version')
-  return version !== undefined && VERSION.test(version) ? version : undefined
-}
-
-// The paths the base's bind record names, or undefined.
-async function recordedPaths($: EngineInterface, repo: string, sha: string): Promise<Set<string> | undefined> {
-  const text = await readAt($, repo, RECORD, sha, '.files | keys[] | tojson')
-  const paths = text === undefined ? undefined : jsonStrings(text === '' ? [] : text.split('\n'))
-  return paths && new Set(paths)
-}
-
 /**
- * A file the PR changes: its path and a rename's old path, GitHub's status, and its patch, null where GitHub has
- * none or it was not asked for.
+ * A file the PR changes: its path and a rename's old path, GitHub's status, the id of its blob at the head (null
+ * where GitHub lists none), and its patch, null where GitHub has none or it was not asked for.
  */
-export type ChangedFile = { paths: string[]; status: string; patch: string | null }
+export type ChangedFile = { paths: string[]; status: string; sha: string | null; patch: string | null }
 
 const isListedFile = (file: unknown): file is Omit<ChangedFile, 'patch'> => {
-  const { paths, status } = (file ?? {}) as Partial<ChangedFile>
+  const { paths, status, sha } = (file ?? {}) as Partial<ChangedFile>
   const isPaths = Array.isArray(paths) && paths.length > 0 && paths.every(path => typeof path === 'string')
-  return isPaths && typeof status === 'string'
-}
-
-// Each line read as JSON, or undefined when a line is not JSON.
-function jsonLines(lines: readonly string[]): unknown[] | undefined {
-  try {
-    return lines.map(line => JSON.parse(line))
-  } catch {
-    return undefined
-  }
+  return isPaths && typeof status === 'string' && (sha === null || typeof sha === 'string')
 }
 
 /**
@@ -78,7 +39,7 @@ export async function changedFiles(
   mayBeBehind = false,
 ): Promise<ChangedFile[] | undefined> {
   const summary = String.raw`"\(.status) \(.behind_by) \(.files | length)"`
-  const jq = `${summary}, (.files[] | {paths: [.filename, .previous_filename // empty], status} | tojson)`
+  const jq = `${summary}, (.files[] | {paths: [.filename, .previous_filename // empty], status, sha} | tojson)`
   const text = await ghApi($, compare, jq)
   const [header = '', ...lines] = (text ?? '').split('\n')
   const counts = (mayBeBehind ? /^(?:ahead 0|diverged \d+) (\d+)$/ : /^ahead 0 (\d+)$/).exec(header)
@@ -109,6 +70,13 @@ async function withPatches(
   const patches = new Map(rows)
   if (names.some(name => !patches.has(name))) return undefined
   return files.map(file => (isWanted(file) ? { ...file, patch: patches.get(file.paths[0]!) ?? null } : file))
+}
+
+// The paths the base's bind record names, or undefined.
+async function recordedPaths($: EngineInterface, repo: string, sha: string): Promise<Set<string> | undefined> {
+  const text = await readAt($, repo, RECORD, sha, '.files | keys[] | tojson')
+  const paths = text === undefined ? undefined : jsonStrings(text === '' ? [] : text.split('\n'))
+  return paths && new Set(paths)
 }
 
 // Whether a path is a workflow file the base's bind record names.
@@ -173,18 +141,58 @@ function onlySwapsPins({ status, patch }: ChangedFile, swaps: ReadonlyMap<string
   return added === removed.length && /^\+/m.test(patch)
 }
 
-// Whether version `later` comes after `earlier`; both match VERSION.
-function isAfter(later: string, earlier: string): boolean {
-  const [a, b] = [later, earlier].map(version => (VERSION.exec(version) ?? []).slice(1).map(Number))
-  const index = a!.findIndex((part, at) => part !== b![at])
-  return index >= 0 && a![index]! > b![index]!
+// Whether the head's bind record moves forward from the base's: to the version the base's pin names, or, when the base
+// has no pin, to a version GitHub holds as a published release.
+async function landsRecord($: EngineInterface, repo: string, baseTip: string, headTip: string): Promise<boolean> {
+  const before = await versionAt($, repo, RECORD, baseTip)
+  const after = before && (await versionAt($, repo, RECORD, headTip))
+  if (!before || !after) return false
+  const pinned = await pinAt($, repo, baseTip)
+  if (pinned === undefined) return false
+  if (pinned === null) return isAfter(after, before) && (await releaseDigests($, after)) !== undefined
+  return after === pinned && isAfter(pinned, before)
+}
+
+// The paths the PR changes that keep the research: each one neither the head's record nor the base's names, except a
+// file whose only change swaps a pin its workflow files swap.
+async function keptPaths(
+  $: EngineInterface,
+  repo: string,
+  compare: string,
+  listed: readonly ChangedFile[],
+  recorded: ReadonlySet<string>,
+): Promise<string[]> {
+  const isRecorded = (path: string) => path === RECORD || recorded.has(path)
+  const isOutside = (file: ChangedFile) => !file.paths.every(isRecorded)
+  const mayBeSwap = (file: ChangedFile) => isOutside(file) && file.status === 'modified' && !file.paths.includes(PIN)
+  const isWorkflow = isRecordedWorkflow(recorded)
+  const isPinSource = (file: ChangedFile) => file.status === 'modified' && file.paths.every(isWorkflow)
+  const files = listed.some(mayBeSwap)
+    ? await withPatches($, compare, listed, file => mayBeSwap(file) || isPinSource(file))
+    : listed
+  const swaps = files === undefined ? new Map<string, string>() : pinSwaps(files, recorded)
+  const kept = (files ?? listed).filter(file => isOutside(file) && !(mayBeSwap(file) && onlySwapsPins(file, swaps)))
+  return kept.flatMap(file => file.paths.filter(path => !isRecorded(path)))
+}
+
+// The rest of an update whose pin the base holds: the paths the PR changes past what its record covers, or undefined.
+async function restOfUpdate(
+  $: EngineInterface,
+  repo: string,
+  baseTip: string,
+  headTip: string,
+  compare: string,
+  listed: readonly ChangedFile[],
+): Promise<string[] | undefined> {
+  if (!(await landsRecord($, repo, baseTip, headTip))) return undefined
+  const recorded = await recordedPaths($, repo, baseTip)
+  return recorded === undefined ? undefined : keptPaths($, repo, compare, listed, recorded)
 }
 
 /**
- * For a PR from `head` into `base` of `repo` that lands the rest of a Bindwright update whose helper pin `base`
- * already holds (the head's bind record moves forward to the pinned version), the paths it changes that are neither
- * the record, nor one the base's record names, nor in a file whose only change swaps a pin its workflow files swap:
- * empty when it opens without research. Undefined for any other PR.
+ * For a PR from `head` into `base` of `repo` that lands a Bindwright update, by one of its exemptions (held-back files,
+ * a helper pin moved to a published release, or the rest of an update whose pin the base holds), the paths it keeps
+ * for research: empty when it opens without research. Undefined for any other PR.
  */
 export async function pathsKeepingResearch(
   $: EngineInterface,
@@ -198,21 +206,8 @@ export async function pathsKeepingResearch(
   if (baseTip === undefined || headTip === undefined) return undefined
   const compare = `repos/${repo}/compare/${baseTip}...${headTip}`
   const listed = await changedFiles($, compare)
-  const pinned = listed && (await versionAt($, repo, PIN, baseTip))
-  const before = pinned && (await versionAt($, repo, RECORD, baseTip))
-  const after = before && (await versionAt($, repo, RECORD, headTip))
-  if (!listed || !pinned || !before || after !== pinned || !isAfter(pinned, before)) return undefined
-  const recorded = await recordedPaths($, repo, baseTip)
-  if (recorded === undefined) return undefined
-  const isRecorded = (path: string) => path === RECORD || recorded.has(path)
-  const isOutside = (file: ChangedFile) => !file.paths.every(isRecorded)
-  const mayBeSwap = (file: ChangedFile) => isOutside(file) && file.status === 'modified' && !file.paths.includes(PIN)
-  const isWorkflow = isRecordedWorkflow(recorded)
-  const isPinSource = (file: ChangedFile) => file.status === 'modified' && file.paths.every(isWorkflow)
-  const files = listed.some(mayBeSwap)
-    ? await withPatches($, compare, listed, file => mayBeSwap(file) || isPinSource(file))
-    : listed
-  const swaps = files === undefined ? new Map<string, string>() : pinSwaps(files, recorded)
-  const kept = (files ?? listed).filter(file => isOutside(file) && !(mayBeSwap(file) && onlySwapsPins(file, swaps)))
-  return kept.flatMap(file => file.paths.filter(path => !isRecorded(path)))
+  if (listed === undefined) return undefined
+  if (await landsHeldFiles($, repo, baseTip, headTip, listed)) return []
+  if (await landsPublishedPin($, repo, baseTip, headTip, listed)) return []
+  return restOfUpdate($, repo, baseTip, headTip, compare, listed)
 }
