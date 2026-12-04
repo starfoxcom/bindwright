@@ -85,10 +85,11 @@ export type Seen = {
   // A renamed file is its new path, then its old one.
   fileCompare?: { status: string; behindBy: number; files: CompareFile[] }
   // The text of .github/review-gate.yml at each commit id, beside the gate's script (neither without an entry), whether
-  // the `.github` listing that finds the settings fails, and whether the script is missing.
+  // the `.github` listing that finds the settings fails, and whether the script or the settings file is missing.
   gateSettings?: Record<string, string>
   isGateSettingsDown?: boolean
   isGateScriptMissing?: boolean
+  isGateSettingsMissing?: boolean
   /** The files each pick of patches by name asked for. */
   patchPicks?: string[][]
   // The helper pin's version and the bind record GitHub holds at each commit id; a commit without one has no file.
@@ -475,7 +476,7 @@ function gateSettingsAnswer(seen: Seen, args: string) {
   const listed = /contents\/\.github\?ref=([0-9a-f]{40})/.exec(args)?.[1]
   if (listed !== undefined) {
     const isListing = args.includes('select(.name == "review-gate.yml" and .type == "file") | .sha')
-    const has = seen.gateSettings?.[listed] !== undefined
+    const has = seen.gateSettings?.[listed] !== undefined && !seen.isGateSettingsMissing
     return ghAnswer(isListing && !seen.isGateSettingsDown, has ? `blob${listed}\n` : '')
   }
   const text = seen.gateSettings?.[/git\/blobs\/blob([0-9a-f]{40})/.exec(args)?.[1] ?? '']
