@@ -8,8 +8,8 @@ import { changedFiles } from './update-pr'
 // or a docs fix, brings no design to research. The files come from GitHub's compare of the base's tip with the head's,
 // both sides of a rename, and the project's own always-reviewed globs from the base's gate settings, which the PR
 // cannot write. Whatever this copy cannot read exactly as the gate does is no: a base without the gate's own script
-// and settings, a path past printable ASCII, settings text past printable ASCII, tabs and line breaks, and any
-// failed read.
+// and settings, a path past the portable file name set, settings text past printable ASCII, tabs and line
+// breaks, and any failed read.
 
 const SKIPPABLE = /\.(md|png|jpe?g|gif|webp|ico|ttf|otf|woff2?)$/i
 // The gate's scripts and guide, any `.claude/` folder, and the instructions a review or a session loads.
@@ -17,8 +17,9 @@ const ALWAYS_REVIEWED =
   /^\.github\/scripts\/|^\.github\/review-guide\.md$|(^|\/)\.claude\/|(^|\/)(CLAUDE(\.local)?|AGENTS|REVIEW)\.md$/i
 const SETTINGS_NAME = 'review-gate.yml'
 const GATE_SCRIPT = 'review_gate.py'
-// Printable ASCII: the gate folds case with Python's casefold, which no JavaScript call matches past ASCII.
-const PLAIN_PATH = /^[\x20-\x7e]+$/
+// The portable file name set: the gate folds case with Python's casefold, and its workflow rewrites a path with a
+// leading space or a line break, which no JavaScript call matches.
+const PLAIN_PATH = /^[A-Za-z0-9._/-]+$/
 // A glob the gate accepts in `triage.always_review`: `*` crosses folders and a trailing `/` covers the folder.
 const GLOB = /^[A-Za-z0-9._/*?-]{1,200}$/
 const SETTING_LINE = /^( *)([a-z_]+):\s*(.*)$/

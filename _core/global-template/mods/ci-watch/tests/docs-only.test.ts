@@ -25,7 +25,8 @@ const ROWS: Row[] = [
     state: { ...docs(HANDOFF), fileCompare: { status: 'ahead', behindBy: 0, files: HANDOFF } },
     refused: false,
   },
-  { name: 'a path past ASCII is refused', state: docs(['docs/ſ.md']), refused: true },
+  { name: 'a path past the portable set is refused', state: docs(['docs/ſ.md']), refused: true },
+  { name: 'a path the review workflow rewrites is refused', state: docs([' x.md']), refused: true },
   {
     name: 'a base without the gate script is refused',
     state: { ...docs(HANDOFF), isGateScriptMissing: true },
