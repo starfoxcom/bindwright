@@ -95,6 +95,19 @@ export type Seen = {
   // The helper pin's version and the bind record GitHub holds at each commit id; a commit without one has no file.
   pins?: Record<string, string>
   records?: Record<string, { version: string; paths: string[] }>
+  /** Whether the `.bindwright` folder listing fails, as a GitHub outage would. */
+  isBindwrightFolderDown?: boolean
+  /** The whole helper.json at each commit id, for the read that takes it as JSON (a commit without one has none). */
+  pinDocs?: Record<string, unknown>
+  /** What each held-back file's exact text is in the bind record at each commit id, by path. */
+  held?: Record<string, Record<string, string>>
+  /** Each file's text at HEAD_SHA, read through the contents API as its decoded JSON string. */
+  headFiles?: Record<string, string>
+  /**
+   * The published releases of the upstream repo by version, each with its assets' digests (null for none). A draft
+   * or prerelease is flagged. Unset, every release read fails.
+   */
+  releases?: Record<string, { draft?: boolean; prerelease?: boolean; assets: Record<string, string | null> }>
   // Every git call's words, in order, so a test can tell which reads happened.
   gitCalls: string[]
   // The lines `git config --get-regexp` prints for a `merge.<name>.driver` (none by default), and the clone's info
@@ -428,39 +441,106 @@ function ruleAnswer(seen: Seen, args: string) {
 
 // The repo every GitHub read below names: the one a `gh pr create --repo` in these tests names.
 export const REPO = 'o/r'
+// The upstream repo whose releases a helper pin names.
+const UPSTREAM = 'starfoxcom/bindwright'
 const isOwnRepo = (args: string) => args.includes(`repos/${REPO}/`)
+// A file read through the contents API for its decoded JSON string: the form a file's text at the head comes in.
+const isHeadTextRead = (args: string) => args.includes('@base64d') && /\/contents\/[^\s?]+\?ref=/.test(args)
 
 // The answer to a read of REPO's data on GitHub, or undefined for any other gh call. A read of another repo, or of
 // a path with no rule here, fails, as the real service does.
 function repoAnswer(seen: Seen, args: string) {
   const asked = /api repos\/([^/\s]+\/[^/\s]+) --jq \.full_name/.exec(args)?.[1]
   if (asked !== undefined) return ghAnswer(true, `${seen.renamedRepos?.[asked] ?? asked}\n`)
+  if (args.includes(`repos/${UPSTREAM}/releases/tags/`)) return releaseAnswer(seen, args)
   const isRead = /branches\?protected=true|rules\/branches\/|\/compare\/|\/git\/(?:commits|blobs)\/|\/branches\//
     .test(args)
-  if (!isRead && !/\/contents\/\.(?:bindwright\/|github(?:\/scripts)?\?)/.test(args)) return undefined
+  const isHeadText = isHeadTextRead(args)
+  if (!isRead && !isHeadText && !/\/contents\/\.(?:bindwright[/?]|github(?:\/scripts)?\?)/.test(args)) return undefined
   if (!isOwnRepo(args)) return ghAnswer(false, '')
   if (args.includes('branches?protected=true')) return protectedAnswer(seen)
   if (args.includes('rules/branches/')) return ruleAnswer(seen, args)
   if (args.includes('/compare/')) return compareAnswer(seen, args)
   if (args.includes('/git/commits/')) return treeAnswer(seen, args)
   if (/\/contents\/\.github(?:\/scripts)?\?|\/git\/blobs\//.test(args)) return gateSettingsAnswer(seen, args)
+  if (isHeadText) return headTextAnswer(seen, args)
+  if (args.includes('/contents/.bindwright?')) return bindwrightFolderAnswer(seen, args)
   if (args.includes('/contents/')) return bindwrightFileAnswer(seen, args)
   return headAnswer(seen, args)
 }
 
-// A file under .bindwright/ at a commit, as its jq prints it: the version, or the record's paths one JSON string a
-// line. Without the raw media type GitHub answers with the file's metadata, which holds neither, so the jq prints an
-// empty line. A commit without the file fails.
+// A file under .bindwright/ at a commit, as its jq prints it: the helper's version or whole document, or the record's
+// version, paths or held texts. Without the raw media type GitHub answers with the file's metadata, which holds
+// neither, so the jq prints an empty line. A commit without the file fails.
 function bindwrightFileAnswer(seen: Seen, args: string) {
   const match = /contents\/\.bindwright\/(helper|pristine)\.json\?ref=([0-9a-f]{40})/.exec(args)
   if (!match) return ghAnswer(false, '')
   const [, file = '', sha = ''] = match
-  const record = seen.records?.[sha]
-  const paths = record && record.paths.map(path => JSON.stringify(path)).join('\n')
-  const fields = record && (args.includes('keys[]') ? paths : record.version)
-  const text = file === 'helper' ? seen.pins?.[sha] : fields
+  const text = file === 'helper' ? helperAnswer(seen, sha, args) : recordAnswer(seen, sha, args)
   if (text === undefined) return ghAnswer(false, '')
   return ghAnswer(true, args.includes('Accept: application/vnd.github.raw') ? `${text}\n` : '\n')
+}
+
+// The `.bindwright` folder at a commit, as the jq that counts its helper.json prints it: 1 when the commit has a pin,
+// else 0. A commit with neither a pin nor a record has no folder, and any other jq fails.
+function bindwrightFolderAnswer(seen: Seen, args: string) {
+  const sha = /contents\/\.bindwright\?ref=([0-9a-f]{40})/.exec(args)?.[1] ?? ''
+  const hasPin = seen.pins?.[sha] !== undefined || seen.pinDocs?.[sha] !== undefined
+  const hasFolder = hasPin || seen.records?.[sha] !== undefined
+  const isAnswered = hasFolder && seen.isBindwrightFolderDown !== true
+  if (!isAnswered || !args.includes('select(.name == "helper.json")')) return ghAnswer(false, '')
+  return ghAnswer(true, hasPin ? '1\n' : '0\n')
+}
+
+// The helper pin at a commit: the whole document as one JSON line when the jq asks for it, else its version.
+function helperAnswer(seen: Seen, sha: string, args: string): string | undefined {
+  if (!args.includes('tojson')) return seen.pins?.[sha]
+  const doc = seen.pinDocs?.[sha]
+  return doc === undefined ? undefined : JSON.stringify(doc)
+}
+
+// The bind record at a commit: its version, its paths one JSON string a line, or what it holds back.
+function recordAnswer(seen: Seen, sha: string, args: string): string | undefined {
+  if (args.includes('.held')) return heldAnswer(seen, sha, args)
+  const record = seen.records?.[sha]
+  if (record === undefined) return undefined
+  if (args.includes('keys[]')) return record.paths.map(path => JSON.stringify(path)).join('\n')
+  return record.version
+}
+
+// What the record holds back at a commit: the held paths one JSON string a line, or the text of the path the jq names
+// as one JSON string. A commit with neither a record nor held files has no file.
+function heldAnswer(seen: Seen, sha: string, args: string): string | undefined {
+  if (seen.records?.[sha] === undefined && seen.held?.[sha] === undefined) return undefined
+  const texts = seen.held?.[sha] ?? {}
+  if (args.includes('keys[]')) return Object.keys(texts).map(path => JSON.stringify(path)).join('\n')
+  const quoted = /\.held\[("(?:[^"\\]|\\.)*")\]/.exec(args)?.[1]
+  const path = quoted === undefined ? undefined : (JSON.parse(quoted) as string)
+  const text = Object.entries(texts).find(([name]) => name === path)?.[1]
+  return text === undefined ? undefined : JSON.stringify(text)
+}
+
+// A file at HEAD_SHA as the contents API gives it decoded: its text as one JSON string. The raw media type is never
+// answered, so a read that asks for it fails, as GitHub's metadata answer holds no text.
+function headTextAnswer(seen: Seen, args: string) {
+  const match = /contents\/([^\s?]+)\?ref=([0-9a-f]{40})/.exec(args)
+  const path = decodeURIComponent(match?.[1] ?? '')
+  const text = seen.headFiles?.[path]
+  const isJsonForm = args.includes('.encoding == "base64"') && args.includes('tojson')
+  const isRaw = args.includes('Accept: application/vnd.github.raw')
+  if (!match || match[2] !== HEAD_SHA || !isJsonForm || isRaw || text === undefined) return ghAnswer(false, '')
+  return ghAnswer(true, `${JSON.stringify(text)}\n`)
+}
+
+// A published release of the upstream repo, as its jq prints the header and each asset's name and digest. Any tag the
+// test does not set, and a jq other than the header's, fails, as GitHub's 404 does.
+function releaseAnswer(seen: Seen, args: string) {
+  const version = /releases\/tags\/v(\d+\.\d+\.\d+)(?=\s|$)/.exec(args)?.[1]
+  const release = version === undefined ? undefined : seen.releases?.[version]
+  if (version === undefined || release === undefined || !args.includes('.draft')) return ghAnswer(false, '')
+  const header = `${release.draft === true} ${release.prerelease === true} v${version}`
+  const rows = Object.entries(release.assets).map(([name, digest]) => JSON.stringify([name, digest]))
+  return ghAnswer(true, [header, ...rows].join('\n') + '\n')
 }
 
 // The gate's files at a commit, as their jq prints them: the `.github/scripts` listing's id for review_gate.py and the
