@@ -8,7 +8,8 @@ import { changedFiles } from './update-pr'
 // or a docs fix, brings no design to research. The files come from GitHub's compare of the base's tip with the head's,
 // both sides of a rename, and the project's own always-reviewed globs from the base's gate settings, which the PR
 // cannot write. Whatever this copy cannot read exactly as the gate does is no: a base without the gate's own script
-// and settings, a path past printable ASCII, a settings line break other than `\n`, and any failed read.
+// and settings, a path past printable ASCII, settings text past printable ASCII, tabs and line breaks, and any
+// failed read.
 
 const SKIPPABLE = /\.(md|png|jpe?g|gif|webp|ico|ttf|otf|woff2?)$/i
 // The gate's scripts and guide, any `.claude/` folder, and the instructions a review or a session loads.
@@ -24,12 +25,13 @@ const SETTING_LINE = /^( *)([a-z_]+):\s*(.*)$/
 
 /**
  * The `triage.always_review` value of the gate settings text, its one pair of outer quotes taken off. Undefined when
- * a line is not `key: value` or the text holds a line break other than `\n` or `\r\n`, which the gate's reader splits
- * on too. A file the gate refuses for another reason fails the gate itself on every PR.
+ * a line is not `key: value` or the text holds anything but printable ASCII, tabs and line breaks: the gate's
+ * reader splits lines and trims whitespace on more characters than JavaScript does. A file the gate refuses for
+ * another reason fails the gate itself on every PR.
  */
 function alwaysReviewValue(text: string): string | undefined {
   const lines = text.replace(/\r\n/g, '\n')
-  if (/[\r\v\f\x1c-\x1e\x85\u2028\u2029]/.test(lines)) return undefined
+  if (/[^\t\n\x20-\x7e]/.test(lines)) return undefined
   let section = ''
   let value = ''
   for (const raw of lines.split('\n')) {

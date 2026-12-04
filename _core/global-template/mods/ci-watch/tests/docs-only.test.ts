@@ -33,6 +33,11 @@ const ROWS: Row[] = [
   },
   { name: 'a base without gate settings is refused', state: { ...docs(HANDOFF), gateSettings: {} }, refused: true },
   {
+    name: 'a control character the gate trims after the section is refused',
+    state: docs(HANDOFF, 'triage:\x1f\n  always_review: docs/\n'),
+    refused: true,
+  },
+  {
     name: 'a settings line break the gate splits on is refused',
     state: docs(HANDOFF, 'triage:\r  always_review: docs/\n'),
     refused: true,
