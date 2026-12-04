@@ -32,7 +32,11 @@ const ROWS: Row[] = [
     state: { ...docs(HANDOFF), isGateScriptMissing: true },
     refused: true,
   },
-  { name: 'a base without gate settings is refused', state: { ...docs(HANDOFF), gateSettings: {} }, refused: true },
+  {
+    name: 'a base without gate settings is refused',
+    state: { ...docs(HANDOFF), isGateSettingsMissing: true },
+    refused: true,
+  },
   {
     name: 'a control character the gate trims after the section is refused',
     state: docs(HANDOFF, 'triage:\x1f\n  always_review: docs/\n'),
