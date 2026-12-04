@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-import { isAfter, jsonLines, type Listed, PIN, pinAt, readAt, VERSION } from './bind-reads'
+import { isAfter, jsonLines, type Listed, listedText, PIN, pinAt, VERSION } from './bind-reads'
 import { ghApi } from './nothing-new'
 
 // Whether a PR moves the helper pin to a published release of Bindwright and changes nothing else. The pin names each
@@ -61,9 +61,9 @@ export async function releaseDigests(
   return digests
 }
 
-// The head's helper.json as parsed JSON, or undefined.
-async function headPinDoc($: EngineInterface, repo: string, headTip: string): Promise<unknown> {
-  const text = await readAt($, repo, PIN, headTip, 'tojson')
+// The head's helper.json the PR lists, as parsed JSON, or undefined.
+async function headPinDoc($: EngineInterface, repo: string, headTip: string, file: Listed): Promise<unknown> {
+  const text = await listedText($, repo, headTip, file)
   return text === undefined ? undefined : jsonLines([text])?.[0]
 }
 
@@ -89,7 +89,7 @@ export async function landsPublishedPin(
   listed: readonly Listed[],
 ): Promise<boolean> {
   if (listed.length !== 1 || !isPinChange(listed[0]!)) return false
-  const pin = pinOf(await headPinDoc($, repo, headTip))
+  const pin = pinOf(await headPinDoc($, repo, headTip, listed[0]!))
   if (pin === undefined) return false
   const basePin = await pinAt($, repo, baseTip)
   if (basePin === undefined || (basePin !== null && !isAfter(pin.version, basePin))) return false

@@ -79,7 +79,7 @@ const DOC_TEXT = 'Held doc.\n'
 const heldState = (
   files: CompareFile[],
   held: Record<string, string>,
-  headFiles: Record<string, string>,
+  headFiles: NonNullable<Seen['headFiles']>,
 ): Partial<Seen> => ({
   branchTips: { develop: DEVELOP_SHA },
   fileCompare: { status: 'ahead', behindBy: 0, files },
@@ -277,6 +277,14 @@ const HELD_ROWS: UpdateRow[] = [
 
 const PIN_ROWS: UpdateRow[] = [
   { name: 'a pin naming a published release with matching URL and digest opens', state: PIN_UPDATE, refused: false },
+  {
+    name: 'a pin that is a link to another file holding a valid pin is refused, as GitHub serves another blob',
+    state: {
+      ...PIN_UPDATE,
+      headFiles: { [PIN]: { text: JSON.stringify(pinOf('8.6.0')), servedFrom: 'plugin/helper.json' } },
+    },
+    refused: true,
+  },
   {
     name: 'a first pin naming a published release opens',
     state: { ...PIN_UPDATE, pins: {} },

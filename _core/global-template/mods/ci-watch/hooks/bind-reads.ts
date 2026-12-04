@@ -48,6 +48,37 @@ export async function versionAt(
   return version !== undefined && VERSION.test(version) ? version : undefined
 }
 
+// A file at the head as one JSON row: the id of the blob GitHub served and its decoded text. The contents API answers
+// a symlink to a file in the repo with the target's blob, so the id tells it from the file the PR lists at the path.
+// The raw media type is never asked for.
+const SERVED = 'select(.type == "file" and .encoding == "base64") | [.sha, (.content | @base64d)] | tojson'
+
+// Each segment is escaped, so a name with a space or `#` stays one segment of the contents API's path.
+const contentsPath = (path: string) => path.split('/').map(encodeURIComponent).join('/')
+
+// The served blob id and text a head read printed, or undefined when it is not that row.
+function servedRow(output: string | undefined): [string, string] | undefined {
+  const row = output === undefined ? undefined : jsonLines([output])?.[0]
+  const isRow = Array.isArray(row) && row.length === 2 && row.every(item => typeof item === 'string')
+  return isRow ? (row as [string, string]) : undefined
+}
+
+/**
+ * The text of a file the PR lists, read at the head: undefined unless GitHub served exactly the blob listed at its
+ * path, as a regular file. Every read of the head's files goes through here, so the bytes checked are the PR's own.
+ */
+export async function listedText(
+  $: EngineInterface,
+  repo: string,
+  headTip: string,
+  { paths, sha }: Listed,
+): Promise<string | undefined> {
+  if (sha === null) return undefined
+  const output = await ghApi($, `repos/${repo}/contents/${contentsPath(paths[0]!)}?ref=${headTip}`, SERVED)
+  const [served, text] = servedRow(output) ?? []
+  return served === sha ? text : undefined
+}
+
 // How many entries named helper.json the `.bindwright` folder listing holds: 0 or 1.
 const PIN_COUNT = '[.[] | select(.name == "helper.json")] | length'
 

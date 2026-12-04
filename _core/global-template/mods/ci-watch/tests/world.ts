@@ -495,11 +495,9 @@ function bindwrightFolderAnswer(seen: Seen, args: string) {
   return ghAnswer(true, hasPin ? '1\n' : '0\n')
 }
 
-// The helper pin at a commit: the whole document as one JSON line when the jq asks for it, else its version.
+// The helper pin's version at a commit; any other jq fails. The head's whole pin comes through the head file read.
 function helperAnswer(seen: Seen, sha: string, args: string): string | undefined {
-  if (!args.includes('tojson')) return seen.pins?.[sha]
-  const doc = seen.pinDocs?.[sha]
-  return doc === undefined ? undefined : JSON.stringify(doc)
+  return args.includes('tojson') ? undefined : seen.pins?.[sha]
 }
 
 // The bind record at a commit: its version, its paths one JSON string a line, or what it holds back.
@@ -529,7 +527,8 @@ function heldAnswer(seen: Seen, sha: string, args: string): string | undefined {
 function headTextAnswer(seen: Seen, args: string) {
   const match = /contents\/([^\s?]+)\?ref=([0-9a-f]{40})/.exec(args)
   const path = decodeURIComponent(match?.[1] ?? '')
-  const file = seen.headFiles?.[path]
+  const pinDoc = path === '.bindwright/helper.json' ? seen.pinDocs?.[HEAD_SHA] : undefined
+  const file = seen.headFiles?.[path] ?? (pinDoc === undefined ? undefined : JSON.stringify(pinDoc))
   const isJsonForm = args.includes('.encoding == "base64"') && args.includes('[.sha, (.content | @base64d)] | tojson')
   const isRaw = args.includes('Accept: application/vnd.github.raw')
   if (!match || match[2] !== HEAD_SHA || !isJsonForm || isRaw || file === undefined) return ghAnswer(false, '')
