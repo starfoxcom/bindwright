@@ -183,7 +183,7 @@ test('a step before the command keeps the research, and the refusal says the com
   const answer = (await $.tool.call({ tool: 'Bash', command: `cd x; ${OPEN}` } as never)) as { deny?: string }
   expect(String(answer.deny)).toContain('5 more to go')
   expect(String(answer.deny)).toContain('no step such as a `cd` before it')
-  expect(String(answer.deny)).toContain('not checked for either exemption')
+  expect(String(answer.deny)).toContain('not checked for any exemption')
 })
 
 test('patches are asked for only where a pin swap is read, and never for an update of recorded files', async (
