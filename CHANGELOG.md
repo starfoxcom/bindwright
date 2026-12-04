@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.5.2] — 2026-12-03
+
 ### Fixed
 
 - **Setup and update no longer count Bindwright's own files as the project's code when they fit the code-size rule's file types,** so a project whose only shell files are the guard hooks' `run-hook.sh` and the review gate's setup scripts is no longer offered `.sh` for the rule (#1766).
