@@ -7,18 +7,36 @@ import { type CompareFile, DEVELOP_SHA, type Seen, world } from './world'
 
 const OPEN = 'gh pr create --repo o/r --head feature/x --base develop --title t --body-file b.md'
 const HANDOFF = ['HANDOFF_2026-12-04.md', 'docs/design-index.md', 'docs/map.png']
-// The head left develop three commits ago, as a hand-off branch opened after other PRs merged.
-const docs = (files: CompareFile[], settings?: string): Partial<Seen> => ({
-  branchTips: { develop: DEVELOP_SHA },
-  fileCompare: { status: 'diverged', behindBy: 3, files },
-  gateSettings: settings === undefined ? undefined : { [DEVELOP_SHA]: settings },
-})
 const SETTINGS = 'routine:\n  model: m   # pinned\ntriage:\n  always_review:   %s\n'
 const settings = (value: string) => SETTINGS.replace('%s', value)
+// The head left develop three commits ago, as a hand-off branch opened after other PRs merged, and develop holds the
+// gate with these settings.
+const docs = (files: CompareFile[], text = settings('')): Partial<Seen> => ({
+  branchTips: { develop: DEVELOP_SHA },
+  fileCompare: { status: 'diverged', behindBy: 3, files },
+  gateSettings: { [DEVELOP_SHA]: text },
+})
 
 type Row = { name: string; state: Partial<Seen>; command?: string; refused: boolean }
 const ROWS: Row[] = [
   { name: 'Markdown and an image, behind the base, open', state: docs(HANDOFF), refused: false },
+  {
+    name: 'docs on a head that holds the base tip open',
+    state: { ...docs(HANDOFF), fileCompare: { status: 'ahead', behindBy: 0, files: HANDOFF } },
+    refused: false,
+  },
+  { name: 'a path past ASCII is refused', state: docs(['docs/ſ.md']), refused: true },
+  {
+    name: 'a base without the gate script is refused',
+    state: { ...docs(HANDOFF), isGateScriptMissing: true },
+    refused: true,
+  },
+  { name: 'a base without gate settings is refused', state: { ...docs(HANDOFF), gateSettings: {} }, refused: true },
+  {
+    name: 'a settings line break the gate splits on is refused',
+    state: docs(HANDOFF, 'triage:\r  always_review: docs/\n'),
+    refused: true,
+  },
   { name: 'docs outside the project globs open', state: docs(HANDOFF, settings('assets/, *.ttf')), refused: false },
   { name: 'a code file beside the docs is refused', state: docs([...HANDOFF, 'src/app.ts']), refused: true },
   { name: 'a CLAUDE.md is refused', state: docs(['sub/claude.md']), refused: true },
@@ -32,7 +50,7 @@ const ROWS: Row[] = [
   { name: 'a glob the gate refuses is refused', state: docs(HANDOFF, settings('docs/[a]')), refused: true },
   {
     name: 'a failed read of the settings is refused',
-    state: { ...docs(HANDOFF, settings('')), isGateSettingsDown: true },
+    state: { ...docs(HANDOFF), isGateSettingsDown: true },
     refused: true,
   },
   {

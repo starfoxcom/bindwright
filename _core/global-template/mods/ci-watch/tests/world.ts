@@ -84,10 +84,11 @@ export type Seen = {
   // far the head is behind, and the paths it lists. Unset, that compare fails.
   // A renamed file is its new path, then its old one.
   fileCompare?: { status: string; behindBy: number; files: CompareFile[] }
-  // The text of .github/review-gate.yml at each commit id (no file without an entry), and whether the `.github`
-  // listing that finds it fails.
+  // The text of .github/review-gate.yml at each commit id, beside the gate's script (neither without an entry), whether
+  // the `.github` listing that finds the settings fails, and whether the script is missing.
   gateSettings?: Record<string, string>
   isGateSettingsDown?: boolean
+  isGateScriptMissing?: boolean
   /** The files each pick of patches by name asked for. */
   patchPicks?: string[][]
   // The helper pin's version and the bind record GitHub holds at each commit id; a commit without one has no file.
@@ -435,13 +436,13 @@ function repoAnswer(seen: Seen, args: string) {
   if (asked !== undefined) return ghAnswer(true, `${seen.renamedRepos?.[asked] ?? asked}\n`)
   const isRead = /branches\?protected=true|rules\/branches\/|\/compare\/|\/git\/(?:commits|blobs)\/|\/branches\//
     .test(args)
-  if (!isRead && !/\/contents\/\.(?:bindwright\/|github\?)/.test(args)) return undefined
+  if (!isRead && !/\/contents\/\.(?:bindwright\/|github(?:\/scripts)?\?)/.test(args)) return undefined
   if (!isOwnRepo(args)) return ghAnswer(false, '')
   if (args.includes('branches?protected=true')) return protectedAnswer(seen)
   if (args.includes('rules/branches/')) return ruleAnswer(seen, args)
   if (args.includes('/compare/')) return compareAnswer(seen, args)
   if (args.includes('/git/commits/')) return treeAnswer(seen, args)
-  if (/\/contents\/\.github\?|\/git\/blobs\//.test(args)) return gateSettingsAnswer(seen, args)
+  if (/\/contents\/\.github(?:\/scripts)?\?|\/git\/blobs\//.test(args)) return gateSettingsAnswer(seen, args)
   if (args.includes('/contents/')) return bindwrightFileAnswer(seen, args)
   return headAnswer(seen, args)
 }
@@ -461,9 +462,16 @@ function bindwrightFileAnswer(seen: Seen, args: string) {
   return ghAnswer(true, args.includes('Accept: application/vnd.github.raw') ? `${text}\n` : '\n')
 }
 
-// The gate settings at a commit, as their jq prints them: the `.github` listing's blob id for review-gate.yml (empty
-// without one), then that blob's text decoded. Any other jq fails, as does a listing while `isGateSettingsDown`.
+// The gate's files at a commit, as their jq prints them: the `.github/scripts` listing's id for review_gate.py and the
+// `.github` listing's blob id for review-gate.yml (each empty without one), then that blob's text decoded. Any other
+// jq fails, as does the settings listing while `isGateSettingsDown`.
 function gateSettingsAnswer(seen: Seen, args: string) {
+  const scripts = /contents\/\.github\/scripts\?ref=([0-9a-f]{40})/.exec(args)?.[1]
+  if (scripts !== undefined) {
+    const isListing = args.includes('select(.name == "review_gate.py" and .type == "file") | .sha')
+    const has = seen.gateSettings?.[scripts] !== undefined && !seen.isGateScriptMissing
+    return ghAnswer(isListing, has ? `script${scripts}\n` : '')
+  }
   const listed = /contents\/\.github\?ref=([0-9a-f]{40})/.exec(args)?.[1]
   if (listed !== undefined) {
     const isListing = args.includes('select(.name == "review-gate.yml" and .type == "file") | .sha')
