@@ -10,7 +10,7 @@ After a change in `_core/`, re-bind with `node engine/cli.js --update .` (the sa
 
 - **Live page:** `page/`, deployed at https://starfoxcom.github.io/bindwright/ (the root `index.html` redirects there). Hand-authored, no build step.
 - **Templates:** `_core/`. **Bind engine:** `engine/`, run by the plugin (`plugin/`) and by the page's file preview.
-- **Versioning:** SemVer, in `VERSION` and `CHANGELOG.md`; `.claude/rules/releases.md` holds the release flow. Each mod under `_core/global-template/mods/` also carries its own SemVer in `.claude-plugin/plugin.json`, raised in the PR that changes its code and sized the same way (`tools/mod_version_check.py` fails a PR that forgets); the plugin's skills ship inside the plugin and take its version.
+- **Versioning:** SemVer, in `VERSION` and `CHANGELOG.md`; `.claude/rules/releases.md` holds the release flow. A release bump sets `VERSION` and the version on line 2 of `.bindwright/pristine.json`, then runs `node tools/page_languages.mjs`, which stamps every page footer from `VERSION`; the page files are never edited by hand for it. Each mod under `_core/global-template/mods/` also carries its own SemVer in `.claude-plugin/plugin.json`, raised in the PR that changes its code and sized the same way (`tools/mod_version_check.py` fails a PR that forgets); the plugin's skills ship inside the plugin and take its version.
 
 ## Review discipline: strict, because the bundle ships to every user
 
