@@ -18,15 +18,15 @@ import { landsPublishedPin, releaseDigests } from './pin-pr'
 const MAX_FILES = 300
 
 /**
- * A file the PR changes: its path and a rename's old path, GitHub's status, and its patch, null where GitHub has
- * none or it was not asked for.
+ * A file the PR changes: its path and a rename's old path, GitHub's status, the id of its blob at the head (null
+ * where GitHub lists none), and its patch, null where GitHub has none or it was not asked for.
  */
-export type ChangedFile = { paths: string[]; status: string; patch: string | null }
+export type ChangedFile = { paths: string[]; status: string; sha: string | null; patch: string | null }
 
 const isListedFile = (file: unknown): file is Omit<ChangedFile, 'patch'> => {
-  const { paths, status } = (file ?? {}) as Partial<ChangedFile>
+  const { paths, status, sha } = (file ?? {}) as Partial<ChangedFile>
   const isPaths = Array.isArray(paths) && paths.length > 0 && paths.every(path => typeof path === 'string')
-  return isPaths && typeof status === 'string'
+  return isPaths && typeof status === 'string' && (sha === null || typeof sha === 'string')
 }
 
 /**
@@ -39,7 +39,7 @@ export async function changedFiles(
   mayBeBehind = false,
 ): Promise<ChangedFile[] | undefined> {
   const summary = String.raw`"\(.status) \(.behind_by) \(.files | length)"`
-  const jq = `${summary}, (.files[] | {paths: [.filename, .previous_filename // empty], status} | tojson)`
+  const jq = `${summary}, (.files[] | {paths: [.filename, .previous_filename // empty], status, sha} | tojson)`
   const text = await ghApi($, compare, jq)
   const [header = '', ...lines] = (text ?? '').split('\n')
   const counts = (mayBeBehind ? /^(?:ahead 0|diverged \d+) (\d+)$/ : /^ahead 0 (\d+)$/).exec(header)

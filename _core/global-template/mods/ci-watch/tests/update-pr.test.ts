@@ -219,6 +219,11 @@ const UPDATE_ROWS: UpdateRow[] = [
 const HELD_ROWS: UpdateRow[] = [
   { name: 'the held workflow file whose head content equals the held text opens', state: HELD_UPDATE, refused: false },
   {
+    name: 'a held path that is a link to another file with the held text is refused, as GitHub serves another blob',
+    state: heldState([WORKFLOW], WORKFLOW_HELD, { [WORKFLOW]: { text: WORKFLOW_TEXT, servedFrom: DOC } }),
+    refused: true,
+  },
+  {
     name: 'an added held file whose head content equals the held text opens',
     state: heldState([{ path: WORKFLOW, status: 'added' }], WORKFLOW_HELD, WORKFLOW_HELD),
     refused: false,

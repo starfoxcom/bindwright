@@ -11,6 +11,9 @@ export const LONG = { timeoutMs: 15_000 }
 /** A file GitHub's compare lists: a modified path, a rename's new and old paths, or a path with its patch. */
 export type CompareFile = string | [string, string] | { path: string; status?: string; patch?: string }
 
+/** The id GitHub gives the blob a path holds at HEAD_SHA, as its compare and contents API both name it. */
+export const blobOf = (path: string) => `blob:${path}`
+
 export type Seen = {
   prompts: string[]
   files: Map<string, string>
@@ -102,7 +105,7 @@ export type Seen = {
   /** What each held-back file's exact text is in the bind record at each commit id, by path. */
   held?: Record<string, Record<string, string>>
   /** Each file's text at HEAD_SHA, read through the contents API as its decoded JSON string. */
-  headFiles?: Record<string, string>
+  headFiles?: Record<string, string | { text: string; servedFrom: string }>
   /**
    * The published releases of the upstream repo by version, each with its assets' digests (null for none). A draft
    * or prerelease is flagged. Unset, every release read fails.
@@ -520,16 +523,18 @@ function heldAnswer(seen: Seen, sha: string, args: string): string | undefined {
   return text === undefined ? undefined : JSON.stringify(text)
 }
 
-// A file at HEAD_SHA as the contents API gives it decoded: its text as one JSON string. The raw media type is never
-// answered, so a read that asks for it fails, as GitHub's metadata answer holds no text.
+// A file at HEAD_SHA as the contents API gives it decoded: the id of the blob it served and its text, as one JSON row.
+// A file served from another blob (as a symlink to a file in the repo is) names that blob. The raw media type is
+// never answered, so a read that asks for it fails, as GitHub's metadata answer holds no text.
 function headTextAnswer(seen: Seen, args: string) {
   const match = /contents\/([^\s?]+)\?ref=([0-9a-f]{40})/.exec(args)
   const path = decodeURIComponent(match?.[1] ?? '')
-  const text = seen.headFiles?.[path]
-  const isJsonForm = args.includes('.encoding == "base64"') && args.includes('tojson')
+  const file = seen.headFiles?.[path]
+  const isJsonForm = args.includes('.encoding == "base64"') && args.includes('[.sha, (.content | @base64d)] | tojson')
   const isRaw = args.includes('Accept: application/vnd.github.raw')
-  if (!match || match[2] !== HEAD_SHA || !isJsonForm || isRaw || text === undefined) return ghAnswer(false, '')
-  return ghAnswer(true, `${JSON.stringify(text)}\n`)
+  if (!match || match[2] !== HEAD_SHA || !isJsonForm || isRaw || file === undefined) return ghAnswer(false, '')
+  const { text, servedFrom = path } = typeof file === 'string' ? { text: file } : file
+  return ghAnswer(true, `${JSON.stringify([blobOf(servedFrom), text])}\n`)
 }
 
 // A published release of the upstream repo, as its jq prints the header and each asset's name and digest. Any tag the
@@ -608,7 +613,9 @@ function fileCompareAnswer(seen: Seen, tip: string, args: string) {
   }
   if (!args.includes('previous_filename') || !args.includes('status')) return ghAnswer(false, '')
   const header = `${compare.status} ${compare.behindBy} ${compare.files.length}`
-  const rows = files.map(({ paths, status }) => JSON.stringify({ paths, status }))
+  const rows = files.map(({ paths, status }) =>
+    JSON.stringify(args.includes('status, sha}') ? { paths, status, sha: blobOf(paths[0]!) } : { paths, status }),
+  )
   return ghAnswer(true, [header, ...rows].join('\n') + '\n')
 }
 

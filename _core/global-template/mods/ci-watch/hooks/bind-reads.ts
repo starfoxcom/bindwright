@@ -11,8 +11,11 @@ export const RECORD = '.bindwright/pristine.json'
 export const RAW = 'application/vnd.github.raw'
 export const VERSION = /^(\d+)\.(\d+)\.(\d+)$/
 
-/** A changed file as the paths it names (a rename's new and old path) and GitHub's status for it. */
-export type Listed = { paths: string[]; status: string }
+/**
+ * A changed file as the paths it names (a rename's new and old path), GitHub's status for it, and the id of its blob
+ * at the head, null where GitHub lists none.
+ */
+export type Listed = { paths: string[]; status: string; sha: string | null }
 
 // A file's output at a commit, read through `jq` from its raw content, or undefined on any failure.
 export function readAt($: EngineInterface, repo: string, path: string, sha: string, jq: string) {
