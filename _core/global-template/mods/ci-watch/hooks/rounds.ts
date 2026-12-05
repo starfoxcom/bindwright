@@ -149,7 +149,8 @@ export function prCreateRefusal(topics: readonly string[]): string {
     'open the PR. Where web tools cannot run in this session, the user opens it. A PR that brings nothing new, ' +
     'such as a cascade, opens without the lookups when written `gh pr create --repo <owner/repo> --head <branch>`, ' +
     'and so do a PR of only files the review gate passes without a review (Markdown, images and fonts outside its ' +
-    'always-reviewed paths) and the rest of a Bindwright update whose helper pin already landed, when the command ' +
+    'always-reviewed paths) and a later PR of a Bindwright update that lands only what its release wrote (the ' +
+    'helper pin, a file the update held back, or the rest of the update), when the command ' +
     'also names `--base <branch>`. Each is the whole command, run on its own with no step such as a `cd` before it.'
   )
 }

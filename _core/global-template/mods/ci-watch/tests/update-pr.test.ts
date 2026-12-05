@@ -2,11 +2,12 @@ import { expect, test } from 'claude-code/testing'
 
 import { type CompareFile, DEVELOP_SHA, HEAD_SHA, type Seen, world } from './world'
 
-// The second PR of a split Bindwright update opens without research when GitHub shows the base already holds the
-// update's helper pin and the PR changes only what the base's bind record names.
+// A PR that lands a Bindwright update opens without research when GitHub shows its files are covered: the rest of an
+// update whose pin the base holds, a helper pin moved to a published release, or held-back files at their held text.
 
 const OPEN = 'gh pr create --repo o/r --head feature/x --base develop --title t --body-file b.md'
 const RECORD = '.bindwright/pristine.json'
+const PIN = '.bindwright/helper.json'
 const RULES = ['.claude/rules/releases.md', '.claude/rules/git.md']
 type Files = CompareFile[]
 const compare = (files: Files) => ({ status: 'ahead', behindBy: 0, files: [RECORD, ...files] })
@@ -36,7 +37,58 @@ const withDoc = (lines: string[], status?: string, workflowPatch = SWAP): Partia
 })
 // Two actions whose refs chain: one moves v1 to v2, the other v2 to v3.
 const CHAINED = '@@ -4,2 +4,2 @@\n-  - uses: a/x@v1\n-  - uses: b/x@v2\n+  - uses: a/x@v2\n+  - uses: b/x@v3'
-const DOC_SWAP =['-Runs `a/review@v1.0.1`, pinned at v1.0.1.', '+Runs `a/review@v1.0.2`, pinned at v1.0.2.']
+const DOC_SWAP = ['-Runs `a/review@v1.0.1`, pinned at v1.0.1.', '+Runs `a/review@v1.0.2`, pinned at v1.0.2.']
+
+// A helper pin names its release's tarball by URL and SHA-256, and the release's asset carries that digest.
+const UPSTREAM = 'starfoxcom/bindwright'
+const SUM = 'b'.repeat(64)
+const assetName = (version: string) => `bindwright-${version}.tgz`
+const downloadUrl = (version: string, file = assetName(version)) =>
+  `https://github.com/${UPSTREAM}/releases/download/v${version}/${file}`
+const pinOf = (version: string, node: Record<string, string> = {}) => ({
+  version,
+  node: { file: assetName(version), url: downloadUrl(version), sha256: SUM, ...node },
+})
+// A release, draft or prerelease as its flags say, whose assets hold the digest the pin names.
+const releaseOf = (
+  version: string,
+  flags: { draft?: boolean; prerelease?: boolean } = {},
+  assets: Record<string, string | null> = { [assetName(version)]: `sha256:${SUM}` },
+) => ({ [version]: { ...flags, assets } })
+// The base holds the 8.5.1 pin and the PR moves it to the 8.6.0 release, changing nothing else.
+const PIN_UPDATE: Partial<Seen> = {
+  branchTips: { develop: DEVELOP_SHA },
+  fileCompare: { status: 'ahead', behindBy: 0, files: [PIN] },
+  pins: { [DEVELOP_SHA]: '8.5.1' },
+  pinDocs: { [HEAD_SHA]: pinOf('8.6.0') },
+  records: { [DEVELOP_SHA]: { version: '8.5.1', paths: RULES } },
+  releases: { ...releaseOf('8.6.0'), ...releaseOf('8.5.1') },
+}
+const withPinDoc = (doc: unknown, extra: Partial<Seen> = {}): Partial<Seen> => ({
+  ...PIN_UPDATE,
+  pinDocs: { [HEAD_SHA]: doc },
+  ...extra,
+})
+
+// The base holds no pin, so its record moves to a version GitHub holds as a published release.
+const NO_PIN_UPDATE: Partial<Seen> = { ...UPDATE, pins: {}, releases: releaseOf('7.25.2', {}, {}) }
+
+// Held-back files: the base's record holds each one's exact text, and the head copy must match it.
+const WORKFLOW_TEXT = 'name: review\non: push\n'
+const DOC_TEXT = 'Held doc.\n'
+const heldState = (
+  files: CompareFile[],
+  held: Record<string, string>,
+  headFiles: NonNullable<Seen['headFiles']>,
+): Partial<Seen> => ({
+  branchTips: { develop: DEVELOP_SHA },
+  fileCompare: { status: 'ahead', behindBy: 0, files },
+  held: { [DEVELOP_SHA]: held },
+  headFiles,
+})
+const HELD_UPDATE = heldState([WORKFLOW], { [WORKFLOW]: WORKFLOW_TEXT }, { [WORKFLOW]: WORKFLOW_TEXT })
+const WORKFLOW_HELD = { [WORKFLOW]: WORKFLOW_TEXT }
+const BOTH_HELD = { [WORKFLOW]: WORKFLOW_TEXT, [DOC]: DOC_TEXT }
 
 type UpdateRow = { name: string; state?: Partial<Seen>; command?: string; refused: boolean; names?: string }
 const UPDATE_ROWS: UpdateRow[] = [
@@ -101,7 +153,7 @@ const UPDATE_ROWS: UpdateRow[] = [
     state: withFiles([RULES.join('\n')]),
     refused: true,
   },
-  { name: 'a change to the pin itself is refused', state: withFiles(['.bindwright/helper.json']), refused: true },
+  { name: 'a change to the pin itself is refused', state: withFiles([PIN]), refused: true },
   {
     name: 'a pin naming another version than the head record is refused',
     state: { ...UPDATE, pins: { [DEVELOP_SHA]: '7.25.1' } },
@@ -163,7 +215,172 @@ const UPDATE_ROWS: UpdateRow[] = [
     refused: true,
   },
 ]
-for (const row of UPDATE_ROWS) {
+
+const HELD_ROWS: UpdateRow[] = [
+  { name: 'the held workflow file whose head content equals the held text opens', state: HELD_UPDATE, refused: false },
+  {
+    name: 'a held path that is a link to another file with the held text is refused, as GitHub serves another blob',
+    state: heldState([WORKFLOW], WORKFLOW_HELD, { [WORKFLOW]: { text: WORKFLOW_TEXT, servedFrom: DOC } }),
+    refused: true,
+  },
+  {
+    name: 'an added held file whose head content equals the held text opens',
+    state: heldState([{ path: WORKFLOW, status: 'added' }], WORKFLOW_HELD, WORKFLOW_HELD),
+    refused: false,
+  },
+  {
+    name: 'held files that all match open together',
+    state: heldState([WORKFLOW, DOC], BOTH_HELD, BOTH_HELD),
+    refused: false,
+  },
+  {
+    name: 'a held file whose head content differs by one character is refused',
+    state: heldState([WORKFLOW], WORKFLOW_HELD, { [WORKFLOW]: WORKFLOW_TEXT.replace('review', 'reviem') }),
+    refused: true,
+  },
+  {
+    name: 'a held file changed beside a file the record does not hold back is refused',
+    state: heldState([WORKFLOW, DOC], WORKFLOW_HELD, BOTH_HELD),
+    refused: true,
+  },
+  {
+    name: 'a file the record does not hold back is refused',
+    state: heldState([DOC], { [WORKFLOW]: WORKFLOW_TEXT }, { [DOC]: DOC_TEXT }),
+    refused: true,
+  },
+  {
+    name: 'a renamed held path is refused',
+    state: heldState([[WORKFLOW, '.github/workflows/ci.yml']], WORKFLOW_HELD, WORKFLOW_HELD),
+    refused: true,
+  },
+  {
+    name: 'a removed held path is refused',
+    state: heldState([{ path: WORKFLOW, status: 'removed' }], { [WORKFLOW]: WORKFLOW_TEXT }, {}),
+    refused: true,
+  },
+  {
+    name: 'a held file with no copy at the head is refused',
+    state: heldState([WORKFLOW], { [WORKFLOW]: WORKFLOW_TEXT }, {}),
+    refused: true,
+  },
+  {
+    name: 'a held file on a base without the pull request rule is refused',
+    state: { ...HELD_UPDATE, prRuleBranches: ['main'] },
+    refused: true,
+  },
+  {
+    name: 'a held file on a head that lacks the base tip is refused',
+    state: { ...HELD_UPDATE, fileCompare: { status: 'diverged', behindBy: 1, files: [WORKFLOW] } },
+    refused: true,
+  },
+]
+
+const PIN_ROWS: UpdateRow[] = [
+  { name: 'a pin naming a published release with matching URL and digest opens', state: PIN_UPDATE, refused: false },
+  {
+    name: 'a pin that is a link to another file holding a valid pin is refused, as GitHub serves another blob',
+    state: {
+      ...PIN_UPDATE,
+      headFiles: { [PIN]: { text: JSON.stringify(pinOf('8.6.0')), servedFrom: 'plugin/helper.json' } },
+    },
+    refused: true,
+  },
+  {
+    name: 'a first pin naming a published release opens',
+    state: { ...PIN_UPDATE, pins: {} },
+    refused: false,
+  },
+  {
+    name: 'a pin whose sha256 is not the asset digest is refused',
+    state: withPinDoc(pinOf('8.6.0', { sha256: 'c'.repeat(64) })),
+    refused: true,
+  },
+  {
+    name: 'a pin whose URL names another release is refused',
+    state: withPinDoc(pinOf('8.6.0', { url: downloadUrl('8.5.1') })),
+    refused: true,
+  },
+  {
+    name: 'a pin naming an asset the release does not hold is refused',
+    state: withPinDoc(pinOf('8.6.0', { file: 'other.tgz', url: downloadUrl('8.6.0', 'other.tgz') })),
+    refused: true,
+  },
+  {
+    name: 'a pin entry with an extra key is refused',
+    state: withPinDoc(pinOf('8.6.0', { size: '1' })),
+    refused: true,
+  },
+  {
+    name: 'a pin whose asset has no digest is refused',
+    state: withPinDoc(pinOf('8.6.0'), { releases: releaseOf('8.6.0', {}, { [assetName('8.6.0')]: null }) }),
+    refused: true,
+  },
+  {
+    name: 'a pin naming a draft release is refused',
+    state: withPinDoc(pinOf('8.6.0'), { releases: releaseOf('8.6.0', { draft: true }) }),
+    refused: true,
+  },
+  {
+    name: 'a pin naming a prerelease is refused',
+    state: withPinDoc(pinOf('8.6.0'), { releases: releaseOf('8.6.0', { prerelease: true }) }),
+    refused: true,
+  },
+  {
+    name: 'a pin naming a version with no release is refused',
+    state: withPinDoc(pinOf('8.6.0'), { releases: releaseOf('8.5.1') }),
+    refused: true,
+  },
+  {
+    name: 'a pin not after the base pin is refused',
+    state: withPinDoc(pinOf('8.5.1'), { pins: { [DEVELOP_SHA]: '8.6.0' } }),
+    refused: true,
+  },
+  {
+    name: 'a pin whose version is not three numbers is refused',
+    state: withPinDoc({ ...pinOf('8.6.0'), version: 'v8.6.0' }),
+    refused: true,
+  },
+  {
+    name: 'a pin beside another changed file is refused',
+    state: { ...PIN_UPDATE, fileCompare: { status: 'ahead', behindBy: 0, files: [PIN, DOC] } },
+    refused: true,
+  },
+]
+
+const NO_PIN_ROWS: UpdateRow[] = [
+  {
+    name: 'a record moving to a published release with only recorded files opens',
+    state: NO_PIN_UPDATE,
+    refused: false,
+  },
+  {
+    name: 'a record moving to a version with no release is refused',
+    state: { ...UPDATE, pins: {}, releases: releaseOf('7.25.1') },
+    refused: true,
+  },
+  {
+    name: 'a record moving to a prerelease is refused',
+    state: { ...NO_PIN_UPDATE, releases: releaseOf('7.25.2', { prerelease: true }) },
+    refused: true,
+  },
+  {
+    name: 'a record moved back to an older published release is refused',
+    state: { ...NO_PIN_UPDATE, records: records('7.25.2', '7.16.1'), releases: releaseOf('7.16.1') },
+    refused: true,
+  },
+  {
+    name: 'a base whose pin GitHub cannot list is refused, never taken for a base without one',
+    state: { ...NO_PIN_UPDATE, isBindwrightFolderDown: true },
+    refused: true,
+  },
+  {
+    name: 'a first pin on a base whose pin GitHub cannot list is refused',
+    state: { ...PIN_UPDATE, pins: {}, isBindwrightFolderDown: true },
+    refused: true,
+  },
+]
+
+for (const row of [...UPDATE_ROWS, ...HELD_ROWS, ...PIN_ROWS, ...NO_PIN_ROWS]) {
   test(`opening a PR with ${row.name}`, async ($, on) => {
     const { seen } = world(on)
     await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })

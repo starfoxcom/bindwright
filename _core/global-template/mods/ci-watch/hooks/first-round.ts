@@ -1,7 +1,7 @@
 // A PR opens only after its first round's research: the distinct web lookups the main session ran since it last
 // opened one or pushed new work to one. A PR that brings nothing new opens without them when its command names its
 // repo and head (see nothing-new.ts). When it also names its base, so does one that changes only files the review
-// gate passes without a review (see docs-only.ts), and the rest of an update whose pin already landed (see
+// gate passes without a review (see docs-only.ts), and a Bindwright update's files its exemptions cover (see
 // update-pr.ts). A push that changes an open PR's own work waits for them too (see later-push.ts).
 // `counted`, `passed` and `changing` live in memory, so losing them fails closed: a restarted session researches
 // again.
@@ -69,8 +69,8 @@ function namedBase(words: readonly string[]): string | undefined {
 }
 
 // The paths that keep a PR's research: none when it brings nothing new or changes only files the review gate passes
-// without a review, else those of the rest of an update whose pin landed that its exemption does not cover, empty
-// when it covers them all. Undefined when none applies.
+// without a review, else those of a Bindwright update that its exemptions do not cover, empty when they cover them
+// all. Undefined when none applies.
 async function pathsKeeping($: EngineInterface, words: readonly string[]): Promise<string[] | undefined> {
   const named = namedRepoAndHead(words)
   if (named === undefined) return undefined
@@ -104,7 +104,8 @@ function plainCreateWords(command: string, isPowerShell: boolean): string[] | un
 /**
  * The refusal for a main-session `gh pr create` that comes before its research, or undefined. A command that
  * names its repo and head, for a branch that brings nothing new, opens without the research, as does one that also
- * names its base, for a PR of only files the review gate skips or the rest of an update whose pin the base holds.
+ * names its base, for a PR of only files the review gate skips or a Bindwright update the exemptions in update-pr.ts
+ * cover.
  */
 export async function openingRefusal(
   $: EngineInterface,

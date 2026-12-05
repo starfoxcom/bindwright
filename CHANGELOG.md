@@ -6,6 +6,16 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.7.0] — 2026-12-04
+
+### Changed
+
+- **An update's later PRs now open without the first round's research,** when the command names `--repo`, `--head` and `--base`, so a project no longer pays five web lookups two or three times for one update. Three PRs open this way. The PR that lands a file the update held back for later, such as the routine review workflow, opens when every file it changes is one the base's bind record holds back and its content is exactly the text the update wrote, so a later hand edit of that file still keeps the research. The helper pin's own PR opens when its only change is `.bindwright/helper.json` naming a published Bindwright release newer than the base's pin, with every download address and checksum matching that release's files and the checksums GitHub computes for them. And the update PR of a project without a helper pin opens when its bind record moves forward to a published release and it changes only files the record names, as the same PR already did in a project with a pin. Bindwright's own release PRs and a file a release adds keep the research for now (ci-watch 1.13.0, #1769).
+
+### Fixed
+
+- **A mod update now reaches the sessions already running,** even a session that watches only the entry modules a mod's `hooks/hooks.json` names, where an update that changed other files of the mod would wait for each session to restart. After such an update, `home.py update-mod` now flips the line endings of each entry module (LF to CRLF or back, or adds or drops a UTF-8 BOM on a file with no line break), which changes its bytes but not the code or the fingerprint the install record keeps, so the mod still reads as current and its next update still replaces the entry cleanly. An update also writes the entry modules last, so a session that reloads on the entry's change loads the other files already updated. The entry modules rewritten are the ones the installed `hooks.json` named before the update, the ones running sessions loaded. An update stopped before that rewrite leaves `.bindwright-reload.json` in the mod folder, so `mod-status` reads the mod as older and the next `update-mod` finishes the rewrite. An entry module that cannot be rewritten is named in the answer's `not_reloaded`, and the update still lands. Desktop sessions watch mod folders only with `CLAUDE_CODE_PLUGIN_DIR_WATCH` set, so without it they still take the update at the next session start (#1777).
+
 ## [v8.6.0] — 2026-12-04
 
 ### Changed
