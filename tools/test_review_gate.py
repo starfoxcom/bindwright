@@ -839,9 +839,9 @@ class Escalate(unittest.TestCase):
         diff = ("--- a/.bindwright/pristine.json\n+++ b/.bindwright/pristine.json\n@@ -1 +1 @@\n-x\n+y = eval(s)\n"
                 "@@ -9 +9 @@\n-x\n+y = eval(s)\n--- a/a.c\n+++ b/a.c\n@@ -1,3 +1,4 @@\n ctx\n-old\n++i; eval(s);\n"
                 "++++ b/x\n\\ No newline at end of file\n ctx\n"
-                "diff --git a/b b/b\n--- /dev/null\n+++ .bindwright/pristine.json\n@@ -0,0 +1 @@\n+only\n")
+                "diff --git a/b.c b/b.c\nnew file mode 100644\n--- /dev/null\n+++ b/b.c\n@@ -0,0 +1 @@\n+only\n")
         self.assertEqual(gate.added_lines(diff), ["+i; eval(s);", "+++ b/x", "only"])
-        self.assertEqual(gate.escalate(["a.c"], gate.added_lines(diff), self.VALUES)["lines"], ["+i; eval(s);"])
+        self.assertEqual(gate.added_lines(diff, ["b/" + gate.BIND_RECORD])[:2], ["y = eval(s)"] * 2)
 
     def test_one_pair_of_outer_quotes_is_stripped_never_more(self):
         self.assertEqual(gate.settings("escalate:\n  patterns: '(?:\\\\.|[^'])*'\n")["escalate.patterns"],
