@@ -191,8 +191,8 @@ async function leavesWork(
   return true
 }
 
-// The plain push a Bash command makes, or null. A first `cd` into the shell's own folder moves nowhere, so that push
-// is read as one from the shell's folder.
+// The plain push a Bash command makes, or null. A first `cd` or a `git -C` into the shell's own folder moves nowhere,
+// so that push is read as one from the shell's folder.
 async function plainPushOf($: EngineInterface, command: string, isPowerShell: boolean): Promise<PlainPush | null> {
   const push = isPowerShell ? null : plainPushNames(command)
   if (push?.folder === undefined || !(await isSessionFolder($, push.folder))) return push

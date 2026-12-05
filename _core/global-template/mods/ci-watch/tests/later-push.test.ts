@@ -223,16 +223,48 @@ const ELSEWHERE_ROWS = [
   },
   { name: 'from a bare Windows drive is refused', folder: '/c', os: 'Windows_NT', urls: [PINS], refused: true },
 ]
-for (const row of ELSEWHERE_ROWS) {
-  test(`a push from another repo's clone ${row.name}, with no dry run made`, async ($, on) => {
+// git runs `git -C <folder> push` as it runs the push after `cd <folder> &&`.
+const SPELLINGS = [
+  { name: 'after a cd', of: (folder: string) => `cd ${folder} && git push -q -u origin pin 2>&1 | grep -v "^remote:"` },
+  { name: 'with -C', of: (folder: string) => `git -C ${folder} push -q -u origin pin 2>&1 | grep -v "^remote:"` },
+]
+for (const spelling of SPELLINGS) {
+  for (const row of ELSEWHERE_ROWS) {
+    test(`a push ${spelling.name} from another repo's clone ${row.name}, with no dry run made`, async ($, on) => {
+      const { seen } = await openPr($, on)
+      if (row.os) seen.env.OS = row.os
+      // A bare `c:` is that drive's current folder: git would read the clone there.
+      seen.pushUrls = { [row.os ? `c:${row.folder.slice(2)}` : row.folder]: { origin: row.urls } }
+      const answer = (await $.tool.call({ tool: 'Bash', command: spelling.of(row.folder) } as never)) as {
+        deny?: string
+      }
+      expect(answer.deny !== undefined).toBe(row.refused)
+      expect(seen.dryRuns).toBeUndefined()
+    })
+  }
+}
+
+// Only one `-C <absolute folder>` right before `push`, and no `cd` beside it, is read as the push's folder. Each
+// refused row names a folder that would go on if read as the push's folder (the session's own, or a clone that sends
+// to another repo), so only the reading itself refuses it.
+const VERB_ON = PUSH.replace(/^git /, '')
+const GIT_FOLDER_ROWS = [
+  {
+    name: 'naming the session folder is compared, and its own diff goes on',
+    command: `git -C C:/session ${VERB_ON}`,
+    refused: false,
+  },
+  { name: 'with a relative folder is refused', command: `git -C pins ${VERB_ON}`, refused: true },
+  { name: 'given twice is refused', command: `git -C C:/session -C C:/session ${VERB_ON}`, refused: true },
+  { name: 'after a cd is refused', command: `cd C:/session && git -C C:/session ${VERB_ON}`, refused: true },
+  { name: 'beside another option is refused', command: `git -c x=y -C C:/session ${VERB_ON}`, refused: true },
+]
+for (const row of GIT_FOLDER_ROWS) {
+  test(`a push with -C ${row.name}`, async ($, on) => {
     const { seen } = await openPr($, on)
-    if (row.os) seen.env.OS = row.os
-    // A bare `c:` is that drive's current folder: git would read the clone there.
-    seen.pushUrls = { [row.os ? `c:${row.folder.slice(2)}` : row.folder]: { origin: row.urls } }
-    const command = `cd ${row.folder} && git push -q -u origin pin 2>&1 | grep -v "^remote:"`
-    const answer = (await $.tool.call({ tool: 'Bash', command } as never)) as { deny?: string }
+    seen.pushUrls = { pins: { origin: [PINS] } }
+    const answer = (await $.tool.call({ tool: 'Bash', command: row.command } as never)) as { deny?: string }
     expect(answer.deny !== undefined).toBe(row.refused)
-    expect(seen.dryRuns).toBeUndefined()
   })
 }
 
