@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { type CompareFile, DEVELOP_SHA, HEAD_SHA, type Seen, world } from './world'
+import { type ClassicProtection, type CompareFile, DEVELOP_SHA, HEAD_SHA, type Seen, world } from './world'
 
 // A PR that lands a Bindwright update opens without research when GitHub shows its files are covered: the rest of an
 // update whose pin the base holds, a helper pin moved to a published release, or held-back files at their held text.
@@ -91,10 +91,10 @@ const WORKFLOW_HELD = { [WORKFLOW]: WORKFLOW_TEXT }
 const BOTH_HELD = { [WORKFLOW]: WORKFLOW_TEXT, [DOC]: DOC_TEXT }
 
 type UpdateRow = { name: string; state?: Partial<Seen>; command?: string; refused: boolean; names?: string }
-// Classic protection that requires a pull request and holds admins to it.
-const CLASSIC_PR = { requiresPullRequest: true, isAdminEnforced: true }
+// Classic protection that requires a pull request of everyone, admins included.
+const CLASSIC_PR: ClassicProtection = { requiresPullRequest: true, isAdminEnforced: true, hasBypassAllowances: false }
 // An update whose base has no ruleset requiring a pull request, only the classic protection given.
-const classicBase = (protection: typeof CLASSIC_PR): Partial<Seen> =>
+const classicBase = (protection: ClassicProtection): Partial<Seen> =>
   ({ ...UPDATE, prRuleBranches: ['main'], classicProtection: { develop: protection } })
 const UPDATE_ROWS: UpdateRow[] = [
   { name: 'the rest of an update whose pin landed opens', refused: false },
@@ -203,6 +203,11 @@ const UPDATE_ROWS: UpdateRow[] = [
   {
     name: 'a base whose classic protection lets admins push past its pull request rule is refused',
     state: classicBase({ ...CLASSIC_PR, isAdminEnforced: false }),
+    refused: true,
+  },
+  {
+    name: 'a base whose classic protection names actors allowed to push past its pull request rule is refused',
+    state: classicBase({ ...CLASSIC_PR, hasBypassAllowances: true }),
     refused: true,
   },
   {

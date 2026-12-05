@@ -72,11 +72,14 @@ async function rulesetRequiresPullRequest($: EngineInterface, repo: string, bran
   return count !== undefined && /^\d+$/.test(count) && Number(count) >= 1
 }
 
-// Classic protection counts when it requires a pull request, at any approval count, and holds admins to it, as a
-// ruleset with no bypass list does. Reading it needs an admin token: without one GitHub refuses and the answer is no.
+// Classic protection counts when it requires a pull request, at any approval count, holds admins to it and names
+// no one allowed to push past it, as a ruleset with no bypass list does. Reading it needs an admin token: without
+// one GitHub refuses and the answer is no.
 async function classicRequiresPullRequest($: EngineInterface, repo: string, branch: string): Promise<boolean> {
   const path = `repos/${repo}/branches/${encodeURIComponent(branch)}/protection`
-  const jq = '.required_pull_request_reviews != null and .enforce_admins.enabled == true'
+  const reviews = '.required_pull_request_reviews'
+  const noBypass = `([${reviews}.bypass_pull_request_allowances | .users[]?, .teams[]?, .apps[]?] | length == 0)`
+  const jq = `${reviews} != null and .enforce_admins.enabled == true and ${noBypass}`
   return (await ghApi($, path, jq)) === 'true'
 }
 
