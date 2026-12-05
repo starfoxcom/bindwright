@@ -91,6 +91,9 @@ const WORKFLOW_HELD = { [WORKFLOW]: WORKFLOW_TEXT }
 const BOTH_HELD = { [WORKFLOW]: WORKFLOW_TEXT, [DOC]: DOC_TEXT }
 
 type UpdateRow = { name: string; state?: Partial<Seen>; command?: string; refused: boolean; names?: string }
+// An update whose base has no ruleset requiring a pull request, only classic protection that counts or does not.
+const classicBase = (counts: boolean): Partial<Seen> =>
+  ({ ...UPDATE, prRuleBranches: ['main'], classicProtection: { develop: counts } })
 const UPDATE_ROWS: UpdateRow[] = [
   { name: 'the rest of an update whose pin landed opens', refused: false },
   {
@@ -190,6 +193,12 @@ const UPDATE_ROWS: UpdateRow[] = [
     state: { ...UPDATE, prRuleBranches: ['main'] },
     refused: true,
   },
+  {
+    name: 'a base whose classic protection counts as requiring a pull request opens',
+    state: classicBase(true),
+    refused: false,
+  },
+  { name: 'a base whose classic protection does not count is refused', state: classicBase(false), refused: true },
   { name: 'a create without --base is refused', command: OPEN.replace(' --base develop', ''), refused: true },
   { name: 'a --base written as --base=value is refused', command: OPEN.replace('--base ', '--base='), refused: true },
   { name: 'a -B for the base is refused', command: OPEN.replace('--base', '-B'), refused: true },
