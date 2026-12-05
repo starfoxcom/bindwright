@@ -4,7 +4,7 @@
 // that moves to no other folder or branch, with no folder of its own, or an `echo`. A step may merge its
 // errors into its output with `2>&1` and send that output through `|` to a filter that only reads it, and
 // a comment may end a line. It acts in the shell's folder, so no path is ever worked out from the text,
-// apart from the one absolute folder a `cd` step before a push may name. Anything outside the grammar is
+// apart from the one absolute folder a first `cd` step may name. Anything outside the grammar is
 // not plain: it may act in another folder or on another branch.
 
 export type Word = { text: string; isQuoted: boolean }
@@ -83,10 +83,17 @@ function stepsOf(command: string): Step[] | null {
   return isSeparatorAfter(steps.at(-1)!, ';') ? steps : null
 }
 
-/** The words of a command that is one plain step with no separator at all, or null for anything else. */
-export function lonePlainWords(command: string): Word[] | null {
+/**
+ * The words of a command that is one plain step, alone or after a first step `cd <absolute folder> &&`, with that
+ * folder; null for anything else.
+ */
+export function lonePlainWords(command: string): { words: Word[]; folder?: string } | null {
   const steps = stepsOf(command)
-  return steps?.length === 1 && steps[0]!.words.length > 0 ? steps[0]!.words : null
+  if (!steps) return null
+  const folder = cdFolder(steps)
+  const [step, ...rest] = folder === undefined ? steps : steps.slice(1)
+  if (step === undefined || step.words.length === 0 || rest.length > 0) return null
+  return folder === undefined ? { words: step.words } : { words: step.words, folder }
 }
 
 const isBare = (w: Word | undefined, text: string) => w !== undefined && !w.isQuoted && w.text === text

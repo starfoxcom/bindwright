@@ -236,6 +236,44 @@ for (const row of ELSEWHERE_ROWS) {
   })
 }
 
+// A `cd` into the folder the shell is in already (C:/session) moves nowhere, so the push is dry-run as one without it.
+const TAG = 'git push origin v1.0.0'
+const WINDOWS = 'Windows_NT'
+const OWN_FOLDER_ROWS: { name: string; command: string; os?: string; state?: Partial<Seen>; refused: boolean }[] = [
+  { name: 'as the session names it goes on', command: `cd C:/session && ${PUSH}`, refused: false },
+  {
+    name: 'of a tag goes on',
+    command: `cd C:/session && ${TAG}`,
+    state: { dryRun: dryRunOf('*\trefs/tags/v1.0.0:refs/tags/v1.0.0\t[new tag]') },
+    refused: false,
+  },
+  { name: 'as a Git Bash drive path goes on', command: `cd /c/session && ${PUSH}`, os: WINDOWS, refused: false },
+  {
+    name: 'with a lower-case drive and a trailing slash on Windows goes on',
+    command: `cd c:/session/ && ${PUSH}`,
+    os: WINDOWS,
+    refused: false,
+  },
+  { name: 'with backslashes on Windows goes on', command: `cd "C:\\session" && ${PUSH}`, os: WINDOWS, refused: false },
+  { name: 'pushing new work is refused', command: `cd C:/session && ${PUSH}`, state: NEW_WORK, refused: true },
+  { name: 'joined by `;` is refused', command: `cd C:/session; ${PUSH}`, refused: true },
+  {
+    name: 'differing past the drive letter only in case is refused',
+    command: `cd C:/Session && ${PUSH}`,
+    os: WINDOWS,
+    refused: true,
+  },
+]
+for (const row of OWN_FOLDER_ROWS) {
+  test(`a push after a cd into the shell's own folder ${row.name}`, async ($, on) => {
+    const { seen } = await openPr($, on)
+    if (row.os) seen.env.OS = row.os
+    Object.assign(seen, row.state)
+    const answer = (await $.tool.call({ tool: 'Bash', command: row.command } as never)) as { deny?: string }
+    expect(answer.deny !== undefined).toBe(row.refused)
+  })
+}
+
 // The session researches and opens PR 7, which it then watches, so the lookups are spent.
 async function openPr($: Engine, on: On) {
   const { seen } = world(on)

@@ -1,5 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
+import { systemPath } from './command'
 import { plainPush } from './plain'
 
 // Whether a piece of work is the red PR's, so a step back holds only that work. Work is the PR's when
@@ -34,6 +35,24 @@ export async function gitIn(
     return run.isStdoutTruncated ? NO_ANSWER : { exitCode: run.exitCode, out }
   } catch {
     return NO_ANSWER
+  }
+}
+
+/**
+ * Whether `folder`, an absolute path a `cd` names, is the shell's folder already, so the `cd` moves nowhere. On
+ * Windows a Git Bash drive path (/c/...) reads as its drive, back and forward slashes match, and so does the drive
+ * letter's case; the rest of the path must match exactly, since a folder can be case-sensitive.
+ */
+export async function isSessionFolder($: EngineInterface, folder: string): Promise<boolean> {
+  const isWindows = (await $.env.get('OS')) === 'Windows_NT'
+  const key = (path: string) => {
+    const bare = path.length > 1 ? path.replace(/[/\\]+$/, '') : path
+    return isWindows ? bare.replace(/\\/g, '/').replace(/^[a-z](?=:)/, letter => letter.toUpperCase()) : bare
+  }
+  try {
+    return key(systemPath(folder, isWindows)) === key(await $.session.cwd())
+  } catch {
+    return false
   }
 }
 
