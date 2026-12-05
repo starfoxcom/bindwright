@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.7.0] — 2026-12-04
+
 ### Changed
 
 - **An update's later PRs now open without the first round's research,** when the command names `--repo`, `--head` and `--base`, so a project no longer pays five web lookups two or three times for one update. Three PRs open this way. The PR that lands a file the update held back for later, such as the routine review workflow, opens when every file it changes is one the base's bind record holds back and its content is exactly the text the update wrote, so a later hand edit of that file still keeps the research. The helper pin's own PR opens when its only change is `.bindwright/helper.json` naming a published Bindwright release newer than the base's pin, with every download address and checksum matching that release's files and the checksums GitHub computes for them. And the update PR of a project without a helper pin opens when its bind record moves forward to a published release and it changes only files the record names, as the same PR already did in a project with a pin. Bindwright's own release PRs and a file a release adds keep the research for now (ci-watch 1.13.0, #1769).
