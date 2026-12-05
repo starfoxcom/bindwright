@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { type ClassicProtection, type CompareFile, DEVELOP_SHA, HEAD_SHA, type Seen, world } from './world'
+import { type CompareFile, DEVELOP_SHA, HEAD_SHA, type Seen, world } from './world'
 
 // A PR that lands a Bindwright update opens without research when GitHub shows its files are covered: the rest of an
 // update whose pin the base holds, a helper pin moved to a published release, or held-back files at their held text.
@@ -91,11 +91,9 @@ const WORKFLOW_HELD = { [WORKFLOW]: WORKFLOW_TEXT }
 const BOTH_HELD = { [WORKFLOW]: WORKFLOW_TEXT, [DOC]: DOC_TEXT }
 
 type UpdateRow = { name: string; state?: Partial<Seen>; command?: string; refused: boolean; names?: string }
-// Classic protection that requires a pull request of everyone, admins included.
-const CLASSIC_PR: ClassicProtection = { requiresPullRequest: true, isAdminEnforced: true, hasBypassAllowances: false }
-// An update whose base has no ruleset requiring a pull request, only the classic protection given.
-const classicBase = (protection: ClassicProtection): Partial<Seen> =>
-  ({ ...UPDATE, prRuleBranches: ['main'], classicProtection: { develop: protection } })
+// An update whose base has no ruleset requiring a pull request, only classic protection that counts or does not.
+const classicBase = (counts: boolean): Partial<Seen> =>
+  ({ ...UPDATE, prRuleBranches: ['main'], classicProtection: { develop: counts } })
 const UPDATE_ROWS: UpdateRow[] = [
   { name: 'the rest of an update whose pin landed opens', refused: false },
   {
@@ -196,25 +194,11 @@ const UPDATE_ROWS: UpdateRow[] = [
     refused: true,
   },
   {
-    name: 'a base whose classic protection requires a pull request of everyone opens',
-    state: classicBase(CLASSIC_PR),
+    name: 'a base whose classic protection counts as requiring a pull request opens',
+    state: classicBase(true),
     refused: false,
   },
-  {
-    name: 'a base whose classic protection lets admins push past its pull request rule is refused',
-    state: classicBase({ ...CLASSIC_PR, isAdminEnforced: false }),
-    refused: true,
-  },
-  {
-    name: 'a base whose classic protection names actors allowed to push past its pull request rule is refused',
-    state: classicBase({ ...CLASSIC_PR, hasBypassAllowances: true }),
-    refused: true,
-  },
-  {
-    name: 'a base whose classic protection requires no pull request is refused',
-    state: classicBase({ ...CLASSIC_PR, requiresPullRequest: false }),
-    refused: true,
-  },
+  { name: 'a base whose classic protection does not count is refused', state: classicBase(false), refused: true },
   { name: 'a create without --base is refused', command: OPEN.replace(' --base develop', ''), refused: true },
   { name: 'a --base written as --base=value is refused', command: OPEN.replace('--base ', '--base='), refused: true },
   { name: 'a -B for the base is refused', command: OPEN.replace('--base', '-B'), refused: true },

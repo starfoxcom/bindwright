@@ -14,8 +14,6 @@ export type CompareFile = string | [string, string] | { path: string; status?: s
 /** The id GitHub gives the blob a path holds at HEAD_SHA, as its compare and contents API both name it. */
 export const blobOf = (path: string) => `blob:${path}`
 
-export type ClassicProtection = { requiresPullRequest: boolean; isAdminEnforced: boolean; hasBypassAllowances: boolean }
-
 export type Seen = {
   prompts: string[]
   files: Map<string, string>
@@ -135,9 +133,9 @@ export type Seen = {
   // rule reads fail.
   prRuleBranches?: string[]
   isRulesDown?: boolean
-  // Each branch with classic protection: whether it requires a pull request, holds admins to it and names actors
-  // allowed to push past it. A branch not named here has none, and its read fails as GitHub's 404 does.
-  classicProtection?: Record<string, ClassicProtection>
+  // Each branch with classic protection, and whether its read prints that the protection counts as requiring a
+  // pull request. A branch not named here has none, and its read fails as GitHub's 404 does.
+  classicProtection?: Record<string, boolean>
   mergedPrs?: number[]
   /**
    * The PR's own diff git prints from where each tip leaves the base, by tip: the head `gh pr view` reports or a
@@ -450,10 +448,8 @@ function ruleAnswer(seen: Seen, args: string) {
 // A branch's classic protection read, as its jq prints whether that protection counts as requiring a pull request.
 function classicAnswer(seen: Seen, args: string) {
   const branch = decodeURIComponent(/branches\/(\S+)\/protection/.exec(args)?.[1] ?? '')
-  const protection = seen.classicProtection?.[branch]
-  if (protection === undefined) return ghAnswer(false, '')
-  const { requiresPullRequest, isAdminEnforced, hasBypassAllowances } = protection
-  return ghAnswer(true, `${requiresPullRequest && isAdminEnforced && !hasBypassAllowances}\n`)
+  const counts = seen.classicProtection?.[branch]
+  return counts === undefined ? ghAnswer(false, '') : ghAnswer(true, `${counts}\n`)
 }
 
 // The repo every GitHub read below names: the one a `gh pr create --repo` in these tests names.
