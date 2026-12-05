@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.7.4] — 2026-12-04
+
 ### Fixed
 
 - **A file at `b/.bindwright/pristine.json` no longer passes for the bind record.** On a runner whose git config turns diff prefixes off, that file's diff header is the same as the record's, so its added lines skipped the escalation pattern scan. Now, when a PR changes that path, the review gate scans every added line, the record's included (#1797).
