@@ -6,6 +6,12 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.7.1] — 2026-12-04
+
+### Fixed
+
+- **A push or `gh pr create` written after `cd <the folder the shell is in> &&` is now read like the same command without the `cd`.** The research gate counted such a push as new work on every open PR without comparing it, so a tag push during a release (`cd <repo> && git push origin v8.7.0`) waited for five web lookups while the cascade PR was open, although a tag changes no PR's diff. The same `cd` kept a later PR of a Bindwright update or a cascade from its exemptions. Now a first `cd` to an absolute path that is the session's own folder moves nowhere, so the push is dry-run and compared, and a tag push goes on. On Windows a Git Bash drive path, either slash and the drive letter's case all match; the rest of the path must match exactly. A `cd` into any other folder, or one joined by `;`, keeps the strict reading (ci-watch 1.13.1, #1783).
+
 ## [v8.7.0] — 2026-12-04
 
 ### Changed
