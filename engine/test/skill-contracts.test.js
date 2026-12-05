@@ -3,30 +3,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { python } from "./python.js";
-
-const engine = join(dirname(fileURLToPath(import.meta.url)), "..");
-const skip = !python && "needs Python 3.8+";
-
-function withHome(fn) {
-  const home = mkdtempSync(join(tmpdir(), "bw-home-"));
-  try {
-    return fn(home);
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
-}
-
-function homeWithEnv(env, dir, ...args) {
-  const options = { encoding: "utf8", env: { ...process.env, ...env } };
-  const r = spawnSync(python, [join(engine, "home.py"), ...args, "--home", dir], options);
-  return { status: r.status, out: JSON.parse(r.stdout), stderr: r.stderr };
-}
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { homeWithEnv, skip, withHome } from "./home-run.js";
 
 const contracts = (dir, root, ...args) =>
   homeWithEnv({ CLAUDE_CONFIG_DIR: "" }, dir, "skill-contracts", root, ...args);
