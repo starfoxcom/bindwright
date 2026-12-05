@@ -447,7 +447,7 @@ function ruleAnswer(seen: Seen, args: string) {
   return { ...answer, isStdoutTruncated: false, isStderrTruncated: false }
 }
 
-// A branch's classic protection read, as its jq prints whether it requires a pull request with admins held to it.
+// A branch's classic protection read, as its jq prints whether that protection counts as requiring a pull request.
 function classicAnswer(seen: Seen, args: string) {
   const branch = decodeURIComponent(/branches\/(\S+)\/protection/.exec(args)?.[1] ?? '')
   const protection = seen.classicProtection?.[branch]

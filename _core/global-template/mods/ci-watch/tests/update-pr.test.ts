@@ -196,7 +196,7 @@ const UPDATE_ROWS: UpdateRow[] = [
     refused: true,
   },
   {
-    name: 'a base whose classic protection requires a pull request of admins too opens',
+    name: 'a base whose classic protection requires a pull request of everyone opens',
     state: classicBase(CLASSIC_PR),
     refused: false,
   },
