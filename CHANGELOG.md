@@ -6,6 +6,12 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.7.2] — 2026-12-04
+
+### Fixed
+
+- **`git -C <folder> push` is now read like `cd <folder> && git push`.** The research gate counted any push written with `-C` as new work on every open PR, so pushing another repo's clone waited for five web lookups while a PR was open, although the same push after a `cd` went on. Now one `-C <absolute path>` between `git` and `push` names the push's folder, as git itself runs it: the session's own folder is dry-run and compared, and another clone is read by where its push addresses send. A relative path, a second `-C`, any other option before `push`, or a `cd` beside it keeps the strict reading (ci-watch 1.13.2, #1787).
+
 ## [v8.7.1] — 2026-12-04
 
 ### Fixed
