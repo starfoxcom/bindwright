@@ -20,6 +20,9 @@ MOD_USER_FILES = "user-files.json"
 # A mod's hook manifest: its "modules" list, relative to the hooks folder, names the entry modules Claude Code
 # loads. A session that watches only those entry modules reloads the mod when their bytes change.
 MOD_HOOKS = "hooks/hooks.json"
+# The entry modules an update still owes a reload, written before it changes a file and removed once they are
+# rewritten: an update stopped part-way leaves it, so the mod reads as older and the next update rewrites them.
+MOD_RELOAD = ".bindwright-reload.json"
 UTF8_BOM = b"\xef\xbb\xbf"
 
 
@@ -151,7 +154,10 @@ def mod_status(home, folder):
     versions["version"] = _version_of(target)
     record = _record_of(target)
     files = _differences(folder, target, record)
-    return dict(versions, installed=target, state=_state(record, files, _shipped_hashes(folder)), files=files)
+    state = _state(record, files, _shipped_hashes(folder))
+    if state == "current" and os.path.lexists(os.path.join(target, MOD_RELOAD)):
+        state = "older"
+    return dict(versions, installed=target, state=state, files=files)
 
 
 def _copy_atomic(source, target):
@@ -193,17 +199,27 @@ def _set_entry(record, rel, final):
         record.pop(rel, None)
 
 
-def _entry_modules(target):
-    """The entry modules the installed hooks.json names, as paths inside the mod folder; none when it is unreadable."""
+def _entry_modules(folder):
+    """The entry modules a mod folder's hooks.json names, as paths inside the folder; none when it is unreadable."""
     try:
-        with open(os.path.join(target, MOD_HOOKS), encoding="utf-8") as fh:
+        with open(os.path.join(folder, MOD_HOOKS), encoding="utf-8") as fh:
             modules = json.load(fh).get("modules")
     except (OSError, ValueError, AttributeError):
         return []
     if not _is_str_list(modules):
         return []
     entries = (posixpath.normpath(posixpath.join(posixpath.dirname(MOD_HOOKS), module)) for module in modules)
-    return [rel for rel in entries if _is_inside_rel(rel) and _is_plain_file(os.path.join(target, rel))]
+    return [rel for rel in entries if _is_inside_rel(rel)]
+
+
+def _pending_reload(target):
+    """The entry modules an update stopped part-way still owes a reload; none when it left no readable list."""
+    try:
+        with open(os.path.join(target, MOD_RELOAD), encoding="utf-8") as fh:
+            entries = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    return [rel for rel in entries if _is_inside_rel(rel)] if _is_str_list(entries) else []
 
 
 def _is_plain_file(path):
@@ -221,9 +237,30 @@ def _flip_line_endings(path):
         data = data.replace(b"\n", b"\r\n")
     else:
         data = data[len(UTF8_BOM):] if data.startswith(UTF8_BOM) else UTF8_BOM + data
-    with open(path + ".tmp", "wb") as fh:
-        fh.write(data)
-    os.replace(path + ".tmp", path)
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, path)
+    except OSError:
+        if os.path.isfile(tmp):
+            os.remove(tmp)
+        raise
+
+
+def _reload_entries(target, entries, updated):
+    """Rewrites each entry module the update did not write; returns those it could not. A failure leaves the
+    finished update as it is, and a session then takes the change at its next start."""
+    failed = []
+    for rel in entries:
+        path = os.path.join(target, rel)
+        if rel in updated or not _is_plain_file(path):
+            continue
+        try:
+            _flip_line_endings(path)
+        except OSError:
+            failed.append(rel)
+    return failed
 
 
 def _entries_last(files, entries):
@@ -237,19 +274,23 @@ def update_mod(home, folder, adopt=False):
     status = mod_status(home, folder)
     state = status["state"]
     if state in ("missing", "linked", "current") or (state == "unrecorded" and not adopt):
-        return dict(status, updated=[], kept=[], removed=[])
+        return dict(status, updated=[], kept=[], removed=[], not_reloaded=[])
     target = status["installed"]
     # After the update each shipped file is recorded at its shipped text, which for an edit kept is the text set
     # beside it; a dropped file the user edited stays on disk and leaves the record.
     hashes = _shipped_hashes(folder)
     record = _record_of(target)
-    files = _entries_last(status["files"], _entry_modules(target))
+    # A session may watch only the entry modules it loaded: changing their bytes reloads the mod whatever else
+    # changed. An update that only sets .new copies beside the user's edits changes no code and owes none.
+    watched = sorted(set(_entry_modules(target)) | set(_pending_reload(target)))
+    files = _entries_last(status["files"], set(watched) | set(_entry_modules(folder)))
+    is_reload_owed = not files or any(label != "edited" for label in files.values())
+    if is_reload_owed:
+        _atomic_write(os.path.join(target, MOD_RELOAD), json.dumps(watched) + "\n")
     # An adopted copy gets its record only at the end, so one stopped part-way is still unrecorded and adopted again.
     updated, kept, removed = _apply(folder, target, files, hashes, None if record is None else dict(record))
     _save_record(target, hashes)
-    # A session may watch only the entry modules: changing their bytes reloads the mod whatever else changed.
-    entries = _entry_modules(target)
-    if (updated or removed) and not any(rel in entries for rel in updated):
-        for rel in entries:
-            _flip_line_endings(os.path.join(target, rel))
-    return dict(status, updated=updated, kept=kept, removed=removed)
+    not_reloaded = _reload_entries(target, watched, updated) if is_reload_owed else []
+    if is_reload_owed:
+        os.remove(os.path.join(target, MOD_RELOAD))
+    return dict(status, updated=updated, kept=kept, removed=removed, not_reloaded=not_reloaded)

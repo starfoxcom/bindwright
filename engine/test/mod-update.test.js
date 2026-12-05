@@ -65,13 +65,20 @@ test("a changed shipped file makes the installed copy older, and update-mod repl
   });
 });
 
+// An installed mod whose hooks.json names register.ts, which imports work.ts.
+function installEntryMod(dir) {
+  const mod = shipMod(dir, { "hooks/hooks.json": '{ "modules": ["./register.ts"] }',
+    "hooks/register.ts": "import './work.ts'\nexport {}\n", "hooks/work.ts": "v1" });
+  const installed = home(dir, "add-mod", mod).out.installed;
+  return { mod, installed, entry: join(installed, "hooks", "register.ts") };
+}
+
+const isRewritten = (entry) => readFileSync(entry, "utf8").includes("\r\n");
+
 // A session that watches only a mod's entry modules reloads the mod when their bytes change.
 test("an update that leaves the entry module alone still changes its bytes, so open sessions reload", { skip }, () => {
   withHome((dir) => {
-    const mod = shipMod(dir, { "hooks/hooks.json": '{ "modules": ["./register.ts"] }',
-      "hooks/register.ts": "import './work.ts'\nexport {}\n", "hooks/work.ts": "v1" });
-    const installed = home(dir, "add-mod", mod).out.installed;
-    const entry = join(installed, "hooks", "register.ts");
+    const { mod, entry } = installEntryMod(dir);
     const asShipped = readFileSync(entry);
     writeFileSync(join(mod, "hooks", "work.ts"), "v2");
     assert.deepEqual(updateMod(dir, mod).out.updated, ["hooks/work.ts"]);
@@ -85,6 +92,42 @@ test("an update that leaves the entry module alone still changes its bytes, so o
     writeFileSync(join(mod, "hooks", "register.ts"), "export {}\n");
     assert.ok(updateMod(dir, mod).out.updated.includes("hooks/register.ts"));
     assert.equal(readFileSync(entry, "utf8"), "export {}\n", "a changed entry lands as shipped");
+  });
+});
+
+test("an update that adds an entry module still rewrites the one the sessions loaded", { skip }, () => {
+  withHome((dir) => {
+    const { mod, entry } = installEntryMod(dir);
+    writeFileSync(join(mod, "hooks", "hooks.json"), '{ "modules": ["./register.ts", "./extra.ts"] }');
+    writeFileSync(join(mod, "hooks", "extra.ts"), "export {}\n");
+    assert.equal(updateMod(dir, mod).status, 0);
+    assert.ok(isRewritten(entry));
+  });
+});
+
+test("an update stopped before its reload reads as older, and the next one rewrites the entry", { skip }, () => {
+  withHome((dir) => {
+    const { mod, installed, entry } = installEntryMod(dir);
+    writeFileSync(join(installed, ".bindwright-reload.json"), '["hooks/register.ts"]');
+    assert.deepEqual(modStatus(dir, mod).state, "older");
+    assert.deepEqual(modStatus(dir, mod).files, {});
+    assert.deepEqual(updateMod(dir, mod).out.not_reloaded, []);
+    assert.ok(isRewritten(entry));
+    assert.equal(modStatus(dir, mod).state, "current");
+  });
+});
+
+test("an entry that cannot be rewritten is named, and the update still lands", { skip }, () => {
+  withHome((dir) => {
+    const { mod, installed, entry } = installEntryMod(dir);
+    mkdirSync(entry + ".tmp");
+    writeFileSync(join(mod, "hooks", "work.ts"), "v2");
+    const r = updateMod(dir, mod);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.out.updated, ["hooks/work.ts"]);
+    assert.deepEqual(r.out.not_reloaded, ["hooks/register.ts"]);
+    assert.equal(readFileSync(join(installed, "hooks", "work.ts"), "utf8"), "v2");
+    assert.equal(modStatus(dir, mod).state, "current");
   });
 });
 
