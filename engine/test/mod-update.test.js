@@ -108,12 +108,21 @@ test("an update that adds an entry module still rewrites the one the sessions lo
 test("an update stopped before its reload reads as older, and the next one rewrites the entry", { skip }, () => {
   withHome((dir) => {
     const { mod, installed, entry } = installEntryMod(dir);
-    writeFileSync(join(installed, ".bindwright-reload.json"), '["hooks/register.ts"]');
+    const marker = join(installed, ".bindwright-reload.json");
+    writeFileSync(marker, '["hooks/register.ts"]');
     assert.deepEqual(modStatus(dir, mod).state, "older");
     assert.deepEqual(modStatus(dir, mod).files, {});
     assert.deepEqual(updateMod(dir, mod).out.not_reloaded, []);
     assert.ok(isRewritten(entry));
+    assert.equal(existsSync(marker), false);
     assert.equal(modStatus(dir, mod).state, "current");
+    // Stopped again with only a user's edit left to offer: the leftover marker still owes the rewrite.
+    writeFileSync(join(installed, "hooks", "work.ts"), "mine");
+    writeFileSync(join(mod, "hooks", "work.ts"), "v2");
+    writeFileSync(marker, '["hooks/register.ts"]');
+    assert.deepEqual(updateMod(dir, mod).out.kept, ["hooks/work.ts"]);
+    assert.equal(isRewritten(entry), false, "rewritten back from CRLF");
+    assert.equal(existsSync(marker), false);
   });
 });
 

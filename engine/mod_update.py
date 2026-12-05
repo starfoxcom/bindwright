@@ -155,7 +155,7 @@ def mod_status(home, folder):
     record = _record_of(target)
     files = _differences(folder, target, record)
     state = _state(record, files, _shipped_hashes(folder))
-    if state == "current" and os.path.lexists(os.path.join(target, MOD_RELOAD)):
+    if state == "current" and _has_pending_reload(target):
         state = "older"
     return dict(versions, installed=target, state=state, files=files)
 
@@ -210,6 +210,10 @@ def _entry_modules(folder):
         return []
     entries = (posixpath.normpath(posixpath.join(posixpath.dirname(MOD_HOOKS), module)) for module in modules)
     return [rel for rel in entries if _is_inside_rel(rel)]
+
+
+def _has_pending_reload(target):
+    return os.path.lexists(os.path.join(target, MOD_RELOAD))
 
 
 def _pending_reload(target):
@@ -284,7 +288,8 @@ def update_mod(home, folder, adopt=False):
     # changed. An update that only sets .new copies beside the user's edits changes no code and owes none.
     watched = sorted(set(_entry_modules(target)) | set(_pending_reload(target)))
     files = _entries_last(status["files"], set(watched) | set(_entry_modules(folder)))
-    is_reload_owed = not files or any(label != "edited" for label in files.values())
+    is_reload_owed = (_has_pending_reload(target) or not files
+                      or any(label != "edited" for label in files.values()))
     if is_reload_owed:
         _atomic_write(os.path.join(target, MOD_RELOAD), json.dumps(watched) + "\n")
     # An adopted copy gets its record only at the end, so one stopped part-way is still unrecorded and adopted again.
