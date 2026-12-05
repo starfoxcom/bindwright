@@ -60,12 +60,27 @@ async function protectedBranches($: EngineInterface, repo: string): Promise<GitH
 }
 
 // Whether a branch's active rules require a pull request, so its commits went through one. A protection that
-// only blocks force pushes lets a commit in unreviewed. Only rulesets say so: classic protection needs an admin
-// token to read, so a repo that uses only classic protection gets no exemption. Any failure is no.
+// only blocks force pushes lets a commit in unreviewed. Rulesets are read first, then classic protection. Any
+// failure is no.
 export async function requiresPullRequest($: EngineInterface, repo: string, branch: string): Promise<boolean> {
+  return (await rulesetRequiresPullRequest($, repo, branch)) || classicRequiresPullRequest($, repo, branch)
+}
+
+async function rulesetRequiresPullRequest($: EngineInterface, repo: string, branch: string): Promise<boolean> {
   const path = `repos/${repo}/rules/branches/${encodeURIComponent(branch)}`
   const count = await ghApi($, path, '[.[] | select(.type == "pull_request")] | length')
   return count !== undefined && /^\d+$/.test(count) && Number(count) >= 1
+}
+
+// Classic protection counts when it requires a pull request, at any approval count, holds admins to it and names
+// no one allowed to push past it, as a ruleset with no bypass list does. Reading it needs an admin token: without
+// one GitHub refuses and the answer is no.
+async function classicRequiresPullRequest($: EngineInterface, repo: string, branch: string): Promise<boolean> {
+  const path = `repos/${repo}/branches/${encodeURIComponent(branch)}/protection`
+  const reviews = '.required_pull_request_reviews'
+  const noBypass = `([${reviews}.bypass_pull_request_allowances | .users[]?, .teams[]?, .apps[]?] | length == 0)`
+  const jq = `${reviews} != null and .enforce_admins.enabled == true and ${noBypass}`
+  return (await ghApi($, path, jq)) === 'true'
 }
 
 // The protected branches whose commits are compared with the branch's tip: those with a rule requiring a pull

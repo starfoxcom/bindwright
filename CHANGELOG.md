@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **A branch under classic branch protection now counts as one that requires a pull request.** ci-watch read only rulesets for that, so in a repo whose base branch uses classic protection the later PRs of a Bindwright update, cascades and back-merges all waited for five web lookups, although nothing new was in them. Now, when no ruleset requires a pull request, classic protection counts if it requires one, holds admins to it too and names no one allowed to push past it. Reading it needs an admin token, which the repo owner's is; without one the check stays strict (ci-watch 1.13.3, #1791).
+
 ## [v8.7.2] — 2026-12-04
 
 ### Fixed
