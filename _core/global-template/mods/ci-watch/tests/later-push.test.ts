@@ -244,7 +244,9 @@ for (const spelling of SPELLINGS) {
   }
 }
 
-// Only one `-C <absolute folder>` right before `push`, and no `cd` beside it, is read as the push's folder.
+// Only one `-C <absolute folder>` right before `push`, and no `cd` beside it, is read as the push's folder. Each
+// refused row names a folder that would go on if read as the push's folder (the session's own, or a clone that sends
+// to another repo), so only the reading itself refuses it.
 const VERB_ON = PUSH.replace(/^git /, '')
 const GIT_FOLDER_ROWS = [
   {
@@ -253,13 +255,14 @@ const GIT_FOLDER_ROWS = [
     refused: false,
   },
   { name: 'with a relative folder is refused', command: `git -C pins ${VERB_ON}`, refused: true },
-  { name: 'given twice is refused', command: `git -C /p/a -C /p/b ${VERB_ON}`, refused: true },
+  { name: 'given twice is refused', command: `git -C C:/session -C C:/session ${VERB_ON}`, refused: true },
   { name: 'after a cd is refused', command: `cd C:/session && git -C C:/session ${VERB_ON}`, refused: true },
   { name: 'beside another option is refused', command: `git -c x=y -C C:/session ${VERB_ON}`, refused: true },
 ]
 for (const row of GIT_FOLDER_ROWS) {
   test(`a push with -C ${row.name}`, async ($, on) => {
-    await openPr($, on)
+    const { seen } = await openPr($, on)
+    seen.pushUrls = { pins: { origin: [PINS] } }
     const answer = (await $.tool.call({ tool: 'Bash', command: row.command } as never)) as { deny?: string }
     expect(answer.deny !== undefined).toBe(row.refused)
   })

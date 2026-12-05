@@ -1,10 +1,11 @@
 // A Bash commit or push read word by word under a grammar small enough that the shell reads it the same
 // way: bare words of path characters, whole quoted words holding plain ASCII with nothing that expands
 // or escapes, and steps joined by `&&`, `;` or newlines, each a `git commit` or `git push`, a git step
-// that moves to no other folder or branch, with no folder of its own, or an `echo`. A step may merge its
-// errors into its output with `2>&1` and send that output through `|` to a filter that only reads it, and
-// a comment may end a line. It acts in the shell's folder, so no path is ever worked out from the text,
-// apart from the one absolute folder a first `cd` step may name. Anything outside the grammar is
+// that moves to no other folder or branch, with no folder of its own, or an `echo`; only a push may name
+// one, with `git -C <absolute folder> push`. A step may merge its errors into its output with `2>&1` and
+// send that output through `|` to a filter that only reads it, and a comment may end a line. It acts in
+// the shell's folder, so no path is ever worked out from the text, apart from the one absolute folder a
+// first `cd` step or that `-C` may name. Anything outside the grammar is
 // not plain: it may act in another folder or on another branch.
 
 export type Word = { text: string; isQuoted: boolean }

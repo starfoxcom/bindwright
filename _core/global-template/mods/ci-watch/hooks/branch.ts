@@ -39,7 +39,7 @@ export async function gitIn(
 }
 
 /**
- * Whether `folder`, an absolute path a `cd` names, is the shell's folder already, so the `cd` moves nowhere. Only
+ * Whether `folder`, an absolute path a `cd` or `git -C` names, is the shell's folder already, so it moves nowhere. Only
  * the system's own separators count, as git's `is_dir_sep` reads them: `/` everywhere, and `\` on Windows alone,
  * since elsewhere it is a character of the name. On Windows a Git Bash drive path (/c/...) reads as its drive and
  * the drive letter's case matches; the rest of the path must match exactly, since a folder can be case-sensitive.
