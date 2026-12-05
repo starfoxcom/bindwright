@@ -683,7 +683,8 @@ def _compiles(name, value):
 
 HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 # Bindwright's bind record stores the template text of every bound file, which
-# a project's own patterns match, so its lines stay out of the pattern scan;
+# a project's own patterns match, so its lines stay out of the pattern scan.
+# Only a `b/` header names it, so a diff without prefixes is scanned whole;
 # `escalate.paths` can still name it.
 BIND_RECORD = ".bindwright/pristine.json"
 
@@ -697,7 +698,7 @@ def added_lines(diff):
         if old <= 0 and new <= 0:
             if line.startswith("+++ "):
                 name = line[4:].rstrip("\r")
-                path = name[2:] if name.startswith("b/") else name
+                path = name[2:] if name.startswith("b/") else None
             m = HUNK.match(line)
             if m:
                 old, new = int(m.group(1) or 1), int(m.group(2) or 1)

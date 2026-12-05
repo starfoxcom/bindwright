@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **The bind record's pattern-scan skip now needs the diff's `b/` prefix.** The review gate also read a header without one as the record, so on a runner whose git config turns diff prefixes off, a file committed at the path `b/.bindwright/pristine.json` skipped the escalation pattern scan. Now only a `b/` header names the record, and any other diff is scanned whole (#1797).
+
 ## [v8.7.3] — 2026-12-04
 
 ### Fixed
