@@ -65,6 +65,29 @@ test("a changed shipped file makes the installed copy older, and update-mod repl
   });
 });
 
+// A session that watches only a mod's entry modules reloads the mod when their bytes change.
+test("an update that leaves the entry module alone still changes its bytes, so open sessions reload", { skip }, () => {
+  withHome((dir) => {
+    const mod = shipMod(dir, { "hooks/hooks.json": '{ "modules": ["./register.ts"] }',
+      "hooks/register.ts": "import './work.ts'\nexport {}\n", "hooks/work.ts": "v1" });
+    const installed = home(dir, "add-mod", mod).out.installed;
+    const entry = join(installed, "hooks", "register.ts");
+    const asShipped = readFileSync(entry);
+    writeFileSync(join(mod, "hooks", "work.ts"), "v2");
+    assert.deepEqual(updateMod(dir, mod).out.updated, ["hooks/work.ts"]);
+    const flipped = readFileSync(entry);
+    assert.notDeepEqual(flipped, asShipped, "the entry's bytes changed");
+    assert.equal(flipped.toString().replaceAll("\r\n", "\n"), asShipped.toString(), "its text did not");
+    assert.equal(modStatus(dir, mod).state, "current");
+    writeFileSync(join(mod, "hooks", "work.ts"), "v3");
+    updateMod(dir, mod);
+    assert.notDeepEqual(readFileSync(entry), flipped, "every update changes the bytes again");
+    writeFileSync(join(mod, "hooks", "register.ts"), "export {}\n");
+    assert.ok(updateMod(dir, mod).out.updated.includes("hooks/register.ts"));
+    assert.equal(readFileSync(entry, "utf8"), "export {}\n", "a changed entry lands as shipped");
+  });
+});
+
 test("update-mod keeps an edited file and sets the shipped text beside it as .new", { skip }, () => {
   withHome((dir) => {
     const mod = shipMod(dir, { "hooks/rules.ts": "v1" });

@@ -4,6 +4,7 @@ edits. Standard library, Python 3.8+."""
 
 import json
 import os
+import posixpath
 import shutil
 
 from apply import _is_link
@@ -16,6 +17,10 @@ MOD_RECORD = ".bindwright-installed.json"
 # A mod's own list of the paths that hold the user's entries (its user-files.json): with no record to tell an
 # edit from an older copy, these are kept and the shipped text goes beside them as .new.
 MOD_USER_FILES = "user-files.json"
+# A mod's hook manifest: its "modules" list, relative to the hooks folder, names the entry modules Claude Code
+# loads. A session that watches only those entry modules reloads the mod when their bytes change.
+MOD_HOOKS = "hooks/hooks.json"
+UTF8_BOM = b"\xef\xbb\xbf"
 
 
 def _check_mod_folder(folder):
@@ -188,6 +193,45 @@ def _set_entry(record, rel, final):
         record.pop(rel, None)
 
 
+def _entry_modules(target):
+    """The entry modules the installed hooks.json names, as paths inside the mod folder; none when it is unreadable."""
+    try:
+        with open(os.path.join(target, MOD_HOOKS), encoding="utf-8") as fh:
+            modules = json.load(fh).get("modules")
+    except (OSError, ValueError, AttributeError):
+        return []
+    if not _is_str_list(modules):
+        return []
+    entries = (posixpath.normpath(posixpath.join(posixpath.dirname(MOD_HOOKS), module)) for module in modules)
+    return [rel for rel in entries if _is_inside_rel(rel) and _is_plain_file(os.path.join(target, rel))]
+
+
+def _is_plain_file(path):
+    return os.path.isfile(path) and not os.path.islink(path)
+
+
+def _flip_line_endings(path):
+    """Changes a file's bytes but not its fingerprint, which ignores CRLF and a BOM: CRLF becomes LF, else LF
+    becomes CRLF, and a file with no line break gains or loses its BOM. Code reads the same either way."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    if b"\r\n" in data:
+        data = data.replace(b"\r\n", b"\n")
+    elif b"\n" in data:
+        data = data.replace(b"\n", b"\r\n")
+    else:
+        data = data[len(UTF8_BOM):] if data.startswith(UTF8_BOM) else UTF8_BOM + data
+    with open(path + ".tmp", "wb") as fh:
+        fh.write(data)
+    os.replace(path + ".tmp", path)
+
+
+def _entries_last(files, entries):
+    """The files to apply with the entry modules last, so a session that reloads on an entry's change loads
+    the other files already updated."""
+    return dict(sorted(files.items(), key=lambda item: item[0] in entries))
+
+
 def update_mod(home, folder, adopt=False):
     """Brings an installed mod up to the shipped one. The status is the one found before the update."""
     status = mod_status(home, folder)
@@ -199,7 +243,13 @@ def update_mod(home, folder, adopt=False):
     # beside it; a dropped file the user edited stays on disk and leaves the record.
     hashes = _shipped_hashes(folder)
     record = _record_of(target)
+    files = _entries_last(status["files"], _entry_modules(target))
     # An adopted copy gets its record only at the end, so one stopped part-way is still unrecorded and adopted again.
-    updated, kept, removed = _apply(folder, target, status["files"], hashes, None if record is None else dict(record))
+    updated, kept, removed = _apply(folder, target, files, hashes, None if record is None else dict(record))
     _save_record(target, hashes)
+    # A session may watch only the entry modules: changing their bytes reloads the mod whatever else changed.
+    entries = _entry_modules(target)
+    if (updated or removed) and not any(rel in entries for rel in updated):
+        for rel in entries:
+            _flip_line_endings(os.path.join(target, rel))
     return dict(status, updated=updated, kept=kept, removed=removed)
