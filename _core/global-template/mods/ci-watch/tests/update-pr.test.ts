@@ -91,6 +91,11 @@ const WORKFLOW_HELD = { [WORKFLOW]: WORKFLOW_TEXT }
 const BOTH_HELD = { [WORKFLOW]: WORKFLOW_TEXT, [DOC]: DOC_TEXT }
 
 type UpdateRow = { name: string; state?: Partial<Seen>; command?: string; refused: boolean; names?: string }
+// Classic protection that requires a pull request and holds admins to it.
+const CLASSIC_PR = { requiresPullRequest: true, isAdminEnforced: true }
+// An update whose base has no ruleset requiring a pull request, only the classic protection given.
+const classicBase = (protection: typeof CLASSIC_PR): Partial<Seen> =>
+  ({ ...UPDATE, prRuleBranches: ['main'], classicProtection: { develop: protection } })
 const UPDATE_ROWS: UpdateRow[] = [
   { name: 'the rest of an update whose pin landed opens', refused: false },
   {
@@ -188,6 +193,21 @@ const UPDATE_ROWS: UpdateRow[] = [
   {
     name: 'a base without a pull request rule is refused',
     state: { ...UPDATE, prRuleBranches: ['main'] },
+    refused: true,
+  },
+  {
+    name: 'a base whose classic protection requires a pull request of admins too opens',
+    state: classicBase(CLASSIC_PR),
+    refused: false,
+  },
+  {
+    name: 'a base whose classic protection lets admins push past its pull request rule is refused',
+    state: classicBase({ ...CLASSIC_PR, isAdminEnforced: false }),
+    refused: true,
+  },
+  {
+    name: 'a base whose classic protection requires no pull request is refused',
+    state: classicBase({ ...CLASSIC_PR, requiresPullRequest: false }),
     refused: true,
   },
   { name: 'a create without --base is refused', command: OPEN.replace(' --base develop', ''), refused: true },

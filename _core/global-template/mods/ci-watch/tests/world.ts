@@ -133,6 +133,9 @@ export type Seen = {
   // rule reads fail.
   prRuleBranches?: string[]
   isRulesDown?: boolean
+  // Each branch with classic protection: whether it requires a pull request and holds admins to it. A branch not
+  // named here has none, and its read fails as GitHub's 404 does.
+  classicProtection?: Record<string, { requiresPullRequest: boolean; isAdminEnforced: boolean }>
   mergedPrs?: number[]
   /**
    * The PR's own diff git prints from where each tip leaves the base, by tip: the head `gh pr view` reports or a
@@ -442,6 +445,14 @@ function ruleAnswer(seen: Seen, args: string) {
   return { ...answer, isStdoutTruncated: false, isStderrTruncated: false }
 }
 
+// A branch's classic protection read, as its jq prints whether it requires a pull request with admins held to it.
+function classicAnswer(seen: Seen, args: string) {
+  const branch = decodeURIComponent(/branches\/(\S+)\/protection/.exec(args)?.[1] ?? '')
+  const protection = seen.classicProtection?.[branch]
+  if (protection === undefined) return ghAnswer(false, '')
+  return ghAnswer(true, `${protection.requiresPullRequest && protection.isAdminEnforced}\n`)
+}
+
 // The repo every GitHub read below names: the one a `gh pr create --repo` in these tests names.
 export const REPO = 'o/r'
 // The upstream repo whose releases a helper pin names.
@@ -463,6 +474,7 @@ function repoAnswer(seen: Seen, args: string) {
   if (!isOwnRepo(args)) return ghAnswer(false, '')
   if (args.includes('branches?protected=true')) return protectedAnswer(seen)
   if (args.includes('rules/branches/')) return ruleAnswer(seen, args)
+  if (/\/branches\/\S+\/protection /.test(args)) return classicAnswer(seen, args)
   if (args.includes('/compare/')) return compareAnswer(seen, args)
   if (args.includes('/git/commits/')) return treeAnswer(seen, args)
   if (/\/contents\/\.github(?:\/scripts)?\?|\/git\/blobs\//.test(args)) return gateSettingsAnswer(seen, args)
