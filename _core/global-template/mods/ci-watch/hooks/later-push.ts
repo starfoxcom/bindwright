@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Watch } from '../types'
-import { gitIn } from './branch'
+import { gitIn, isSessionFolder } from './branch'
 import { systemPath } from './command'
 import { ghApi, tipOf } from './nothing-new'
 import { plainPushNames } from './plain'
@@ -191,6 +191,14 @@ async function leavesWork(
   return true
 }
 
+// The plain push a Bash command makes, or null. A first `cd` into the shell's own folder moves nowhere, so that push
+// is read as one from the shell's folder.
+async function plainPushOf($: EngineInterface, command: string, isPowerShell: boolean): Promise<PlainPush | null> {
+  const push = isPowerShell ? null : plainPushNames(command)
+  if (push?.folder === undefined || !(await isSessionFolder($, push.folder))) return push
+  return { names: push.names, commitsFirst: push.commitsFirst }
+}
+
 /**
  * The open PRs of `watches`, as `owner/repo#number`, whose own work a main-session push may change. Only a plain
  * Bash push is dry-run, and only while a watched PR is open; any other push changes every open PR, as does one
@@ -207,7 +215,7 @@ export async function prsChangedBy(
     if (pr?.state !== 'MERGED' && pr?.state !== 'CLOSED') open.set(key, { repo: w.repo, pr })
   }
   if (open.size === 0) return []
-  const push = isPowerShell ? null : plainPushNames(command)
+  const push = await plainPushOf($, command, isPowerShell)
   const canRun = push !== null && (await isGitRecent($))
   const updates = !canRun ? undefined : push.folder === undefined ? await updatesOf($, push) : await elsewhere($, push)
   const changed: string[] = []

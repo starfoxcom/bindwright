@@ -9,6 +9,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Watch } from '../types'
+import { isSessionFolder } from './branch'
 import { isPrCreate, isPush } from './command'
 import { changesOnlyDocs } from './docs-only'
 import { prsChangedBy } from './later-push'
@@ -93,10 +94,12 @@ function keptText(paths: readonly string[]): string {
 }
 
 // The words after `gh pr create` when the command is exactly one such step in the session's folder, or undefined.
-// A `cd` or other step before it, and the PowerShell tool, whose folder may differ, keep the research.
-function plainCreateWords(command: string, isPowerShell: boolean): string[] | undefined {
-  const words = isPowerShell ? null : lonePlainWords(command)
-  const [gh, pr, create, ...rest] = words ?? []
+// Only a first `cd` into that folder may come before it; any other step, and the PowerShell tool, whose folder
+// may differ, keep the research.
+async function plainCreateWords($: EngineInterface, command: string, isPowerShell: boolean) {
+  const plain = isPowerShell ? null : lonePlainWords(command)
+  if (plain?.folder !== undefined && !(await isSessionFolder($, plain.folder))) return undefined
+  const [gh, pr, create, ...rest] = plain?.words ?? []
   const isCreate = gh?.text === 'gh' && pr?.text === 'pr' && create?.text === 'create'
   return isCreate ? rest.map(word => word.text) : undefined
 }
@@ -114,7 +117,7 @@ export async function openingRefusal(
   isPowerShell: boolean,
 ): Promise<string | undefined> {
   if (!isOpening(agentId, command, isPowerShell)) return undefined
-  const words = plainCreateWords(command, isPowerShell)
+  const words = await plainCreateWords($, command, isPowerShell)
   const kept = await pathsKeeping($, words ?? [])
   if (kept?.length === 0) {
     passed.push(command)
@@ -130,7 +133,8 @@ export async function openingRefusal(
 // What a command that names its head must look like for the exemptions to be checked at all.
 const NOT_PLAIN =
   ' This command was not checked for any exemption. They are checked only for a command on the Bash tool ' +
-  'that starts with `gh pr create` and holds nothing but words, each either bare, of ASCII letters, digits and ' +
+  'that starts with `gh pr create`, or with only a `cd <absolute path> &&` into the folder the shell is in ' +
+  'already before it, and holds nothing but words, each either bare, of ASCII letters, digits and ' +
   '`_ . / : = -`, or one whole quoted word of printable ASCII, with no `$`, no backtick and no backslash ' +
   'before `$`, a backtick, `"` or `\\` inside double quotes.'
 

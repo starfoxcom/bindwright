@@ -151,7 +151,8 @@ export function prCreateRefusal(topics: readonly string[]): string {
     'and so do a PR of only files the review gate passes without a review (Markdown, images and fonts outside its ' +
     'always-reviewed paths) and a later PR of a Bindwright update that lands only what its release wrote (the ' +
     'helper pin, a file the update held back, or the rest of the update), when the command ' +
-    'also names `--base <branch>`. Each is the whole command, run on its own with no step such as a `cd` before it.'
+    'also names `--base <branch>`. Each is the whole command, run on its own with no step before it but a ' +
+    '`cd <absolute path> &&` into the folder the shell is in already.'
   )
 }
 
@@ -164,8 +165,9 @@ export function laterPushText(prs: readonly string[], topics: readonly string[])
     'topic since the last PR opened or took new work counts once), compare them, build the change on the ' +
     'simplest one that removes the whole class, tell the user which one won and why, then push; the push ' +
     "spends them. A push that leaves each PR's own diff as it was, such as a merge of its base, needs none, " +
-    "and so does one git's dry run shows sends nothing to the PR's branch. Only a plain `git push` on the " +
-    'Bash tool, run on its own after the commit, is dry-run and compared, from a clone that holds the PR\'s ' +
+    "and so does one git's dry run shows sends nothing to the PR's branch, such as a tag push. Only a plain " +
+    '`git push` on the Bash tool, run on its own after the commit (a `cd <absolute path> &&` into the folder the ' +
+    'shell is in already may come first), is dry-run and compared, from a clone that holds the PR\'s ' +
     'base branch tip (`git fetch` brings it); any other push, or any GitHub or git read that fails, counts ' +
     'as new work. Where web tools cannot run in this session, the user pushes it.'
   )
