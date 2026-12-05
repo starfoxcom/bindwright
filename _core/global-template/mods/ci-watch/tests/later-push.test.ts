@@ -258,6 +258,11 @@ const OWN_FOLDER_ROWS: { name: string; command: string; os?: string; state?: Par
   { name: 'pushing new work is refused', command: `cd C:/session && ${PUSH}`, state: NEW_WORK, refused: true },
   { name: 'joined by `;` is refused', command: `cd C:/session; ${PUSH}`, refused: true },
   {
+    name: 'with a trailing backslash off Windows, a character of the name, is refused',
+    command: `cd 'C:/session\\' && ${PUSH}`,
+    refused: true,
+  },
+  {
     name: 'differing past the drive letter only in case is refused',
     command: `cd C:/Session && ${PUSH}`,
     os: WINDOWS,

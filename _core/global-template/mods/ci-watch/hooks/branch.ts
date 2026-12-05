@@ -39,14 +39,15 @@ export async function gitIn(
 }
 
 /**
- * Whether `folder`, an absolute path a `cd` names, is the shell's folder already, so the `cd` moves nowhere. On
- * Windows a Git Bash drive path (/c/...) reads as its drive, back and forward slashes match, and so does the drive
- * letter's case; the rest of the path must match exactly, since a folder can be case-sensitive.
+ * Whether `folder`, an absolute path a `cd` names, is the shell's folder already, so the `cd` moves nowhere. Only
+ * the system's own separators count, as git's `is_dir_sep` reads them: `/` everywhere, and `\` on Windows alone,
+ * since elsewhere it is a character of the name. On Windows a Git Bash drive path (/c/...) reads as its drive and
+ * the drive letter's case matches; the rest of the path must match exactly, since a folder can be case-sensitive.
  */
 export async function isSessionFolder($: EngineInterface, folder: string): Promise<boolean> {
   const isWindows = (await $.env.get('OS')) === 'Windows_NT'
   const key = (path: string) => {
-    const bare = path.length > 1 ? path.replace(/[/\\]+$/, '') : path
+    const bare = path.length > 1 ? path.replace(isWindows ? /[/\\]+$/ : /\/+$/, '') : path
     return isWindows ? bare.replace(/\\/g, '/').replace(/^[a-z](?=:)/, letter => letter.toUpperCase()) : bare
   }
   try {
