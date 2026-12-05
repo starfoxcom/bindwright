@@ -139,18 +139,31 @@ function cdFolder([first, second]: Step[]): string | undefined {
   return isCd && ABSOLUTE.test(folder.text) && !DOT_PART.test(folder.text) ? folder.text : undefined
 }
 
+// A step `git -C <absolute folder> push ...`, which git runs as a `cd` into that folder would, read as its folder
+// and the same step without the option. Any other option before the verb keeps the step as it is.
+function withoutGitFolder(step: Step): { step: Step; folder?: string } {
+  const [git, option, folder, verb, ...rest] = step.words
+  const isGitFolder = isBare(git, 'git') && isBare(option, '-C') && isBare(verb, 'push') && folder !== undefined
+  if (!isGitFolder || !ABSOLUTE.test(folder.text) || DOT_PART.test(folder.text)) return { step }
+  return { step: { ...step, words: [git!, verb!, ...rest] }, folder: folder.text }
+}
+
 /**
  * For a plain command with one `git push` step, the names it pushes, its options left out, whether a step
- * before it commits, and the folder a first `cd <absolute folder> &&` step moves it to; null for any other
- * command.
+ * before it commits, and the folder a first `cd <absolute folder> &&` step, or a `-C <absolute folder>` on the
+ * push itself, moves it to; null for any other command, or one that names both.
  */
 export function plainPushNames(
   command: string,
 ): { names: string[]; commitsFirst: boolean; folder?: string } | null {
   const all = wordSteps(command)
   if (!all) return null
-  const folder = cdFolder(all)
-  const steps = folder === undefined ? all : all.slice(1)
+  const cd = cdFolder(all)
+  const read = (cd === undefined ? all : all.slice(1)).map(withoutGitFolder)
+  const named = read.filter(entry => entry.folder !== undefined).map(entry => entry.folder!)
+  if (named.length > 1 || (cd !== undefined && named.length > 0)) return null
+  const folder = cd ?? named[0]
+  const steps = read.map(entry => entry.step)
   const at = steps.findIndex(isPushStep)
   if (at < 0 || !steps.every(isPlainStep) || steps.filter(isPushStep).length !== 1) return null
   const names = steps[at]!.words.slice(2).map(word => word.text).filter(text => !text.startsWith('-'))
