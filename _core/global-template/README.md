@@ -19,7 +19,8 @@ global-template/
 │   ├── no-ai-attribution.py               # PreToolUse hook that blocks AI attribution in commits and PRs
 │   ├── no_ai_attribution/                 # Its modules: the shell reader, the file reader, the hook routes
 │   ├── reply-style.py                     # UserPromptSubmit, PostToolUse and Stop hook that restates the reply style
-│   └── session-title.py                   # SessionStart and UserPromptSubmit hook that names each session
+│   ├── session-title.py                   # SessionStart and UserPromptSubmit hook that names each session
+│   └── update-notice.py                   # SessionStart hook that says when a newer wrights plugin is out
 └── mods/                                  # Optional function-hook plugins (Claude Code 2.1.287+)
     ├── README.md                          # What each mod does, install, options, tests
     ├── ci-watch/                          # Watches a pushed PR's checks, wakes the session once
@@ -181,6 +182,14 @@ See [`mods/README.md`](mods/README.md) for what each mod does, its default and o
 It runs when a new session starts (not on a resume or a compaction), at most once a day, and deletes nothing. A folder counts as left behind by age, the way the system temp cleaners (systemd-tmpfiles, macOS's daily cleanup) pick files: nothing anywhere inside it changed for three days, and no browser holds the lock a full Chromium-family browser keeps in its profile (a `lockfile` held open on Windows, a `SingletonLock` link naming the browser's host and process elsewhere; one that names another computer, or cannot be read, counts as held). A profile that cannot be read in full within the time limit is left out. Like those cleaners, it cannot see a program that keeps no lock, such as a headless shell, and has written nothing in three days. Every folder on the way down must be this user's with no write access for its group or others, and the starting session's own folder is never counted. The hook tells the assistant how many folders it found, how much space they hold and which projects' sessions made them, and the assistant offers the cleanup. On a yes, `browser-leftovers.py --clean <session id>` picks the same folders again, renames them all aside, reads each again and puts back any that changed in between, then deletes the rest. It never stops a browser, and on Windows the rename fails, so the folder stays, while a program holds a file inside it open. The time of the last finished look is kept in `~/.bindwright/browser-leftovers/last-check`.
 
 `/bindwright:setup` installs it to `~/.claude/hooks/browser-leftovers.py` and registers it for `SessionStart`.
+
+## 4e. Install the update notice (on by default)
+
+`hooks/update-notice.py` compares each plugin installed from the wrights marketplace (`<name>@wrights` in Claude Code's `plugins/installed_plugins.json`, the install for the session's folder first, then the user-wide one) with the version the marketplace file on GitHub pins. When one is behind, it shows the user one line naming both versions and how to update, and passes the same line to the assistant. The marketplace pin moves only after a release's files are built, so a tagged release is never announced before it can be installed.
+
+It asks the network at most once a day, with a two-second limit, and keeps the last pins in `~/.claude/bindwright/update-notice.json`; offline it uses them. Each version is announced at most once a day. Any error prints nothing.
+
+`/bindwright:setup` installs it to `~/.claude/hooks/update-notice.py` and registers it for `SessionStart` whenever a wrights plugin is installed, unless the user turned it off with `/bindwright:setup global`.
 
 ---
 

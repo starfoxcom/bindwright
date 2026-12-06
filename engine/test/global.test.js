@@ -32,11 +32,12 @@ test("every setup offers the global additions, the memory index and the push gua
   assert.deepEqual(
     [...files.keys()],
     ["CLAUDE.md.additions", "agents/builder.md", "hooks/browser-leftovers.py", "hooks/push-guard.py",
-      "hooks/reply-style.py", "hooks/session-title.py", "hooks/tool-rules.py", "memory/MEMORY.md",
-      "output-styles/straight-talk.md"],
+      "hooks/reply-style.py", "hooks/session-title.py", "hooks/tool-rules.py",
+      "hooks/update-notice.py", "memory/MEMORY.md", "output-styles/straight-talk.md"],
   );
   assert.equal(files.get("hooks/browser-leftovers.py"), canonical("hooks/browser-leftovers.py"));
   assert.equal(files.get("hooks/tool-rules.py"), canonical("hooks/tool-rules.py"));
+  assert.equal(files.get("hooks/update-notice.py"), canonical("hooks/update-notice.py"));
   assert.equal(files.get("hooks/reply-style.py"), canonical("hooks/reply-style.py"));
   assert.equal(files.get("hooks/push-guard.py"), canonical("hooks/push-guard.py"));
   assert.equal(files.get("hooks/session-title.py"), canonical("hooks/session-title.py"));

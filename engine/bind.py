@@ -218,6 +218,7 @@ def _global_files(a, ctx, read_file):
         ["hooks/session-title.py", verbatim("hooks/session-title.py")],
         ["hooks/browser-leftovers.py", verbatim("hooks/browser-leftovers.py")],
         ["hooks/reply-style.py", verbatim("hooks/reply-style.py")],
+        ["hooks/update-notice.py", verbatim("hooks/update-notice.py")],
         ["agents/builder.md", verbatim("agents/builder.md")],
         ["output-styles/straight-talk.md", verbatim("output-styles/straight-talk.md")],
     ]

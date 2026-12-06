@@ -320,6 +320,10 @@ export default {
   "settings.browser-leftovers.text":
     "Una vez al día, ofrece borrar los perfiles de navegador que dejaron los scripts de sesiones anteriores.",
   "settings.browser-leftovers.value": "Sí",
+  "settings.update-notice.title": "Aviso de actualización",
+  "settings.update-notice.text":
+    "Al empezar una sesión, avisa una vez al día que salió una versión nueva de Bindwright o FindWright.",
+  "settings.update-notice.value": "Sí",
   "settings.builder.title": "Agente constructor",
   "settings.builder.text": "Un ayudante barato con Haiku escribe el código, y el modelo principal lo revisa.",
   "settings.builder.value": "Sí",

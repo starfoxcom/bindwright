@@ -164,6 +164,7 @@ async function globalFiles(a, ctx, readFile) {
     ["hooks/session-title.py", await verbatim("hooks/session-title.py")],
     ["hooks/browser-leftovers.py", await verbatim("hooks/browser-leftovers.py")],
     ["hooks/reply-style.py", await verbatim("hooks/reply-style.py")],
+    ["hooks/update-notice.py", await verbatim("hooks/update-notice.py")],
     ["agents/builder.md", await verbatim("agents/builder.md")],
     ["output-styles/straight-talk.md", await verbatim("output-styles/straight-talk.md")],
   ];

@@ -61,6 +61,13 @@ export const COMPUTER = [
     keys: ["extra:browser-leftovers"],
   },
   {
+    id: "update-notice",
+    title: "Update notice",
+    text: "When a session starts, says once a day that a newer Bindwright or FindWright is out.",
+    value: "Yes",
+    keys: ["extra:update-notice"],
+  },
+  {
     id: "builder",
     title: "Builder agent",
     text: "A cheap Haiku helper writes the code, and the main model checks it.",

@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { countsFailedAtOf, notice, older, findRepo } from "../../helper/hooks/notice.mjs";
+import { countsFailedAtOf, notice, older, findRepo, pinnedVersion } from "../../helper/hooks/notice.mjs";
 import { python } from "./python.js";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -84,6 +84,32 @@ test("a newer plugin is announced outside any repo too", async () => {
   } finally {
     rmSync(s.root, { recursive: true, force: true });
   }
+});
+
+test("with the update-notice hook installed, a newer plugin is left to the hook", async () => {
+  const s = scene("1.3.0");
+  try {
+    const args = { cwd: s.repo, today: "2026-10-31", cacheFile: s.cacheFile, pluginVersion: "1.4.0" };
+    const text = await notice({ ...args, fetchLatest: latest("1.5.0"), hasUpdateHook: true });
+    assert.doesNotMatch(text, /is out/);
+    assert.match(text, /from 1\.3\.0 and the plugin is 1\.4\.0/);
+  } finally {
+    rmSync(s.root, { recursive: true, force: true });
+  }
+});
+
+test("the latest version is Bindwright's pin in the marketplace file", () => {
+  const market = (plugins) => JSON.stringify({ name: "wrights", plugins });
+  const both = [{ name: "findwright", version: "2.7.0" }, { name: "bindwright", version: "8.8.0" }];
+  const cases = [
+    ["Bindwright's pin", market(both), "8.8.0"],
+    ["a v prefix", market([{ name: "bindwright", version: "v8.8.0" }]), "8.8.0"],
+    ["no Bindwright entry", market([{ name: "findwright", version: "2.7.0" }]), null],
+    ["a version that is not x.y.z", market([{ name: "bindwright", version: "8.8.0\nlatest" }]), null],
+    ["plugins not a list", JSON.stringify({ plugins: { bindwright: "8.8.0" } }), null],
+    ["not JSON", "8.8.0", null],
+  ];
+  for (const [name, text, want] of cases) assert.equal(pinnedVersion(text), want, name);
 });
 
 test("the network is asked at most once a day, and nothing up to date says anything", async () => {
