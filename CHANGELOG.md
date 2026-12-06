@@ -6,6 +6,14 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Added
+
+- **The tasks mod's compaction line is a setting, `compactAtPercent`, now 85% by default.** A turn that ends with the context at that share of the auto-compaction point or past it compacts the session between turns, where no turn's work is cut off, then the model is prompted to carry on. The line was a fixed 75%; across 58 sessions that compacted, turns ended early only from 90%, and one turn in twenty adds more than 13% of the point, so 85% lets most turns end before Claude Code's own compaction at the limit. Change it in `/task-list settings`, or `0` to turn it off (tasks 1.11.0, #1803).
+
+### Fixed
+
+- **Past the compaction line, background work no longer lets a turn stop with work left.** A running shell, subagent, monitor or CI watch counted as a coming wake, so a session at 97% with an open task and a shell polling CI stopped and sat full until the shell ended. Past the line, such a turn now ends, compacts and is prompted to carry on; a task that truly waits on that work goes on hold, and a wake the session scheduled itself (`/loop`, a cron) or a plan-limit pause still lets it stop (tasks 1.11.0, #1803).
+
 ## [v8.7.4] — 2026-12-04
 
 ### Fixed

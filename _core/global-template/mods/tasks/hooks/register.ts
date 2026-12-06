@@ -2,8 +2,9 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { compactionFill, compactSession, isAutoCompactOff } from './compaction'
 import {
-  ASKED_FLOOR, compactedText, compactInstructions, hasEngineWake, hasPendingWake, isPast, isPauseHolding,
-  keepGoingText, MAX_IDLE_PROMPTS, mentionsCompaction, NEAR_COMPACTION, silentWatches, workable,
+  ASKED_FLOOR, compactedText, compactInstructions, compactLine, DEFAULT_COMPACT_AT_PERCENT, hasEngineWake,
+  hasPendingWake, hasScheduledWake, isPast, isPauseHolding, keepGoingText, MAX_IDLE_PROMPTS, mentionsCompaction,
+  silentWatches, workable,
 } from './keepgoing'
 import { builtInName, hasListTool, registerOwnTools } from './owntools'
 import {
@@ -80,6 +81,8 @@ const live: {
   isAliveStarted: boolean
   nudgeAfter: number
   keepGoing: boolean
+  // The compactAtPercent setting as a share of the auto-compaction point (infinite when off).
+  compactAt: number
   // Keep-going prompts sent in a row with no change to the list, and the list's changedAt at the last one.
   idlePrompts: number
   promptedAt?: number
@@ -94,6 +97,8 @@ const live: {
   askedTurn?: number
   // The last turn's end left background work or a scheduled wake that will wake the session (Stop event).
   hasEngineWake: boolean
+  // Of those, a wake the session scheduled for itself, which stands at any fill.
+  hasScheduledWake: boolean
   // The turn a later look at a CI wake that has not come yet was armed in.
   recheckFor?: number
   // Silent CI watches first seen at `since`, suspected until the same silence outlasts a look.
@@ -103,6 +108,7 @@ const live: {
 } = {
   turn: 0,
   hasEngineWake: false,
+  hasScheduledWake: false,
   isTurnRunning: false,
   toolsThisTurn: 0,
   sawTaskTool: false,
@@ -113,6 +119,7 @@ const live: {
   isAliveStarted: false,
   nudgeAfter: 3,
   keepGoing: true,
+  compactAt: compactLine(DEFAULT_COMPACT_AT_PERCENT),
   idlePrompts: 0,
   personPrompts: 0,
 }
@@ -337,7 +344,9 @@ async function afterTurn($: EngineInterface, turn: number): Promise<void> {
   if (live.turn !== turn || live.isTurnRunning || !(await isOwner($).catch(() => false))) return
   const mirror = await mirrorOf($)
   if (!(await isAskedCompaction($, mirror))) return keepGoing($)
-  const look = (isCompacted: boolean) => lookAfterCompaction($, isCompacted)
+  // Read before the compaction, which lowers the fill: an ask under the line keeps every wake's hold.
+  const wasPastLine = await mayCompact($, live.compactAt)
+  const look = (isCompacted: boolean) => lookAfterCompaction($, isCompacted, wasPastLine)
   await compactThenLook($, String(mirror.changedAt), compactInstructions(workable(mirror)), look)
 }
 
@@ -353,8 +362,12 @@ async function isAskedCompaction($: EngineInterface, mirror: Mirror): Promise<bo
 // After a compaction a turn asked for, or one an idle session with no task left started: the keep-going look,
 // or, with no task left that needs no one and the compaction done, a prompt to carry on the step the turn
 // left open, unless something else wakes the session.
-async function lookAfterCompaction($: EngineInterface, isCompacted: boolean): Promise<void> {
-  if (workable(await mirrorOf($)).length > 0) return keepGoing($)
+async function lookAfterCompaction(
+  $: EngineInterface,
+  isCompacted: boolean,
+  wasPastLine: boolean,
+): Promise<void> {
+  if (workable(await mirrorOf($)).length > 0) return keepGoing($, wasPastLine)
   if (!isCompacted || live.isTurnRunning || live.hasEngineWake) return
   if ((await isPauseComing($)) || (await isWatchComing($))) return
   await $.prompt.submit({ text: compactedText() })
@@ -363,18 +376,22 @@ async function lookAfterCompaction($: EngineInterface, isCompacted: boolean): Pr
 // A turn that ended with work nobody has to wait for gets a prompt to carry on, unless something else
 // wakes the session (background work, a scheduled wake, a CI watch, a plan-limit pause) or the last prompts
 // changed nothing on the list. A CI wake still coming is looked at again while the session stays idle, so
-// one that never arrives cannot hold the prompt back for good; a pause is usage-guard's to end. Near the
-// compaction point the session compacts first, and with no task left it compacts and is asked to carry on.
-async function keepGoing($: EngineInterface): Promise<void> {
+// one that never arrives cannot hold the prompt back for good; a pause is usage-guard's to end. Past the
+// compaction line the session compacts first, and background work or a CI watch no longer holds the prompt
+// back, since a task that waits on one is put on hold; `wasPastLine` carries that reading from before a
+// compaction this end ran, which lowers the fill. With no task left it compacts and is asked to carry on.
+async function keepGoing($: EngineInterface, wasPastLine = false): Promise<void> {
   if (live.isTurnRunning) return
   const mirror = await mirrorOf($)
   const tasks = workable(mirror)
-  if (live.hasEngineWake || (await isPauseComing($))) return
-  if (tasks.length === 0) return compactIdleNearLimit($, String(mirror.changedAt))
-  if (await isWatchComing($)) return recheckLater($)
+  if (live.hasScheduledWake || (await isPauseComing($))) return
+  if (tasks.length === 0) return live.hasEngineWake ? undefined : compactIdleNearLimit($, String(mirror.changedAt))
   const state = String(mirror.changedAt)
-  if (live.compactedFor !== state && (await mayCompact($, NEAR_COMPACTION)))
-    return compactThenLook($, state, compactInstructions(tasks), () => keepGoing($))
+  const isDue = wasPastLine || (await mayCompact($, live.compactAt))
+  if (isDue && live.compactedFor !== state)
+    return compactThenLook($, state, compactInstructions(tasks), () => keepGoing($, true))
+  if (!isDue && live.hasEngineWake) return
+  if (!isDue && (await isWatchComing($))) return recheckLater($)
   const isIdle = live.idlePrompts > 0 && live.promptedAt === mirror.changedAt
   if (isIdle && live.idlePrompts >= MAX_IDLE_PROMPTS) return
   live.idlePrompts = isIdle ? live.idlePrompts + 1 : 1
@@ -390,8 +407,8 @@ async function keepGoing($: EngineInterface): Promise<void> {
 async function compactIdleNearLimit($: EngineInterface, state: string): Promise<void> {
   if (live.compactedTurn === live.turn || live.compactedFor === state) return
   if (await isWatchComing($)) return
-  if (!(await mayCompact($, NEAR_COMPACTION))) return
-  const look = (isCompacted: boolean) => lookAfterCompaction($, isCompacted)
+  if (!(await mayCompact($, live.compactAt))) return
+  const look = (isCompacted: boolean) => lookAfterCompaction($, isCompacted, true)
   await compactThenLook($, state, compactInstructions([]), look)
 }
 
@@ -431,12 +448,15 @@ async function isPauseComing($: EngineInterface): Promise<boolean> {
 // The reason to refuse a turn's end while a task needs no one and nothing will wake the session, so the
 // turn goes on instead of ending on a step it announced. Once per stop: the engine marks the next one
 // `stop_hook_active`, which always ends, and the keep-going prompt takes over from there. A turn whose
-// closing reply stopped on the compaction ends as it asked: the compaction and the prompt after it follow.
+// closing reply stopped on the compaction, or one past the compaction line, ends unrefused: the compaction
+// and the prompt after it follow between turns, where no turn's work is cut off.
 async function refusedStop($: EngineInterface, isRepeat: boolean): Promise<string | undefined> {
-  if (!live.keepGoing || isRepeat || live.hasEngineWake) return undefined
-  if (await isAskedCompaction($, await mirrorOf($))) return undefined
-  const tasks = workable(await mirrorOf($))
-  if (tasks.length === 0 || (await isPauseComing($)) || (await isWatchComing($))) return undefined
+  if (!live.keepGoing || isRepeat || live.hasScheduledWake) return undefined
+  const mirror = await mirrorOf($)
+  if (await isAskedCompaction($, mirror)) return undefined
+  const tasks = workable(mirror)
+  if (tasks.length === 0 || (await isPauseComing($)) || (await mayCompact($, live.compactAt))) return undefined
+  if (live.hasEngineWake || (await isWatchComing($))) return undefined
   return keepGoingText(tasks)
 }
 
@@ -520,6 +540,7 @@ function registerTurns(on: On): void {
   // reply the last.
   on('classic.Stop', async ($, e, next) => {
     live.hasEngineWake = hasEngineWake(e)
+    live.hasScheduledWake = hasScheduledWake(e)
     const result = await next(e)
     // A refusal or a stop a handler beneath already gave stands as it is.
     if (result.block !== undefined || result.preventContinuation) return result
@@ -712,6 +733,7 @@ export const register: Register = (on, options) => {
   settings(on, options, values => {
     live.nudgeAfter = Number(values.nudgeAfterTools ?? 3)
     live.keepGoing = values.keepGoing !== false
+    live.compactAt = compactLine(values.compactAtPercent)
   })
 
   registerLifecycle(on)
