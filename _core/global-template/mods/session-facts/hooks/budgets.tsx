@@ -25,36 +25,76 @@ function thousands(tokens: number): string {
 
 export { shortLocal }
 
-/** How full the context is against the compaction point: yellow at three quarters, red at nine tenths. */
-export function fillTone(ratio: number): Tone {
-  return ratio >= 0.9 ? 'red' : ratio >= 0.75 ? 'yellow' : 'green'
+/** Where the fill turns yellow when no compaction runs between turns (the tasks mod is off or absent). */
+const YELLOW_WITHOUT_LINE = 0.75
+const TICK = '┊'
+/** What the row and the phone text add once the fill passes the line: the next turn's end compacts. */
+export const PAST_LINE_NOTE = ' · compacts at turn end'
+
+/**
+ * How full the context is against the compaction point: red at nine tenths, yellow from `line`, where a
+ * turn's end compacts the session (the tasks mod's `compactAtPercent`), or from three quarters without one.
+ */
+export function fillTone(ratio: number, line?: number): Tone {
+  return ratio >= 0.9 ? 'red' : ratio >= (line ?? YELLOW_WITHOUT_LINE) ? 'yellow' : 'green'
+}
+
+// The bar's cells from `from` up to `to`: the filled ones in the fill's tone, then the empty ones in gray.
+function cellParts(filled: number, [from, to]: [number, number], [full, empty]: string[], tone: Tone): Part[] {
+  return [
+    { text: (full ?? '').repeat(Math.max(0, Math.min(filled, to) - from)), color: tone },
+    { text: (empty ?? '').repeat(Math.max(0, to - Math.max(filled, from))), color: 'gray' },
+  ]
 }
 
 /**
  * Context fill against the compaction point, so 100% is where the session compacts; the full window
  * stands in only when no compaction point is known. The bar and the percentage share that one ratio.
- * The row draws the filled cells in the fill's tone; the facts line, read on the phone where text
- * has no color, draws the same cells as colored squares (`isSquares`). Same figures, same tone.
+ * The row draws the filled cells in the fill's tone, with a tick before the cell that holds `line`, the
+ * share where a turn's end compacts the session; the facts line, read on the phone where text has no
+ * color, draws the same cells as colored squares (`isSquares`) and no tick. Same figures, same tone.
  */
-export function contextParts(tokens: number | undefined, size: number, compactsAt?: number, isSquares = false): Part[] {
+export function contextParts(
+  tokens: number | undefined,
+  size: number,
+  compactsAt?: number,
+  isSquares = false,
+  line?: number,
+): Part[] {
   if (tokens === undefined) return [{ text: 'ctx --' }]
   const ratio = Math.min(1, tokens / (compactsAt ?? size))
-  const tone = fillTone(ratio)
+  const tone = fillTone(ratio, line)
   const filled = Math.min(BAR_CELLS, Math.max(0, Math.round(ratio * BAR_CELLS)))
-  const [full, empty] = isSquares ? [SQUARES[tone], '⬜'] : ['▰', '▱']
+  const glyphs = isSquares ? [SQUARES[tone], '⬜'] : ['▰', '▱']
   const left = compactsAt ? ` · ${thousands(Math.max(0, compactsAt - tokens))} to compact` : ''
-  return [
-    { text: 'ctx ' },
-    { text: full.repeat(filled), color: tone },
-    { text: empty.repeat(BAR_CELLS - filled), color: 'gray' },
-    { text: ` ${Math.round(ratio * 100)}%${left}` },
-  ]
+  const tickAt = !isSquares && line !== undefined && line < 1 ? Math.floor(line * BAR_CELLS) : undefined
+  const bar =
+    tickAt === undefined
+      ? cellParts(filled, [0, BAR_CELLS], glyphs, tone)
+      : [
+          ...cellParts(filled, [0, tickAt], glyphs, tone),
+          { text: TICK, color: 'gray' as const },
+          ...cellParts(filled, [tickAt, BAR_CELLS], glyphs, tone),
+        ]
+  return [{ text: 'ctx ' }, ...bar, { text: ` ${Math.round(ratio * 100)}%${left}` }]
 }
 
-export function contextText(tokens: number | undefined, size: number, compactsAt?: number, isSquares = false): string {
-  return contextParts(tokens, size, compactsAt, isSquares)
+export function contextText(
+  tokens: number | undefined,
+  size: number,
+  compactsAt?: number,
+  isSquares = false,
+  line?: number,
+): string {
+  return contextParts(tokens, size, compactsAt, isSquares, line)
     .map(part => part.text)
     .join('')
+}
+
+/** Whether the fill is at the line or past it, so the next turn's end compacts the session. */
+export function isPastLine(b: Budgets): boolean {
+  if (b.tokens === undefined || b.compactLine === undefined) return false
+  return b.tokens / (b.compactsAt ?? b.size) >= b.compactLine
 }
 
 const JUST_COMPACTED_MS = 15 * 60_000
@@ -71,10 +111,11 @@ export function compactedMark(compactedAt: number | undefined, offsetMinutes: nu
 // The bar always carries the fill's tone; the words turn only once it needs an eye.
 export function contextChip(b: Budgets, now: number): Chip {
   const mark = compactedMark(b.compactedAt, b.offsetMinutes, now)
-  const parts = [...contextParts(b.tokens, b.size, b.compactsAt), { text: mark }]
+  const note = isPastLine(b) ? PAST_LINE_NOTE : ''
+  const parts = [...contextParts(b.tokens, b.size, b.compactsAt, false, b.compactLine), { text: note + mark }]
   const text = parts.map(part => part.text).join('')
   if (b.tokens === undefined) return { text, parts }
-  const tone = fillTone(b.tokens / (b.compactsAt ?? b.size))
+  const tone = fillTone(b.tokens / (b.compactsAt ?? b.size), b.compactLine)
   return { text, parts, color: tone === 'green' ? undefined : tone }
 }
 
@@ -156,7 +197,9 @@ function phoneCacheLine(b: Budgets, now: number): string {
  * colour as squares, plus what the row keeps until it matters (every reset time, the cache's time left).
  */
 export function phoneText(b: Budgets, now: number): string {
-  const context = contextText(b.tokens, b.size, b.compactsAt, true) + compactedMark(b.compactedAt, b.offsetMinutes, now)
+  const note = isPastLine(b) ? PAST_LINE_NOTE : ''
+  const mark = compactedMark(b.compactedAt, b.offsetMinutes, now)
+  const context = contextText(b.tokens, b.size, b.compactsAt, true, b.compactLine) + note + mark
   const plans = b.limits.length > 0 ? b.limits.map(limit => phonePlanLine(limit, b)) : ['5-hour --', 'week --']
   const lines = [`📊 Budgets · ${shortLocal(now, b.offsetMinutes).slice(4)}`, context]
   return [...lines, ...plans, phoneCacheLine(b, now)].join('\n')

@@ -89,6 +89,39 @@ test('the bar takes the fill tone, the empty cells gray; the facts line draws th
   expect(contextText(undefined, 500_000, 467_000, true)).toBe('ctx --')
 })
 
+// A turn's end compacts the session from the tasks mod's line: the tone turns there, the row ticks the cell
+// that holds it and, once past it, says so. The facts line the model reads keeps its figures only.
+test('fillTone: yellow from the compaction line when one is set', () => {
+  const cases: [number, number | undefined, string][] = [
+    [0.8499, 0.85, 'green'],
+    [0.85, 0.85, 'yellow'],
+    [0.9, 0.85, 'red'],
+    [0.9, 0.95, 'red'],
+    [0.75, undefined, 'yellow'],
+  ]
+  for (const [ratio, line, tone] of cases) expect([ratio, line, fillTone(ratio, line)]).toEqual([ratio, line, tone])
+})
+
+test('the row ticks the cell that holds the line; the squares draw no tick', () => {
+  expect(contextText(233_500, 500_000, 467_000, false, 0.85)).toBe('ctx ▰▰▰▰▰▱▱▱┊▱▱ 50% · 234k to compact')
+  expect(contextText(420_300, 500_000, 467_000, false, 0.85)).toBe('ctx ▰▰▰▰▰▰▰▰┊▰▱ 90% · 47k to compact')
+  expect(contextText(233_500, 500_000, 467_000, true, 0.85)).toBe('ctx 🟩🟩🟩🟩🟩⬜⬜⬜⬜⬜ 50% · 234k to compact')
+  expect(contextText(233_500, 500_000, 467_000, false, 1)).toBe('ctx ▰▰▰▰▰▱▱▱▱▱ 50% · 234k to compact')
+})
+
+const LINE_CASES: [string, Partial<Budgets>, boolean][] = [
+  ['under the line', { tokens: 396_900, compactLine: 0.85 }, false],
+  ['just past the line', { tokens: 397_000, compactLine: 0.85 }, true],
+  ['no line', { tokens: 450_000, compactLine: undefined }, false],
+  ['fill unknown', { tokens: undefined, compactLine: 0.85 }, false],
+]
+for (const [name, b, isNamed] of LINE_CASES)
+  test(`past the line the row and the phone text say the turn's end compacts: ${name}`, () => {
+    const budgets = { ...B, ...b }
+    expect(contextChip(budgets, NOW).text.includes(' · compacts at turn end')).toBe(isNamed)
+    expect(phoneText(budgets, NOW).includes(' · compacts at turn end')).toBe(isNamed)
+  })
+
 test('compactedMark: a quarter hour after the compaction, then nothing', () => {
   const cases: [number | undefined, string][] = [
     [undefined, ''],

@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Added
+
+- **The ctx row shows where the session compacts between turns.** While the tasks mod runs with keep-going and auto-compact on, the bar turns yellow at its compaction line instead of a fixed 75%, a tick marks the cell that holds the line, and past it the row and the phone text add "compacts at turn end": the next turn's end compacts the session, after the turn's work is done, instead of Claude Code compacting at the limit mid-turn. The facts line the model reads keeps its figures only (session-facts 1.7.0, #1804).
+
 ## [v8.7.4] — 2026-12-04
 
 ### Fixed

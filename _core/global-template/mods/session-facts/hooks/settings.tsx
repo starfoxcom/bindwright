@@ -93,7 +93,8 @@ async function filePath($: Engine): Promise<string> {
   return `${configured ?? `${home}/.claude`}/mods-data/${PLUGIN}/settings.json`.replace(/\\/g, '/')
 }
 
-function parseObject(text: string): Values {
+/** A JSON object's text as its values; anything else, or text that does not parse, as none. */
+export function parseObject(text: string): Values {
   try {
     const parsed: unknown = JSON.parse(text)
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Values) : {}

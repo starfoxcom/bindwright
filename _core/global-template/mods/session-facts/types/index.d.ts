@@ -23,6 +23,11 @@ export type Budgets = {
   tokens?: number
   size: number
   compactsAt?: number
+  /**
+   * Where a turn's end compacts the session, as a share of `compactsAt`: the tasks mod's `compactAtPercent`.
+   * Absent when no such compaction runs (the tasks mod not running, its keep-going or line off, auto-compact off).
+   */
+  compactLine?: number
   /** When the last compaction of the main conversation ran. */
   compactedAt?: number
   limits: PlanWindow[]
