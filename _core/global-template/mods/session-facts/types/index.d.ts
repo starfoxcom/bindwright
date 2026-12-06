@@ -23,6 +23,11 @@ export type Budgets = {
   tokens?: number
   size: number
   compactsAt?: number
+  /**
+   * Where a turn's end may compact the session, as a share of `compactsAt`, as the tasks mod publishes it.
+   * Absent when that mod publishes none (not loaded, or its line or auto-compaction off) or `compactsAt` is unknown.
+   */
+  compactLine?: number
   /** When the last compaction of the main conversation ran. */
   compactedAt?: number
   limits: PlanWindow[]
@@ -50,5 +55,6 @@ declare module 'claude-code' {
     /** `freshStart`: the words of the card suggesting a fresh session, until the person dismisses it. */
     'session-facts': { budgets: Budgets | null; settings: SettingsView | null; freshStart: string | null }
     'usage-guard': { wake: UsageGuardWake | null }
+    tasks: { compactLine: number | null }
   }
 }

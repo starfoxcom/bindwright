@@ -9,7 +9,7 @@ import {
   isPauseHolding,
   keepGoingText,
   mentionsCompaction,
-  NEAR_COMPACTION,
+  compactLine,
   PUSH_RESTART_MS,
   WATCH_LIMIT_MS,
   WATCH_SILENCE_MS,
@@ -116,7 +116,9 @@ function world(on: On, tasks: MirrorTask[], files: Record<string, string> = {}) 
   on('session.id', () => ({ value: 'sess-a' }))
   on('session.root', () => ({ value: 'C:/Repos/x' }))
   on('fs.read', ($, e) => {
-    const text = seen.files.get(e.path.replaceAll('\\', '/'))
+    const path = e.path.replaceAll('\\', '/')
+    // The mod's manifest, wherever its folder is, when the test gives one.
+    const text = seen.files.get(path) ?? (path.endsWith('/plugin.json') ? seen.files.get(MANIFEST) : undefined)
     if (text === undefined) throw new Error('ENOENT')
     return { value: text }
   })
@@ -135,6 +137,7 @@ function world(on: On, tasks: MirrorTask[], files: Record<string, string> = {}) 
   })
   return { seen, clock }
 }
+const MANIFEST = 'plugin.json'
 
 async function turnEnds(
   $: Engine,
@@ -337,12 +340,24 @@ test('no prompt while background work the turn left will wake the session', asyn
 
 test('past a line: from the line itself, never on an unknown fill', () => {
   const cases: [string, number | undefined, boolean][] = [
-    ['below the line', 0.74999, false],
-    ['on the line', NEAR_COMPACTION, true],
+    ['below the line', 0.84999, false],
+    ['on the line', 0.85, true],
     ['past it', 0.99, true],
     ['fill unknown', undefined, false],
   ]
-  for (const [name, fill, expected] of cases) expect([name, isPast(fill, NEAR_COMPACTION)]).toEqual([name, expected])
+  for (const [name, fill, expected] of cases) expect([name, isPast(fill, compactLine(85))]).toEqual([name, expected])
+})
+
+test('the compaction line setting: a percent of the point, off at 0 or anything that is no number', () => {
+  const cases: [string, unknown, number][] = [
+    ['the default', undefined, 0.85],
+    ['a set value', 90, 0.9],
+    ['the point itself', 100, 1],
+    ['off', 0, Number.POSITIVE_INFINITY],
+    ['negative', -5, Number.POSITIVE_INFINITY],
+    ['not a number', 'soon', Number.POSITIVE_INFINITY],
+  ]
+  for (const [name, percent, line] of cases) expect([name, compactLine(percent)]).toEqual([name, line])
 })
 
 test('a reply that stops on the compaction is told apart from one that names it in passing', () => {
@@ -433,7 +448,7 @@ function compaction(on: On, prompts: string[], fill: { tokens: number }, answer:
 // to compact itself there and carry on.
 test('near the compaction point the idle session compacts, then gets the prompt', async ($, on) => {
   const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
-  const compactions = compaction(on, seen.prompts, { tokens: 80_000 })
+  const compactions = compaction(on, seen.prompts, { tokens: 90_000 })
   await turnEnds($, clock)
   expect(compactions).toHaveLength(1)
   expect(compactions[0]?.promptsBefore).toBe(0)
@@ -442,10 +457,10 @@ test('near the compaction point the idle session compacts, then gets the prompt'
 })
 
 const SKIPPED: [string, number, Record<string, string>, string | undefined, number][] = [
-  ['below the line', 70_000, { [CONFIG]: '{}' }, undefined, 0],
-  ['auto-compaction off in /config', 80_000, { [CONFIG]: '{"autoCompactEnabled":false}' }, undefined, 0],
-  ['the global config unreadable', 80_000, {}, undefined, 0],
-  ['a hook vetoes it', 80_000, { [CONFIG]: '{}' }, 'busy', 1],
+  ['below the line', 80_000, { [CONFIG]: '{}' }, undefined, 0],
+  ['auto-compaction off in /config', 90_000, { [CONFIG]: '{"autoCompactEnabled":false}' }, undefined, 0],
+  ['the global config unreadable', 90_000, {}, undefined, 0],
+  ['a hook vetoes it', 90_000, { [CONFIG]: '{}' }, 'busy', 1],
 ]
 for (const [name, tokens, files, veto, tries] of SKIPPED)
   test(`no compaction when ${name}; the prompt still goes`, async ($, on) => {
@@ -502,7 +517,7 @@ for (const [event, meanwhile, prompts] of MEANWHILE)
       on,
     ) => {
       const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
-      compaction(on, seen.prompts, { tokens: 80_000 }, { veto, meanwhile: () => meanwhile({ $, seen }) })
+      compaction(on, seen.prompts, { tokens: 90_000 }, { veto, meanwhile: () => meanwhile({ $, seen }) })
       await turnEnds($, clock)
       expect(seen.prompts).toEqual(prompts)
     })
@@ -570,7 +585,7 @@ for (const [name, tasks] of NO_TASK_LEFT)
   })
 
 // The line itself counts, one step under it does not.
-for (const [tokens, count] of [[75_000, 1], [74_999, 0]] as const)
+for (const [tokens, count] of [[85_000, 1], [84_999, 0]] as const)
   test(`with no task left, a turn that ends at ${tokens} of 100,000 compacts ${count} time(s)`, async ($, on) => {
     const { seen, clock } = world(on, [task('1', 'completed')], { [CONFIG]: '{}' })
     const compactions = compaction(on, seen.prompts, { tokens })
@@ -581,6 +596,140 @@ for (const [tokens, count] of [[75_000, 1], [74_999, 0]] as const)
 
 const PAUSE_FILE = `${DATA}/usage-guard/pause.json`
 const WATCH_FILE = `${DATA}/ci-watch/sess-a.json`
+
+// A turn whose Stop event names what the engine still has in flight; answers whether the end was refused.
+async function stoppedTurn($: Engine, clock: { advance: (ms: number) => Promise<unknown> }, stop: object, answer = '') {
+  await $.turn.start({ turnId: 't' } as never)
+  const event = { hook_event_name: 'Stop', last_assistant_message: answer, ...stop }
+  const result = (await $.classic.Stop(event as never)) as { block?: string }
+  await $.turn.complete({ turnId: 't', answer, durationMs: 1, isAborted: false, reason: 'answer' } as never)
+  await clock.advance(5_000)
+  return result.block !== undefined
+}
+
+// From a peer session: at 97% it stopped with an edit left while a shell polled a CI run, and nothing
+// compacted. Past the line a coming wake no longer excuses an unheld task; a scheduled wake still does.
+const SHELL = [{ id: 'b1', type: 'shell', status: 'running' }]
+const POLLED_WATCH = JSON.stringify({ watches: [{ polledAt: 9e12 }] })
+const PAST_LINE: [string, number, object, Record<string, string>, [boolean, number, number]][] = [
+  ['past the line, a shell running', 90_000, { background_tasks: SHELL }, {}, [false, 1, 1]],
+  ['past the line, a CI watch coming', 90_000, {}, { [WATCH_FILE]: POLLED_WATCH }, [false, 1, 1]],
+  ['past the line, nothing coming', 90_000, {}, {}, [false, 1, 1]],
+  ['under the line, a shell running', 80_000, { background_tasks: SHELL }, {}, [false, 0, 0]],
+  ['under the line, nothing coming', 80_000, {}, {}, [true, 0, 1]],
+  ['past the line, a scheduled wake', 90_000, { session_crons: [{ id: 'c' }] }, {}, [false, 0, 0]],
+  ['past the line, a plan-limit pause', 90_000, {}, { [PAUSE_FILE]: PAUSE }, [false, 0, 0]],
+]
+for (const [name, tokens, stop, files, [isRefused, compacted, prompted]] of PAST_LINE)
+  test(`with a task left, ${name}`, async ($, on) => {
+    const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}', ...files })
+    const compactions = compaction(on, seen.prompts, { tokens })
+    on('classic.Stop', () => ({}) as never)
+    expect(await stoppedTurn($, clock, { background_tasks: [], session_crons: [], ...stop })).toBe(isRefused)
+    expect(compactions).toHaveLength(compacted)
+    expect(seen.prompts).toHaveLength(prompted)
+  })
+
+// A compaction the closing reply asked for runs from half the point: under the line every wake still holds
+// the prompt back, vetoed or not, since the fill is read before the compaction lowers it.
+const ASKED: [string, number, object, Record<string, string>, string | undefined, number][] = [
+  ['under the line, a shell running', 60_000, { background_tasks: SHELL }, {}, undefined, 0],
+  ['under the line, a CI watch coming', 60_000, {}, { [WATCH_FILE]: POLLED_WATCH }, undefined, 0],
+  ['under the line, a shell running, vetoed', 60_000, { background_tasks: SHELL }, {}, 'busy', 0],
+  ['past the line, a shell running', 90_000, { background_tasks: SHELL }, {}, undefined, 1],
+]
+for (const [name, tokens, stop, files, veto, prompted] of ASKED)
+  test(`an asked compaction ${name}`, async ($, on) => {
+    const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}', ...files })
+    const compactions = compaction(on, seen.prompts, { tokens }, { veto })
+    on('classic.Stop', () => ({}) as never)
+    await stoppedTurn($, clock, { background_tasks: [], session_crons: [], ...stop }, STOPS_ON_IT)
+    expect(compactions).toHaveLength(1)
+    expect(seen.prompts).toHaveLength(prompted)
+  })
+
+const SET_LINE: [string, number, number][] = [
+  ['a line set higher', 95, 0],
+  ['a line set lower', 70, 1],
+  ['the line off', 0, 0],
+]
+for (const [name, percent, compacted] of SET_LINE)
+  test(`with ${name}, a turn at 90% compacts ${compacted} time(s)`, { options: { compactAtPercent: percent } }, async (
+    $,
+    on,
+  ) => {
+    const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+    const compactions = compaction(on, seen.prompts, { tokens: 90_000 })
+    await turnEnds($, clock)
+    expect(compactions).toHaveLength(compacted)
+    expect(seen.prompts).toHaveLength(1)
+  })
+
+// The line session-facts marks on the ctx row: where a turn's end may compact, while this mod's settings
+// and auto-compaction allow one, or null.
+function publishedLine(on: On): { value: unknown } {
+  const published: { value: unknown } = { value: null }
+  on('state.set', { plugin: 'tasks', key: 'compactLine' }, ($, e, next) => {
+    published.value = e.value
+    return next(e)
+  })
+  return published
+}
+
+type LineOptions = { compactAtPercent?: number; keepGoing?: boolean }
+const PUBLISHED: [string, LineOptions, string, number | null][] = [
+  ['its default', {}, '{}', 0.85],
+  ['a line set lower', { compactAtPercent: 70 }, '{}', 0.7],
+  ['the line off', { compactAtPercent: 0 }, '{}', null],
+  ['keep-going off', { keepGoing: false }, '{}', null],
+  ['auto-compaction off', {}, '{"autoCompactEnabled":false}', null],
+]
+for (const [name, options, config, line] of PUBLISHED)
+  test(`the published compaction line with ${name}`, { options }, async ($, on) => {
+    world(on, [task('1', 'in_progress')], { [CONFIG]: config })
+    const published = publishedLine(on)
+    await $.turn.start({ turnId: 't' } as never)
+    expect(published.value).toBe(line)
+  })
+
+const SETTINGS_FILE = `${DATA}/tasks/settings.json`
+const LINE_MANIFEST = JSON.stringify({ userConfig: { compactAtPercent: { type: 'number' } } })
+
+// After a hot reload the new copy runs no session.start, so it publishes from the file, not its loaded options.
+test('a copy that has not followed the settings file yet publishes the line the file sets', async ($, on) => {
+  const saved = JSON.stringify({ compactAtPercent: 70 })
+  world(on, [task('1', 'in_progress')], { [CONFIG]: '{}', [MANIFEST]: LINE_MANIFEST, [SETTINGS_FILE]: saved })
+  const published = publishedLine(on)
+  await $.turn.start({ turnId: 't' } as never)
+  expect(published.value).toBe(0.7)
+})
+
+test('a tasks mod turned off mid-session takes its line off the ctx row', async ($, on) => {
+  world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  on('session.end', ($, e) => ({ sessionId: e.sessionId }))
+  const published = publishedLine(on)
+  await $.turn.start({ turnId: 't' } as never)
+  expect(published.value).toBe(0.85)
+  await $.session.end({ reason: 'unload', sessionId: 'sess-a' } as never)
+  expect(published.value).toBe(null)
+})
+
+// A hot reload leaves the replaced copy's timers running, so no timer publishes: the next turn's start does,
+// before that turn's end can compact.
+test('a line set in /task-list settings reaches the ctx row at the next turn, never from a timer', async (
+  $,
+  on,
+) => {
+  const { clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}', [MANIFEST]: LINE_MANIFEST })
+  const published = publishedLine(on)
+  await $.turn.start({ turnId: 't' } as never)
+  await $.command.run({ command: 'task-list', args: 'set compactAtPercent 70' } as never)
+  await clock.advance(5 * 60_000)
+  expect(published.value).toBe(0.85)
+  await $.turn.start({ turnId: 't2' } as never)
+  expect(published.value).toBe(0.7)
+})
+
 const NO_TASK_SKIPPED: [string, Record<string, string>, unknown[]][] = [
   ['a CI watch is coming', { [CONFIG]: '{}', [WATCH_FILE]: JSON.stringify({ watches: [{ polledAt: 9e12 }] }) }, []],
   ['a plan-limit pause holds the session', { [CONFIG]: '{}', [PAUSE_FILE]: PAUSE }, []],
