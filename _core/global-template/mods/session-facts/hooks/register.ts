@@ -166,7 +166,7 @@ const tasksCompactLine = { plugin: 'tasks', key: 'compactLine' } as const
 const live: {
   zone: Zone
   window?: Window
-  // Where a turn's end compacts the session, as the tasks mod publishes it, while the compaction point is known.
+  // Where a turn's end may compact the session, as the tasks mod publishes it, while the compaction point is known.
   compactLine?: number
   isSetUp: boolean
   lastResponseAt?: number

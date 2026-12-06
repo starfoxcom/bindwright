@@ -274,12 +274,13 @@ async function stampAlive($: EngineInterface): Promise<void> {
   await $.fs.write(`${dir}/${await $.session.id()}.alive`, String(await $.clock.now()))
 }
 
-// Stamps at once, and starts the minute timer once per load (a hot reload runs no session.start).
+// The stamp and the published compaction line, at once and then from a minute timer started once per load
+// (a hot reload runs no session.start), so a change of the settings reaches the ctx row within a minute.
 async function startAlive($: EngineInterface): Promise<void> {
-  await stampAlive($).catch(() => undefined)
+  await Promise.all([stampAlive($), publishLine($)]).catch(() => undefined)
   if (live.isAliveStarted) return
   live.isAliveStarted = true
-  $.clock.every(ALIVE_EVERY_MS, () => void stampAlive($).catch(() => undefined))
+  $.clock.every(ALIVE_EVERY_MS, () => void Promise.all([stampAlive($), publishLine($)]).catch(() => undefined))
 }
 
 async function markEnded($: EngineInterface): Promise<void> {
@@ -331,7 +332,6 @@ async function compactThenLook(
   const [turn, personPrompts] = [live.turn, live.personPrompts]
   live.compactedFor = state
   live.compactedTurn = turn
-  await publishLine($).catch(() => undefined)
   const isCompacted = await compactSession($, instructions)
   // A summary is a fresh start, so the prompts count from zero; a veto or a refusal changes nothing.
   if (isCompacted) live.idlePrompts = 0
@@ -462,17 +462,12 @@ async function refusedStop($: EngineInterface, isRepeat: boolean): Promise<strin
   return keepGoingText(tasks)
 }
 
-// Publishes where a turn's end would compact the session now, or null when it would not: keep-going or the
-// line off, auto-compaction off, a scheduled wake or a plan-limit pause holding the session, or this state of
-// the list compacted once already.
+// Publishes the line from which a turn's end may compact the session, while keep-going, the line and
+// auto-compaction are on, or null. The setting only, not each turn's decision, which also weighs the list,
+// the wakes coming and the last compaction.
 async function publishLine($: EngineInterface): Promise<void> {
-  const isOn = live.keepGoing && Number.isFinite(live.compactAt) && !live.hasScheduledWake
-  const isHeld =
-    !isOn ||
-    (await isPauseComing($)) ||
-    (await isAutoCompactOff($)) ||
-    live.compactedFor === String((await mirrorOf($)).changedAt)
-  await publishCompactLine($, isHeld ? null : live.compactAt)
+  const isOn = live.keepGoing && Number.isFinite(live.compactAt) && !(await isAutoCompactOff($))
+  await publishCompactLine($, isOn ? live.compactAt : null)
 }
 
 // The settings file at the session's start, before any tool call: the settings module follows it from
@@ -519,7 +514,6 @@ function registerLifecycle(on: On): void {
     await carryOverOnce($)
     await startAlive($)
     await registerOwnTools($, HOLD_HELP).catch(() => false)
-    await publishLine($).catch(() => undefined)
     return result
   })
 
@@ -557,7 +551,6 @@ function registerTurns(on: On): void {
   on('classic.Stop', async ($, e, next) => {
     live.hasEngineWake = hasEngineWake(e)
     live.hasScheduledWake = hasScheduledWake(e)
-    await publishLine($).catch(() => undefined)
     const result = await next(e)
     // A refusal or a stop a handler beneath already gave stands as it is.
     if (result.block !== undefined || result.preventContinuation) return result
@@ -573,7 +566,6 @@ function registerTurns(on: On): void {
     if (e.agentId !== undefined) return next(e)
     live.isTurnRunning = false
     await claimOwner($)
-    await publishLine($).catch(() => undefined)
     // Looked at a moment after the turn ends, never from the end itself: a prompt sent there was seen lost.
     // `reason` is the engine's TurnCompleteReason ('answer' | 'aborted' | 'refusal' | 'error'): only a turn
     // the model answered goes on.

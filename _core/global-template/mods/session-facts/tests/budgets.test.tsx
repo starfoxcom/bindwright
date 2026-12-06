@@ -89,7 +89,7 @@ test('the bar takes the fill tone, the empty cells gray; the facts line draws th
   expect(contextText(undefined, 500_000, 467_000, true)).toBe('ctx --')
 })
 
-// A turn's end compacts the session from the tasks mod's line: the tone turns there, the row ticks the cell
+// A turn's end may compact the session from the tasks mod's line: the tone turns there, the row ticks the cell
 // that holds it and, once past it, says so. The facts line the model reads keeps its figures only.
 test('fillTone: yellow from the compaction line when one is set', () => {
   const cases: [number, number | undefined, string][] = [
@@ -116,10 +116,10 @@ const LINE_CASES: [string, Partial<Budgets>, boolean][] = [
   ['fill unknown', { tokens: undefined, compactLine: 0.85 }, false],
 ]
 for (const [name, b, isNamed] of LINE_CASES)
-  test(`past the line the row and the phone text say the turn's end compacts: ${name}`, () => {
+  test(`past the line the row and the phone text say the turn's end may compact: ${name}`, () => {
     const budgets = { ...B, ...b }
-    expect(contextChip(budgets, NOW).text.includes(' · compacts at turn end')).toBe(isNamed)
-    expect(phoneText(budgets, NOW).includes(' · compacts at turn end')).toBe(isNamed)
+    expect(contextChip(budgets, NOW).text.includes(' · may compact at turn end')).toBe(isNamed)
+    expect(phoneText(budgets, NOW).includes(' · may compact at turn end')).toBe(isNamed)
   })
 
 test('compactedMark: a quarter hour after the compaction, then nothing', () => {

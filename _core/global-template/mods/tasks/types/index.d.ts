@@ -26,7 +26,7 @@ declare module 'claude-code' {
     tasks: {
       view: TasksView | null
       settings: SettingsView | null
-      /** Where a turn's end compacts the session, as a share of the auto-compaction point; null when none will. */
+      /** Where a turn's end may compact the session, as a share of the auto-compaction point; null while off. */
       compactLine: number | null
     }
   }

@@ -116,7 +116,9 @@ function world(on: On, tasks: MirrorTask[], files: Record<string, string> = {}) 
   on('session.id', () => ({ value: 'sess-a' }))
   on('session.root', () => ({ value: 'C:/Repos/x' }))
   on('fs.read', ($, e) => {
-    const text = seen.files.get(e.path.replaceAll('\\', '/'))
+    const path = e.path.replaceAll('\\', '/')
+    // The mod's manifest, wherever its folder is, when the test gives one.
+    const text = seen.files.get(path) ?? (path.endsWith('/plugin.json') ? seen.files.get(MANIFEST) : undefined)
     if (text === undefined) throw new Error('ENOENT')
     return { value: text }
   })
@@ -135,6 +137,7 @@ function world(on: On, tasks: MirrorTask[], files: Record<string, string> = {}) 
   })
   return { seen, clock }
 }
+const MANIFEST = 'plugin.json'
 
 async function turnEnds(
   $: Engine,
@@ -662,30 +665,43 @@ for (const [name, percent, compacted] of SET_LINE)
     expect(seen.prompts).toHaveLength(1)
   })
 
-// The line session-facts marks on the ctx row: the one this mod compacts at, or null while it would not.
-const PUBLISHED: [string, object, number, object, Record<string, string>, number | null][] = [
-  ['its default', {}, 50_000, {}, {}, 0.85],
-  ['a line set lower', { compactAtPercent: 70 }, 50_000, {}, {}, 0.7],
-  ['the line off', { compactAtPercent: 0 }, 50_000, {}, {}, null],
-  ['keep-going off', { keepGoing: false }, 50_000, {}, {}, null],
-  ['auto-compaction off', {}, 50_000, {}, { [CONFIG]: '{"autoCompactEnabled":false}' }, null],
-  ['a scheduled wake', {}, 50_000, { session_crons: [{ id: 'c' }] }, {}, null],
-  ['a plan-limit pause', {}, 50_000, {}, { [PAUSE_FILE]: PAUSE }, null],
-  ['this state of the list compacted already', {}, 90_000, {}, {}, null],
-]
-for (const [name, options, tokens, stop, files, line] of PUBLISHED)
-  test(`the published compaction line with ${name}`, { options }, async ($, on) => {
-    const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}', ...files })
-    compaction(on, seen.prompts, { tokens })
-    let published: unknown = null
-    on('state.set', { plugin: 'tasks', key: 'compactLine' }, ($, e, next) => {
-      published = e.value
-      return next(e)
-    })
-    on('classic.Stop', () => ({}) as never)
-    await stoppedTurn($, clock, { background_tasks: [], session_crons: [], ...stop })
-    expect(published).toBe(line)
+// The line session-facts marks on the ctx row: where a turn's end may compact, while this mod's settings
+// and auto-compaction allow one, or null.
+function publishedLine(on: On): { value: unknown } {
+  const published: { value: unknown } = { value: null }
+  on('state.set', { plugin: 'tasks', key: 'compactLine' }, ($, e, next) => {
+    published.value = e.value
+    return next(e)
   })
+  return published
+}
+
+type LineOptions = { compactAtPercent?: number; keepGoing?: boolean }
+const PUBLISHED: [string, LineOptions, string, number | null][] = [
+  ['its default', {}, '{}', 0.85],
+  ['a line set lower', { compactAtPercent: 70 }, '{}', 0.7],
+  ['the line off', { compactAtPercent: 0 }, '{}', null],
+  ['keep-going off', { keepGoing: false }, '{}', null],
+  ['auto-compaction off', {}, '{"autoCompactEnabled":false}', null],
+]
+for (const [name, options, config, line] of PUBLISHED)
+  test(`the published compaction line with ${name}`, { options }, async ($, on) => {
+    world(on, [task('1', 'in_progress')], { [CONFIG]: config })
+    const published = publishedLine(on)
+    await $.turn.start({ turnId: 't' } as never)
+    expect(published.value).toBe(line)
+  })
+
+test('a line set in /task-list settings reaches the ctx row within a minute', async ($, on) => {
+  const manifest = JSON.stringify({ userConfig: { compactAtPercent: { type: 'number' } } })
+  const { clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}', [MANIFEST]: manifest })
+  const published = publishedLine(on)
+  await $.turn.start({ turnId: 't' } as never)
+  await $.command.run({ command: 'task-list', args: 'set compactAtPercent 70' } as never)
+  expect(published.value).toBe(0.85)
+  await clock.advance(60_000)
+  expect(published.value).toBe(0.7)
+})
 
 const NO_TASK_SKIPPED: [string, Record<string, string>, unknown[]][] = [
   ['a CI watch is coming', { [CONFIG]: '{}', [WATCH_FILE]: JSON.stringify({ watches: [{ polledAt: 9e12 }] }) }, []],

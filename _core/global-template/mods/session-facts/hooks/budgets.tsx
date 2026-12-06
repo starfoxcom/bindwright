@@ -28,12 +28,12 @@ export { shortLocal }
 /** Where the fill turns yellow when no compaction runs between turns (the tasks mod is off or absent). */
 const YELLOW_WITHOUT_LINE = 0.75
 const TICK = '┊'
-/** What the row and the phone text add once the fill passes the line: the next turn's end compacts. */
-export const PAST_LINE_NOTE = ' · compacts at turn end'
+/** What the row and the phone text add once the fill passes the line: a turn's end may compact from here. */
+export const PAST_LINE_NOTE = ' · may compact at turn end'
 
 /**
  * How full the context is against the compaction point: red at nine tenths, yellow from `line`, where a
- * turn's end compacts the session (the tasks mod's `compactAtPercent`), or from three quarters without one.
+ * turn's end may compact the session (the tasks mod's `compactAtPercent`), or from three quarters without one.
  */
 export function fillTone(ratio: number, line?: number): Tone {
   return ratio >= 0.9 ? 'red' : ratio >= (line ?? YELLOW_WITHOUT_LINE) ? 'yellow' : 'green'
@@ -51,7 +51,7 @@ function cellParts(filled: number, [from, to]: [number, number], [full, empty]: 
  * Context fill against the compaction point, so 100% is where the session compacts; the full window
  * stands in only when no compaction point is known. The bar and the percentage share that one ratio.
  * The row draws the filled cells in the fill's tone, with a tick before the cell that holds `line`, the
- * share where a turn's end compacts the session; the facts line, read on the phone where text has no
+ * share from which a turn's end may compact the session; the facts line, read on the phone where text has no
  * color, draws the same cells as colored squares (`isSquares`) and no tick. Same figures, same tone.
  */
 export function contextParts(
@@ -91,7 +91,7 @@ export function contextText(
     .join('')
 }
 
-/** Whether the fill is at the line or past it, so the next turn's end compacts the session. */
+/** Whether the fill is at the line or past it, so a turn's end may compact the session. */
 export function isPastLine(b: Budgets): boolean {
   if (b.tokens === undefined || b.compactLine === undefined) return false
   return b.tokens / (b.compactsAt ?? b.size) >= b.compactLine
