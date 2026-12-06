@@ -14,9 +14,18 @@ export const WATCH_SILENCE_MS = 10 * 60_000
 /** How long a watch saved before ci-watch stamped its polls counts as a wake: ci-watch gives up after an hour. */
 export const WATCH_LIMIT_MS = 65 * 60_000
 
-/** Context fill, against the auto-compaction point, from which an idle session compacts before it is
- * prompted to carry on: where the session-facts row turns yellow, and where turns were seen ending early. */
-export const NEAR_COMPACTION = 0.75
+/** The `compactAtPercent` setting's default: turns were seen ending early from 90% of the auto-compaction
+ * point, and one turn in twenty adds more than 13% of it, so 85% lets most turns end before the hard limit. */
+export const DEFAULT_COMPACT_AT_PERCENT = 85
+
+/**
+ * The `compactAtPercent` setting as a share of the auto-compaction point: the line from which a turn's end
+ * compacts the session and goes on. 0, a negative or a value that is no number turns the line off.
+ */
+export function compactLine(percent: unknown): number {
+  const value = Number(percent ?? DEFAULT_COMPACT_AT_PERCENT)
+  return Number.isFinite(value) && value > 0 ? value / 100 : Number.POSITIVE_INFINITY
+}
 
 /** Context fill from which a compaction a turn asked for, by a closing reply that stops on the
  * compaction, goes ahead: under it a compaction gains little, and a mention is more likely talk about one. */
@@ -184,7 +193,12 @@ export function silentWatches(
  * shell job run in the background, a subagent, a monitor) or a scheduled wake (`/loop`, a cron, a wakeup).
  */
 export function hasEngineWake(stop: { background_tasks?: unknown[]; session_crons?: unknown[] }): boolean {
-  return (stop.background_tasks?.length ?? 0) > 0 || (stop.session_crons?.length ?? 0) > 0
+  return (stop.background_tasks?.length ?? 0) > 0 || hasScheduledWake(stop)
+}
+
+/** A wake the session scheduled for itself (`/loop`, a cron, a wakeup): a pace it chose, so it always stands. */
+export function hasScheduledWake(stop: { session_crons?: unknown[] }): boolean {
+  return (stop.session_crons?.length ?? 0) > 0
 }
 
 /**
@@ -207,7 +221,7 @@ export function keepGoingText(tasks: readonly MirrorTask[]): string {
   const [first, ...rest] = tasks
   const more = rest.length > 0 ? ` (and ${rest.length} more with no hold)` : ''
   return (
-    `[tasks] The turn ended with nothing pending to wake the session, and task #${first?.id} ` +
+    `[tasks] The turn ended, and task #${first?.id} ` +
     `"${first?.subject}"${more} needs no one. Continue it now. If it waits on a person, a decision or ` +
     'another task, put it on hold with what it waits on; if it is done, mark it completed.'
   )
