@@ -23,6 +23,11 @@ export type SettingsView = { errors: Record<string, string>; saved?: Record<stri
 
 declare module 'claude-code' {
   interface PluginState {
-    tasks: { view: TasksView | null; settings: SettingsView | null }
+    tasks: {
+      view: TasksView | null
+      settings: SettingsView | null
+      /** Where a turn's end compacts the session, as a share of the auto-compaction point; null when none will. */
+      compactLine: number | null
+    }
   }
 }

@@ -661,6 +661,32 @@ for (const [name, percent, compacted] of SET_LINE)
     expect(compactions).toHaveLength(compacted)
     expect(seen.prompts).toHaveLength(1)
   })
+
+// The line session-facts marks on the ctx row: the one this mod compacts at, or null while it would not.
+const PUBLISHED: [string, object, number, object, Record<string, string>, number | null][] = [
+  ['its default', {}, 50_000, {}, {}, 0.85],
+  ['a line set lower', { compactAtPercent: 70 }, 50_000, {}, {}, 0.7],
+  ['the line off', { compactAtPercent: 0 }, 50_000, {}, {}, null],
+  ['keep-going off', { keepGoing: false }, 50_000, {}, {}, null],
+  ['auto-compaction off', {}, 50_000, {}, { [CONFIG]: '{"autoCompactEnabled":false}' }, null],
+  ['a scheduled wake', {}, 50_000, { session_crons: [{ id: 'c' }] }, {}, null],
+  ['a plan-limit pause', {}, 50_000, {}, { [PAUSE_FILE]: PAUSE }, null],
+  ['this state of the list compacted already', {}, 90_000, {}, {}, null],
+]
+for (const [name, options, tokens, stop, files, line] of PUBLISHED)
+  test(`the published compaction line with ${name}`, { options }, async ($, on) => {
+    const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}', ...files })
+    compaction(on, seen.prompts, { tokens })
+    let published: unknown = null
+    on('state.set', { plugin: 'tasks', key: 'compactLine' }, ($, e, next) => {
+      published = e.value
+      return next(e)
+    })
+    on('classic.Stop', () => ({}) as never)
+    await stoppedTurn($, clock, { background_tasks: [], session_crons: [], ...stop })
+    expect(published).toBe(line)
+  })
+
 const NO_TASK_SKIPPED: [string, Record<string, string>, unknown[]][] = [
   ['a CI watch is coming', { [CONFIG]: '{}', [WATCH_FILE]: JSON.stringify({ watches: [{ polledAt: 9e12 }] }) }, []],
   ['a plan-limit pause holds the session', { [CONFIG]: '{}', [PAUSE_FILE]: PAUSE }, []],

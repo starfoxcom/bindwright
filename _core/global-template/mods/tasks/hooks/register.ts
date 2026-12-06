@@ -1,6 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import { compactionFill, compactSession, isAutoCompactOff } from './compaction'
+import { publishCompactLine } from './compactline'
 import {
   ASKED_FLOOR, compactedText, compactInstructions, compactLine, DEFAULT_COMPACT_AT_PERCENT, hasEngineWake,
   hasPendingWake, hasScheduledWake, isPast, isPauseHolding, keepGoingText, MAX_IDLE_PROMPTS, mentionsCompaction,
@@ -330,6 +331,7 @@ async function compactThenLook(
   const [turn, personPrompts] = [live.turn, live.personPrompts]
   live.compactedFor = state
   live.compactedTurn = turn
+  await publishLine($).catch(() => undefined)
   const isCompacted = await compactSession($, instructions)
   // A summary is a fresh start, so the prompts count from zero; a veto or a refusal changes nothing.
   if (isCompacted) live.idlePrompts = 0
@@ -460,6 +462,19 @@ async function refusedStop($: EngineInterface, isRepeat: boolean): Promise<strin
   return keepGoingText(tasks)
 }
 
+// Publishes where a turn's end would compact the session now, or null when it would not: keep-going or the
+// line off, auto-compaction off, a scheduled wake or a plan-limit pause holding the session, or this state of
+// the list compacted once already.
+async function publishLine($: EngineInterface): Promise<void> {
+  const isOn = live.keepGoing && Number.isFinite(live.compactAt) && !live.hasScheduledWake
+  const isHeld =
+    !isOn ||
+    (await isPauseComing($)) ||
+    (await isAutoCompactOff($)) ||
+    live.compactedFor === String((await mirrorOf($)).changedAt)
+  await publishCompactLine($, isHeld ? null : live.compactAt)
+}
+
 // The settings file at the session's start, before any tool call: the settings module follows it from
 // there. Read here, since an engine handle is never passed into another file.
 async function readSettings($: EngineInterface): Promise<void> {
@@ -504,6 +519,7 @@ function registerLifecycle(on: On): void {
     await carryOverOnce($)
     await startAlive($)
     await registerOwnTools($, HOLD_HELP).catch(() => false)
+    await publishLine($).catch(() => undefined)
     return result
   })
 
@@ -541,6 +557,7 @@ function registerTurns(on: On): void {
   on('classic.Stop', async ($, e, next) => {
     live.hasEngineWake = hasEngineWake(e)
     live.hasScheduledWake = hasScheduledWake(e)
+    await publishLine($).catch(() => undefined)
     const result = await next(e)
     // A refusal or a stop a handler beneath already gave stands as it is.
     if (result.block !== undefined || result.preventContinuation) return result
@@ -556,6 +573,7 @@ function registerTurns(on: On): void {
     if (e.agentId !== undefined) return next(e)
     live.isTurnRunning = false
     await claimOwner($)
+    await publishLine($).catch(() => undefined)
     // Looked at a moment after the turn ends, never from the end itself: a prompt sent there was seen lost.
     // `reason` is the engine's TurnCompleteReason ('answer' | 'aborted' | 'refusal' | 'error'): only a turn
     // the model answered goes on.

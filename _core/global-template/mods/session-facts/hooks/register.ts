@@ -29,7 +29,6 @@ import {
 import { withStaleState } from './kept'
 import type { SharedPlan } from './plan'
 import { parseSharedPlan, planPart, SHARED_PLAN_FILE, sharedPlanText, wakePart } from './plan'
-import { modDataFile, readCompactLine } from './peers'
 import { givenDir, applyFile, register as settings, SETTINGS_PANE } from './settings'
 
 // The hooks run in a sandbox with no time zone of its own, so the host's
@@ -157,19 +156,18 @@ const BUDGETS_EVERY_MS = 5_000
 // How old the newest facts line gets in a long turn before a tool result carries a newer one.
 const REFRESH_LINE_AFTER_MS = 10 * 60_000
 const DEFAULT_WRAP_UP_AT = 95
-const COMPACT_LINE_READ_MS = 60_000
 
 // The budgets row (budgets.tsx) reads this; each file names the state with its own literal reference.
 const budgets = atom({ plugin: 'session-facts', key: 'budgets' } as const, null)
-// usage-guard's own state, read never written: undefined while that mod is not loaded.
+// The other mods' own state, read never written: undefined while that mod is not loaded.
 const usageGuardWake = { plugin: 'usage-guard', key: 'wake' } as const
+const tasksCompactLine = { plugin: 'tasks', key: 'compactLine' } as const
 
 const live: {
   zone: Zone
   window?: Window
-  // The tasks mod's compaction line (peers.ts) and when it was last read.
+  // Where a turn's end compacts the session, as the tasks mod publishes it, while the compaction point is known.
   compactLine?: number
-  compactLineReadAt?: number
   isSetUp: boolean
   lastResponseAt?: number
   // A response came in this process (the remembered `lastResponseAt` may be from before it).
@@ -223,7 +221,7 @@ const live: {
 // usage-guard runs from that file over the options it loaded with.
 async function readWrapUpAt($: EngineInterface): Promise<number> {
   try {
-    const text = String(await $.fs.read(await modDataFile($, 'usage-guard', 'settings.json')))
+    const text = String(await $.fs.read(await usageGuardFile($, 'settings.json')))
     const saved = JSON.parse(text) as { wrapUpAt?: unknown }
     // The same test usage-guard puts a saved number through, so both read one level.
     if (typeof saved.wrapUpAt === 'number' && Number.isFinite(saved.wrapUpAt)) return saved.wrapUpAt
@@ -238,19 +236,23 @@ async function readWrapUpAt($: EngineInterface): Promise<number> {
   }
 }
 
-// The tasks mod's compaction line, read at most once a minute: it rides on every budgets refresh.
-async function compactLineNow($: EngineInterface): Promise<number | undefined> {
-  const now = await $.clock.now()
-  const readAt = live.compactLineReadAt
-  if (readAt !== undefined && now - readAt < COMPACT_LINE_READ_MS) return live.compactLine
-  live.compactLineReadAt = now
-  live.compactLine = await readCompactLine($, () => isAutoCompactOn($, false)).catch(() => undefined)
+async function usageGuardFile($: EngineInterface, name: string): Promise<string> {
+  const configured = givenDir(await $.env.get('CLAUDE_CONFIG_DIR'))
+  const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? '.'
+  return `${configured ?? `${home}/.claude`}/mods-data/usage-guard/${name}`.replaceAll('\\', '/')
+}
+
+// The line the tasks mod publishes, kept only while the compaction point it is a share of is known: measured
+// against the whole window it would mark a fill where nothing compacts.
+async function readCompactLine($: EngineInterface): Promise<number | undefined> {
+  const held = await $.state.get(tasksCompactLine).then(state => state.value, () => undefined)
+  live.compactLine = typeof held === 'number' && live.window?.compactsAt ? held : undefined
   return live.compactLine
 }
 
 async function readPausedUntil($: EngineInterface): Promise<number | undefined> {
   try {
-    const file = await modDataFile($, 'usage-guard', 'pause.json')
+    const file = await usageGuardFile($, 'pause.json')
     const pause = JSON.parse(String(await $.fs.read(file))) as { status?: string; wakeAt?: number }
     return pause.status === 'active' ? pause.wakeAt : undefined
   } catch {
@@ -287,7 +289,7 @@ async function refreshBudgets($: EngineInterface): Promise<void> {
     const [usage, wrapUpAt, compactLine] = await Promise.all([
       $.session.usage(),
       readWrapUpAt($),
-      compactLineNow($),
+      readCompactLine($),
     ])
     const { context, rateLimits } = usage
     // A reply that landed during the reading made it older than that reply: it must not bring back an old expiry.
@@ -350,9 +352,8 @@ async function idleCompact($: EngineInterface): Promise<void> {
 
 // The person's own off switches for automatic compaction: `DISABLE_AUTO_COMPACT` or `DISABLE_COMPACT`, or
 // auto-compact turned off in /config (`autoCompactEnabled`, kept in the global config, not the settings), or
-// idle compaction alone turned off (`"idleCompaction": false` in the settings, Claude Code 2.1.299+), which
-// counts only for an idle compaction (`isIdle`).
-async function isAutoCompactOn($: EngineInterface, isIdle = true): Promise<boolean> {
+// idle compaction alone turned off (`"idleCompaction": false` in the settings, Claude Code 2.1.299+).
+async function isAutoCompactOn($: EngineInterface): Promise<boolean> {
   const isSet = (value: string | undefined) => Boolean(value) && !/^(0|false)$/i.test(value ?? '')
   if (isSet(await $.env.get('DISABLE_AUTO_COMPACT').catch(() => undefined))) return false
   if (isSet(await $.env.get('DISABLE_COMPACT').catch(() => undefined))) return false
@@ -360,7 +361,7 @@ async function isAutoCompactOn($: EngineInterface, isIdle = true): Promise<boole
     autoCompactEnabled?: unknown
     idleCompaction?: unknown
   }
-  if (settings.autoCompactEnabled === false || (isIdle && settings.idleCompaction === false)) return false
+  if (settings.autoCompactEnabled === false || settings.idleCompaction === false) return false
   const configured = givenDir(await $.env.get('CLAUDE_CONFIG_DIR'))
   const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? '.'
   const file = configured ? `${configured}/.claude.json` : `${home}/.claude.json`

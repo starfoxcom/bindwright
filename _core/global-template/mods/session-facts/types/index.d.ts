@@ -24,8 +24,8 @@ export type Budgets = {
   size: number
   compactsAt?: number
   /**
-   * Where a turn's end compacts the session, as a share of `compactsAt`: the tasks mod's `compactAtPercent`.
-   * Absent when no such compaction runs (the tasks mod not running, its keep-going or line off, auto-compact off).
+   * Where a turn's end compacts the session, as a share of `compactsAt`, as the tasks mod publishes it. Absent
+   * when that mod publishes none (not loaded, or no such compaction would run) or `compactsAt` is unknown.
    */
   compactLine?: number
   /** When the last compaction of the main conversation ran. */
