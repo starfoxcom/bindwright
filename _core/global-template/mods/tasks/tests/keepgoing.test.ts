@@ -595,10 +595,11 @@ const PAUSE_FILE = `${DATA}/usage-guard/pause.json`
 const WATCH_FILE = `${DATA}/ci-watch/sess-a.json`
 
 // A turn whose Stop event names what the engine still has in flight; answers whether the end was refused.
-async function stoppedTurn($: Engine, clock: { advance: (ms: number) => Promise<unknown> }, stop: object) {
+async function stoppedTurn($: Engine, clock: { advance: (ms: number) => Promise<unknown> }, stop: object, answer = '') {
   await $.turn.start({ turnId: 't' } as never)
-  const result = (await $.classic.Stop({ hook_event_name: 'Stop', ...stop } as never)) as { block?: string }
-  await $.turn.complete({ turnId: 't', answer: '', durationMs: 1, isAborted: false, reason: 'answer' } as never)
+  const event = { hook_event_name: 'Stop', last_assistant_message: answer, ...stop }
+  const result = (await $.classic.Stop(event as never)) as { block?: string }
+  await $.turn.complete({ turnId: 't', answer, durationMs: 1, isAborted: false, reason: 'answer' } as never)
   await clock.advance(5_000)
   return result.block !== undefined
 }
@@ -623,6 +624,24 @@ for (const [name, tokens, stop, files, [isRefused, compacted, prompted]] of PAST
     on('classic.Stop', () => ({}) as never)
     expect(await stoppedTurn($, clock, { background_tasks: [], session_crons: [], ...stop })).toBe(isRefused)
     expect(compactions).toHaveLength(compacted)
+    expect(seen.prompts).toHaveLength(prompted)
+  })
+
+// A compaction the closing reply asked for runs from half the point: under the line every wake still holds
+// the prompt back, vetoed or not, since the fill is read before the compaction lowers it.
+const ASKED: [string, number, object, Record<string, string>, string | undefined, number][] = [
+  ['under the line, a shell running', 60_000, { background_tasks: SHELL }, {}, undefined, 0],
+  ['under the line, a CI watch coming', 60_000, {}, { [WATCH_FILE]: POLLED_WATCH }, undefined, 0],
+  ['under the line, a shell running, vetoed', 60_000, { background_tasks: SHELL }, {}, 'busy', 0],
+  ['past the line, a shell running', 90_000, { background_tasks: SHELL }, {}, undefined, 1],
+]
+for (const [name, tokens, stop, files, veto, prompted] of ASKED)
+  test(`an asked compaction ${name}`, async ($, on) => {
+    const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}', ...files })
+    const compactions = compaction(on, seen.prompts, { tokens }, { veto })
+    on('classic.Stop', () => ({}) as never)
+    await stoppedTurn($, clock, { background_tasks: [], session_crons: [], ...stop }, STOPS_ON_IT)
+    expect(compactions).toHaveLength(1)
     expect(seen.prompts).toHaveLength(prompted)
   })
 

@@ -344,7 +344,9 @@ async function afterTurn($: EngineInterface, turn: number): Promise<void> {
   if (live.turn !== turn || live.isTurnRunning || !(await isOwner($).catch(() => false))) return
   const mirror = await mirrorOf($)
   if (!(await isAskedCompaction($, mirror))) return keepGoing($)
-  const look = (isCompacted: boolean) => lookAfterCompaction($, isCompacted)
+  // Read before the compaction, which lowers the fill: an ask under the line keeps every wake's hold.
+  const wasPastLine = await mayCompact($, live.compactAt)
+  const look = (isCompacted: boolean) => lookAfterCompaction($, isCompacted, wasPastLine)
   await compactThenLook($, String(mirror.changedAt), compactInstructions(workable(mirror)), look)
 }
 
@@ -360,8 +362,12 @@ async function isAskedCompaction($: EngineInterface, mirror: Mirror): Promise<bo
 // After a compaction a turn asked for, or one an idle session with no task left started: the keep-going look,
 // or, with no task left that needs no one and the compaction done, a prompt to carry on the step the turn
 // left open, unless something else wakes the session.
-async function lookAfterCompaction($: EngineInterface, isCompacted: boolean): Promise<void> {
-  if (workable(await mirrorOf($)).length > 0) return keepGoing($, true)
+async function lookAfterCompaction(
+  $: EngineInterface,
+  isCompacted: boolean,
+  wasPastLine: boolean,
+): Promise<void> {
+  if (workable(await mirrorOf($)).length > 0) return keepGoing($, wasPastLine)
   if (!isCompacted || live.isTurnRunning || live.hasEngineWake) return
   if ((await isPauseComing($)) || (await isWatchComing($))) return
   await $.prompt.submit({ text: compactedText() })
@@ -372,16 +378,16 @@ async function lookAfterCompaction($: EngineInterface, isCompacted: boolean): Pr
 // changed nothing on the list. A CI wake still coming is looked at again while the session stays idle, so
 // one that never arrives cannot hold the prompt back for good; a pause is usage-guard's to end. Past the
 // compaction line the session compacts first, and background work or a CI watch no longer holds the prompt
-// back, since a task that waits on one is put on hold; `wasDue` says a compaction for this end already ran.
-// With no task left it compacts and is asked to carry on.
-async function keepGoing($: EngineInterface, wasDue = false): Promise<void> {
+// back, since a task that waits on one is put on hold; `wasPastLine` carries that reading from before a
+// compaction this end ran, which lowers the fill. With no task left it compacts and is asked to carry on.
+async function keepGoing($: EngineInterface, wasPastLine = false): Promise<void> {
   if (live.isTurnRunning) return
   const mirror = await mirrorOf($)
   const tasks = workable(mirror)
   if (live.hasScheduledWake || (await isPauseComing($))) return
   if (tasks.length === 0) return live.hasEngineWake ? undefined : compactIdleNearLimit($, String(mirror.changedAt))
   const state = String(mirror.changedAt)
-  const isDue = wasDue || (await mayCompact($, live.compactAt))
+  const isDue = wasPastLine || (await mayCompact($, live.compactAt))
   if (isDue && live.compactedFor !== state)
     return compactThenLook($, state, compactInstructions(tasks), () => keepGoing($, true))
   if (!isDue && live.hasEngineWake) return
@@ -402,7 +408,7 @@ async function compactIdleNearLimit($: EngineInterface, state: string): Promise<
   if (live.compactedTurn === live.turn || live.compactedFor === state) return
   if (await isWatchComing($)) return
   if (!(await mayCompact($, live.compactAt))) return
-  const look = (isCompacted: boolean) => lookAfterCompaction($, isCompacted)
+  const look = (isCompacted: boolean) => lookAfterCompaction($, isCompacted, true)
   await compactThenLook($, state, compactInstructions([]), look)
 }
 
