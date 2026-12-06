@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.8.0] — 2026-12-06
+
 ### Added
 
 - **The tasks mod's compaction line is a setting, `compactAtPercent`, now 85% by default.** A turn that ends with the context at that share of the auto-compaction point or past it compacts the session between turns, where no turn's work is cut off, then the model is prompted to carry on. The line was a fixed 75%; across 58 sessions that compacted, turns ended early only from 90%, and one turn in twenty adds more than 13% of the point, so 85% lets most turns end before Claude Code's own compaction at the limit. Change it in `/task-list settings`, or `0` to turn it off (tasks 1.11.0, #1803).
