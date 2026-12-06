@@ -92,7 +92,8 @@ function formatLocal(nowMs: number, zone: Zone): string {
 // request carries, so it read far below the real fill (4% for a real 27%, 2026-10-04).
 function contextPart(tokens: number | undefined, fullWindow: number, now: number): { text: string; isKnown: boolean } {
   const fill = tokens
-  const text = contextText(fill, live.window?.size ?? fullWindow, live.window?.compactsAt, true)
+  const { window, compactLine } = live
+  const text = contextText(fill, window?.size ?? fullWindow, window?.compactsAt, true, compactLine)
   const mark = compactedMark(live.compaction?.at, live.zone.offsetMinutes, now)
   const unknown = fill === undefined ? ' (unknown until the first response of this window)' : ''
   return { text: text + mark + unknown, isKnown: fill !== undefined }
@@ -158,12 +159,15 @@ const DEFAULT_WRAP_UP_AT = 95
 
 // The budgets row (budgets.tsx) reads this; each file names the state with its own literal reference.
 const budgets = atom({ plugin: 'session-facts', key: 'budgets' } as const, null)
-// usage-guard's own state, read never written: undefined while that mod is not loaded.
+// The other mods' own state, read never written: undefined while that mod is not loaded.
 const usageGuardWake = { plugin: 'usage-guard', key: 'wake' } as const
+const tasksCompactLine = { plugin: 'tasks', key: 'compactLine' } as const
 
 const live: {
   zone: Zone
   window?: Window
+  // Where a turn's end may compact the session, as the tasks mod publishes it, while the compaction point is known.
+  compactLine?: number
   isSetUp: boolean
   lastResponseAt?: number
   // A response came in this process (the remembered `lastResponseAt` may be from before it).
@@ -238,6 +242,14 @@ async function usageGuardFile($: EngineInterface, name: string): Promise<string>
   return `${configured ?? `${home}/.claude`}/mods-data/usage-guard/${name}`.replaceAll('\\', '/')
 }
 
+// The line the tasks mod publishes, kept only while the compaction point it is a share of is known: measured
+// against the whole window it would mark a fill where nothing compacts.
+async function readCompactLine($: EngineInterface): Promise<number | undefined> {
+  const held = await $.state.get(tasksCompactLine).then(state => state.value, () => undefined)
+  live.compactLine = typeof held === 'number' && live.window?.compactsAt ? held : undefined
+  return live.compactLine
+}
+
 async function readPausedUntil($: EngineInterface): Promise<number | undefined> {
   try {
     const file = await usageGuardFile($, 'pause.json')
@@ -274,7 +286,11 @@ function noteReportedCache(cache: SessionPromptCache | undefined): void {
 async function refreshBudgets($: EngineInterface): Promise<void> {
   try {
     const readFor = live.lastResponseAt
-    const [usage, wrapUpAt] = await Promise.all([$.session.usage(), readWrapUpAt($)])
+    const [usage, wrapUpAt, compactLine] = await Promise.all([
+      $.session.usage(),
+      readWrapUpAt($),
+      readCompactLine($),
+    ])
     const { context, rateLimits } = usage
     // A reply that landed during the reading made it older than that reply: it must not bring back an old expiry.
     if (live.lastResponseAt === readFor) noteReportedCache(usage.promptCache)
@@ -282,6 +298,7 @@ async function refreshBudgets($: EngineInterface): Promise<void> {
       tokens: context.tokens,
       size: live.window?.size ?? context.window,
       compactsAt: live.window?.compactsAt,
+      compactLine,
       compactedAt: live.compaction?.at,
       limits: rateLimits.map(limit => ({
         kind: limit.kind,

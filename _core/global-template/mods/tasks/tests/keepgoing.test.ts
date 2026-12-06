@@ -116,7 +116,9 @@ function world(on: On, tasks: MirrorTask[], files: Record<string, string> = {}) 
   on('session.id', () => ({ value: 'sess-a' }))
   on('session.root', () => ({ value: 'C:/Repos/x' }))
   on('fs.read', ($, e) => {
-    const text = seen.files.get(e.path.replaceAll('\\', '/'))
+    const path = e.path.replaceAll('\\', '/')
+    // The mod's manifest, wherever its folder is, when the test gives one.
+    const text = seen.files.get(path) ?? (path.endsWith('/plugin.json') ? seen.files.get(MANIFEST) : undefined)
     if (text === undefined) throw new Error('ENOENT')
     return { value: text }
   })
@@ -135,6 +137,7 @@ function world(on: On, tasks: MirrorTask[], files: Record<string, string> = {}) 
   })
   return { seen, clock }
 }
+const MANIFEST = 'plugin.json'
 
 async function turnEnds(
   $: Engine,
@@ -661,6 +664,72 @@ for (const [name, percent, compacted] of SET_LINE)
     expect(compactions).toHaveLength(compacted)
     expect(seen.prompts).toHaveLength(1)
   })
+
+// The line session-facts marks on the ctx row: where a turn's end may compact, while this mod's settings
+// and auto-compaction allow one, or null.
+function publishedLine(on: On): { value: unknown } {
+  const published: { value: unknown } = { value: null }
+  on('state.set', { plugin: 'tasks', key: 'compactLine' }, ($, e, next) => {
+    published.value = e.value
+    return next(e)
+  })
+  return published
+}
+
+type LineOptions = { compactAtPercent?: number; keepGoing?: boolean }
+const PUBLISHED: [string, LineOptions, string, number | null][] = [
+  ['its default', {}, '{}', 0.85],
+  ['a line set lower', { compactAtPercent: 70 }, '{}', 0.7],
+  ['the line off', { compactAtPercent: 0 }, '{}', null],
+  ['keep-going off', { keepGoing: false }, '{}', null],
+  ['auto-compaction off', {}, '{"autoCompactEnabled":false}', null],
+]
+for (const [name, options, config, line] of PUBLISHED)
+  test(`the published compaction line with ${name}`, { options }, async ($, on) => {
+    world(on, [task('1', 'in_progress')], { [CONFIG]: config })
+    const published = publishedLine(on)
+    await $.turn.start({ turnId: 't' } as never)
+    expect(published.value).toBe(line)
+  })
+
+const SETTINGS_FILE = `${DATA}/tasks/settings.json`
+const LINE_MANIFEST = JSON.stringify({ userConfig: { compactAtPercent: { type: 'number' } } })
+
+// After a hot reload the new copy runs no session.start, so it publishes from the file, not its loaded options.
+test('a copy that has not followed the settings file yet publishes the line the file sets', async ($, on) => {
+  const saved = JSON.stringify({ compactAtPercent: 70 })
+  world(on, [task('1', 'in_progress')], { [CONFIG]: '{}', [MANIFEST]: LINE_MANIFEST, [SETTINGS_FILE]: saved })
+  const published = publishedLine(on)
+  await $.turn.start({ turnId: 't' } as never)
+  expect(published.value).toBe(0.7)
+})
+
+test('a tasks mod turned off mid-session takes its line off the ctx row', async ($, on) => {
+  world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  on('session.end', ($, e) => ({ sessionId: e.sessionId }))
+  const published = publishedLine(on)
+  await $.turn.start({ turnId: 't' } as never)
+  expect(published.value).toBe(0.85)
+  await $.session.end({ reason: 'unload', sessionId: 'sess-a' } as never)
+  expect(published.value).toBe(null)
+})
+
+// A hot reload leaves the replaced copy's timers running, so no timer publishes: the next turn's start does,
+// before that turn's end can compact.
+test('a line set in /task-list settings reaches the ctx row at the next turn, never from a timer', async (
+  $,
+  on,
+) => {
+  const { clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}', [MANIFEST]: LINE_MANIFEST })
+  const published = publishedLine(on)
+  await $.turn.start({ turnId: 't' } as never)
+  await $.command.run({ command: 'task-list', args: 'set compactAtPercent 70' } as never)
+  await clock.advance(5 * 60_000)
+  expect(published.value).toBe(0.85)
+  await $.turn.start({ turnId: 't2' } as never)
+  expect(published.value).toBe(0.7)
+})
+
 const NO_TASK_SKIPPED: [string, Record<string, string>, unknown[]][] = [
   ['a CI watch is coming', { [CONFIG]: '{}', [WATCH_FILE]: JSON.stringify({ watches: [{ polledAt: 9e12 }] }) }, []],
   ['a plan-limit pause holds the session', { [CONFIG]: '{}', [PAUSE_FILE]: PAUSE }, []],

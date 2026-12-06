@@ -1,6 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import { compactionFill, compactSession, isAutoCompactOff } from './compaction'
+import { publishCompactLine } from './compactline'
 import {
   ASKED_FLOOR, compactedText, compactInstructions, compactLine, DEFAULT_COMPACT_AT_PERCENT, hasEngineWake,
   hasPendingWake, hasScheduledWake, isPast, isPauseHolding, keepGoingText, MAX_IDLE_PROMPTS, mentionsCompaction,
@@ -79,6 +80,8 @@ const live: {
   afterCompact: boolean
   isEngineCleared: boolean
   isAliveStarted: boolean
+  // This copy read the settings file itself (at the session's start, or before its first publish).
+  isSettingsRead: boolean
   nudgeAfter: number
   keepGoing: boolean
   // The compactAtPercent setting as a share of the auto-compaction point (infinite when off).
@@ -117,6 +120,7 @@ const live: {
   afterCompact: false,
   isEngineCleared: false,
   isAliveStarted: false,
+  isSettingsRead: false,
   nudgeAfter: 3,
   keepGoing: true,
   compactAt: compactLine(DEFAULT_COMPACT_AT_PERCENT),
@@ -460,6 +464,17 @@ async function refusedStop($: EngineInterface, isRepeat: boolean): Promise<strin
   return keepGoingText(tasks)
 }
 
+// Publishes the line from which a turn's end may compact the session, while keep-going, the line and
+// auto-compaction are on, or null. The setting only, not each turn's decision, which also weighs the list,
+// the wakes coming and the last compaction. Run from this copy's own events only (the session's start, each
+// turn's start and end), never from a timer, which a hot reload leaves running in the copy it replaced. A copy
+// that has not read the settings file yet (after a hot reload) reads it once first.
+async function publishLine($: EngineInterface): Promise<void> {
+  if (!live.isSettingsRead) await readSettings($).catch(() => undefined)
+  const isOn = live.keepGoing && Number.isFinite(live.compactAt) && !(await isAutoCompactOff($))
+  await publishCompactLine($, isOn ? live.compactAt : null)
+}
+
 // The settings file at the session's start, before any tool call: the settings module follows it from
 // there. Read here, since an engine handle is never passed into another file.
 async function readSettings($: EngineInterface): Promise<void> {
@@ -468,6 +483,7 @@ async function readSettings($: EngineInterface): Promise<void> {
   const file = await $.fs.read(`${config}/mods-data/tasks/settings.json`.replace(/\\/g, '/')).catch(() => '')
   const manifest = (dir: string) => $.fs.read(`${$.plugin.root}${dir}/plugin.json`)
   applyFile(String(file), String(await manifest('/.claude-plugin').catch(() => manifest('').catch(() => ''))))
+  live.isSettingsRead = true
 }
 
 type On = Parameters<Register>[0]
@@ -503,6 +519,7 @@ function registerLifecycle(on: On): void {
     await clearEngineStore($).catch(() => undefined)
     await carryOverOnce($)
     await startAlive($)
+    await publishLine($).catch(() => undefined)
     await registerOwnTools($, HOLD_HELP).catch(() => false)
     return result
   })
@@ -511,6 +528,8 @@ function registerLifecycle(on: On): void {
   // reads that session's own mirror.
   on('session.end', async ($, e, next) => {
     await markEnded($).catch(() => undefined)
+    // Turned off or uninstalled mid-session: the ctx row stops marking a line nothing acts on any more.
+    if (e.reason === 'unload') await publishCompactLine($, null).catch(() => undefined)
     live.mirror = undefined
     resetReview()
     return next(e)
@@ -526,6 +545,7 @@ function registerTurns(on: On): void {
     live.turn += 1
     // A turn this copy sees silences any look an older copy left armed.
     await claimOwner($)
+    await publishLine($).catch(() => undefined)
     live.isTurnRunning = true
     live.toolsThisTurn = 0
     live.sawTaskTool = false
@@ -541,6 +561,7 @@ function registerTurns(on: On): void {
   on('classic.Stop', async ($, e, next) => {
     live.hasEngineWake = hasEngineWake(e)
     live.hasScheduledWake = hasScheduledWake(e)
+    await publishLine($).catch(() => undefined)
     const result = await next(e)
     // A refusal or a stop a handler beneath already gave stands as it is.
     if (result.block !== undefined || result.preventContinuation) return result
