@@ -1,10 +1,14 @@
 """SessionStart hook: say once a day when a Bindwright or FindWright release newer than this
 computer's install is out.
 
-The hook changes nothing but its own cache, in the Claude Code config folder. It reads the
-wrights plugins Claude Code has installed, the versions the wrights marketplace file pins and
-the day each notice was last shown. The marketplace is asked at most once a calendar day, with
-a short timeout. When it cannot be read, the pins from the last answer stay in force.
+The hook changes nothing but its own cache, in the Claude Code config folder. A session start
+reads only that cache: the wrights plugins Claude Code has installed, the versions the wrights
+marketplace pins, and the day each notice was last shown. It never touches the network. On the
+first start of a calendar day it stamps the check in the cache and starts a detached copy of this
+file with `--refresh`. That copy asks the marketplace in the background, with a short timeout, and
+keeps the pins it gets. So a pin shows from the next session start, not from the one that began
+the check, and the marketplace is asked at most once a day. When it cannot be read, the pins from
+the last answer stay in force.
 """
 import contextlib
 import datetime
@@ -12,6 +16,7 @@ import http.client
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import urllib.request
@@ -30,6 +35,10 @@ UPDATE_HINT = "/plugin updates it, or /bindwright:update in a repo Bindwright se
 
 def config_dir():
     return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+
+
+def cache_path(config):
+    return os.path.join(config, "bindwright", "update-notice.json")
 
 
 def read_json(path):
@@ -207,6 +216,56 @@ def save_cache(path, cache):
                 os.remove(temp)
 
 
+def todays_shown(cache, today):
+    return {key: day for key, day in as_object(cache.get("shown")).items() if day == today}
+
+
+def stamp_checked(path, today):
+    """Marks today's check as begun before the marketplace is asked, so a stalled or failed ask
+    is not repeated today. The pins and today's shown entries stay."""
+    cache = as_object(read_json(path))
+    cache["checked"] = today
+    cache["shown"] = todays_shown(cache, today)
+    save_cache(path, cache)
+
+
+def record_shown(path, keys, today):
+    cache = as_object(read_json(path))
+    cache["shown"] = {**todays_shown(cache, today), **dict.fromkeys(keys, today)}
+    save_cache(path, cache)
+
+
+def start_refresh():
+    """Starts a detached copy of this file with `--refresh`, so the marketplace is asked outside
+    the session start. A copy that cannot be started is dropped: the day is already stamped."""
+    options = {
+        "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,
+        "cwd": tempfile.gettempdir(),
+    }
+    if os.name == "nt":
+        options["creationflags"] = (getattr(subprocess, "DETACHED_PROCESS", 0)
+                                    | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                                    | getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    else:
+        options["start_new_session"] = True
+    try:
+        subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), "--refresh"], **options)
+    except (OSError, ValueError):
+        pass
+
+
+def refresh(config):
+    """Asks the marketplace and keeps its pins in the cache. The cache's `checked` and `shown`
+    stay as they are on disk. A marketplace that cannot be read leaves the cache as it is."""
+    fetched = fetch_pins(marketplace_url(config))
+    if fetched is None:
+        return
+    path = cache_path(config)
+    cache = as_object(read_json(path))
+    cache["pins"] = fetched
+    save_cache(path, cache)
+
+
 def message(lines):
     """The JSON SessionStart answer: the lines for the user, and the same for the assistant."""
     context = "[update-notice] {} Mention this to the user once in your first reply.".format(
@@ -218,32 +277,32 @@ def message(lines):
 
 
 def notice_for(event):
-    """The answer for a session start, or None when there is nothing new to say."""
+    """The answer for a session start, or None when there is nothing new to say. It reads the
+    cache only; the marketplace is asked by the detached copy."""
     cwd = event.get("cwd") or os.getcwd()
     config = config_dir()
     installed = installed_versions(config, cwd)
     if not installed:
         return None
     today = datetime.date.today().isoformat()
-    cache_path = os.path.join(config, "bindwright", "update-notice.json")
-    cache = as_object(read_json(cache_path))
-    pins = as_object(cache.get("pins"))
+    path = cache_path(config)
+    cache = as_object(read_json(path))
     if cache.get("checked") != today:
-        fetched = fetch_pins(marketplace_url(config))
-        if fetched is not None:
-            pins = fetched
-    shown = {key: day for key, day in as_object(cache.get("shown")).items() if day == today}
-    found = notices(installed, pins, shown, today)
-    shown.update({key: today for key, _ in found})
-    save_cache(cache_path, {"checked": today, "pins": pins, "shown": shown})
+        stamp_checked(path, today)
+        start_refresh()
+    found = notices(installed, as_object(cache.get("pins")), todays_shown(cache, today), today)
     if not found:
         return None
+    record_shown(path, [key for key, _ in found], today)
     return message([line for _, line in found])
 
 
 def main():
     # A hook that fails must never fail or block a session, so any error ends it quietly.
     try:
+        if sys.argv[1:] == ["--refresh"]:
+            refresh(config_dir())
+            return
         answer = notice_for(json.load(sys.stdin))
     except Exception:
         return

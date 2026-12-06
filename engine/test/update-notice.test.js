@@ -1,10 +1,11 @@
 // update-notice.py (the global hook) runs against a throwaway Claude config folder and a
-// marketplace file on disk. What it prints at session start is what is checked; the cache it
-// keeps is seen only through what a later start prints.
+// marketplace file on disk. A session start is checked by what it prints and by the cache it
+// leaves; `--refresh` is run directly, since a session start's detached copy is not waited on.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -16,6 +17,7 @@ const hook = join(repo, "_core", "global-template", "hooks", "update-notice.py")
 const skip = !python && "needs Python 3.8+";
 const SESSION = "this-session";
 const HINT = "/plugin updates it, or /bindwright:update in a repo Bindwright set up, then /reload-plugins.";
+const NOT_STARTED_MS = 1500;
 
 const bindLine = (installed, pinned) => `Bindwright ${pinned} is out; this computer has ${installed}. ${HINT}`;
 const findLine = (installed, pinned) => `FindWright ${pinned} is out; this computer has ${installed}. ${HINT}`;
@@ -53,6 +55,7 @@ function withLayout(fn) {
 
 const user = (version) => ({ scope: "user", version, installPath: "unused" });
 const project = (projectPath, version) => ({ scope: "project", projectPath, version, installPath: "unused" });
+const fileUrl = (path) => pathToFileURL(path).href;
 
 function writeInstalled(layout, text) {
   writeFileSync(join(layout.config, "plugins", "installed_plugins.json"), text);
@@ -71,30 +74,57 @@ function publish(layout, pins) {
   publishRaw(layout, JSON.stringify({ plugins: Object.entries(pins).map(([name, version]) => ({ name, version })) }));
 }
 
-function writeCache(layout, cache) {
-  mkdirSync(join(layout.config, "bindwright"), { recursive: true });
-  writeFileSync(join(layout.config, "bindwright", "update-notice.json"), JSON.stringify(cache));
+function cachePath(layout) {
+  return join(layout.config, "bindwright", "update-notice.json");
 }
 
-// Runs the hook as a session start in `layout.cwd`, with the marketplace at `url`. Returns the
-// parsed answer, or null when the hook printed nothing.
-function start(layout, { cwd = layout.cwd, url = pathToFileURL(layout.marketplace).href } = {}) {
+function writeCache(layout, cache) {
+  mkdirSync(join(layout.config, "bindwright"), { recursive: true });
+  writeFileSync(cachePath(layout), JSON.stringify(cache));
+}
+
+function readCache(layout) {
+  return JSON.parse(readFileSync(cachePath(layout), "utf8"));
+}
+
+function env(layout, url) {
+  return {
+    ...process.env, CLAUDE_CONFIG_DIR: layout.config, BINDWRIGHT_MARKETPLACE_URL: url,
+    HOME: layout.home, USERPROFILE: layout.home,
+  };
+}
+
+// Runs the hook as a session start in `layout.cwd`. Returns the parsed answer, or null when the
+// hook printed nothing. The start never waits on the detached copy it may leave running.
+function start(layout, { cwd = layout.cwd, url = fileUrl(layout.marketplace) } = {}) {
   const r = spawnSync(python, ["-I", hook], {
     input: JSON.stringify({ hook_event_name: "SessionStart", source: "startup", session_id: SESSION, cwd }),
     encoding: "utf8",
-    env: {
-      ...process.env, CLAUDE_CONFIG_DIR: layout.config, BINDWRIGHT_MARKETPLACE_URL: url,
-      HOME: layout.home, USERPROFILE: layout.home,
-    },
+    env: env(layout, url),
   });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout ? JSON.parse(r.stdout) : null;
 }
 
-test("a newer pin for an installed user-scope plugin prints one line naming both versions", { skip }, () => {
+// Asks the marketplace the way the detached copy does, and keeps its output empty.
+function refresh(layout, url = fileUrl(layout.marketplace)) {
+  const r = spawnSync(python, ["-I", hook, "--refresh"], { encoding: "utf8", env: env(layout, url) });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "");
+}
+
+// A session that began today: the check is already stamped, so a start asks nothing, and the
+// pins are the ones a refresh of the published marketplace brings in.
+function refreshedToday(layout) {
+  writeCache(layout, { checked: localDay(), pins: {}, shown: {} });
+  refresh(layout);
+}
+
+test("a newer pin shows from the next start as one line naming both versions", { skip }, () => {
   withLayout((layout) => {
     writePlugins(layout, { "bindwright@wrights": [user("8.7.4")] });
     publish(layout, { bindwright: "8.8.0" });
+    refreshedToday(layout);
     const out = start(layout);
     assert.deepEqual(out.systemMessage.split("\n"), [bindLine("8.7.4", "8.8.0")]);
     assert.equal(out.hookSpecificOutput.hookEventName, "SessionStart");
@@ -103,10 +133,42 @@ test("a newer pin for an installed user-scope plugin prints one line naming both
   });
 });
 
+test("a refresh's pin is not shown by the start that stamped the day", { skip }, () => {
+  withLayout((layout) => {
+    writePlugins(layout, { "bindwright@wrights": [user("8.7.4")] });
+    publish(layout, { bindwright: "8.8.0" });
+    writeCache(layout, { checked: localDay(), pins: {}, shown: {} });
+    assert.equal(start(layout), null, "a start before the refresh has no pin to show");
+    refresh(layout);
+    assert.equal(start(layout).systemMessage, bindLine("8.7.4", "8.8.0"), "the next start");
+  });
+});
+
+test("the session start never waits on the marketplace and stamps the day", { skip }, async () => {
+  // Accepts connections and never answers, so a start that fetched would wait out the timeout.
+  const server = createServer(() => {});
+  await new Promise((listening) => server.listen(0, "127.0.0.1", listening));
+  try {
+    withLayout((layout) => {
+      writePlugins(layout, { "bindwright@wrights": [user("8.7.4")] });
+      writeCache(layout, { checked: localDay(-1), pins: {}, shown: {} });
+      const url = `http://127.0.0.1:${server.address().port}/marketplace.json`;
+      const began = Date.now();
+      const out = start(layout, { url });
+      assert.ok(Date.now() - began < NOT_STARTED_MS, "the start waited on the marketplace");
+      assert.equal(out, null, "nothing new is shown before a refresh");
+      assert.equal(readCache(layout).checked, localDay());
+    });
+  } finally {
+    server.close();
+  }
+});
+
 test("a second start the same day prints nothing", { skip }, () => {
   withLayout((layout) => {
     writePlugins(layout, { "bindwright@wrights": [user("8.7.4")] });
     publish(layout, { bindwright: "8.8.0" });
+    refreshedToday(layout);
     assert.notEqual(start(layout), null, "the day's first start");
     assert.equal(start(layout), null, "a second start the same day");
   });
@@ -122,6 +184,7 @@ test("a pin equal to or older than the install prints nothing", { skip }, () => 
     withLayout((layout) => {
       writePlugins(layout, { "bindwright@wrights": [user(installed)] });
       publish(layout, { bindwright: pinned });
+      refreshedToday(layout);
       assert.equal(start(layout), null, name);
     });
   }
@@ -131,6 +194,7 @@ test("a leading v on a pin is left out of the text", { skip }, () => {
   withLayout((layout) => {
     writePlugins(layout, { "bindwright@wrights": [user("8.7.4")] });
     publish(layout, { bindwright: "v8.8.0" });
+    refreshedToday(layout);
     assert.equal(start(layout).systemMessage, bindLine("8.7.4", "8.8.0"));
   });
 });
@@ -147,6 +211,7 @@ test("the project entry for the session folder decides, and another folder's ent
     withLayout((layout) => {
       writePlugins(layout, { "bindwright@wrights": entries(layout) });
       publish(layout, { bindwright: "8.8.0" });
+      refreshedToday(layout);
       const out = start(layout);
       if (expected) assert.equal(out.systemMessage, bindLine(expected, "8.8.0"), name);
       else assert.equal(out, null, name);
@@ -158,6 +223,7 @@ test("a plugin installed from another marketplace is ignored", { skip }, () => {
   withLayout((layout) => {
     writePlugins(layout, { "bindwright@other": [user("8.7.4")] });
     publish(layout, { bindwright: "8.8.0" });
+    refreshedToday(layout);
     assert.equal(start(layout), null);
   });
 });
@@ -166,6 +232,7 @@ test("both Bindwright and FindWright behind give two lines", { skip }, () => {
   withLayout((layout) => {
     writePlugins(layout, { "bindwright@wrights": [user("8.7.4")], "findwright@wrights": [user("2.6.0")] });
     publish(layout, { bindwright: "8.8.0", findwright: "2.7.0" });
+    refreshedToday(layout);
     assert.deepEqual(start(layout).systemMessage.split("\n"), [bindLine("8.7.4", "8.8.0"), findLine("2.6.0", "2.7.0")]);
   });
 });
@@ -174,26 +241,29 @@ test("a plugin with no display name is named as the marketplace names it", { ski
   withLayout((layout) => {
     writePlugins(layout, { "my-tool@wrights": [user("0.9.0")] });
     publish(layout, { "my-tool": "1.0.0" });
+    refreshedToday(layout);
     assert.equal(start(layout).systemMessage,
       `my-tool 1.0.0 is out; this computer has 0.9.0. ${HINT}`);
   });
 });
 
-test("an unreachable marketplace on a later day keeps the cached pins", { skip }, () => {
+test("a refresh writes the marketplace's pins and keeps checked and shown as they are", { skip }, () => {
   withLayout((layout) => {
-    writePlugins(layout, { "bindwright@wrights": [user("8.7.4")] });
-    writeCache(layout, { checked: localDay(-1), pins: { bindwright: "8.8.0" }, shown: {} });
-    const missing = pathToFileURL(join(layout.base, "missing.json")).href;
-    assert.equal(start(layout, { url: missing }).systemMessage, bindLine("8.7.4", "8.8.0"));
+    publish(layout, { bindwright: "8.8.0", findwright: "2.7.0" });
+    writeCache(layout, { checked: localDay(-1), pins: {}, shown: { "bindwright@8.7.0": localDay(-1) } });
+    refresh(layout);
+    assert.deepEqual(readCache(layout), {
+      checked: localDay(-1), pins: { bindwright: "8.8.0", findwright: "2.7.0" },
+      shown: { "bindwright@8.7.0": localDay(-1) },
+    });
   });
 });
 
-test("a cache that cannot be written still lets the notice print", { skip }, () => {
+test("a refresh against a missing marketplace keeps the old pins", { skip }, () => {
   withLayout((layout) => {
     writePlugins(layout, { "bindwright@wrights": [user("8.7.4")] });
-    publish(layout, { bindwright: "8.8.0" });
-    // A file where the cache folder should be makes the write fail.
-    writeFileSync(join(layout.config, "bindwright"), "not a folder");
+    writeCache(layout, { checked: localDay(), pins: { bindwright: "8.8.0" }, shown: {} });
+    refresh(layout, fileUrl(join(layout.base, "missing.json")));
     assert.equal(start(layout).systemMessage, bindLine("8.7.4", "8.8.0"));
   });
 });
@@ -228,6 +298,7 @@ test("a malformed file or version prints nothing and exits 0", { skip }, () => {
   for (const [name, setup] of rows) {
     withLayout((layout) => {
       setup(layout);
+      refreshedToday(layout);
       assert.equal(start(layout), null, name);
     });
   }
@@ -247,6 +318,7 @@ test("a plugin name or version with quotes, spaces or a newline never reaches th
   for (const [name, setup] of rows) {
     withLayout((layout) => {
       setup(layout);
+      refreshedToday(layout);
       assert.equal(start(layout), null, name);
     });
   }

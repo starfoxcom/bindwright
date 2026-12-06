@@ -10,7 +10,9 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { countsFailedAtOf, notice, older, findRepo, pinnedVersion } from "../../helper/hooks/notice.mjs";
+import {
+  countsFailedAtOf, findRepo, hookShownToday, notice, older, pinnedVersion,
+} from "../../helper/hooks/notice.mjs";
 import { python } from "./python.js";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -86,15 +88,34 @@ test("a newer plugin is announced outside any repo too", async () => {
   }
 });
 
-test("with the update-notice hook installed, a newer plugin is left to the hook", async () => {
+test("a version the update-notice hook announced today is left out, any other still shows", async () => {
   const s = scene("1.3.0");
   try {
     const args = { cwd: s.repo, today: "2026-10-31", cacheFile: s.cacheFile, pluginVersion: "1.4.0" };
-    const text = await notice({ ...args, fetchLatest: latest("1.5.0"), hasUpdateHook: true });
-    assert.doesNotMatch(text, /is out/);
-    assert.match(text, /from 1\.3\.0 and the plugin is 1\.4\.0/);
+    const shown = await notice({ ...args, fetchLatest: latest("1.5.0"), hookShown: (v) => v === "1.5.0" });
+    assert.doesNotMatch(shown, /is out/);
+    assert.match(shown, /from 1\.3\.0 and the plugin is 1\.4\.0/);
+    const later = { ...args, today: "2026-11-01", hookShown: (v) => v === "1.5.0" };
+    assert.match(await notice({ ...later, fetchLatest: latest("1.6.0") }), /1\.6\.0 is out/);
   } finally {
     rmSync(s.root, { recursive: true, force: true });
+  }
+});
+
+test("the hook's record counts only for today's announcement of that exact version", () => {
+  const config = mkdtempSync(join(tmpdir(), "bw-hookshown-"));
+  try {
+    const today = new Date().toLocaleDateString("en-CA");
+    mkdirSync(join(config, "bindwright"));
+    const shown = { "bindwright@1.5.0": today, "bindwright@1.4.9": "2000-01-01" };
+    writeFileSync(join(config, "bindwright", "update-notice.json"), JSON.stringify({ shown }));
+    assert.equal(hookShownToday(config, "1.5.0"), true);
+    assert.equal(hookShownToday(config, "1.4.9"), false, "shown on another day");
+    assert.equal(hookShownToday(config, "1.6.0"), false, "another version");
+    assert.equal(hookShownToday(config, null), false, "no latest known");
+    assert.equal(hookShownToday(join(config, "missing"), "1.5.0"), false, "no record");
+  } finally {
+    rmSync(config, { recursive: true, force: true });
   }
 });
 

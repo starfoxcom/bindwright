@@ -69,7 +69,7 @@ Setup itself may run the install commands you approve (Git, Node or Python) and 
 
 ## Needs
 
-Claude Code 2.1.295 or later, Git, and Node 18 or Python 3.8 or later to run the helper; setup says what is missing and how to install it on your system. The optional extras (global instructions, a push guard for every project, session titles, the builder agent, a code-style profile, a plain reply style and mods for `~/.claude`) are each asked once with a yes or no, and the work language (English or Spanish) once too, all saved in `~/.claude/bindwright/settings.json`. Outside the repo, nothing changes without a yes except two things that keep Bindwright current: setup turns on Claude Code's auto-update for the wrights marketplace (`/bindwright:setup global` turns it off), and the helper follows the plugin to each new version.
+Claude Code 2.1.295 or later, Git, and Node 18 or Python 3.8 or later to run the helper; setup says what is missing and how to install it on your system. The optional extras (global instructions, a push guard for every project, session titles, the builder agent, a code-style profile, a plain reply style and mods for `~/.claude`) are each asked once with a yes or no, and the work language (English or Spanish) once too, all saved in `~/.claude/bindwright/settings.json`. Outside the repo, nothing changes without a yes except three things that keep Bindwright current: setup turns on Claude Code's auto-update for the wrights marketplace and installs the update notice, a hook that says when a session starts that a newer Bindwright or FindWright is out (`/bindwright:setup global` turns either off), and the helper follows the plugin to each new version.
 
 ## License
 

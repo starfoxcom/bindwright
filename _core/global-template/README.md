@@ -187,7 +187,7 @@ It runs when a new session starts (not on a resume or a compaction), at most onc
 
 `hooks/update-notice.py` compares each plugin installed from the wrights marketplace (`<name>@wrights` in Claude Code's `plugins/installed_plugins.json`, the install for the session's folder first, then the user-wide one) with the version the marketplace file on GitHub pins. When one is behind, it shows the user one line naming both versions and how to update, and passes the same line to the assistant. The marketplace pin moves only after a release's files are built, so a tagged release is never announced before it can be installed.
 
-It asks the network at most once a day, with a two-second limit, and keeps the last pins in `~/.claude/bindwright/update-notice.json`; offline it uses them. Each version is announced at most once a day. Any error prints nothing.
+A session start only reads `~/.claude/bindwright/update-notice.json`. When that file was not checked today, the hook stamps it and starts a background copy of itself that asks the network and saves the pins, so a session start never waits on the network and a new version shows from the next start; offline, the last pins stay. Each version is announced at most once a day. Any error prints nothing.
 
 `/bindwright:setup` installs it to `~/.claude/hooks/update-notice.py` and registers it for `SessionStart` whenever a wrights plugin is installed, unless the user turned it off with `/bindwright:setup global`.
 

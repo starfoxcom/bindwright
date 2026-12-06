@@ -78,6 +78,13 @@ function lineOrNull(check) {
   }
 }
 
+// Whether the update-notice hook announced Bindwright `version` today, read from the record it keeps,
+// so the same news never shows twice and a hook that could not speak leaves this notice to say it.
+export function hookShownToday(config, version) {
+  const shown = readJson(join(config, "bindwright", "update-notice.json"))?.shown;
+  return Boolean(version) && shown?.[`bindwright@${version}`] === new Date().toLocaleDateString("en-CA");
+}
+
 // The line announcing a newer released plugin, or null when the plugin is current.
 function releaseLine(pluginVersion, latest) {
   if (!older(pluginVersion, latest)) return null;
@@ -114,10 +121,10 @@ async function repoLines(repo, pluginVersion, driftFor, countsFailedAt) {
 // the day of the last check, what it found, and the day each repo last saw a notice.
 // `countsFailedAt` is when this repo's last review counts send failed (ms), or null.
 // `scratchFor()` gives the line about Claude Code's scratch folders grown huge, or null.
-// `hasUpdateHook` is true when the update-notice hook announces new versions at session start.
+// `hookShown(version)` is true when the update-notice hook already announced that version today.
 export async function notice({
   cwd, today, cacheFile, pluginVersion, helperVersion = null, fetchLatest, driftFor = async () => [],
-  countsFailedAt = null, scratchFor = () => null, hasUpdateHook = false,
+  countsFailedAt = null, scratchFor = () => null, hookShown = () => false,
 }) {
   const cache = { checked: null, latest: null, ...readJson(cacheFile) };
   cache.shown = Object.fromEntries(todays(cache.shown, today));
@@ -133,7 +140,7 @@ export async function notice({
   }
   const helper = clean(helperVersion);
   const lines = [
-    hasUpdateHook ? null : releaseLine(pluginVersion, clean(cache.latest)),
+    hookShown(clean(cache.latest)) ? null : releaseLine(pluginVersion, clean(cache.latest)),
     helper && helper !== clean(pluginVersion)
       ? `Bindwright's helper is ${helper} and the plugin is ${pluginVersion}: `
         + "/bindwright:update brings the helper to the plugin's version."
@@ -296,7 +303,7 @@ async function main() {
     driftFor: (repo) => driftOf(root, repo, config),
     countsFailedAt,
     scratchFor: () => scratch,
-    hasUpdateHook: existsSync(join(config, "hooks", "update-notice.py")),
+    hookShown: (version) => hookShownToday(config, version),
   });
   if (text) process.stdout.write(`${text}\n`);
 }
