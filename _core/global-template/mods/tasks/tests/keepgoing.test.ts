@@ -704,6 +704,16 @@ test('a copy that has not followed the settings file yet publishes the line the 
   expect(published.value).toBe(0.7)
 })
 
+test('a tasks mod turned off mid-session takes its line off the ctx row', async ($, on) => {
+  world(on, [task('1', 'in_progress')], { [CONFIG]: '{}' })
+  on('session.end', ($, e) => ({ sessionId: e.sessionId }))
+  const published = publishedLine(on)
+  await $.turn.start({ turnId: 't' } as never)
+  expect(published.value).toBe(0.85)
+  await $.session.end({ reason: 'unload', sessionId: 'sess-a' } as never)
+  expect(published.value).toBe(null)
+})
+
 // A hot reload leaves the replaced copy's timers running, so no timer publishes: the next turn's start does,
 // before that turn's end can compact.
 test('a line set in /task-list settings reaches the ctx row at the next turn, never from a timer', async (

@@ -528,6 +528,8 @@ function registerLifecycle(on: On): void {
   // reads that session's own mirror.
   on('session.end', async ($, e, next) => {
     await markEnded($).catch(() => undefined)
+    // Turned off or uninstalled mid-session: the ctx row stops marking a line nothing acts on any more.
+    if (e.reason === 'unload') await publishCompactLine($, null).catch(() => undefined)
     live.mirror = undefined
     resetReview()
     return next(e)
