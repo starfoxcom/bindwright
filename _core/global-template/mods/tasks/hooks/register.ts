@@ -276,11 +276,13 @@ async function stampAlive($: EngineInterface): Promise<void> {
 
 // The stamp and the published compaction line, at once and then from a minute timer started once per load
 // (a hot reload runs no session.start), so a change of the settings reaches the ctx row within a minute.
+// A replaced copy's timer keeps running, so the timer publishes only from the copy that owns the session.
 async function startAlive($: EngineInterface): Promise<void> {
   await Promise.all([stampAlive($), publishLine($)]).catch(() => undefined)
   if (live.isAliveStarted) return
   live.isAliveStarted = true
-  $.clock.every(ALIVE_EVERY_MS, () => void Promise.all([stampAlive($), publishLine($)]).catch(() => undefined))
+  const publishIfOwner = async () => ((await isOwner($)) ? publishLine($) : undefined)
+  $.clock.every(ALIVE_EVERY_MS, () => void Promise.all([stampAlive($), publishIfOwner()]).catch(() => undefined))
 }
 
 async function markEnded($: EngineInterface): Promise<void> {
@@ -464,8 +466,10 @@ async function refusedStop($: EngineInterface, isRepeat: boolean): Promise<strin
 
 // Publishes the line from which a turn's end may compact the session, while keep-going, the line and
 // auto-compaction are on, or null. The setting only, not each turn's decision, which also weighs the list,
-// the wakes coming and the last compaction.
+// the wakes coming and the last compaction. The settings file is read first, so a copy that has not followed
+// it yet (after a hot reload, before its first tool call) never publishes the loaded options over it.
 async function publishLine($: EngineInterface): Promise<void> {
+  await readSettings($).catch(() => undefined)
   const isOn = live.keepGoing && Number.isFinite(live.compactAt) && !(await isAutoCompactOff($))
   await publishCompactLine($, isOn ? live.compactAt : null)
 }

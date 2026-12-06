@@ -692,6 +692,29 @@ for (const [name, options, config, line] of PUBLISHED)
     expect(published.value).toBe(line)
   })
 
+const SETTINGS_FILE = `${DATA}/tasks/settings.json`
+const LINE_MANIFEST = JSON.stringify({ userConfig: { compactAtPercent: { type: 'number' } } })
+
+// After a hot reload the new copy runs no session.start, so it publishes from the file, not its loaded options.
+test('a copy that has not followed the settings file yet publishes the line the file sets', async ($, on) => {
+  const saved = JSON.stringify({ compactAtPercent: 70 })
+  world(on, [task('1', 'in_progress')], { [CONFIG]: '{}', [MANIFEST]: LINE_MANIFEST, [SETTINGS_FILE]: saved })
+  const published = publishedLine(on)
+  await $.turn.start({ turnId: 't' } as never)
+  expect(published.value).toBe(0.7)
+})
+
+// The replaced copy's timer may carry other built-in defaults: only the copy that owns the session publishes.
+test('the minute timer of a copy that no longer owns the session publishes nothing', async ($, on) => {
+  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}', [MANIFEST]: LINE_MANIFEST })
+  const published = publishedLine(on)
+  await $.turn.start({ turnId: 't' } as never)
+  seen.files.set(`${DATA}/tasks/sess-a.owner`, 'a-newer-copy')
+  seen.files.set(SETTINGS_FILE, JSON.stringify({ compactAtPercent: 70 }))
+  await clock.advance(60_000)
+  expect(published.value).toBe(0.85)
+})
+
 test('a line set in /task-list settings reaches the ctx row within a minute', async ($, on) => {
   const manifest = JSON.stringify({ userConfig: { compactAtPercent: { type: 'number' } } })
   const { clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}', [MANIFEST]: manifest })
