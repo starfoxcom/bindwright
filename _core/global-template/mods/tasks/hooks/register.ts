@@ -80,6 +80,8 @@ const live: {
   afterCompact: boolean
   isEngineCleared: boolean
   isAliveStarted: boolean
+  // This copy read the settings file itself (at the session's start, or before its first publish).
+  isSettingsRead: boolean
   nudgeAfter: number
   keepGoing: boolean
   // The compactAtPercent setting as a share of the auto-compaction point (infinite when off).
@@ -118,6 +120,7 @@ const live: {
   afterCompact: false,
   isEngineCleared: false,
   isAliveStarted: false,
+  isSettingsRead: false,
   nudgeAfter: 3,
   keepGoing: true,
   compactAt: compactLine(DEFAULT_COMPACT_AT_PERCENT),
@@ -274,15 +277,12 @@ async function stampAlive($: EngineInterface): Promise<void> {
   await $.fs.write(`${dir}/${await $.session.id()}.alive`, String(await $.clock.now()))
 }
 
-// The stamp and the published compaction line, at once and then from a minute timer started once per load
-// (a hot reload runs no session.start), so a change of the settings reaches the ctx row within a minute.
-// A replaced copy's timer keeps running, so the timer publishes only from the copy that owns the session.
+// Stamps at once, and starts the minute timer once per load (a hot reload runs no session.start).
 async function startAlive($: EngineInterface): Promise<void> {
-  await Promise.all([stampAlive($), publishLine($)]).catch(() => undefined)
+  await stampAlive($).catch(() => undefined)
   if (live.isAliveStarted) return
   live.isAliveStarted = true
-  const publishIfOwner = async () => ((await isOwner($)) ? publishLine($) : undefined)
-  $.clock.every(ALIVE_EVERY_MS, () => void Promise.all([stampAlive($), publishIfOwner()]).catch(() => undefined))
+  $.clock.every(ALIVE_EVERY_MS, () => void stampAlive($).catch(() => undefined))
 }
 
 async function markEnded($: EngineInterface): Promise<void> {
@@ -466,10 +466,11 @@ async function refusedStop($: EngineInterface, isRepeat: boolean): Promise<strin
 
 // Publishes the line from which a turn's end may compact the session, while keep-going, the line and
 // auto-compaction are on, or null. The setting only, not each turn's decision, which also weighs the list,
-// the wakes coming and the last compaction. The settings file is read first, so a copy that has not followed
-// it yet (after a hot reload, before its first tool call) never publishes the loaded options over it.
+// the wakes coming and the last compaction. Run from this copy's own events only (the session's start, each
+// turn's start and end), never from a timer, which a hot reload leaves running in the copy it replaced. A copy
+// that has not read the settings file yet (after a hot reload) reads it once first.
 async function publishLine($: EngineInterface): Promise<void> {
-  await readSettings($).catch(() => undefined)
+  if (!live.isSettingsRead) await readSettings($).catch(() => undefined)
   const isOn = live.keepGoing && Number.isFinite(live.compactAt) && !(await isAutoCompactOff($))
   await publishCompactLine($, isOn ? live.compactAt : null)
 }
@@ -482,6 +483,7 @@ async function readSettings($: EngineInterface): Promise<void> {
   const file = await $.fs.read(`${config}/mods-data/tasks/settings.json`.replace(/\\/g, '/')).catch(() => '')
   const manifest = (dir: string) => $.fs.read(`${$.plugin.root}${dir}/plugin.json`)
   applyFile(String(file), String(await manifest('/.claude-plugin').catch(() => manifest('').catch(() => ''))))
+  live.isSettingsRead = true
 }
 
 type On = Parameters<Register>[0]
@@ -517,6 +519,7 @@ function registerLifecycle(on: On): void {
     await clearEngineStore($).catch(() => undefined)
     await carryOverOnce($)
     await startAlive($)
+    await publishLine($).catch(() => undefined)
     await registerOwnTools($, HOLD_HELP).catch(() => false)
     return result
   })
@@ -540,6 +543,7 @@ function registerTurns(on: On): void {
     live.turn += 1
     // A turn this copy sees silences any look an older copy left armed.
     await claimOwner($)
+    await publishLine($).catch(() => undefined)
     live.isTurnRunning = true
     live.toolsThisTurn = 0
     live.sawTaskTool = false
@@ -555,6 +559,7 @@ function registerTurns(on: On): void {
   on('classic.Stop', async ($, e, next) => {
     live.hasEngineWake = hasEngineWake(e)
     live.hasScheduledWake = hasScheduledWake(e)
+    await publishLine($).catch(() => undefined)
     const result = await next(e)
     // A refusal or a stop a handler beneath already gave stands as it is.
     if (result.block !== undefined || result.preventContinuation) return result

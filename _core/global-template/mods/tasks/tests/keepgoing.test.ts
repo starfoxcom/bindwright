@@ -704,25 +704,19 @@ test('a copy that has not followed the settings file yet publishes the line the 
   expect(published.value).toBe(0.7)
 })
 
-// The replaced copy's timer may carry other built-in defaults: only the copy that owns the session publishes.
-test('the minute timer of a copy that no longer owns the session publishes nothing', async ($, on) => {
-  const { seen, clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}', [MANIFEST]: LINE_MANIFEST })
-  const published = publishedLine(on)
-  await $.turn.start({ turnId: 't' } as never)
-  seen.files.set(`${DATA}/tasks/sess-a.owner`, 'a-newer-copy')
-  seen.files.set(SETTINGS_FILE, JSON.stringify({ compactAtPercent: 70 }))
-  await clock.advance(60_000)
-  expect(published.value).toBe(0.85)
-})
-
-test('a line set in /task-list settings reaches the ctx row within a minute', async ($, on) => {
-  const manifest = JSON.stringify({ userConfig: { compactAtPercent: { type: 'number' } } })
-  const { clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}', [MANIFEST]: manifest })
+// A hot reload leaves the replaced copy's timers running, so no timer publishes: the next turn's start does,
+// before that turn's end can compact.
+test('a line set in /task-list settings reaches the ctx row at the next turn, never from a timer', async (
+  $,
+  on,
+) => {
+  const { clock } = world(on, [task('1', 'in_progress')], { [CONFIG]: '{}', [MANIFEST]: LINE_MANIFEST })
   const published = publishedLine(on)
   await $.turn.start({ turnId: 't' } as never)
   await $.command.run({ command: 'task-list', args: 'set compactAtPercent 70' } as never)
+  await clock.advance(5 * 60_000)
   expect(published.value).toBe(0.85)
-  await clock.advance(60_000)
+  await $.turn.start({ turnId: 't2' } as never)
   expect(published.value).toBe(0.7)
 })
 
