@@ -68,6 +68,11 @@ class ReleasePinTest(unittest.TestCase):
              "pins Bindwright 8.9.0"),
             ("a release whose action is built at run time", f'gh release "$A" v{VERSION}', ("8.9.0", ZIP),
              "pins Bindwright 8.9.0"),
+            ("a gh command built at run time", "gh $ARGS", ("8.9.0", ZIP), "pins Bindwright 8.9.0"),
+            ("a gh release a wrapper completes", f'echo "create v{VERSION}" | xargs gh release', ("8.9.0", ZIP),
+             "pins Bindwright 8.9.0"),
+            ("a git command a wrapper completes", f'echo "tag v{VERSION}" | xargs git', ("8.9.0", ZIP),
+             "pins Bindwright 8.9.0"),
         ]
         for name, command, pin, expected in rows:
             with self.subTest(name):

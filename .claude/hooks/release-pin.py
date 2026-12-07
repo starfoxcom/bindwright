@@ -89,9 +89,9 @@ def may_release(command):
     return bool(NAMES_GIT.search(command) and MAY_NAME_RELEASE.search(command))
 
 
-def git_tag_release(args, is_wrapped):
+def git_tag_release(args):
     """What `git tag <args>` releases: its literal version, "" when it provably makes no tag (a
-    named list or delete mode, or a plain listing no wrapper can add a name to), else None."""
+    named list or delete mode, or a plain listing), else None."""
     found, options = READER.read_options(args, READER.TAG_VALUE)
     # A list or delete mode named in the words makes no tag, whatever a run-time word adds to it.
     if READER.TAG_NOT_CREATING & {READER.long_name(option, READER.TAG_NOT_CREATING) for option in options}:
@@ -99,11 +99,11 @@ def git_tag_release(args, is_wrapped):
     if READER.UNKNOWN_OPTION in options:
         return None
     if not found:
-        return None if is_wrapped else ""
+        return ""
     return found[0] and found[0].lstrip("v")
 
 
-def release_of(words, is_wrapped):
+def release_of(words):
     """What one command releases, read as an allow-list: the literal version it tags or releases,
     bare of a leading v; "" when it provably makes no release; None for anything else that may."""
     if not words or not isinstance(words[0], str):
@@ -111,11 +111,13 @@ def release_of(words, is_wrapped):
     rest = READER.git_subcommand(words)
     if rest is not None:
         if rest and rest[0] == "tag":
-            return git_tag_release(rest[1:], is_wrapped)
+            return git_tag_release(rest[1:])
         return None if rest and not isinstance(rest[0], str) else ""
+    if READER.program(words) != "gh":
+        return ""
     parts = READER.gh_action(words)
     if parts is None:
-        return ""
+        return None
     group, action, args = parts
     if not isinstance(group, str) or not isinstance(action, str):
         return None
@@ -132,7 +134,8 @@ def released_versions(commands):
     found = []
     for words in commands:
         for at, run in enumerate(READER.runs_in(words)):
-            release = release_of(run, is_wrapped=at > 0)
+            # A wrapper (env, sudo, xargs) may add words to the git or gh it runs, so that run is unread.
+            release = release_of(run) if at == 0 else None
             if release != "":
                 found.append(release)
     return found
