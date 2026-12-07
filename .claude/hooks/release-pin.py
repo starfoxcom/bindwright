@@ -13,8 +13,10 @@ beside this file, so quoted text and wrapped commands read as they do there. Wha
 a command skips the pin only when it provably makes no Bindwright release (a literal tag or release
 of another version, a tag listing or deletion, any other literal subcommand). Any other tag or
 release, its version or its words built at run time included, counts as this release and runs only
-once the pin names `VERSION`; so does a wrapped `git` or `gh` whose subcommand, or tag, the wrapper
-may still supply, a bare one included (`command -v gh` reads like `xargs gh`). Text another
+once the pin names `VERSION`; so does a `git` with a global option the reader does not know, and a
+wrapped `git` or `gh` that may make a tag or release whatever words it shows, since a wrapper may
+supply or swap them (`xargs -I{} git tag {}`), a bare one included (`command -v gh` reads like
+`xargs gh`). This hook is an early warning, not the gate. Text another
 program runs is not read: a string handed to a shell (`bash -c`, `eval`, a here-document), a
 script, an alias, `gh api` or a push of a tag ref. The release build backs those up, since it
 refuses a zip the marketplace does not pin.
@@ -87,6 +89,10 @@ def repo_version(project):
 # `tag` or `release` anywhere or a word the shell builds at run time, which could spell either.
 NAMES_GIT = re.compile(r"\b(?:git|gh)\b", re.IGNORECASE)
 MAY_NAME_RELEASE = re.compile(r"tag|release|[$`]", re.IGNORECASE)
+# git's global options that take no value; with the reader's value options, every one it reads.
+GIT_GLOBAL_FLAGS = {"-p", "--paginate", "-P", "--no-pager", "--bare", "--no-replace-objects",
+                    "--no-lazy-fetch", "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs",
+                    "--icase-pathspecs", "--no-optional-locks", "--no-advice"}
 
 
 def may_release(command):
@@ -94,9 +100,23 @@ def may_release(command):
     return bool(NAMES_GIT.search(command) and MAY_NAME_RELEASE.search(command))
 
 
-def git_tag_release(args):
+def has_unknown_git_option(words):
+    """Whether a git command names a global option the reader does not know, which may take a
+    value and so move the subcommand."""
+    if READER.program(words) != "git":
+        return False
+    index = 1
+    while index < len(words) and isinstance(words[index], str) and words[index].startswith("-"):
+        word = words[index]
+        if word.partition("=")[0] not in READER.GIT_GLOBAL_VALUE | GIT_GLOBAL_FLAGS:
+            return True
+        index += 2 if word in READER.GIT_GLOBAL_VALUE else 1
+    return False
+
+
+def git_tag_release(args, wrapped=False):
     """What `git tag <args>` releases: its literal version, "" when it provably makes no tag (a
-    named list or delete mode, or a plain listing), else None."""
+    named list or delete mode, or a plain listing that no wrapper can add a name to), else None."""
     found, options = READER.read_options(args, READER.TAG_VALUE)
     # A list or delete mode named in the words makes no tag, whatever a run-time word adds to it.
     if READER.TAG_NOT_CREATING & {READER.long_name(option, READER.TAG_NOT_CREATING) for option in options}:
@@ -104,7 +124,7 @@ def git_tag_release(args):
     if READER.UNKNOWN_OPTION in options:
         return None
     if not found:
-        return ""
+        return None if wrapped else ""
     return found[0] and found[0].lstrip("v")
 
 
@@ -113,15 +133,14 @@ def release_of(words, wrapped=False):
     bare of a leading v; "" when it provably makes no release; None for anything else that may. A
     wrapped command (`xargs git tag`) may get more words when it runs, so one whose words stop
     before naming what it does is unread."""
-    if not words or not isinstance(words[0], str):
+    if not words or not isinstance(words[0], str) or has_unknown_git_option(words):
         return None
     rest = READER.git_subcommand(words)
     if rest is not None:
         if not rest:
             return None if wrapped else ""
         if rest[0] == "tag":
-            release = git_tag_release(rest[1:])
-            return None if wrapped and release == "" and len(rest) == 1 else release
+            return git_tag_release(rest[1:], wrapped)
         return None if not isinstance(rest[0], str) else ""
     if READER.program(words) != "gh":
         return ""
@@ -150,7 +169,8 @@ def released_versions(commands):
         for at, run in enumerate(READER.runs_in(words)):
             release = release_of(run, wrapped=at > 0)
             if release != "":
-                found.append(release)
+                # A wrapper may swap a literal word for another (`xargs -I{} git tag {}`).
+                found.append(None if at > 0 else release)
     return found
 
 
