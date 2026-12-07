@@ -298,7 +298,9 @@ test("a leading v on a pin is left out of the text", { skip }, () => {
 test("the project entry for the session folder decides, and another folder's entry is ignored", { skip }, () => {
   const rows = [
     ["the session folder's own project entry", (l) => [user("8.8.0"), project(l.cwd, "8.6.0")], "8.6.0"],
-    ["a parent folder's project entry", (l) => [user("8.8.0"), project(join(l.base, "work"), "8.6.0")], "8.6.0"],
+    ["a parent folder's project entry is ignored, as Claude Code reads only the session folder", (l) => [
+      user("8.8.0"), project(join(l.base, "work"), "8.6.0"),
+    ], null],
     ["another folder's project entry is ignored", (l) => [
       user("8.8.0"), project(join(l.base, "work", "other"), "8.0.0"),
     ], null],
@@ -331,6 +333,9 @@ test("a plugin turned off in the most specific settings file that names it gets 
       writeSettings(join(l.cwd, ".claude"), "settings.json", true);
       writeSettings(join(l.cwd, ".claude"), "settings.local.json", false);
     }, false],
+    ["off in a parent folder, which Claude Code does not read", (l) => {
+      writeSettings(join(dirname(l.cwd), ".claude"), "settings.json", false);
+    }, true],
   ];
   for (const [name, setup, shows] of rows) {
     withLayout((layout) => {

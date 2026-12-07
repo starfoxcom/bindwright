@@ -82,14 +82,6 @@ def normal(path):
     return os.path.normcase(os.path.abspath(path))
 
 
-def is_inside(path, folder):
-    """Whether `path` is `folder` or lies below it."""
-    try:
-        return os.path.commonpath([normal(path), normal(folder)]) == normal(folder)
-    except ValueError:
-        return False
-
-
 def is_entry(entry):
     """Whether an installed-plugin entry has the shape this hook reads."""
     if not isinstance(entry, dict) or not isinstance(entry.get("version"), str):
@@ -101,13 +93,13 @@ def is_entry(entry):
 
 
 def applying_entry(entries, cwd):
-    """The entry of a plugin that applies to `cwd`: the deepest project entry whose folder holds
-    it, else the first user or managed entry. None when neither applies."""
+    """The entry of a plugin that applies to `cwd`: the project entry for that very folder, since
+    Claude Code reads a project's settings from the session's folder alone, else the first user
+    or managed entry. None when neither applies."""
     entries = [entry for entry in entries if is_entry(entry)]
-    projects = [entry for entry in entries
-                if entry.get("projectPath") and is_inside(cwd, entry["projectPath"])]
-    if projects:
-        return max(projects, key=lambda entry: len(normal(entry["projectPath"])))
+    for entry in entries:
+        if entry.get("projectPath") and normal(entry["projectPath"]) == normal(cwd):
+            return entry
     for entry in entries:
         if entry.get("scope") in ("user", "managed"):
             return entry
@@ -126,8 +118,9 @@ def managed_settings_path():
 
 def is_enabled(plugin_id, config, cwd):
     """False when the most specific settings file that sets the plugin's `enabledPlugins` entry
-    sets it to false, in Claude Code's order: managed, the project's local and shared settings,
-    then the user's. A plugin turned off in /plugin stays installed, so this is what tells."""
+    sets it to false, in Claude Code's order: managed, the local and shared settings of the
+    session's folder (Claude Code reads no parent folder's), then the user's. A plugin turned off
+    in /plugin stays installed, so this is what tells."""
     settings = (
         managed_settings_path(),
         os.path.join(cwd, ".claude", "settings.local.json"),
