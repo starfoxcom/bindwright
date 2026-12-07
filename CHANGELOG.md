@@ -8,7 +8,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ### Changed
 
-- **Bindwright's helper now installs only when you run `/bindwright:setup` or `/bindwright:update`.** When the plugin updated, `/start-session` used to download the helper the new plugin pins and install it without asking. Now session start only reports: it says once a day per repo that the helper is behind the plugin and that `/bindwright:update` installs it. The install itself is unchanged, pinned by version and checked against its SHA-256, and it still brings the hook copies setup installed to the new text, leaving any you edited. The plugin directory accepts no plugin that downloads and swaps in code after its review, so this keeps Bindwright listable (#695).
+- **Bindwright's helper now installs only when you run `/bindwright:setup` or `/bindwright:update`.** When the plugin updated, `/start-session` used to download the helper the new plugin pins and install it without asking. Now session start only reports: it says once a day per repo that the helper is behind the plugin and that `/bindwright:update` installs it. The install itself is unchanged, pinned by version and checked against its SHA-256, and every setup or update run brings the hook copies setup installed to the shipped text, also on a current helper, so a refresh cut short finishes at the next run; it leaves any copy you edited and names it. The plugin directory accepts no plugin that downloads and swaps in code after its review, so this keeps Bindwright listable (#695).
 
 ## [v8.9.0] — 2026-12-06
 

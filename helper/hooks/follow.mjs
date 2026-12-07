@@ -1,9 +1,10 @@
 // Installs the helper the installed plugin pins. Only setup and /bindwright:update run it, as
-// `node follow.mjs install <plugin folder>`, and it takes the same install lock as every session.
-// It downloads the file the plugin's helper.json names, checks it against its SHA-256, installs it
-// with setup's own npm line, and then brings the hook copies setup installed into ~/.claude/hooks
-// to the new helper's text, leaving any the user edited. It moves to the pin in either direction.
-// Node 18+.
+// `node follow.mjs install <plugin folder>`, under an install lock the Python twin shares, so two
+// runs never install at once. It downloads the file the plugin's helper.json names, checks it
+// against its SHA-256 and installs it with setup's own npm line, moving to the pin in either
+// direction. Every run then brings the hook copies setup installed into ~/.claude/hooks to the
+// helper's text, also when the helper was current already, so a refresh cut short finishes at the
+// next run; it leaves any copy the user edited and names it. Node 18+.
 
 import { createHash } from "node:crypto";
 import { execFileSync, execSync } from "node:child_process";
@@ -18,7 +19,7 @@ import { swapIn, writeFileAtomic, writeTemp } from "./write-file.mjs";
 
 // Where every release's helper is downloaded from; a pin naming any other place is refused.
 const RELEASES = "https://github.com/starfoxcom/bindwright/releases/download/";
-// Both together stay under the two minutes the session-start shell call gets by default.
+// Both together stay under the two minutes a skill's shell call gets by default.
 const DOWNLOAD_TIMEOUT_MS = 30_000;
 const INSTALL_TIMEOUT_MS = 60_000;
 // A lock older than this belongs to a session that died mid-install.
@@ -275,23 +276,25 @@ function isEntry() {
 
 /**
  * Setup's and the update's install: the exact pin under the install lock, then the hook copies
- * refreshed after a move. Returns { ready: true } once the helper reads the plugin's version,
- * { busy: true } while another session holds the lock, or { error }. `fetchFile`, `runInstall`
- * and `rename` stand in for the network, npm and the file swap in tests.
+ * refreshed. Returns { ready: true, hooks: { refreshed, kept } } once the helper reads the
+ * plugin's version, with `hooksError` when a hook could not be refreshed, { busy: true } while
+ * another session holds the lock, or { error }. `fetchFile`, `runInstall` and `rename` stand in
+ * for the network, npm and the file swap in tests.
  */
 export async function installForSetup({
   pluginFolder, helperHome, fetchFile = download, runInstall = npmInstall, rename,
 }) {
   const pin = readPin(pluginFolder);
   if (!pin) return { error: "the plugin pins no helper" };
-  if (helperReads(helperHome, pin.version)) return { ready: true };
   const lockFile = join(helperHome, "follow.lock");
   if (!lock(lockFile)) return { busy: true };
   try {
-    const outcome = await install(pin, helperHome, fetchFile, runInstall);
-    if (outcome.error) return outcome;
-    refreshHooks(helperHome, { rename });
-    return { ready: true };
+    if (!helperReads(helperHome, pin.version)) {
+      const outcome = await install(pin, helperHome, fetchFile, runInstall);
+      if (outcome.error) return outcome;
+    }
+    const { error, ...hooks } = refreshHooks(helperHome, { rename });
+    return error ? { ready: true, hooks, hooksError: error } : { ready: true, hooks };
   } catch (e) {
     return { error: firstLine(e) };
   } finally {

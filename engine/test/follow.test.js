@@ -18,6 +18,7 @@ const BYTES = Buffer.from("the 7.2.0 helper");
 const SHA = createHash("sha256").update(BYTES).digest("hex");
 const RELEASE = "https://github.com/starfoxcom/bindwright/releases/download/v7.2.0/bindwright-7.2.0.tgz";
 const PIN = { version: "7.2.0", node: { file: "bindwright-7.2.0.tgz", url: RELEASE, sha256: SHA } };
+const NO_HOOKS = { refreshed: [], kept: [] };
 // A swap the test makes fail: not one of the busy codes a swap waits out.
 const diskFull = () => Object.assign(new Error("disk full"), { code: "ENOSPC" });
 const sha = (text) => createHash("sha256").update(text).digest("hex");
@@ -64,14 +65,14 @@ function scene({ pin = PIN, have = "7.1.0", lockAgeMs = null }, fn) {
 
 test("the install moves the helper to the plugin's pin and leaves no download or lock behind", () =>
   scene({}, async ({ helperHome, calls, setup }) => {
-    assert.deepEqual(await setup(), { ready: true });
+    assert.deepEqual(await setup(), { ready: true, hooks: NO_HOOKS });
     assert.deepEqual(calls.fetched, [RELEASE]);
     assert.deepEqual(readdirSync(helperHome), ["node_modules"]);
   }));
 
 test("nothing is downloaded when the helper is current, the plugin pins none, or a lock is held", async () => {
   const rows = [
-    ["the helper is current", { have: "7.2.0" }, { ready: true }],
+    ["the helper is current", { have: "7.2.0" }, { ready: true, hooks: NO_HOOKS }],
     ["the plugin has no pin", { pin: null }, { error: "the plugin pins no helper" }],
     ["another session holds a fresh lock", { lockAgeMs: 1000 }, { busy: true }],
   ];
@@ -85,7 +86,7 @@ test("nothing is downloaded when the helper is current, the plugin pins none, or
 
 test("a lock left by a session that died long ago does not stop the install", () =>
   scene({ lockAgeMs: 60 * 60 * 1000 }, async ({ setup }) => {
-    assert.deepEqual(await setup(), { ready: true });
+    assert.deepEqual(await setup(), { ready: true, hooks: NO_HOOKS });
   }));
 
 test("a pin naming anything but the release's own file is refused", () => {
@@ -126,8 +127,8 @@ test("setup's install moves the helper to the pin from any state, or answers the
     throw new Error("npm timed out");
   };
   const rows = [
-    ["a newer helper moves back to the pin", { have: "7.10.0" }, {}, { ready: true }],
-    ["a helper with no VERSION", { have: null }, {}, { ready: true }],
+    ["a newer helper moves back to the pin", { have: "7.10.0" }, {}, { ready: true, hooks: NO_HOOKS }],
+    ["a helper with no VERSION", { have: null }, {}, { ready: true, hooks: NO_HOOKS }],
     ["the download fails", {}, { fetchFile: offline }, { error: "offline" }],
     ["npm fails after writing VERSION", {}, { runInstall: cutShort }, { error: "npm timed out" }],
   ];
@@ -147,7 +148,7 @@ test("the install command runs from its helper home and prints its answer", () =
     }
     const args = [join(hooks, "follow.mjs"), "install", plugin];
     const out = execFileSync(process.execPath, args, { encoding: "utf8" });
-    assert.deepEqual(JSON.parse(out), { ready: true });
+    assert.deepEqual(JSON.parse(out), { ready: true, hooks: NO_HOOKS });
   }));
 
 // A home folder with hook copies as install-hook wrote them (`installed`, all "old\n" and
@@ -239,7 +240,7 @@ test("a swap that fails partway puts the swapped files back; a refresh cut short
   });
 });
 
-test("a move refreshes the hook copies after the install, and keeps the one the user edited", () =>
+test("a move refreshes the hook copies after the install, and keeps and names the one the user edited", () =>
   scene({}, async ({ root, helperHome, setup }) => {
     const hooks = join(root, ".claude", "hooks");
     for (const rel of ["guard.py", "edited.py"]) put(hookSourcesIn(helperHome), rel, "new\n");
@@ -247,7 +248,7 @@ test("a move refreshes the hook copies after the install, and keeps the one the 
     put(hooks, "edited.py", "mine\n");
     const files = { "guard.py": sha("old\n"), "edited.py": sha("old\n") };
     put(join(root, ".bindwright"), "hooks.json", JSON.stringify({ schema: 1, files }));
-    assert.deepEqual(await setup(), { ready: true });
+    assert.deepEqual(await setup(), { ready: true, hooks: { refreshed: ["guard.py"], kept: ["edited.py"] } });
     assert.equal(readFileSync(join(hooks, "guard.py"), "utf8"), "new\n");
     assert.equal(readFileSync(join(hooks, "edited.py"), "utf8"), "mine\n");
     const record = JSON.parse(readFileSync(join(root, ".bindwright", "hooks.json"), "utf8")).files;
@@ -255,7 +256,7 @@ test("a move refreshes the hook copies after the install, and keeps the one the 
     assert.equal(record["edited.py"], sha("old\n"), "an edited hook keeps its recorded text");
   }));
 
-test("a hook swap that fails after the move leaves the helper moved and the hook as it was", () =>
+test("a hook swap that fails is reported, and the next install finishes it on the current helper", () =>
   scene({}, async ({ root, helperHome, setup }) => {
     const hooks = join(root, ".claude", "hooks");
     put(hooks, "guard.py", "old\n");
@@ -264,7 +265,9 @@ test("a hook swap that fails after the move leaves the helper moved and the hook
     const failing = () => {
       throw diskFull();
     };
-    await setup({ rename: failing });
+    assert.deepEqual(await setup({ rename: failing }), { ready: true, hooks: NO_HOOKS, hooksError: "disk full" });
     assert.equal(readFileSync(join(helperHome, "node_modules", "bindwright", "VERSION"), "utf8"), "7.2.0\n");
     assert.equal(readFileSync(join(hooks, "guard.py"), "utf8"), "old\n");
+    assert.deepEqual(await setup(), { ready: true, hooks: { refreshed: ["guard.py"], kept: [] } });
+    assert.equal(readFileSync(join(hooks, "guard.py"), "utf8"), "new\n");
   }));
