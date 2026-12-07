@@ -350,8 +350,8 @@ test('past a line: from the line itself, never on an unknown fill', () => {
 
 test('the compaction line setting: a percent of the point, off at 0 or anything that is no number', () => {
   const cases: [string, unknown, number][] = [
-    ['the default', undefined, 0.85],
-    ['a set value', 90, 0.9],
+    ['the default', undefined, 0.9],
+    ['a set value', 85, 0.85],
     ['the point itself', 100, 1],
     ['off', 0, Number.POSITIVE_INFINITY],
     ['negative', -5, Number.POSITIVE_INFINITY],
@@ -585,7 +585,7 @@ for (const [name, tasks] of NO_TASK_LEFT)
   })
 
 // The line itself counts, one step under it does not.
-for (const [tokens, count] of [[85_000, 1], [84_999, 0]] as const)
+for (const [tokens, count] of [[90_000, 1], [89_999, 0]] as const)
   test(`with no task left, a turn that ends at ${tokens} of 100,000 compacts ${count} time(s)`, async ($, on) => {
     const { seen, clock } = world(on, [task('1', 'completed')], { [CONFIG]: '{}' })
     const compactions = compaction(on, seen.prompts, { tokens })
@@ -678,7 +678,7 @@ function publishedLine(on: On): { value: unknown } {
 
 type LineOptions = { compactAtPercent?: number; keepGoing?: boolean }
 const PUBLISHED: [string, LineOptions, string, number | null][] = [
-  ['its default', {}, '{}', 0.85],
+  ['its default', {}, '{}', 0.9],
   ['a line set lower', { compactAtPercent: 70 }, '{}', 0.7],
   ['the line off', { compactAtPercent: 0 }, '{}', null],
   ['keep-going off', { keepGoing: false }, '{}', null],
@@ -709,7 +709,7 @@ test('a tasks mod turned off mid-session takes its line off the ctx row', async 
   on('session.end', ($, e) => ({ sessionId: e.sessionId }))
   const published = publishedLine(on)
   await $.turn.start({ turnId: 't' } as never)
-  expect(published.value).toBe(0.85)
+  expect(published.value).toBe(0.9)
   await $.session.end({ reason: 'unload', sessionId: 'sess-a' } as never)
   expect(published.value).toBe(null)
 })
@@ -725,7 +725,7 @@ test('a line set in /task-list settings reaches the ctx row at the next turn, ne
   await $.turn.start({ turnId: 't' } as never)
   await $.command.run({ command: 'task-list', args: 'set compactAtPercent 70' } as never)
   await clock.advance(5 * 60_000)
-  expect(published.value).toBe(0.85)
+  expect(published.value).toBe(0.9)
   await $.turn.start({ turnId: 't2' } as never)
   expect(published.value).toBe(0.7)
 })
