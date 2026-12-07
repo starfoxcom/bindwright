@@ -108,8 +108,10 @@ export function commandSteps(command: string, isPowerShell: boolean): WorkStep[]
 
 // Whether a push from `folder` may carry the red PR's work: a local branch holds any of its commits (each
 // `--contains` adds one, and a branch holding any is listed), or the config may send refs the push does
-// not name. A push of names that hold none of its commits can update the PR's branch only by force, which
-// no plain push asks for.
+// not name. git picks the refs a push updates from the names it carries, else the remote's push config,
+// else `push.default`; a force option changes none of that, only whether a ref may move backwards. So a
+// plain push, forced or not, reaches the PR's branch only by naming it or from a folder on it, which
+// `mayBeOn` checks first, or through that config, which `pushesMore` reads.
 async function mayPushRedWork($: EngineInterface, folder: string | undefined, red: RedPr): Promise<boolean> {
   const contains = red.commits.flatMap(commit => ['--contains', commit])
   const refs = await gitIn($, folder, ['for-each-ref', ...contains, '--format=%(refname)', 'refs/heads/'])

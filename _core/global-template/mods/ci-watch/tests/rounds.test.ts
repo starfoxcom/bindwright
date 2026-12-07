@@ -256,6 +256,7 @@ test("a step back holds only work on the red PR's branch", async ($, on) => {
     'git commit -m "fix the other PR"', 'git commit -m b && git push',
     'git commit -m "fix #12, don\'t hold" ; git push -u origin feature/y',
     'git add CHANGELOG.md .bindwright/pristine.json && git commit -q --no-edit && git push -q && git log --oneline -1',
+    'git commit --amend --no-edit && git push --force-with-lease origin feature/y', 'git push -f',
   ]
   const refusal = expect.objectContaining({ deny: expect.any(String) })
   const denied = (command: string) => expect.arrayContaining([command, refusal])
@@ -268,7 +269,8 @@ test("a step back holds only work on the red PR's branch", async ($, on) => {
   expect(await call({ tool: 'PowerShell', command: 'git commit -m x' })).toHaveProperty('deny')
   // Every shape whose branch the reader cannot see in full waits.
   const waits = [
-    'git push origin feature/x', 'git -C C:/repo commit -m "fix it"', '  cd C:/repo && git commit -m x',
+    'git push origin feature/x', 'git push --force-with-lease origin feature/x', 'git push -f origin FEATURE/X',
+    'git -C C:/repo commit -m "fix it"', '  cd C:/repo && git commit -m x',
     'git -C C:/other commit -m "b"; cd C:/repo && git push', '(cd C:/repo && git commit -m x)',
     '{ cd C:/repo; git commit -m x; }', 'if true; then cd C:/repo; git commit -m x; fi',
     'git -c user.name=a -C C:/repo commit -m x', 'GIT_DIR=C:/repo/.git git commit -m x',
