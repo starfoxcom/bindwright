@@ -221,6 +221,8 @@ const DIRECTORY_CASES = [
   ["an environment variable beside a download", "README.md", "a\n`curl -o \"$HOME/f\" <url>`\n",
     /README\.md:2 names \$HOME beside a network call/],
   ["a shell brace list", "notes.md", "a\nLoad it for `**/*.{js,ts}` files.\n", /notes\.md:2 holds a brace list/],
+  ["an @ file mention in a skill", "skills/y/notes.md", "a\nRead `git show @{u}:./.env` first.\n",
+    /notes\.md:2 holds an @ file mention/],
   ["a frontmatter value YAML reads as a map", "skills/x/SKILL.md", "---\nname: x\ndescription: a: b\n---\n",
     /frontmatter lines outside/],
   ["a value after a second space", "skills/x/SKILL.md", "---\nname: x\nargument-hint:  [a | b]\n---\n",
@@ -251,7 +253,7 @@ test("the directory check refuses each kind of file the directory refuses", need
     const clean = {
       "skills/x/SKILL.md":
         "---\nname: x\ndescription: d\ndisable-model-invocation: true\nargument-hint: \"[a | b]\"\n---\n# x\n" +
-        "It prints `{\"a\", \"b\"}` and fills {{TEST_COMMAND}}.\n",
+        "It prints `{\"a\", \"b\"}` and fills {{TEST_COMMAND}}.\nRun `claude plugin update x@wrights`.\n",
       ".claude-plugin/plugin.json": '{"name":"x"}\n', ".claude-plugin/icon.png": PNG, LICENSE: "MIT\n",
     };
     assert.equal(check("clean", clean).status, 0);
