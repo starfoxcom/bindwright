@@ -305,6 +305,12 @@ test("the notice, run from the helper as /start-session runs it, tells the user 
     mkdirSync(join(plugin, ".claude-plugin"), { recursive: true });
     const version = readFileSync(join(helper, "VERSION"), "utf8").trim().replace(/^v/, "");
     writeFileSync(join(plugin, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "bindwright", version }));
+    // The plugin pins a newer helper than the one installed: the notice must neither fetch nor install it.
+    const ahead = "9.9.9";
+    const file = `bindwright-${ahead}.tgz`;
+    const url = `https://github.com/starfoxcom/bindwright/releases/download/v${ahead}/${file}`;
+    const pin = { version: ahead, node: { file, url, sha256: "0".repeat(64) } };
+    writeFileSync(join(plugin, "helper.json"), JSON.stringify(pin));
     // The helper reached through a link too, as a linked home folder does.
     const linked = join(s.root, "linked");
     symlinkSync(helper, linked, "junction");
@@ -339,6 +345,7 @@ test("the notice, run from the helper as /start-session runs it, tells the user 
       assert.equal(second.status, 0, second.stderr);
       assert.equal(second.stdout, "");
     }
+    assert.equal(readFileSync(join(helper, "VERSION"), "utf8").trim(), version, "the helper is not moved");
   } finally {
     rmSync(s.root, { recursive: true, force: true });
   }
