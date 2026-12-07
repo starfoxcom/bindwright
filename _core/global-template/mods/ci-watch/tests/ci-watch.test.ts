@@ -920,8 +920,8 @@ test('a plain commit or push is read word by word, and anything else is not plai
     ["git show '--outp=.git/config' && git push", null], ['git log --oneline -1 && git commit -m y', false],
     ['git commit -m "C:\\dir\\x" && git push', true], ['git commit -m "a\\" && git push', null],
     ['git commit -m "a\\\\b" && git push', null],
-    ['git commit --amend --no-edit && git push --force-with-lease origin y', true], ['git push -f', true],
-    ['git push --force-if-includes --force-with-lease', true], ['git push --force-with-lease=y origin y', null],
+    ['git commit --amend --no-edit && git push --force-with-lease origin y', null], ['git push -f', null],
+    ['git push --force-if-includes', null], ['git push --force-with-lease=y origin y', null],
     ['git push -fu origin y', null],
   ]
   for (const [command, isPush] of cases) expect([command, plainPush(command)]).toEqual([command, isPush])

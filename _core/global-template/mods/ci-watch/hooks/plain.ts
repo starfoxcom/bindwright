@@ -120,17 +120,19 @@ const isGit = ({ words: [git, verb] }: Step, name: string) => isBare(git, 'git')
 const isCommitStep = (step: Step) => isGit(step, 'commit')
 const isPushStep = (step: Step) => isGit(step, 'push')
 const isCommitOrPush = (step: Step) => isCommitStep(step) || isPushStep(step)
+const isForced = (step: Step) => isPushStep(step) && step.words.some(word => FORCE_OPTION.test(word.text))
 
 // The steps that hold words, or null when the command falls outside the grammar.
 const wordSteps = (command: string) => stepsOf(command)?.filter(step => step.words.length > 0) ?? null
 
 /**
  * For a plain Bash command that commits or pushes, whether it pushes (false for commits only); null for
- * any other command, whose folder or branch cannot be read from it.
+ * any other command, whose folder or branch cannot be read from it. A forced push is not plain here: force
+ * lets it replace a branch it reaches through settings the folder's config does not show.
  */
 export function plainPush(command: string): boolean | null {
   const steps = wordSteps(command)
-  if (!steps || !steps.some(isCommitOrPush) || !steps.every(isPlainStep)) return null
+  if (!steps || !steps.some(isCommitOrPush) || !steps.every(isPlainStep) || steps.some(isForced)) return null
   return steps.some(isPushStep)
 }
 
