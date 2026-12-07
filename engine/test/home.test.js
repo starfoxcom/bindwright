@@ -929,6 +929,26 @@ function pluginWithPin(dir, python) {
 
 const pinEntry = (url = HELPER_URL) => ({ file: HELPER_FILE, url, sha256: "0".repeat(64) });
 
+const sha256Of = (text) => createHash("sha256").update(text).digest("hex");
+
+// A home whose Python helper already reads the pin's version, shipping `shipped` as push-guard.py, with
+// `copy` in ~/.claude/hooks and the record holding `recorded` as its text.
+function readyPythonHelper(dir, { shipped, copy, recorded }) {
+  const helperHome = join(dir, ".bindwright", "helper");
+  const bindwright = join(helperHome, "python", "bindwright");
+  const sources = join(bindwright, "_core", "global-template", "hooks");
+  mkdirSync(sources, { recursive: true });
+  writeFileSync(join(bindwright, "VERSION"), `${HELPER_VERSION}\n`);
+  writeFileSync(join(sources, "push-guard.py"), shipped);
+  mkdirSync(join(dir, ".claude", "hooks"), { recursive: true });
+  writeFileSync(join(dir, ".claude", "hooks", "push-guard.py"), copy);
+  writeFileSync(join(dir, ".bindwright", "hooks.json"),
+    JSON.stringify({ schema: 1, files: { "push-guard.py": sha256Of(recorded) } }));
+}
+const hookCopy = (dir) => readFileSync(join(dir, ".claude", "hooks", "push-guard.py"), "utf8");
+const recordedHash = (dir) => JSON.parse(readFileSync(join(dir, ".bindwright", "hooks.json"), "utf8"))
+  .files["push-guard.py"];
+
 test("a helper install waits while a fresh install lock from another session is held", { skip }, () => {
   withHome((dir) => {
     const lock = join(dir, ".bindwright", "helper", "follow.lock");
@@ -976,6 +996,57 @@ test("a malformed proxy setting ends in an error answer and frees the lock", { s
     assert.equal(r.status, 1, r.stderr);
     assert.equal(typeof r.out.error, "string");
     assert.ok(!existsSync(join(dir, ".bindwright", "helper", "follow.lock")));
+  });
+});
+
+test("a ready helper brings a hook copy still at its recorded text to the helper's text", { skip }, () => {
+  withHome((dir) => {
+    readyPythonHelper(dir, { shipped: "print('new')\n", copy: "print('old')\n", recorded: "print('old')\n" });
+    const r = home(dir, "helper-install", pluginWithPin(dir, pinEntry()));
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.out, { ready: true, hooks: { refreshed: ["push-guard.py"], kept: [] } });
+    assert.equal(hookCopy(dir), "print('new')\n");
+    assert.equal(recordedHash(dir), sha256Of("print('new')\n"), "the record moves to the new text");
+  });
+});
+
+test("a hook copy the user edited is left as it is and listed as kept", { skip }, () => {
+  withHome((dir) => {
+    readyPythonHelper(dir, { shipped: "print('new')\n", copy: "print('mine')\n", recorded: "print('old')\n" });
+    const r = home(dir, "helper-install", pluginWithPin(dir, pinEntry()));
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.out, { ready: true, hooks: { refreshed: [], kept: ["push-guard.py"] } });
+    assert.equal(hookCopy(dir), "print('mine')\n");
+  });
+});
+
+test("a hooks folder that is a link is left as it is", { skip }, () => {
+  withHome((dir) => {
+    readyPythonHelper(dir, { shipped: "print('new')\n", copy: "print('old')\n", recorded: "print('old')\n" });
+    const hooks = join(dir, ".claude", "hooks");
+    const kept = join(dir, "dotfiles", "hooks");
+    mkdirSync(join(dir, "dotfiles"), { recursive: true });
+    renameSync(hooks, kept);
+    symlinkSync(kept, hooks, process.platform === "win32" ? "junction" : "dir");
+    const r = home(dir, "helper-install", pluginWithPin(dir, pinEntry()));
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.out, { ready: true, hooks: { refreshed: [], kept: [] } });
+    assert.equal(readFileSync(join(kept, "push-guard.py"), "utf8"), "print('old')\n");
+  });
+});
+
+test("a helper with an unfinished install is not ready, and the install runs again", { skip }, () => {
+  withHome((dir) => {
+    readyPythonHelper(dir, { shipped: "print('new')\n", copy: "print('old')\n", recorded: "print('old')\n" });
+    const marker = join(dir, ".bindwright", "helper", "install-python.pending");
+    writeFileSync(marker, "");
+    const deadProxy = { HTTPS_PROXY: "http://127.0.0.1:9", https_proxy: "http://127.0.0.1:9" };
+    const r = homeWithEnv(deadProxy, dir, "helper-install", pluginWithPin(dir, pinEntry()));
+    assert.equal(r.status, 1, r.stderr);
+    assert.equal(typeof r.out.error, "string");
+    assert.equal(r.out.ready, undefined);
+    assert.ok(existsSync(marker), "the marker stays until the helper reads the pin");
+    assert.equal(hookCopy(dir), "print('old')\n", "no hook is refreshed from an unfinished install");
   });
 });
 
