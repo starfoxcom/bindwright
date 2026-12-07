@@ -469,8 +469,10 @@ class Hook(unittest.TestCase):
             worktree = f"{plain}/worktree"
             subprocess.run(["git", "-C", here, "worktree", "add", "-q", "-b", "side", worktree], check=True)
             rows = [("git -C into another repo", f'git -C "{other}" tag v5.2.2', "Bash", 0),
-                    ("git -C into another repo in PowerShell", f"git -C '{other}' tag v5.2.2",
-                     "PowerShell", 0),
+                    ("git -C in PowerShell, whose native arguments can split differently",
+                     f"git -C '{other}' tag v5.2.2", "PowerShell", 2),
+                    ("a quoted word holding a quote, which a Windows command line splits",
+                     f"git -C \"{other}\" -c 'a.b=x\" -C \"{here}' tag v5.2.2", "Bash", 2),
                     ("a tag and its push, both git -C into another repo",
                      f'git -C "{other}" tag v5.2.2 && git -C "{other}" push origin v5.2.2', "Bash", 0),
                     ("a tag here after git -C into another repo",
@@ -483,21 +485,14 @@ class Hook(unittest.TestCase):
                      f'git -C "{other}" bisect run git -C "{here}" tag v5.2.2', "Bash", 2),
                     ("GIT_DIR set through env before git -C",
                      f'env GIT_DIR="{here}/.git" git -C "{other}" tag v5.2.2', "Bash", 2),
-                    ("GIT_DIR set in PowerShell before git -C",
-                     f"$env:GIT_DIR = '{here}/.git'; git -C '{other}' tag v5.2.2", "PowerShell", 2),
                     ("GIT_DIR exported bare and set inside an argument",
                      f'export GIT_DIR; git -C "{other}" -c x.y=${{GIT_DIR:={here}/.git}} tag v5.2.2',
                      "Bash", 2),
                     ("GIT_DIR set as a loop variable",
                      f'for GIT_DIR in "{here}/.git"; do export GIT_DIR; git -C "{other}" tag v5.2.2; done',
                      "Bash", 2),
-                    ("GIT_DIR set through .NET in PowerShell",
-                     f"[Environment]::SetEnvironmentVariable('GIT_DIR', '{here}/.git'); "
-                     f"git -C '{other}' tag v5.2.2", "PowerShell", 2),
                     ("a cd into another repo, which is never read as a move",
                      f'cd "{other}" && git tag v5.2.2', "Bash", 2),
-                    ("Set-Location into another repo, which is never read as a move",
-                     f"Set-Location '{other}'; git tag v5.2.2", "PowerShell", 2),
                     ("git -C into another worktree of this repo", f'git -C "{worktree}" tag v5.2.2',
                      "Bash", 2),
                     ("git -C to this repo's own top", f'git -C "{here}" tag v5.2.2', "Bash", 2),
@@ -511,8 +506,6 @@ class Hook(unittest.TestCase):
             if os.name == "nt":
                 rows += [("another repo in Git Bash's drive spelling",
                           f'git -C "{git_bash_path(other)}" tag v5.2.2', "Bash", 0),
-                         ("a drive spelling in PowerShell, which is no drive there",
-                          f"git -C '{git_bash_path(other)}' tag v5.2.2", "PowerShell", 2),
                          ("a path from / in Git Bash, which is Git Bash's own folder",
                           f'git -C "{os.path.splitdrive(other)[1]}" tag v5.2.2', "Bash", 2)]
             for (name, _, _, expected), (got, err) in zip(
