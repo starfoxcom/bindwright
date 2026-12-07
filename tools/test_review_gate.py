@@ -836,12 +836,12 @@ class Escalate(unittest.TestCase):
         self.assertEqual(got, {"escalate": True, "paths": [], "lines": ["y = eval(s)"]})
 
     def test_added_lines_come_from_the_hunks_only(self):
-        diff = ("--- a/.bindwright/pristine.json\n+++ b/.bindwright/pristine.json\n@@ -1 +1 @@\n-x\n+y = eval(s)\n"
-                "@@ -9 +9 @@\n-x\n+y = eval(s)\n--- a/a.c\n+++ b/a.c\n@@ -1,3 +1,4 @@\n ctx\n-old\n++i; eval(s);\n"
-                "++++ b/x\n\\ No newline at end of file\n ctx\n"
+        diff = ("@@ -0,0 +1 @@\n+head\n--- a/.bindwright/pristine.json\n+++ b/.bindwright/pristine.json\n"
+                "@@ -1 +1 @@\n-x\n+y = eval(s)\n@@ -9 +9 @@\n-x\n+y = eval(s)\n--- a/a.c\n+++ b/a.c\n"
+                "@@ -1,3 +1,4 @@\n ctx\n-old\n++i; eval(s);\n++++ b/x\n\\ No newline at end of file\n ctx\n"
                 "diff --git a/b.c b/b.c\nnew file mode 100644\n--- /dev/null\n+++ b/b.c\n@@ -0,0 +1 @@\n+only\n")
-        self.assertEqual(gate.added_lines(diff), ["+i; eval(s);", "+++ b/x", "only"])
-        self.assertEqual(gate.added_lines(diff, ["b/" + gate.BIND_RECORD])[:2], ["y = eval(s)"] * 2)
+        self.assertEqual(gate.added_lines(diff), ["head", "+i; eval(s);", "+++ b/x", "only"])
+        self.assertEqual(gate.added_lines(diff, ["b/" + gate.BIND_RECORD])[:3], ["head"] + ["y = eval(s)"] * 2)
 
     def test_one_pair_of_outer_quotes_is_stripped_never_more(self):
         self.assertEqual(gate.settings("escalate:\n  patterns: '(?:\\\\.|[^'])*'\n")["escalate.patterns"],

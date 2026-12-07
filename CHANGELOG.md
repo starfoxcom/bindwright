@@ -13,6 +13,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ### Fixed
 
+- **The review gate's pattern scan no longer depends on two meanings of an empty value lining up.** When a PR changed the bind record's path, a line added before any file header would have been left out of the scan; git never writes one, so no PR was affected, and the scan now keeps such a line whichever paths changed (#1802).
 - **The `/start-session` notice no longer announces a release users cannot install yet.** It read the newest version from the repo's `VERSION` file, which moves when the release is tagged, before the marketplace pins it; it now reads the marketplace pin. With the new update notice installed, it leaves new versions to that hook, so the same news never shows twice.
 
 ## [v8.8.0] — 2026-12-06
