@@ -1,7 +1,7 @@
 # Husky pre-commit hook — fast, language-agnostic checks before each commit
 # https://typicode.github.io/husky
 #
-# Activate in this repo: npm install --save-dev husky && npm pkg set scripts.prepare=husky && npm run prepare
+# Activate in this repo: npm install --save-dev husky@9.1.7 && npm pkg set scripts.prepare=husky && npm run prepare
 # (husky v9+: a hook is a plain shell script — no sourcing boilerplate needed. We
 #  set + run the prepare script rather than `husky init`, which would overwrite
 #  this hook with a sample.)
