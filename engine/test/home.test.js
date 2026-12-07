@@ -978,3 +978,55 @@ test("a malformed proxy setting ends in an error answer and frees the lock", { s
     assert.ok(!existsSync(join(dir, ".bindwright", "helper", "follow.lock")));
   });
 });
+
+// Each row: the version passed, and the position check() gives it, or "raises" for a version it refuses.
+const findwrightRows = [
+  ["just below min", "2.6.9", "below"],
+  ["at min", "2.7.0", "inside"],
+  ["inside with a two-digit part", "2.10.0", "inside"],
+  ["just under below", "2.99.99", "inside"],
+  ["at below", "3.0.0", "above"],
+  ["above the bound", "3.1.0", "above"],
+  ["leading v", "v2.7.1", "inside"],
+  ["not x.y.z", "2.7", "raises"],
+];
+
+const checkScript = [
+  "import json, sys",
+  "sys.path.insert(0, sys.argv[1])",
+  "from findwright_range import check",
+  "out = []",
+  "for version in sys.argv[2:]:",
+  "    try:",
+  "        out.append(check(version)['position'])",
+  "    except ValueError:",
+  "        out.append('raises')",
+  "print(json.dumps(out))",
+].join("\n");
+
+test("check places each FindWright version against the range", { skip }, async (t) => {
+  const r = spawnSync(python, ["-c", checkScript, engine, ...findwrightRows.map(([, version]) => version)], {
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const positions = JSON.parse(r.stdout);
+  for (const [i, [name, , expected]] of findwrightRows.entries()) {
+    await t.test(name, () => assert.equal(positions[i], expected));
+  }
+});
+
+test("home.py findwright-range places a version below the range", { skip }, () => {
+  withHome((dir) => {
+    const r = home(dir, "findwright-range", "2.6.0");
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.out.position, "below");
+  });
+});
+
+test("home.py findwright-range answers with an error for a version that is not x.y.z", { skip }, () => {
+  withHome((dir) => {
+    const r = home(dir, "findwright-range", "two");
+    assert.equal(r.status, 1, r.stderr);
+    assert.equal(typeof r.out.error, "string");
+  });
+});

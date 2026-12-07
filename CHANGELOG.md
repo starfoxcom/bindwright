@@ -9,6 +9,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 ### Added
 
 - **A session that starts while a newer Bindwright or FindWright is out now says so.** A new hook, on by default wherever a plugin from the wrights marketplace is installed, compares each one with the version the marketplace pins and shows one line naming both versions and how to update, at most once a day per version, whether or not plugin auto-update is on. It asks the network at most once a day, in a background copy of itself, so a session start never waits on it, and stays quiet offline. `/bindwright:update` installs it on computers set up before it; `/bindwright:setup global` turns it off.
+- **Bindwright now states the FindWright versions it works with, and `/bindwright:update` says when the installed FindWright is outside them.** The range starts at 2.7.0, up to below 3.0.0. After bringing both plugins current, the update names a FindWright that is older than the range, with how to update it, or newer than it, which means a newer Bindwright is likely out. `python tools/pack_plugin.py --findwright-check <version>` checks a version against the same range for the release flow.
 
 ### Fixed
 

@@ -18,6 +18,7 @@ only the exact helper the plugin was packed with.
     python tools/pack_plugin.py --wheel DIR       -> the helper's wheel, built from git at HEAD
     ... --zip, --helper-out, --tgz or --wheel with --ref REF  -> the same, from REF
     python tools/pack_plugin.py --marketplace     -> prints the wrights marketplace entry for HEAD's zip
+    python tools/pack_plugin.py --findwright-check V -> says whether FindWright V is in the range (exit 1 outside it)
 
 The zip, the tarball and the wheel are read from git, not from the working
 tree, so every machine builds the same bytes whatever its line endings; the
@@ -44,6 +45,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import directory_check  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "engine"))
+from findwright_range import check as check_findwright  # noqa: E402
 
 # What setup runs: both engine twins, their command entry points, and
 # package.json, which tells Node the .js files are ES modules.
@@ -56,6 +59,7 @@ ENGINE_FILES = [
     "layers.py", "share.py", "doctor.py", "report.py", "audit.py", "remove.py", "staging.py", "releases.py",
     "exclude.py", "propose.py",
     "home.py", "home_files.py", "mod_update.py", "helper_install.py", "authored.py", "skill_contracts.py",
+    "findwright_range.py",
 ]
 # The ~/.claude templates bind.js and bind.py read (globalFiles), and beside the reply style the
 # fingerprints of its earlier shipped copies, which home.py's style-status reads.
@@ -364,10 +368,26 @@ def _print_marketplace_entry(ref):
     print(json.dumps(marketplace_entry(manifest, sha), indent=2))
 
 
+def _print_findwright_check(version):
+    try:
+        found = check_findwright(version)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    line = "FindWright %s is %s the range %s up to below %s" % (
+        found["version"], found["position"], found["min"], found["below"])
+    if found["position"] != "inside":
+        raise SystemExit(line)
+    print(line)
+
+
 def main(argv):
     ref = _value(argv, "--ref")
     if "--marketplace" in argv:
         _print_marketplace_entry(ref or "HEAD")
+        return
+    findwright_version = _value(argv, "--findwright-check")
+    if findwright_version is not None:
+        _print_findwright_check(findwright_version)
         return
     zip_path = _value(argv, "--zip")
     if zip_path is not None:
