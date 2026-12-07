@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.10.2] — 2026-12-07
+
 ### Fixed
 
 - **The plugin passes the plugin directory's check again.** The directory refused v8.10.1 for organizations that are not Verified, since the `paths:` example in `/bindwright:code-style` was one glob with a brace list of about 60 extensions, which the directory's validator does not expand and so could not check in full. The skill now names the extensions in plain text and has the session write one `"**/*.<ext>"` line per extension, so the profile it writes loads for the same files as before. The directory check the packer runs on every pack now refuses a shell brace list in any shipped text file, so the next one stops before a release instead of at the directory.
