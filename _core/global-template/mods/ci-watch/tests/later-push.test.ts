@@ -247,10 +247,7 @@ function changelogMerge(
       a1: changelogFile(HEAD_BLOB, '@@ -2,2 +2,3 @@\n ### Fixed\n+- mine\n - old'),
       [LOCAL]: changelogFile(from, `@@ -2,3 +2,4 @@\n ### Fixed\n${line}\n - base\n - old`, mode),
     },
-    bareWork: {
-      a1: changelogFile(HEAD_BLOB, '@@ -2,0 +3 @@\n+- mine'),
-      [LOCAL]: changelogFile(from, `@@ -2,0 +3 @@\n${line}`, mode),
-    },
+    bareWork: { a1: changelogFile(HEAD_BLOB, '@@ -2,0 +3 @@\n+- mine') },
   }
 }
 
@@ -265,20 +262,23 @@ function headingFold({ dropped, keptAt, baseAt = 3, mergedAt, between = [] }: {
   const tip = head.filter(line => line !== dropped)
   tip.splice(keptAt, 0, ` ${dropped.slice(1)}`, ...between)
   const baseFrom = (at: number) => changelogFile(HEAD_BLOB, `@@ -${at - 1},0 +${at},2 @@\n+### Changed\n+- theirs`)
-  const older = mergedAt === undefined ? {} : { [MERGED_SHA]: baseFrom(mergedAt) }
-  return {
+  const bareWork: Record<string, string> = {
+    a1: changelogFile(HEAD_BLOB, `@@ -2,0 +3,3 @@\n${head.join('\n')}`),
+    [DEVELOP_SHA]: baseFrom(baseAt),
+  }
+  const state: Partial<Seen> = {
     branchTips: { develop: DEVELOP_SHA },
-    ...(mergedAt === undefined ? {} : { forks: { [LOCAL]: MERGED_SHA } }),
     ownWork: {
       a1: changelogFile(HEAD_BLOB, `@@ -2,1 +2,4 @@\n ## [Unreleased]\n${head.join('\n')}`),
       [LOCAL]: changelogFile(BASE_BLOB, `@@ -2,3 +2,5 @@\n ## [Unreleased]\n${tip.join('\n')}\n - theirs`),
     },
-    bareWork: {
-      a1: changelogFile(HEAD_BLOB, `@@ -2,0 +3,3 @@\n${head.join('\n')}`),
-      [DEVELOP_SHA]: baseFrom(baseAt),
-      ...older,
-    },
+    bareWork,
   }
+  if (mergedAt !== undefined) {
+    bareWork[MERGED_SHA] = baseFrom(mergedAt)
+    state.forks = { [LOCAL]: MERGED_SHA }
+  }
+  return state
 }
 
 // The same push of the PR's own diff, written the ways a session writes it around its output.
