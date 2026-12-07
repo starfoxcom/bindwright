@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.11.0] — 2026-12-07
+
 ### Changed
 
 - **Only `/bindwright:setup` and `/bindwright:update` install Bindwright's helper, and plugin auto-update is off unless you say yes.** The plugin directory refused v8.10.3, since its policy allows a download only as a one-time set-up step the user starts, with the version and checksum pinned, and no code that swaps itself in after review. Every other command that needs a missing or older helper, the doctor's fix included, now tells you to run setup or update instead of installing it. Setup asks about Claude Code's auto-update for the wrights marketplace on every run with no saved answer, with no as the default, and `/bindwright:update` asks a computer set up before setup asked it; a computer that already saved a yes, which earlier setups did without asking, keeps auto-update on until `/bindwright:setup global` asks again. The update notice stays on, so you still hear about new versions. Setup installs lefthook 2.3.2 (Homebrew gives the formula's current version) and pre-commit 4.7.0, the husky and simple-git-hooks commit checks activate with husky 9.1.7 and simple-git-hooks 2.14.0, and the README names each download and where it comes from.
