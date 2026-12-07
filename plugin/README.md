@@ -47,7 +47,7 @@ Some of what you pick changes how Claude Code behaves in later sessions, which i
 
 Outside those, setup turns on Claude Code's auto-update for the wrights marketplace, so new versions of its plugins arrive by themselves, and installs an update notice, so a session that starts while a newer Bindwright or FindWright is out says so once a day; `/bindwright:setup global` turns either off.
 
-All of it is plain text you can read and edit. `/bindwright:remove` takes it back out, auto-update included, with two exceptions it names as it runs: FindWright stays, since other tools may use it (`/findwright:remove` takes it out), and so does the setting that turns on Claude Code's own task tools, which the tasks mod needs. The scripts come from the helper, which is installed from this plugin's own GitHub release and checked against the SHA-256 the plugin pins; when the plugin updates, the helper follows to the version the new plugin pins, checked the same way. Apart from the helper and FindWright, setup downloads nothing that changes how Claude Code behaves.
+All of it is plain text you can read and edit. `/bindwright:remove` takes it back out, auto-update included, with two exceptions it names as it runs: FindWright stays, since other tools may use it (`/findwright:remove` takes it out), and so does the setting that turns on Claude Code's own task tools, which the tasks mod needs. The scripts come from the helper, which is installed from this plugin's own GitHub release and checked against the SHA-256 the plugin pins. When the plugin updates, the helper stays where it is until you run a Bindwright command, `/bindwright:update` or any other that uses the helper, which installs the version the new plugin pins, checked the same way; until then `/start-session` says the helper is at another version than the plugin. Apart from the helper and FindWright, setup downloads nothing that changes how Claude Code behaves.
 
 ## Troubleshooting
 
@@ -57,10 +57,9 @@ All of it is plain text you can read and edit. `/bindwright:remove` takes it bac
 
 ## Privacy
 
-The plugin sends nothing about you or your code. It makes six kinds of network call of its own:
+The plugin sends nothing about you or your code. It makes five kinds of network call of its own:
 
-- **The helper install**, after your yes, downloads the helper file the plugin pins from the plugin's release at `github.com/starfoxcom/bindwright/releases`.
-- **The helper follow** (the helper's `hooks/follow.mjs`), at `/start-session` once the plugin has moved ahead of its helper, downloads the file the new plugin pins from the same place and installs it without asking, checked against its SHA-256; after a failure it tries again at most once a day.
+- **The helper install**, only when you run a Bindwright command while the helper is missing, at another version than the plugin pins or left unfinished by an install cut short (`/bindwright:setup` after your yes, `/bindwright:update`, the doctor's fix after your yes, or another `/bindwright:` command that uses it), downloads the helper file the plugin pins from the plugin's release at `github.com/starfoxcom/bindwright/releases` and checks it against the SHA-256 the plugin pins. Nothing downloads or installs the helper at session start or from a hook.
 - **The version check** (the helper's `hooks/notice.mjs`) reads the wrights marketplace file once a day, `https://raw.githubusercontent.com/starfoxcom/wrights/main/.claude-plugin/marketplace.json`, for the Bindwright version it pins.
 - **The update notice** (the hook `~/.claude/hooks/update-notice.py`, which setup installs), once a day, starts a background copy of itself that reads the same marketplace file for the versions it pins of the wrights plugins this computer has; nothing about you or your code is sent. `/bindwright:setup global` turns it off.
 - **The tool release check** (the helper's `hooks/tool-versions.mjs`), when setup or `/bindwright:doctor` runs, reads the newest release numbers of the tools this computer has: Node from `nodejs.org` and its release schedule from `raw.githubusercontent.com`, Git for Windows, the GitHub CLI and uv from GitHub's API, and the Claude Code CLI from the npm registry.
@@ -70,7 +69,7 @@ Setup itself may run the install commands you approve (Git, Node or Python) and 
 
 ## Needs
 
-Claude Code 2.1.295 or later, Git, and Node 18 or Python 3.8 or later to run the helper; setup says what is missing and how to install it on your system. The optional extras (global instructions, a push guard for every project, session titles, the builder agent, a code-style profile, a plain reply style and mods for `~/.claude`) are each asked once with a yes or no, and the work language (English or Spanish) once too, all saved in `~/.claude/bindwright/settings.json`. Outside the repo, nothing changes without a yes except three things that keep Bindwright current: setup turns on Claude Code's auto-update for the wrights marketplace and installs the update notice, a hook that says when a session starts that a newer Bindwright or FindWright is out (`/bindwright:setup global` turns either off), and the helper follows the plugin to each new version.
+Claude Code 2.1.295 or later, Git, and Node 18 or Python 3.8 or later to run the helper; setup says what is missing and how to install it on your system. The optional extras (global instructions, a push guard for every project, session titles, the builder agent, a code-style profile, a plain reply style and mods for `~/.claude`) are each asked once with a yes or no, and the work language (English or Spanish) once too, all saved in `~/.claude/bindwright/settings.json`. Outside the repo, nothing changes without a yes except two things that keep Bindwright current: setup turns on Claude Code's auto-update for the wrights marketplace and installs the update notice, a hook that says when a session starts that a newer Bindwright or FindWright is out (`/bindwright:setup global` turns either off). The helper moves to a new version only when you run a Bindwright command, such as `/bindwright:update`, never at session start or from a hook.
 
 ## License
 
