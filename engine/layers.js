@@ -29,6 +29,7 @@ const EXTRA_FILES = {
   "push-guard": "hooks/push-guard.py",
   "reply-style": "output-styles/straight-talk.md",
   "session-title": "hooks/session-title.py",
+  "update-notice": "hooks/update-notice.py",
 };
 // An extra whose file is the person's own (CLAUDE.md) counts as installed only
 // when that file holds its marker on a line of its own, spaces and tabs aside.
@@ -74,8 +75,9 @@ function checkSchema(schema, file) {
   if (schema > SCHEMA) throw new Error(`${file} was written by a newer Bindwright: update the plugin`);
 }
 
-// A setting extra applies only on some computers (a wrights install), so a project cannot rate it.
-const RATEABLE = EXTRAS.filter((extra) => !own(SETTING_EXTRAS, extra));
+// A setting extra, and the update notice, apply only on some computers (a wrights install), so a
+// project cannot rate them.
+const RATEABLE = EXTRAS.filter((extra) => !own(SETTING_EXTRAS, extra) && extra !== "update-notice");
 
 function readExtras(extras, name, isValid, ignored, names = EXTRAS) {
   const out = {};

@@ -29,6 +29,8 @@ Standard library, Python 3.8+.
         (checks a project's skill-check contracts, or accepts or declines the built ones)
     python engine/home.py helper-install PLUGIN
         (installs the plugin's pinned helper under the install lock: ready, busy or error)
+    python engine/home.py findwright-range VERSION
+        (places a FindWright version below, inside or above the range this Bindwright works with)
 
 project-mod writes the repo's personal .claude/settings.local.json, never
 ~/.claude, and keeps no .bak there: the repo's ignore list covers that file,
@@ -59,6 +61,7 @@ import subprocess
 import sys
 
 from apply import _is_link
+from findwright_range import check as check_findwright
 from helper_install import helper_install
 from home_files import HomeError, _atomic_write, _claude, _is_str_list, _json_field, _style_fingerprint
 from mod_update import _check_mod_folder, _mod_target, _save_record, _shipped_hashes, mod_status, update_mod
@@ -844,6 +847,13 @@ def _option(argv, name):
     return value
 
 
+def findwright_range(version):
+    try:
+        return check_findwright(version)
+    except ValueError as e:
+        raise HomeError(str(e))
+
+
 # The commands that take one name, each run as command(home, name).
 NAMED_COMMANDS = {
     "remove-hook": remove_hook,
@@ -863,6 +873,7 @@ NAMED_COMMANDS = {
     "set-language": set_language,
     "helper-install": helper_install,
     "project-mods": lambda home, root: project_mods(root),
+    "findwright-range": lambda home, version: findwright_range(version),
 }
 
 

@@ -14,6 +14,8 @@ const dryRunOf = (line: string) => `To https://github.com/o/r.git\n${line}\nDone
 // The blob a changelog change starts from where the head leaves its base, and at the base's tip.
 const HEAD_BLOB = '1111111'
 const BASE_BLOB = '3333333'
+// git's line for an update that replaces the branch's commits, as a push after an amend makes.
+const FORCED = '+\trefs/heads/feature/x:refs/heads/feature/x\ta1...b2 (forced update)'
 const PUSH_TO_FORK ='To git@github.com:me/r.git\n \trefs/heads/feature/x:refs/heads/feature/x\ta1..b2\nDone'
 // git prints a change of type as a deletion and an addition under the same `diff --git` line.
 const TYPE_CHANGE = [
@@ -99,6 +101,24 @@ const PUSH_ROWS: PushRow[] = [
     state: { dryRun: dryRunOf('-\t:refs/heads/feature/x\t[deleted]') },
     call: { command: 'git push origin :feature/x' },
     refused: true,
+  },
+  {
+    name: 'an amend force-pushed to another branch goes on',
+    state: { dryRun: dryRunOf(FORCED.replace(/feature\/x/g, 'feature/y')) },
+    call: { command: 'git commit --amend --no-edit && git push --force-with-lease origin feature/y' },
+    refused: false,
+  },
+  {
+    name: 'new work force-pushed to the PR\'s branch is refused',
+    state: { ...NEW_WORK, dryRun: dryRunOf(FORCED) },
+    call: { command: 'git push --force-with-lease origin feature/x' },
+    refused: true,
+  },
+  {
+    name: 'the PR\'s own diff force-pushed to its branch, as after a rebase onto its base, goes on',
+    state: { dryRun: dryRunOf(FORCED) },
+    call: { command: 'git push -f origin feature/x' },
+    refused: false,
   },
   { name: 'a push after the PR merged goes on', state: { ...NEW_WORK, prState: 'MERGED' }, refused: false },
   {

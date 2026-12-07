@@ -6,6 +6,19 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.9.0] — 2026-12-06
+
+### Added
+
+- **A session that starts while a newer Bindwright or FindWright is out now says so.** A new hook, on by default wherever a plugin from the wrights marketplace is installed, compares each one with the version the marketplace pins and shows one line naming both versions and how to update, at most once a day per version, whether or not plugin auto-update is on. It asks the network at most once a day, in a background copy of itself, so a session start never waits on it, and stays quiet offline. `/bindwright:update` installs it on computers set up before it; `/bindwright:setup global` turns it off.
+- **Bindwright now states the FindWright versions it works with, and `/bindwright:update` says when the installed FindWright is outside them.** The range starts at 2.7.0, up to below 3.0.0. After bringing both plugins current, the update names a FindWright that is older than the range, with how to update it, or newer than it, which means a newer Bindwright is likely out. `python tools/pack_plugin.py --findwright-check <version>` checks a version against the same range for the release flow.
+
+### Fixed
+
+- **The review gate's pattern scan no longer depends on two meanings of an empty value lining up.** When a PR changed the bind record's path, a line added before any file header would have been left out of the scan; git never writes one, so no PR was affected, and the scan now keeps such a line whichever paths changed (#1802).
+- **The `/start-session` notice no longer announces a release users cannot install yet.** It read the newest version from the repo's `VERSION` file, which moves when the release is tagged, before the marketplace pins it; it now reads the marketplace pin. With the new update notice installed, it leaves new versions to that hook, so the same news never shows twice.
+- **Two more pushes and PRs that change nothing new no longer wait for five web lookups.** A push with `--force-with-lease`, `--force` or `-f`, as after an amend or a rebase, was read as one that could change any open PR, even when it went to a branch with no PR; the check now gives git's dry run the same force option and compares what it would send, so only a push that changes an open PR's work waits. And a PR of files an update held back now opens without them when another branch that requires a pull request holds them back at that text, as when an update lands on `develop` and its workflow files go to `main` first (ci-watch 1.13.4, #1778).
+
 ## [v8.8.0] — 2026-12-06
 
 ### Added

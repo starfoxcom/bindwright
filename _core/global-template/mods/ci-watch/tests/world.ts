@@ -149,8 +149,9 @@ export type Seen = {
   diffRanges?: string[]
   /**
    * What `git push --dry-run --porcelain` prints, or null when git fails. By default it updates, on REPO, the branch
-   * the push names after its remote, else the one checked out in the folder. An answer with a `!` line exits 1, as
-   * git does for a push the remote would reject.
+   * the push names after its remote, else the one checked out in the folder. A forced update (`+`) reads as rejected
+   * unless the push gives a force option, and an answer with a `!` line exits 1, as git does for a push the remote
+   * would reject.
    */
   dryRun?: string | null
   /** The words of each dry run, from `push` on. */
@@ -682,7 +683,11 @@ function pushCheckAnswer(
   if (verb === 'push') {
     seen.dryRuns = [...(seen.dryRuns ?? []), words.join(' ')]
     const named = words.filter(word => !word.startsWith('-'))[2]
-    const out = seen.dryRun === undefined ? dryRunOf(named ?? seen.checkedOut?.[folder] ?? 'feature/x') : seen.dryRun
+    const given = seen.dryRun === undefined ? dryRunOf(named ?? seen.checkedOut?.[folder] ?? 'feature/x') : seen.dryRun
+    // Without a force option git rejects an update that would replace the remote's commits.
+    const isForced = words.some(word => /^(?:-f|--force|--force-with-lease)$/.test(word))
+    const rejected = '!$1[rejected] (non-fast-forward)'
+    const out = given === null || isForced ? given : given.replace(/^\+(\t[^\t]+\t).*$/gm, rejected)
     return out === null ? [128, ''] : [/^!/m.test(out) ? 1 : 0, `${out}\n`]
   }
   if (verb === 'diff-tree') {
