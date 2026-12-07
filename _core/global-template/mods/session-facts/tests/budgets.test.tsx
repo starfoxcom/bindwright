@@ -110,6 +110,12 @@ test('the row and the squares tick the cell that holds the line', () => {
   expect(contextText(233_500, 500_000, 467_000, false, 1)).toBe('ctx ▰▰▰▰▰▱▱▱▱▱ 50% · 234k to compact')
 })
 
+test('the phone text ticks the line and keeps the words past it', () => {
+  expect(phoneText({ ...B, tokens: 401_620, compactLine: 0.85 }, NOW).split('\n')[1]).toBe(
+    'ctx 🟨🟨🟨🟨🟨🟨🟨🟨┊🟨⬜ 86% · 65k to compact · may compact at turn end',
+  )
+})
+
 const LINE_CASES: [string, Partial<Budgets>, boolean][] = [
   ['under the line', { tokens: 396_900, compactLine: 0.85 }, false],
   ['just past the line', { tokens: 397_000, compactLine: 0.85 }, true],
