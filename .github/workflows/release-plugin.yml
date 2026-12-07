@@ -247,7 +247,8 @@ jobs:
         run: |
           title="Release build failed: $TAG"
           body="The release build for $TAG failed: $RUN_URL. Fix the cause the run names (often the wrights marketplace pin), then run: gh workflow run release-plugin.yml -f tag=$TAG"
-          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title $title" \
+          # An exact title match over the open issues, without GitHub's search syntax.
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 500 \
             --json number,title --jq "map(select(.title == \"$title\")) | .[0].number // empty")
           if [ -n "$number" ]; then
             gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
