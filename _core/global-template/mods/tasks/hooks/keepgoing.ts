@@ -14,9 +14,10 @@ export const WATCH_SILENCE_MS = 10 * 60_000
 /** How long a watch saved before ci-watch stamped its polls counts as a wake: ci-watch gives up after an hour. */
 export const WATCH_LIMIT_MS = 65 * 60_000
 
-/** The `compactAtPercent` setting's default: turns were seen ending early from 90% of the auto-compaction
- * point, and one turn in twenty adds more than 13% of it, so 85% lets most turns end before the hard limit. */
-export const DEFAULT_COMPACT_AT_PERCENT = 85
+/** The `compactAtPercent` setting's default: the context every session loads at start already fills much of
+ * the window, so a lower line compacts too often; past 90% of the auto-compaction point, the turn that
+ * crosses it still has a tenth of that point before Claude Code's own compaction. */
+export const DEFAULT_COMPACT_AT_PERCENT = 90
 
 /**
  * The `compactAtPercent` setting as a share of the auto-compaction point: the line from which a turn's end
