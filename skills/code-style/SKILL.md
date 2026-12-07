@@ -46,12 +46,14 @@ For each language, read the picked files at the commit listed (`git -C <repo> sh
 
 ## 6. Write the profile
 
-Write `<config>/rules/code-style.md` in this shape, in English, at most about 80 lines. The `paths:` lines at the top make it load only when a session reads a code file, so a session that never touches code does not carry it; keep them as written:
+Write `<config>/rules/code-style.md` in this shape, in English, at most about 80 lines. The `paths:` lines at the top make it load only when a session reads a code file, so a session that never touches code does not carry it. Write one quoted `"**/*.<ext>"` line under `paths:` for each of these extensions, in this order and with this case, and no others: js jsx ts tsx mjs cjs mts cts vue svelte astro py go rs java kt kts groovy scala cs fs vb c cc cpp cxx h hh hpp hxx inl m mm swift dart rb php gd lua ex exs erl hs ml clj zig r R jl pl sh bash ps1 sql mq4 mq5 mqh hlsl glsl shader.
 
 ```
 ---
 paths:
-  - "**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts,vue,svelte,astro,py,go,rs,java,kt,kts,groovy,scala,cs,fs,vb,c,cc,cpp,cxx,h,hh,hpp,hxx,inl,m,mm,swift,dart,rb,php,gd,lua,ex,exs,erl,hs,ml,clj,zig,r,R,jl,pl,sh,bash,ps1,sql,mq4,mq5,mqh,hlsl,glsl,shader}"
+  - "**/*.js"
+  - "**/*.jsx"
+  <one line in this form for each other extension above>
 ---
 
 # Code style: <their name>'s way, at today's standard
