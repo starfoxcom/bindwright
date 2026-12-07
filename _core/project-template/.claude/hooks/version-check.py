@@ -27,8 +27,9 @@ in one shape only: a command whose text is nothing but `git` commands joined by 
 each with a `-C` naming a folder of another git repo, runs unread. Its words must be plain:
 printable ASCII, unquoted characters from a short allow-list, and quoted text with nothing the
 shell expands, so no variable (`GIT_DIR=...` would point git back at this repo), wrapper or
-loop can sit in it. That folder must be one literal absolute path with no `.` or `..` part, with a drive on
-Windows; in Git Bash a drive path (`/c/...`) is read as its drive. A `cd` is never read as a
+loop can sit in it, and no word after the first may start another git or gh command (`git -C
+<other> bisect run git tag ...`). That folder must be one literal absolute path with no `.` or
+`..` part, with a drive on Windows; in Git Bash a drive path (`/c/...`) is read as its drive. A `cd` is never read as a
 move, since the parser's flat list cannot show a subshell, a pipeline or a function it sits in.
 Another worktree of this repo is this repo, since it shares the tags; a submodule is a repo of
 its own. The parser is a requirement, not an option: when it
@@ -567,12 +568,14 @@ def is_plain_git_text(command, shell):
 
 def in_other_repo(command, commands, top, shell):
     """Whether the whole command runs in repos other than the one at `top`: its text is plain
-    `git` commands alone, and each one's `-C` names a literal folder of another repo. Anything
-    else in it, such as a `GIT_DIR` set on the way, could point git back at this repo. A `cd` is
-    not read as a move, since the flat list the parser gives cannot show a subshell, a pipeline
-    or a function it sits in."""
+    `git` commands alone, each one's `-C` names a literal folder of another repo, and none runs
+    a further git or gh command (`bisect run`, `submodule foreach`), which may come back here.
+    Anything else in it, such as a `GIT_DIR` set on the way, could point git back at this repo.
+    A `cd` is not read as a move, since the flat list the parser gives cannot show a subshell,
+    a pipeline or a function it sits in."""
     return is_plain_git_text(command, shell) and bool(commands) and all(
-        words[:1] == ["git"] and leads_away(git_folder(words), shell, top) for words in commands)
+        words[:1] == ["git"] and runs_in(words) == [words]
+        and leads_away(git_folder(words), shell, top) for words in commands)
 
 
 def read_and_check(command, shell, folder):

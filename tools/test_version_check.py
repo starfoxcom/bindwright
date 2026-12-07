@@ -479,6 +479,8 @@ class Hook(unittest.TestCase):
                      f'GIT_DIR="{here}/.git" git -C "{other}" tag v5.2.2', "Bash", 2),
                     ("GIT_DIR exported before git -C",
                      f'export GIT_DIR="{here}/.git"; git -C "{other}" tag v5.2.2', "Bash", 2),
+                    ("git -C into another repo running a tag back here",
+                     f'git -C "{other}" bisect run git -C "{here}" tag v5.2.2', "Bash", 2),
                     ("GIT_DIR set through env before git -C",
                      f'env GIT_DIR="{here}/.git" git -C "{other}" tag v5.2.2', "Bash", 2),
                     ("GIT_DIR set in PowerShell before git -C",
