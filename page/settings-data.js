@@ -93,8 +93,9 @@ export const COMPUTER = [
     id: "plugin-auto-update",
     title: "Plugin auto-update",
     text: "Claude Code fetches new Bindwright and FindWright versions by itself, a few minutes "
-      + "into a session. On without asking when they come from the wrights marketplace.",
-    value: "Yes",
+      + "into a session. Asked at setup when they come from the wrights marketplace, and off "
+      + "unless you say yes.",
+    value: "No",
     keys: ["extra:plugin-auto-update"],
   },
   {
