@@ -92,11 +92,14 @@ test("a version the update-notice hook announced today is left out, any other st
   const s = scene("1.3.0");
   try {
     const args = { cwd: s.repo, today: "2026-10-31", cacheFile: s.cacheFile, pluginVersion: "1.4.0" };
-    const shown = await notice({ ...args, fetchLatest: latest("1.5.0"), hookShown: (v) => v === "1.5.0" });
+    const marked = [];
+    const markShown = (v) => marked.push(v);
+    const shown = await notice({ ...args, fetchLatest: latest("1.5.0"), hookShown: (v) => v === "1.5.0", markShown });
     assert.doesNotMatch(shown, /is out/);
     assert.match(shown, /from 1\.3\.0 and the plugin is 1\.4\.0/);
-    const later = { ...args, today: "2026-11-01", hookShown: (v) => v === "1.5.0" };
+    const later = { ...args, today: "2026-11-01", hookShown: (v) => v === "1.5.0", markShown };
     assert.match(await notice({ ...later, fetchLatest: latest("1.6.0") }), /1\.6\.0 is out/);
+    assert.deepEqual(marked, ["1.6.0"], "only the announcement this notice made is recorded for the hook");
   } finally {
     rmSync(s.root, { recursive: true, force: true });
   }

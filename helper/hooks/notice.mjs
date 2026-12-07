@@ -78,11 +78,33 @@ function lineOrNull(check) {
   }
 }
 
-// Whether the update-notice hook announced Bindwright `version` today, read from the record it keeps,
-// so the same news never shows twice and a hook that could not speak leaves this notice to say it.
+const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const localToday = () => new Date().toLocaleDateString("en-CA");
+
+// Whether Bindwright `version` was announced today in the update-notice hook's shown record, which
+// this notice shares with the hook, so the same news never shows twice and a hook that could not
+// speak leaves this notice to say it.
 export function hookShownToday(config, version) {
   const shown = readJson(join(config, "bindwright", "update-notice.json"))?.shown;
-  return Boolean(version) && shown?.[`bindwright@${version}`] === new Date().toLocaleDateString("en-CA");
+  return Boolean(version) && isRecord(shown) && shown[`bindwright@${version}`] === localToday();
+}
+
+// Marks Bindwright `version` as announced today in that shared record, so the hook does not announce
+// it again today. Only when the hook claimed today's check (its marker file for today exists), since
+// otherwise it is not running; a write that fails costs a repeated line, never this notice.
+export function markHookShown(config, version) {
+  const folder = join(config, "bindwright");
+  const today = localToday();
+  if (!version || !existsSync(join(folder, `update-notice-checked-${today}`))) return;
+  const file = join(folder, "update-notice.json");
+  const record = readJson(file);
+  const cache = isRecord(record) ? record : {};
+  const shown = isRecord(cache.shown) ? cache.shown : {};
+  try {
+    writeFileAtomic(file, JSON.stringify({ ...cache, shown: { ...shown, [`bindwright@${version}`]: today } }));
+  } catch {
+    // The hook may repeat the line today; this notice already went out.
+  }
 }
 
 // The line announcing a newer released plugin, or null when the plugin is current.
@@ -121,10 +143,11 @@ async function repoLines(repo, pluginVersion, driftFor, countsFailedAt) {
 // the day of the last check, what it found, and the day each repo last saw a notice.
 // `countsFailedAt` is when this repo's last review counts send failed (ms), or null.
 // `scratchFor()` gives the line about Claude Code's scratch folders grown huge, or null.
-// `hookShown(version)` is true when the update-notice hook already announced that version today.
+// `hookShown(version)` is true when that version was already announced today in the record shared with
+// the update-notice hook, and `markShown(version)` records this notice's announcement there.
 export async function notice({
   cwd, today, cacheFile, pluginVersion, helperVersion = null, fetchLatest, driftFor = async () => [],
-  countsFailedAt = null, scratchFor = () => null, hookShown = () => false,
+  countsFailedAt = null, scratchFor = () => null, hookShown = () => false, markShown = () => {},
 }) {
   const cache = { checked: null, latest: null, ...readJson(cacheFile) };
   cache.shown = Object.fromEntries(todays(cache.shown, today));
@@ -139,8 +162,11 @@ export async function notice({
     dirty = true;
   }
   const helper = clean(helperVersion);
+  const latest = clean(cache.latest);
+  const release = hookShown(latest) ? null : releaseLine(pluginVersion, latest);
+  if (release) markShown(latest);
   const lines = [
-    hookShown(clean(cache.latest)) ? null : releaseLine(pluginVersion, clean(cache.latest)),
+    release,
     helper && helper !== clean(pluginVersion)
       ? `Bindwright's helper is ${helper} and the plugin is ${pluginVersion}: `
         + "/bindwright:update brings the helper to the plugin's version."
@@ -304,6 +330,7 @@ async function main() {
     countsFailedAt,
     scratchFor: () => scratch,
     hookShown: (version) => hookShownToday(config, version),
+    markShown: (version) => markHookShown(config, version),
   });
   if (text) process.stdout.write(`${text}\n`);
 }

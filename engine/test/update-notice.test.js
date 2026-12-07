@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { python } from "./python.js";
+import { markHookShown } from "../../helper/hooks/notice.mjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const hook = join(repo, "_core", "global-template", "hooks", "update-notice.py");
@@ -242,6 +243,21 @@ test("a config folder that cannot be written shows nothing and asks nothing", {
   } finally {
     server.close();
   }
+});
+
+test("a release /start-session announced today is not announced again by the hook", { skip }, () => {
+  withLayout((layout) => {
+    writePlugins(layout, { "bindwright@wrights": [user("8.7.4")] });
+    publish(layout, { bindwright: "8.8.0", findwright: "2.7.0" });
+    writeCache(layout, { pins: {}, shown: { "findwright@2.6.0": localDay() } });
+    markHookShown(layout.config, "8.8.0");
+    assert.deepEqual(readCache(layout).shown, { "findwright@2.6.0": localDay() },
+      "nothing is marked before the hook claims the day");
+    refreshedToday(layout);
+    markHookShown(layout.config, "8.8.0");
+    assert.equal(readCache(layout).shown["findwright@2.6.0"], localDay(), "the hook's own marks stay");
+    assert.equal(start(layout), null);
+  });
 });
 
 test("a second start the same day prints nothing", { skip }, () => {
