@@ -24,11 +24,13 @@ create` is measured at the version's tag when it exists, else at `--target`. A
 version, commit or branch built at run time (`git tag $NEXT`, `--target=$BRANCH`) is out of
 reach, so that release is not checked. A release in another repo is that repo's to check: from
 the first `cd`, `pushd` or `Set-Location` (or an alias of one) to a literal folder that exists in
-another git repo, or a `git -C` pointing into one, the rest of the command runs unread, a subshell
-or a branch that may not run included, since the parser hands every command over in one list. A
-folder of this repo, or one the hook cannot find as written (`~`, `cd -`, a folder built at run
-time, a folder outside any repo), keeps the check; on Windows a Git Bash drive path (`/c/...`) is
-read as its drive. The parser is a requirement, not an option: when it
+another git repo, the rest of the command runs unread, a subshell or a branch that may not run
+included, since the parser hands every command over in one list; a git command `-C` points into
+another repo runs unread on its own. Another worktree of this repo is this repo, since it shares
+the tags; a submodule is a repo of its own. A folder of this repo, or one the hook cannot find as
+written (`~`, `cd -`, a folder built at run time, a folder outside any repo), keeps the check; in
+Git Bash on Windows a drive path (`/c/...`) is read as its drive. The parser is a requirement, not
+an option: when it
 cannot read the command (no helper or Node, a command it cannot parse, out of time), a command
 that may make a release is blocked with what to install. The check refusing or failing to run
 blocks the command with the reason.
@@ -512,38 +514,48 @@ def refusal(command, shell, project):
         return f"Blocked: this command may make a release, and {OUT_OF_TIME}"
 
 
-def drive_path(target):
-    """On Windows, a Git Bash drive path (`/c/Users`) as Windows spells it (`c:/Users`); any other
-    word as it stands."""
-    match = re.fullmatch(r"/([A-Za-z])(/.*)?", target) if os.name == "nt" else None
+def drive_path(target, shell):
+    """In Git Bash on Windows, a drive path (`/c/Users`) as Windows spells it (`c:/Users`); any
+    other word, or any word in another shell, as it stands."""
+    is_git_bash = shell == "bash" and os.name == "nt"
+    match = re.fullmatch(r"/([A-Za-z])(/.*)?", target) if is_git_bash else None
     return f"{match.group(1)}:{match.group(2) or '/'}" if match else target
 
 
+def shared_git_dir(folder):
+    """The git folder every worktree of the repo holding `folder` shares, resolved, or None."""
+    found = git_output(folder, "rev-parse", "--git-common-dir") if os.path.isdir(folder) else ""
+    return real_path(os.path.join(folder, found)) if found else None
+
+
 def other_repo(folder, top):
-    """Whether `folder` exists and git places it in a repo other than the one whose top is `top`."""
-    found = git_output(folder, "rev-parse", "--show-toplevel") if os.path.isdir(folder) else ""
-    return bool(found) and real_path(found) != real_path(top)
+    """Whether git places `folder` in a repo other than the one at `top`: its worktrees count as
+    the same repo, since they share its tags; a submodule is a repo of its own."""
+    theirs = shared_git_dir(folder)
+    mine = theirs and shared_git_dir(top)
+    return bool(mine) and theirs != mine
 
 
-def first_move_away(commands, folder, top):
-    """The index of the first command that moves the commands after it, or points git, into a repo
-    other than the one at `top`, else len(commands). Only a literal folder that exists in another
-    repo counts; after a move the hook cannot place, every command is read against `top`."""
+def commands_here(commands, folder, top, shell):
+    """The commands that run in the repo at `top`: all of them up to the first that moves the rest
+    into a literal folder of another repo, less each git command `-C` points into one. After a
+    move the hook cannot place, every command is read against `top`."""
+    here = []
     for index, words in enumerate(commands):
         target = move_target(words)
         if target is None:
-            return len(commands)
+            return here + commands[index:]
         if target:
-            folder = os.path.join(folder, drive_path(target))
+            folder = os.path.join(folder, drive_path(target, shell))
             if other_repo(folder, top):
-                return index
-        for run in runs_in(words):
-            target = git_folder(run)
-            if target is None:
-                return len(commands)
-            if target and other_repo(os.path.join(folder, drive_path(target)), top):
-                return index
-    return len(commands)
+                return here
+        targets = [git_folder(run) for run in runs_in(words)]
+        if None in targets:
+            return here + commands[index:]
+        if not any(target and other_repo(os.path.join(folder, drive_path(target, shell)), top)
+                   for target in targets):
+            here.append(words)
+    return here
 
 
 def read_and_check(command, shell, folder):
@@ -556,7 +568,7 @@ def read_and_check(command, shell, folder):
     commands = shell_commands(command, shell)
     if commands is None:
         return UNREAD
-    return first_refusal(commands[:first_move_away(commands, folder, project)], project, scheme, fmt)
+    return first_refusal(commands_here(commands, folder, project, shell), project, scheme, fmt)
 
 
 def first_refusal(commands, project, scheme, fmt):

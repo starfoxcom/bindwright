@@ -466,8 +466,13 @@ class Hook(unittest.TestCase):
                 make_repo("v5.2.1", ["fix: a typo"]) as other, tempfile.TemporaryDirectory() as plain:
             as_project(repo, "semver")
             other, here, plain = (path.replace("\\", "/") for path in (other, repo, plain))
+            worktree = f"{plain}/worktree"
+            subprocess.run(["git", "-C", here, "worktree", "add", "-q", "-b", "side", worktree], check=True)
             rows = [("a cd into another repo", f'cd "{other}" && git tag v5.2.2', "Bash", 0),
                     ("git -C into another repo", f'git -C "{other}" tag v5.2.2', "Bash", 0),
+                    ("a tag here after git -C into another repo",
+                     f'git -C "{other}" status && git tag v5.2.2', "Bash", 2),
+                    ("a cd into another worktree of this repo", f'cd "{worktree}" && git tag v5.2.2', "Bash", 2),
                     ("Set-Location into another repo", f"Set-Location '{other}'; git tag v5.2.2",
                      "PowerShell", 0),
                     ("a cd to this repo's own top", f'cd "{here}" && git tag v5.2.2', "Bash", 2),
@@ -476,8 +481,10 @@ class Hook(unittest.TestCase):
                     ("a cd into a folder outside any repo", f'cd "{plain}" && git tag v5.2.2', "Bash", 2),
                     ("a tag before the cd into another repo", f'git tag v5.2.2 && cd "{other}"', "Bash", 2)]
             if os.name == "nt":
-                rows.append(("another repo in Git Bash's drive spelling",
-                             f'cd "{git_bash_path(other)}" && git tag v5.2.2', "Bash", 0))
+                rows += [("another repo in Git Bash's drive spelling",
+                          f'cd "{git_bash_path(other)}" && git tag v5.2.2', "Bash", 0),
+                         ("a drive spelling in PowerShell, which is no drive there",
+                          f"Set-Location '{git_bash_path(other)}'; git tag v5.2.2", "PowerShell", 2)]
             for (name, _, _, expected), (got, err) in zip(
                     rows, in_parallel(lambda row: run_hook(repo, row[1], row[2]), rows)):
                 with self.subTest(name):
