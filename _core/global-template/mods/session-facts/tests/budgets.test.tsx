@@ -90,7 +90,7 @@ test('the bar takes the fill tone, the empty cells gray; the facts line draws th
 })
 
 // A turn's end may compact the session from the tasks mod's line: the tone turns there, the row ticks the cell
-// that holds it and, once past it, says so. The facts line the model reads keeps its figures only.
+// that holds it and, once past it, says so. The facts line the model reads carries the tick but no words.
 test('fillTone: yellow from the compaction line when one is set', () => {
   const cases: [number, number | undefined, string][] = [
     [0.8499, 0.85, 'green'],
@@ -102,11 +102,18 @@ test('fillTone: yellow from the compaction line when one is set', () => {
   for (const [ratio, line, tone] of cases) expect([ratio, line, fillTone(ratio, line)]).toEqual([ratio, line, tone])
 })
 
-test('the row ticks the cell that holds the line; the squares draw no tick', () => {
+test('the row and the squares tick the cell that holds the line', () => {
   expect(contextText(233_500, 500_000, 467_000, false, 0.85)).toBe('ctx ▰▰▰▰▰▱▱▱┊▱▱ 50% · 234k to compact')
   expect(contextText(420_300, 500_000, 467_000, false, 0.85)).toBe('ctx ▰▰▰▰▰▰▰▰┊▰▱ 90% · 47k to compact')
-  expect(contextText(233_500, 500_000, 467_000, true, 0.85)).toBe('ctx 🟩🟩🟩🟩🟩⬜⬜⬜⬜⬜ 50% · 234k to compact')
+  expect(contextText(233_500, 500_000, 467_000, true, 0.85)).toBe('ctx 🟩🟩🟩🟩🟩⬜⬜⬜┊⬜⬜ 50% · 234k to compact')
+  expect(contextText(401_620, 500_000, 467_000, true, 0.85)).toBe('ctx 🟨🟨🟨🟨🟨🟨🟨🟨┊🟨⬜ 86% · 65k to compact')
   expect(contextText(233_500, 500_000, 467_000, false, 1)).toBe('ctx ▰▰▰▰▰▱▱▱▱▱ 50% · 234k to compact')
+})
+
+test('the phone text ticks the line and keeps the words past it', () => {
+  expect(phoneText({ ...B, tokens: 401_620, compactLine: 0.85 }, NOW).split('\n')[1]).toBe(
+    'ctx 🟨🟨🟨🟨🟨🟨🟨🟨┊🟨⬜ 86% · 65k to compact · may compact at turn end',
+  )
 })
 
 const LINE_CASES: [string, Partial<Budgets>, boolean][] = [

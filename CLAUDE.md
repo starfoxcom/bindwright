@@ -2,7 +2,7 @@
 
 This repo is Bindwright itself, and it runs on its own setup. `.claude/rules/` is the bind the engine renders from `_core/project-template/.claude/rules/` with this project's answers in `.bindwright/project.json`, exactly what a downstream project gets. The canonical templates live only in `_core/`.
 
-After a change in `_core/`, re-bind with `node engine/cli.js --update .` (the same three-way merge `/bindwright:update` runs, against `.bindwright/pristine.json`) and commit the result with it. Two hand tunes stay on top of the render: `code-size.md` lists only JavaScript and Python, and `collaboration.md` § Who reviews describes the solo-maintainer gate. `guard-hooks.md` and `templates.md` are this repo's own, with no template behind them: the first loads when a session opens a guard hook or its tests, the second when it opens a file under `_core/project-template/`.
+After a change in `_core/`, re-bind with `node engine/cli.js --update .` (the same three-way merge `/bindwright:update` runs, against `.bindwright/pristine.json`) and commit the result with it. Two hand tunes stay on top of the render: `code-size.md` lists only JavaScript and Python, and `collaboration.md` § Who reviews describes the solo-maintainer gate. `guard-hooks.md` and `templates.md` are this repo's own, with no template behind them: the first loads when a session opens a guard hook or its tests, the second when it opens a file under `_core/project-template/`. `.claude/hooks/release-pin.py` is this repo's own too: it refuses `git tag` and `gh release create` for the version in `VERSION` until the wrights marketplace on main pins that release.
 
 ## Project overview
 
@@ -10,7 +10,7 @@ After a change in `_core/`, re-bind with `node engine/cli.js --update .` (the sa
 
 - **Live page:** `page/`, deployed at https://starfoxcom.github.io/bindwright/ (the root `index.html` redirects there). Hand-authored, no build step.
 - **Templates:** `_core/`. **Bind engine:** `engine/`, run by the plugin (`plugin/`) and by the page's file preview.
-- **Versioning:** SemVer, in `VERSION` and `CHANGELOG.md`; `.claude/rules/releases.md` holds the release flow. A release bump sets `VERSION` and the version on line 2 of `.bindwright/pristine.json`, then runs `node tools/page_languages.mjs`, which stamps every page footer from `VERSION`; the page files are never edited by hand for it. Each mod under `_core/global-template/mods/` also carries its own SemVer in `.claude-plugin/plugin.json`, raised in the PR that changes its code and sized the same way (`tools/mod_version_check.py` fails a PR that forgets); the plugin's skills ship inside the plugin and take its version.
+- **Versioning:** SemVer, in `VERSION` and `CHANGELOG.md`; `.claude/rules/releases.md` holds the release flow. A release bump sets `VERSION` and the version on line 2 of `.bindwright/pristine.json`, then runs `node tools/page_languages.mjs`, which stamps every page footer from `VERSION`; the page files are never edited by hand for it. Each mod under `_core/global-template/mods/` also carries its own SemVer in `.claude-plugin/plugin.json`, raised in the PR that changes its code and sized the same way (`tools/mod_version_check.py` fails a PR that forgets, and one whose new changelog entry cites a mod at another version than its manifest); the plugin's skills ship inside the plugin and take its version.
 
 ## Review discipline: strict, because the bundle ships to every user
 

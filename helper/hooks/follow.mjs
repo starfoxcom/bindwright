@@ -1,12 +1,11 @@
-// Brings Bindwright's helper up to the version the installed plugin pins, by itself: Claude
-// Code's plugin auto-update (or /plugin) moves the plugin's code, and this moves the helper
-// after it. notice.mjs runs it at session start with the plugin's folder. It installs only the
-// file the plugin's helper.json names, checked against its SHA-256, with setup's own npm line,
-// only ever forward, and after a failure tries that pin again the next day. After a move it
-// brings the hook copies setup installed into ~/.claude/hooks to the new helper's text, leaving
-// any the user edited; a refresh that fails is tried again at the next session start. Setup runs
-// `node follow.mjs install <plugin folder>` for its own install over an installed helper: the
-// exact pin, in either direction, under the same lock. Node 18+.
+// Installs the helper the installed plugin pins. Only a /bindwright: command the user starts runs
+// it, never a hook or session start, as `node follow.mjs install <plugin folder>`, under an install
+// lock the Python twin shares, so two
+// runs never install at once. It downloads the file the plugin's helper.json names, checks it
+// against its SHA-256 and installs it with setup's own npm line, moving to the pin in either
+// direction. Every run then brings the hook copies setup installed into ~/.claude/hooks to the
+// helper's text, also when the helper was current already, so a refresh cut short finishes at the
+// next run; it leaves any copy the user edited and names it. Node 18+.
 
 import { createHash } from "node:crypto";
 import { execFileSync, execSync } from "node:child_process";
@@ -21,7 +20,7 @@ import { swapIn, writeFileAtomic, writeTemp } from "./write-file.mjs";
 
 // Where every release's helper is downloaded from; a pin naming any other place is refused.
 const RELEASES = "https://github.com/starfoxcom/bindwright/releases/download/";
-// Both together stay under the two minutes the session-start shell call gets by default.
+// Both together stay under the two minutes a skill's shell call gets by default.
 const DOWNLOAD_TIMEOUT_MS = 30_000;
 const INSTALL_TIMEOUT_MS = 60_000;
 // A lock older than this belongs to a session that died mid-install.
@@ -36,13 +35,6 @@ function readJson(path) {
 }
 
 const plain = (version) => String(version ?? "").trim().replace(/^v+/, "");
-
-// True when x.y.z version `a` comes before `b`.
-function older(a, b) {
-  const [x, y] = [a, b].map((v) => plain(v).split(".").map(Number));
-  const i = x.findIndex((n, k) => n !== y[k]);
-  return i !== -1 && x[i] < y[i];
-}
 
 /** The plugin's Node helper pin, or null when it is missing or names anything unexpected. */
 export function readPin(pluginFolder) {
@@ -119,12 +111,25 @@ function lock(path) {
 const helperVersion = (helperHome) =>
   plain(readFileSync(join(helperHome, "node_modules", "bindwright", "VERSION"), "utf8"));
 
+// Present from the moment npm starts until the installed helper reads the pin, so an install that was
+// cut short, its process killed included, never reads as current, even once npm wrote VERSION. Setup's manual
+// install steps create and delete it the same way, so either path finishes what the other left undone.
+const pendingMark = (helperHome) => join(helperHome, "install.pending");
+
+// Whether the helper folder reads `version`; false while it has no VERSION file or an install is unfinished.
+function helperReads(helperHome, version) {
+  return existsSync(join(helperHome, "node_modules", "bindwright", "VERSION"))
+    && !existsSync(pendingMark(helperHome))
+    && helperVersion(helperHome) === version;
+}
+
 async function install(pin, helperHome, fetchFile, runInstall) {
   const bytes = await fetchFile(pin.url);
   if (createHash("sha256").update(bytes).digest("hex") !== pin.sha256) {
     return { error: "the download does not match the plugin's pin" };
   }
   const file = join(helperHome, pin.file);
+  writeFileSync(pendingMark(helperHome), "");
   try {
     writeFileSync(file, bytes);
     runInstall(helperHome, file);
@@ -133,6 +138,7 @@ async function install(pin, helperHome, fetchFile, runInstall) {
   }
   const now = helperVersion(helperHome);
   if (now !== pin.version) return { error: `the helper still reads ${now}` };
+  rmSync(pendingMark(helperHome), { force: true });
   return { moved: now };
 }
 
@@ -143,11 +149,11 @@ const HOOK_PATH = /^[\w-][\w.-]*(\/[\w-][\w.-]*)?\.py$/;
 const packageOf = (hook) => hook.slice(0, -3).replace(/-/g, "_");
 
 /** Where the helper keeps the hook copies setup installs, as they ship. */
-export const hookSources = (helperHome) =>
+const hookSources = (helperHome) =>
   join(helperHome, "node_modules", "bindwright", "_core", "global-template", "hooks");
 
 // One hook as the helper ships it, [path, LF text] pairs: the hook, then every module of its
-// package folder. Null when the helper no longer ships the hook.
+// package folder. Null when the helper does not ship the hook.
 function shippedUnit(sources, hook) {
   if (!existsSync(join(sources, hook))) return null;
   const rels = [hook];
@@ -201,8 +207,8 @@ const isLink = (path) => {
 };
 
 // One recorded hook's refresh. It returns { kept: true } when a file of it is not ours,
-// { refreshed: true } after a swap, and `changed` when the record moved; a hook the helper no
-// longer ships, or one whose file or package folder is a link, is left alone ({}).
+// { refreshed: true } after a swap, and `changed` when the record moved; a hook the helper does
+// not ship, or one whose file or package folder is a link, is left alone ({}).
 function refreshUnit(hook, { files, recorded, copyOf, sources, rename }) {
   const shipped = shippedUnit(sources, hook);
   const pkg = packageOf(hook);
@@ -267,83 +273,6 @@ export function refreshHooks(helperHome, { rename } = {}) {
   return out;
 }
 
-// The hook refresh, under the install lock: what it did, and its error when one hook failed.
-function refreshUnderLock(helperHome, rename) {
-  const { error, ...hooks } = refreshHooks(helperHome, { rename });
-  return error ? { hooks, hooksError: error } : { hooks };
-}
-
-// Why the helper stays as it is, or null when it should move to the pin. With `exact`, any other
-// version moves, back included, also after a failure today, and so does a helper with no VERSION.
-function reasonToStay(pin, helperHome, last, today, exact) {
-  if (!pin) return "the plugin pins no helper";
-  if (!existsSync(join(helperHome, "node_modules", "bindwright", "VERSION"))) {
-    return exact ? null : "no helper is installed";
-  }
-  const have = helperVersion(helperHome);
-  if (have === pin.version) return "the helper is current";
-  if (exact) return null;
-  if (!older(have, pin.version)) return "the helper is newer than this plugin";
-  if (last?.pin === pin.version && last?.failedOn === today) return "it failed today already";
-  return null;
-}
-
-// Saves what the next start needs, or removes the file when nothing waits: the pin that failed
-// and on which day, and whether a hook refresh is still to finish.
-function saveState(stateFile, { failed, hooksPending }) {
-  try {
-    const state = { ...failed, ...(hooksPending ? { hooksPending: true } : {}) };
-    if (Object.keys(state).length) writeFileSync(stateFile, JSON.stringify(state));
-    else rmSync(stateFile, { force: true });
-  } catch {
-    // The outcome is still reported; the next session simply tries again.
-  }
-}
-
-/**
- * Moves the helper when it lags the plugin, then refreshes the hook copies under the same lock.
- * A refresh that failed is tried again at a later start, on the helper already installed, also
- * while a newer pin cannot be installed. Returns { moved: version, hooks } after a move,
- * { hooks } after only a pending refresh, with `hooksError` when a hook failed, { skipped: reason }
- * or { error: message }, and never throws. `fetchFile`, `runInstall` and `rename` stand in for the
- * network, npm and the file swap in tests.
- */
-export async function follow({
-  pluginFolder, helperHome, today = new Date().toLocaleDateString("en-CA"),
-  fetchFile = download, runInstall = npmInstall, rename, exact = false,
-}) {
-  const stateFile = join(helperHome, "follow.json");
-  const last = readJson(stateFile) ?? {};
-  const failedBefore = last.pin ? { pin: last.pin, failedOn: last.failedOn } : {};
-  let pin = null;
-  let pending = false;
-  try {
-    pin = readPin(pluginFolder);
-    const reason = reasonToStay(pin, helperHome, last, today, exact);
-    pending = last.hooksPending === true && reason !== "no helper is installed";
-    if (reason && !pending) return { skipped: reason };
-    const lockFile = join(helperHome, "follow.lock");
-    if (!lock(lockFile)) return { skipped: "another session is installing it" };
-    let result;
-    try {
-      result = reason ? {} : await install(pin, helperHome, fetchFile, runInstall);
-      if (!result.error) {
-        // Marked before the refresh starts, so a session cut off partway leaves it for the next start.
-        saveState(stateFile, { failed: reason ? failedBefore : {}, hooksPending: true });
-        Object.assign(result, refreshUnderLock(helperHome, rename));
-      }
-    } finally {
-      rmSync(lockFile, { force: true });
-    }
-    const failed = result.error ? { pin: pin.version, failedOn: today } : reason ? failedBefore : {};
-    saveState(stateFile, { failed, hooksPending: result.error ? pending : Boolean(result.hooksError) });
-    return result;
-  } catch (e) {
-    saveState(stateFile, { failed: pin ? { pin: pin.version, failedOn: today } : failedBefore, hooksPending: pending });
-    return { error: firstLine(e) };
-  }
-}
-
 // Run as a script, not when a test imports it. The loader names this module
 // by its real path, so the command's path is compared after following links.
 function isEntry() {
@@ -355,23 +284,31 @@ function isEntry() {
 }
 
 /**
- * Setup's install: the exact pin under the install lock. Returns { ready: true } once the helper
- * reads the plugin's version, { busy: true } while another session holds the lock, or { error }.
+ * The install a user's /bindwright: command runs: the exact pin under the install lock, then the hook copies
+ * refreshed. Returns { ready: true, hooks: { refreshed, kept } } once the helper reads the
+ * plugin's version, with `hooksError` when a hook could not be refreshed, { busy: true } while
+ * another session holds the lock, or { error }. `fetchFile`, `runInstall` and `rename` stand in
+ * for the network, npm and the file swap in tests.
  */
-export async function installForSetup(options) {
-  const result = await follow({ ...options, exact: true });
-  if (result.skipped === "another session is installing it") return { busy: true };
-  // An install that failed is a failure even when VERSION already reads the pin: npm writes it early.
-  if (result.error) return { error: result.error };
-  const pin = readPin(options.pluginFolder);
-  let have = null;
+export async function installForSetup({
+  pluginFolder, helperHome, fetchFile = download, runInstall = npmInstall, rename,
+}) {
+  const pin = readPin(pluginFolder);
+  if (!pin) return { error: "the plugin pins no helper" };
+  const lockFile = join(helperHome, "follow.lock");
+  if (!lock(lockFile)) return { busy: true };
   try {
-    have = helperVersion(options.helperHome);
-  } catch {
-    // No VERSION: reported below with the result's own reason.
+    if (!helperReads(helperHome, pin.version)) {
+      const outcome = await install(pin, helperHome, fetchFile, runInstall);
+      if (outcome.error) return outcome;
+    }
+    const { error, ...hooks } = refreshHooks(helperHome, { rename });
+    return error ? { ready: true, hooks, hooksError: error } : { ready: true, hooks };
+  } catch (e) {
+    return { error: firstLine(e) };
+  } finally {
+    rmSync(lockFile, { force: true });
   }
-  if (pin && have === pin.version) return { ready: true };
-  return { error: result.skipped ?? `the helper still reads ${have ?? "nothing"}` };
 }
 
 if (process.argv[1] && process.argv[2] === "install" && process.argv[3] && isEntry()) {

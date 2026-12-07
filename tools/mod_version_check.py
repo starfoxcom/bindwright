@@ -7,6 +7,8 @@ A mod is a folder under _core/global-template/mods/. Its code is every file in i
 For each mod whose code differs between the merge base of <base ref> and HEAD,
 .claude-plugin/plugin.json at HEAD must name an x.y.z version higher than the base's. A mod the
 base does not have passes, and so does one the change deletes.
+Each line the change adds under CHANGELOG.md's [Unreleased] heading that cites a mod as
+"(<mod> x.y.z, #N)" or "(<mod> x.y.z)" must name the version that mod's manifest names at HEAD.
 Standard library, Python 3.8+.
 """
 
@@ -19,6 +21,11 @@ MODS = "_core/global-template/mods"
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 TEST_FOLDERS = {"tests", "test-helper"}
 TEST_FILE = re.compile(r"\.(test|spec)\.[^.]+$")
+CHANGELOG = "CHANGELOG.md"
+# A citation group is a parenthesis whose comma-separated items include "<mod> x.y.z", as in
+# "(tasks 1.13.0, #1822)" or "(session-facts 1.8.0)".
+CITATION_GROUP = re.compile(r"\(([^()]*)\)")
+CITATION = re.compile(r"^([a-z][a-z0-9-]*) (\d+\.\d+\.\d+)$")
 
 
 def _git(*args):
@@ -90,10 +97,49 @@ def is_shipped(mod, version, release):
     return not any(_is_code(rel) for rel in rels)
 
 
+def unreleased_lines_added(base):
+    """The lines under CHANGELOG.md's [Unreleased] heading at HEAD that the change adds."""
+    try:
+        text = _git("show", "HEAD:./" + CHANGELOG)
+    except subprocess.CalledProcessError:
+        return []
+    diff = _git("diff", "--unified=0", "%s...HEAD" % base, "--", CHANGELOG)
+    added = {line[1:].rstrip("\r") for line in diff.splitlines()
+             if line.startswith("+") and not line.startswith("+++")}
+    lines, inside = [], False
+    for line in text.splitlines():
+        line = line.rstrip("\r")
+        if line.startswith("## "):
+            inside = line.startswith("## [Unreleased]")
+        elif inside and line in added:
+            lines.append(line)
+    return lines
+
+
+def citation_problems(base):
+    """One line per mod version an added [Unreleased] entry cites that differs from the version
+    the mod's manifest names at HEAD. A name that is no mod at HEAD is not a citation."""
+    found = []
+    for line in unreleased_lines_added(base):
+        for group in CITATION_GROUP.findall(line):
+            for item in group.split(","):
+                match = CITATION.match(item.strip())
+                if not match:
+                    continue
+                mod, cited = match.groups()
+                named = version_at("HEAD", mod)
+                if isinstance(named, tuple) and tuple(map(int, cited.split("."))) != named:
+                    manifest_version = ".".join(map(str, named))
+                    found.append("%s: %s cites %s %s, but its manifest names %s: %s"
+                                 % (mod, CHANGELOG, mod, cited, manifest_version, line[:80]))
+    return found
+
+
 def problems(base):
     """One line per mod whose code changed without its version moving up, unless the code is what
-    the newest release HEAD contains shipped under that version. A mod the change deletes whole
-    passes, since nothing of it ships."""
+    the newest release HEAD contains shipped under that version, then one per changelog citation
+    that names another version than the mod's manifest (citation_problems). A mod the change
+    deletes whole passes, since nothing of it ships."""
     merge_base = _git("merge-base", base, "HEAD").strip()
     found = []
     release = False
@@ -111,7 +157,7 @@ def problems(base):
         if after <= before and not is_shipped(mod, after, release):
             found.append("%s: its code changed, so raise its version above %s in .claude-plugin/plugin.json"
                          % (mod, ".".join(map(str, before))))
-    return found
+    return found + citation_problems(base)
 
 
 def main(argv):
@@ -122,7 +168,8 @@ def main(argv):
     for line in found:
         print("::error::" + line)
     if not found:
-        print("Every mod whose code changed names a higher version.")
+        print("Every mod whose code changed names a higher version, and every changelog entry "
+              "the change adds cites the version its mod names.")
     return 1 if found else 0
 
 

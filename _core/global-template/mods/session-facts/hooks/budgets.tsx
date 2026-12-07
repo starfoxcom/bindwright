@@ -52,7 +52,7 @@ function cellParts(filled: number, [from, to]: [number, number], [full, empty]: 
  * stands in only when no compaction point is known. The bar and the percentage share that one ratio.
  * The row draws the filled cells in the fill's tone, with a tick before the cell that holds `line`, the
  * share from which a turn's end may compact the session; the facts line, read on the phone where text has no
- * color, draws the same cells as colored squares (`isSquares`) and no tick. Same figures, same tone.
+ * color, draws the same cells as colored squares (`isSquares`) with the same tick. Same figures, same tone.
  */
 export function contextParts(
   tokens: number | undefined,
@@ -67,7 +67,7 @@ export function contextParts(
   const filled = Math.min(BAR_CELLS, Math.max(0, Math.round(ratio * BAR_CELLS)))
   const glyphs = isSquares ? [SQUARES[tone], '⬜'] : ['▰', '▱']
   const left = compactsAt ? ` · ${thousands(Math.max(0, compactsAt - tokens))} to compact` : ''
-  const tickAt = !isSquares && line !== undefined && line < 1 ? Math.floor(line * BAR_CELLS) : undefined
+  const tickAt = line !== undefined && line < 1 ? Math.floor(line * BAR_CELLS) : undefined
   const bar =
     tickAt === undefined
       ? cellParts(filled, [0, BAR_CELLS], glyphs, tone)

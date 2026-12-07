@@ -5,7 +5,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync,
+} from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -296,7 +298,9 @@ const needs = { skip: !python && "needs Python 3.8+" };
 test("the notice, run from the helper as /start-session runs it, tells the user and then stays quiet", needs, () => {
   const s = scene("0.1.0");
   try {
-    const helper = join(s.root, "helper");
+    // The helper where setup installs it, so a notice that followed the pin would find it.
+    const home = join(s.root, "home");
+    const helper = join(home, "node_modules", "bindwright");
     const pack = [join(repoRoot, "tools", "pack_plugin.py"), "--helper-out", helper];
     const packed = spawnSync(python, pack, { encoding: "utf8" });
     assert.equal(packed.status, 0, packed.stderr);
@@ -305,9 +309,16 @@ test("the notice, run from the helper as /start-session runs it, tells the user 
     mkdirSync(join(plugin, ".claude-plugin"), { recursive: true });
     const version = readFileSync(join(helper, "VERSION"), "utf8").trim().replace(/^v/, "");
     writeFileSync(join(plugin, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "bindwright", version }));
-    // The helper reached through a link too, as a linked home folder does.
-    const linked = join(s.root, "linked");
-    symlinkSync(helper, linked, "junction");
+    // The plugin pins a newer helper than the one installed: the notice must neither fetch nor install it.
+    const ahead = "9.9.9";
+    const file = `bindwright-${ahead}.tgz`;
+    const url = `https://github.com/starfoxcom/bindwright/releases/download/v${ahead}/${file}`;
+    const pin = { version: ahead, node: { file, url, sha256: "0".repeat(64) } };
+    writeFileSync(join(plugin, "helper.json"), JSON.stringify(pin));
+    // The helper reached through a linked home folder too.
+    const linkedHome = join(s.root, "linked");
+    symlinkSync(home, linkedHome, "junction");
+    const linked = join(linkedHome, "node_modules", "bindwright");
     // A plugin checkout whose manifest names no version keeps it in a VERSION file.
     const checkout = join(s.root, "checkout");
     mkdirSync(join(checkout, ".claude-plugin"), { recursive: true });
@@ -339,6 +350,9 @@ test("the notice, run from the helper as /start-session runs it, tells the user 
       assert.equal(second.status, 0, second.stderr);
       assert.equal(second.stdout, "");
     }
+    assert.equal(readFileSync(join(helper, "VERSION"), "utf8").trim(), version, "the helper is not moved");
+    const installTraces = readdirSync(home).filter((f) => /^follow\.(lock|json)$|\.tgz$/.test(f));
+    assert.deepEqual(installTraces, [], "the notice starts no install");
   } finally {
     rmSync(s.root, { recursive: true, force: true });
   }
