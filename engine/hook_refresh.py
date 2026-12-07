@@ -12,12 +12,19 @@ import re
 import secrets
 import time
 
+from apply import _is_link
+
 # A hook file, or one module in its package folder; no segment starts with a dot.
 HOOK_PATH = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)?\.py")
 # Rename errors Windows gives while another process has the target open: worth a short retry.
 BUSY_ERRNOS = {errno.EPERM, errno.EBUSY, errno.EACCES}
 RENAME_TRIES = 20
 RENAME_PAUSE_SECONDS = 0.025
+
+
+def _is_linked(path):
+    """Whether `path` is a symbolic link or a Windows junction, which os.path.islink does not report."""
+    return os.path.lexists(path) and _is_link(os.lstat(path))
 
 
 def first_line(error):
@@ -33,7 +40,7 @@ def refresh_hooks(helper_home, rename=os.replace):
     paths = _paths(helper_home)
     files = _read_record(paths["record"])
     out = {"refreshed": [], "kept": []}
-    if not files or os.path.islink(paths["hooks"]):
+    if not files or _is_linked(paths["hooks"]):
         return out
     ctx = {
         "files": files, "hooks": paths["hooks"], "sources": paths["sources"], "rename": rename,
@@ -102,7 +109,7 @@ def _refresh_unit(hook, ctx):
     package = _package_of(hook)
     hooks = ctx["hooks"]
     links = [hook, package] + [rel for rel, _ in shipped]
-    if any(os.path.islink(_join_rel(hooks, rel)) for rel in links):
+    if any(_is_linked(_join_rel(hooks, rel)) for rel in links):
         return {}
     target = {rel: _sha256(text.encode("utf-8")) for rel, text in shipped}
     files = ctx["files"]

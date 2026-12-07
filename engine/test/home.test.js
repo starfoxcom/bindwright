@@ -1020,6 +1020,21 @@ test("a hook copy the user edited is left as it is and listed as kept", { skip }
   });
 });
 
+test("a hooks folder that is a link is left as it is", { skip }, () => {
+  withHome((dir) => {
+    readyPythonHelper(dir, { shipped: "print('new')\n", copy: "print('old')\n", recorded: "print('old')\n" });
+    const hooks = join(dir, ".claude", "hooks");
+    const kept = join(dir, "dotfiles", "hooks");
+    mkdirSync(join(dir, "dotfiles"), { recursive: true });
+    renameSync(hooks, kept);
+    symlinkSync(kept, hooks, process.platform === "win32" ? "junction" : "dir");
+    const r = home(dir, "helper-install", pluginWithPin(dir, pinEntry()));
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.out, { ready: true, hooks: { refreshed: [], kept: [] } });
+    assert.equal(readFileSync(join(kept, "push-guard.py"), "utf8"), "print('old')\n");
+  });
+});
+
 test("a helper with an unfinished install is not ready, and the install runs again", { skip }, () => {
   withHome((dir) => {
     readyPythonHelper(dir, { shipped: "print('new')\n", copy: "print('old')\n", recorded: "print('old')\n" });
