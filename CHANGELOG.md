@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Changed
+
+- **Only `/bindwright:setup` and `/bindwright:update` install Bindwright's helper, and plugin auto-update is off unless you say yes.** The plugin directory refused v8.10.3, since its policy allows a download only as a one-time set-up step the user starts, with the version and checksum pinned, and no code that swaps itself in after review. Every other command that needs a missing or older helper, the doctor's fix included, now tells you to run setup or update instead of installing it. Setup asks about Claude Code's auto-update for the wrights marketplace on every run with no saved answer, with no as the default, and `/bindwright:update` asks a computer set up before; the update notice stays on, so you still hear about new versions. Setup installs lefthook 2.3.2 and pre-commit 4.7.0 at those exact versions, and the README names each and where it comes from.
+
 ## [v8.10.3] — 2026-12-07
 
 ### Fixed
