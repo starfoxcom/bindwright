@@ -69,6 +69,11 @@ RELEASE_BRANCH = re.compile(r"release/(.+)")
 GIT_GLOBAL_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path",
                     "--config-env", "--attr-source", "--super-prefix"}
 GH_GROUP_VALUE = {"-R", "--repo"}
+# Commands that move the commands after them to another folder, and git's options that point
+# git itself at one.
+FOLDER_MOVERS = {"cd", "chdir", "pushd", "popd", "set-location", "sl", "push-location",
+                 "pop-location"}
+GIT_TREE_OPTIONS = ("--git-dir", "--work-tree")
 TAG_VALUE = {"-m", "--message", "-F", "--file", "-u", "--local-user", "--cleanup",
              "--sort", "--format", "--contains", "--no-contains", "--merged", "--no-merged",
              "--points-at", "--trailer"}
@@ -323,6 +328,33 @@ def git_subcommand(words):
     return rest
 
 
+def move_target(words):
+    """The folder a cd-like command moves to: "" when the command moves none, None when its
+    target is not one plain word (no target, an option, a word built at run time)."""
+    if program(words) not in FOLDER_MOVERS:
+        return ""
+    plain = len(words) == 2 and isinstance(words[1], str) and not words[1].startswith("-")
+    return words[1] if plain else None
+
+
+def git_folder(words):
+    """The folder `git -C` points git at: "" when none, None when it cannot be read."""
+    if program(words) != "git":
+        return ""
+    target, index = "", 1
+    while index < len(words) and isinstance(words[index], str) and words[index].startswith("-"):
+        word = words[index]
+        if word.partition("=")[0] in GIT_TREE_OPTIONS or word == "-C" and target:
+            return None
+        if word == "-C":
+            value = words[index + 1] if index + 1 < len(words) else None
+            if not isinstance(value, str):
+                return None
+            target = value
+        index += 2 if word in GIT_GLOBAL_VALUE else 1
+    return target
+
+
 def release_from_git(words):
     """(version, ref) when the words create a git tag, else None."""
     rest = git_subcommand(words)
@@ -474,9 +506,33 @@ def refusal(command, shell, project):
         return f"Blocked: this command may make a release, and {OUT_OF_TIME}"
 
 
-def read_and_check(command, shell, project):
+def same_repo(folder, top):
+    """Whether `folder` is a folder of the repo whose top is `top`."""
+    found = git_output(folder, "rev-parse", "--show-toplevel") if os.path.isdir(folder) else ""
+    return bool(found) and real_path(found) == real_path(top)
+
+
+def leaves_repo(commands, folder, top):
+    """Whether a command moves the commands after it, or points git, anywhere but a folder of the
+    repo at `top`: the check reads that one repo, so such a command is left unread and runs."""
+    for words in commands:
+        target = move_target(words)
+        if target is None:
+            return True
+        if target:
+            folder = os.path.join(folder, target)
+            if not same_repo(folder, top):
+                return True
+        for run in runs_in(words):
+            target = git_folder(run)
+            if target is None or target and not same_repo(os.path.join(folder, target), top):
+                return True
+    return False
+
+
+def read_and_check(command, shell, folder):
     """The block message for a command that may make a release, or None; raises OutOfTime."""
-    project = git_output(project, "rev-parse", "--show-toplevel") or project
+    project = git_output(folder, "rev-parse", "--show-toplevel") or folder
     scheme_and_format = load_scheme(project)
     if not scheme_and_format or not os.path.isfile(check_script(project)):
         return None
@@ -484,6 +540,8 @@ def read_and_check(command, shell, project):
     commands = shell_commands(command, shell)
     if commands is None:
         return UNREAD
+    if leaves_repo(commands, folder, project):
+        return None
     return first_refusal(commands, project, scheme, fmt)
 
 

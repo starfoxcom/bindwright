@@ -371,6 +371,11 @@ class Hook(unittest.TestCase):
          "gh pr create --base main --head release/v5.2.2 --title x", 2),
         ("a refused tag after another statement", "git push -q && git tag v5.2.2", 2),
         ("a tag after git's own options", "git -C . tag v5.2.2", 2),
+        ("a tag after a cd into a folder of the same repo", "cd .github && git tag v5.2.2", 2),
+        ("a tag after a cd to a folder built at run time", 'cd "$DIR" && git tag v5.2.2', 0),
+        ("a tag after popd, whose folder is known only at run time", "popd && git tag v5.2.2", 0),
+        ("a tag with git pointed at a folder built at run time", "git -C $DIR tag v5.2.2", 0),
+        ("a tag with git's work tree named", "git --work-tree=x tag v5.2.2", 0),
         ("a tag whose options are clustered, message first", 'git tag -am "v5.2.2" v5.2.2', 2),
         ("a release PR whose head is attached with =", "gh pr create --head=release/v5.2.2", 2),
         ("a clustered list of tags", "git tag -ln v5.2.2", 0),
@@ -447,6 +452,19 @@ class Hook(unittest.TestCase):
                     if code == 2:
                         self.assertIn("Blocked release v5.2.2", err)
                         self.assertIn("feat(mods): add the task panel", err)
+
+    def test_a_release_in_another_repo_is_left_to_that_repo(self):
+        with make_repo("v5.2.1", self.COMMITS, self.CHANGELOG) as repo, \
+                make_repo("v5.2.1", ["fix: a typo"]) as other:
+            as_project(repo, "semver")
+            other = other.replace("\\", "/")
+            rows = [("a cd", f'cd "{other}" && git tag v5.2.2', "Bash"),
+                    ("git -C", f'git -C "{other}" tag v5.2.2', "Bash"),
+                    ("Set-Location", f"Set-Location '{other}'; git tag v5.2.2", "PowerShell")]
+            for (name, command, tool), (got, err) in zip(
+                    rows, in_parallel(lambda row: run_hook(repo, row[1], row[2]), rows)):
+                with self.subTest(name):
+                    self.assertEqual(got, 0, err)
 
     def test_without_the_parser_a_command_that_may_release_is_blocked(self):
         with make_repo("v5.2.1", self.COMMITS, self.CHANGELOG) as repo:
