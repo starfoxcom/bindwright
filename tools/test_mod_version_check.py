@@ -14,10 +14,23 @@ _spec.loader.exec_module(check)
 MOD = "_core/global-template/mods/tasks"
 MANIFEST = MOD + "/.claude-plugin/plugin.json"
 ODD = "_core/global-template/mods/odd"
+CHANGELOG = "CHANGELOG.md"
 
 
 def manifest(version):
     return '{"name": "tasks", "version": "%s"}\n' % version
+
+
+def changelog(*added):
+    """A changelog whose [Unreleased] entry from the base cites an older tasks version, plus `added`."""
+    entries = "".join("- %s\n" % entry for entry in added)
+    return ("# Changelog\n\n## [Unreleased]\n\n%s- Old (tasks 1.4.0, #1).\n\n"
+            "## [v1.0.0] - 2026-01-01\n\n- Shipped (tasks 1.3.0, #0).\n" % entries)
+
+
+def raised_to_151(entry):
+    """A change that edits the tasks mod's code, raises it to 1.5.1 and adds `entry`."""
+    return {MOD + "/hooks/register.ts": "b", MANIFEST: manifest("1.5.1"), CHANGELOG: changelog(entry)}
 
 
 # Each row: the paths the change writes (path inside the repo -> text, or None to delete the file or
@@ -39,6 +52,12 @@ ROWS = [
     ("a file moved to another mod checks the mod it left",
      {MOD + "/hooks/register.ts": None, "_core/global-template/mods/fresh/hooks/register.ts": "a"}, ["tasks"]),
     ("a file outside the mods is not checked", {"engine/home.py": "b"}, []),
+    ("an added entry citing the manifest's version passes", raised_to_151("New (tasks 1.5.1, #2)."), []),
+    ("an added entry citing another version fails", raised_to_151("New (tasks 1.5.0, #2)."), ["tasks"]),
+    ("each citation in a group is checked",
+     {CHANGELOG: changelog("Both (odd 2.0.0, tasks 1.4.9).")}, ["tasks"]),
+    ("a citation of a name that is no mod is ignored",
+     {CHANGELOG: changelog("Runtime (node 22.16.0, #4).")}, []),
 ]
 
 
@@ -61,7 +80,7 @@ class ModVersionCheckTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as repo:
             self._git(repo, "init", "-q", "-b", "base")
             self._write(repo, {MANIFEST: manifest("1.5.0"), MOD + "/hooks/register.ts": "a",
-                               MOD + "/README.md": "a", "engine/home.py": "a",
+                               MOD + "/README.md": "a", "engine/home.py": "a", CHANGELOG: changelog(),
                                ODD + "/.claude-plugin/plugin.json": '{"name": "odd"}\n',
                                ODD + "/hooks/register.ts": "a"})
             self._git(repo, "add", "-A")
