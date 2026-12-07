@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **A release cut in another repository from a session no longer meets this repository's version check.** The version-check hook read every `git tag`, `gh release create` and release PR against the session's own `VERSION` and changelog, so releasing another project from the same session, as after `cd <other repo> &&` or with `git -C <other repo>`, was refused for versions that repository never claimed. A command that moves into another folder (`cd`, `pushd`, `Set-Location` and their aliases) or points git at one (`-C`, `--git-dir`, `--work-tree`) now runs unread unless that folder is a literal path inside the same repository, which is still checked; a folder built at run time also runs unread. A `gh` command naming another repository with `-R` is still read here, tracked in #1836 (#1833).
+
 ## [v8.10.0] — 2026-12-07
 
 ### Changed
