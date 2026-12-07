@@ -85,10 +85,13 @@ RELEASE_BRANCH = re.compile(r"release/(.+)")
 GIT_GLOBAL_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path",
                     "--config-env", "--attr-source", "--super-prefix"}
 GH_GROUP_VALUE = {"-R", "--repo"}
-# A repo option's plain OWNER/REPO, and the OWNER/REPO of an https or ssh github.com remote URL.
+# A repo option's plain OWNER/REPO, and the OWNER/REPO of a whole remote URL in one of the three
+# plain github.com forms (https, scp-like ssh, ssh://), so a path that only holds github.com is none.
 REPO_NAME = re.compile(r"[\w.-]+/[\w.-]+")
 REPO_OPTION = re.compile(r"--repo(=|$)|-[^-]*R")
-GITHUB_REMOTE = re.compile(r"(?:^|[/@])github\.com[/:]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", re.I)
+GITHUB_REMOTE = re.compile(
+    r"(?:https://(?:[^@/\s]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)"
+    r"([\w.-]+/[\w.-]+?)(?:\.git)?/?", re.I)
 # git's options that point git itself at another folder.
 GIT_TREE_OPTIONS = ("--git-dir", "--work-tree")
 TAG_VALUE = {"-m", "--message", "-F", "--file", "-u", "--local-user", "--cleanup",
@@ -444,7 +447,7 @@ def remote_repos(project):
     mirror's path, or a value git reads as another URL, is no GitHub name."""
     pattern = r"^(remote\..*\.(push)?url|url\..*\.(push)?insteadof)$"
     lines = git_output(project, "config", "--get-regexp", pattern).splitlines()
-    found = [GITHUB_REMOTE.search(line.split()[-1]) if line.startswith("remote.") else None
+    found = [GITHUB_REMOTE.fullmatch(line.split()[-1]) if line.startswith("remote.") else None
              for line in lines if line.strip()]
     return {match.group(1).lower() for match in found} if all(found) else set()
 

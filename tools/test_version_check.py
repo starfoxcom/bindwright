@@ -518,6 +518,8 @@ class Hook(unittest.TestCase):
     def test_a_gh_release_naming_another_repo_is_left_to_that_repo(self):
         with make_repo("v5.2.1", self.COMMITS, self.CHANGELOG) as repo:
             as_project(repo, "semver")
+            # A URL rewrite in the user's or the system's git config would empty the remote names.
+            isolated = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
             subprocess.run(["git", "-C", repo, "remote", "add", "origin", "https://github.com/o/here.git"],
                            check=True)
             rows = [("another repo by --repo", "gh release create v5.2.2 --repo o/elsewhere", 0),
@@ -543,14 +545,15 @@ class Hook(unittest.TestCase):
                            check=True)
             rows += [("another repo in PowerShell", "gh release create v5.2.2 --repo o/elsewhere", 2, "PowerShell")]
             for (name, _, expected, *_), (got, err) in zip(
-                    rows, in_parallel(lambda row: run_hook(repo, row[1], *row[3:]), rows)):
+                    rows, in_parallel(lambda row: run_hook(repo, row[1], *row[3:], **isolated), rows)):
                 with self.subTest(name):
                     self.assertEqual(got, expected, err)
-            for name, key, url in [("a remote off GitHub", "remote.mirror.url", "/srv/git/here.git"),
+            for name, key, url in [("a mirror whose path holds github.com", "remote.mirror.url",
+                                    "https://gitlab.example/mirrors/github.com/o/here.git"),
                                    ("a URL rewrite", "url.https://github.com/o/.insteadOf", "gh:")]:
                 subprocess.run(["git", "-C", repo, "config", key, url], check=True)
                 with self.subTest(name):
-                    got, err = run_hook(repo, "gh release create v5.2.2 --repo o/elsewhere")
+                    got, err = run_hook(repo, "gh release create v5.2.2 --repo o/elsewhere", **isolated)
                     self.assertEqual(got, 2, err)
                 subprocess.run(["git", "-C", repo, "config", "--unset", key], check=True)
 
