@@ -526,9 +526,18 @@ class Hook(unittest.TestCase):
                     ("this repo in another letter case", "gh release create v5.2.2 -R O/Here", 2),
                     ("another repo and this one", "gh -R o/elsewhere release create v5.2.2 -R o/here", 2),
                     ("a repo built at run time", 'gh release create v5.2.2 --repo "$REPO"', 2),
-                    ("a repo named with its host", "gh release create v5.2.2 --repo github.com/o/elsewhere", 2)]
-            for (name, _, expected), (got, err) in zip(
-                    rows, in_parallel(lambda row: run_hook(repo, row[1]), rows)):
+                    ("a repo named with its host", "gh release create v5.2.2 --repo github.com/o/elsewhere", 2),
+                    ("this repo between the group and the action",
+                     "gh -R o/elsewhere release -R o/here create v5.2.2", 2),
+                    ("this repo as --repo= between the group and the action",
+                     "gh --repo o/elsewhere release --repo=o/here create v5.2.2", 2),
+                    ("a repo name ending in .git", "gh release create v5.2.2 --repo o/here.git", 2),
+                    ("this repo named only by a push URL", "gh release create v5.2.2 --repo o/pushed", 2)]
+            subprocess.run(["git", "-C", repo, "config", "remote.origin.pushurl", "https://github.com/o/pushed.git"],
+                           check=True)
+            rows += [("another repo in PowerShell", "gh release create v5.2.2 --repo o/elsewhere", 2, "PowerShell")]
+            for (name, _, expected, *_), (got, err) in zip(
+                    rows, in_parallel(lambda row: run_hook(repo, row[1], *row[3:]), rows)):
                 with self.subTest(name):
                     self.assertEqual(got, expected, err)
 
