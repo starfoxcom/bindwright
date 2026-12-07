@@ -54,7 +54,7 @@ test('every prompt carries the local time, the context fill to compaction and pl
   expect(seen[0]).not.toContain('2026-10-04')
 })
 
-// A line that talks about the coming compaction reads as a cue to wrap up: near it, the line holds figures only.
+// A line that talks about the coming compaction reads as a cue to wrap up: near it, the line carries a mark but no words about it.
 test('a bar near compaction carries no instruction about the compaction', async ($, on) => {
   mock.clock(on, { now: NOON_UTC })
   on('process.run', () => {
