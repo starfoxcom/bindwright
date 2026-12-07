@@ -476,6 +476,11 @@ class Hook(unittest.TestCase):
                     ("Set-Location into another repo", f"Set-Location '{other}'; git tag v5.2.2",
                      "PowerShell", 0),
                     ("a cd to this repo's own top", f'cd "{here}" && git tag v5.2.2', "Bash", 2),
+                    ("this repo's top in another letter case", f'cd "{here.upper()}" && git tag v5.2.2',
+                     "Bash", 2),
+                    ("a PowerShell move under Bash, which has none",
+                     f"Set-Location '{other}'; git tag v5.2.2", "Bash", 2),
+                    ("CD under Bash, whose builtin is cd", f'CD "{other}"; git tag v5.2.2', "Bash", 2),
                     ("this repo's top in Git Bash's drive spelling",
                      f'cd "{git_bash_path(here)}" && git tag v5.2.2', "Bash", 2),
                     ("a cd into a folder outside any repo", f'cd "{plain}" && git tag v5.2.2', "Bash", 2),
@@ -484,7 +489,9 @@ class Hook(unittest.TestCase):
                 rows += [("another repo in Git Bash's drive spelling",
                           f'cd "{git_bash_path(other)}" && git tag v5.2.2', "Bash", 0),
                          ("a drive spelling in PowerShell, which is no drive there",
-                          f"Set-Location '{git_bash_path(other)}'; git tag v5.2.2", "PowerShell", 2)]
+                          f"Set-Location '{git_bash_path(other)}'; git tag v5.2.2", "PowerShell", 2),
+                         ("a path from / in Git Bash, which is Git Bash's own folder",
+                          f'cd "{os.path.splitdrive(other)[1]}"; git tag v5.2.2', "Bash", 2)]
             for (name, _, _, expected), (got, err) in zip(
                     rows, in_parallel(lambda row: run_hook(repo, row[1], row[2]), rows)):
                 with self.subTest(name):
