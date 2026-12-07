@@ -87,11 +87,11 @@ GIT_GLOBAL_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--ex
 GH_GROUP_VALUE = {"-R", "--repo"}
 # A repo option's plain OWNER/REPO, and the OWNER/REPO of a whole remote URL in one of the three
 # plain github.com forms (https, scp-like ssh, ssh://), so a path that only holds github.com is none.
-REPO_NAME = re.compile(r"[\w.-]+/[\w.-]+")
+REPO_NAME = re.compile(r"[\w.-]+/[\w.-]+", re.A)
 REPO_OPTION = re.compile(r"--repo(=|$)|-[^-]*R")
 GITHUB_REMOTE = re.compile(
     r"(?:https://(?:[^@/\s]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)"
-    r"([\w.-]+/[\w.-]+?)(?:\.git)?/?", re.I)
+    r"([\w.-]+/[\w.-]+?)(?:\.git)?/?", re.I | re.A)
 # git's options that point git itself at another folder.
 GIT_TREE_OPTIONS = ("--git-dir", "--work-tree")
 TAG_VALUE = {"-m", "--message", "-F", "--file", "-u", "--local-user", "--cleanup",
@@ -446,9 +446,11 @@ def remote_repos(project):
     none when any of them is not a plain github.com URL or git rewrites URLs (`insteadOf`): a
     mirror's path, or a value git reads as another URL, is no GitHub name."""
     pattern = r"^(remote\..*\.(push)?url|url\..*\.(push)?insteadof)$"
-    lines = git_output(project, "config", "--get-regexp", pattern).splitlines()
-    found = [GITHUB_REMOTE.fullmatch(line.split()[-1]) if line.startswith("remote.") else None
-             for line in lines if line.strip()]
+    # Each record is `key\nvalue\0`, so a value holding a space or a newline is read whole.
+    records = git_output(project, "config", "-z", "--get-regexp", pattern).split("\0")
+    pairs = [record.partition("\n") for record in records if record]
+    found = [GITHUB_REMOTE.fullmatch(value) if key.startswith("remote.") else None
+             for key, _, value in pairs]
     return {match.group(1).lower() for match in found} if all(found) else set()
 
 

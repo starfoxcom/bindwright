@@ -550,6 +550,10 @@ class Hook(unittest.TestCase):
                     self.assertEqual(got, expected, err)
             for name, key, url in [("a mirror whose path holds github.com", "remote.mirror.url",
                                     "https://gitlab.example/mirrors/github.com/o/here.git"),
+                                   ("a path whose last word is a github.com URL", "remote.mirror.url",
+                                    "/srv/mirror of https://github.com/o/here.git"),
+                                   ("a host that only folds to github.com", "remote.mirror.url",
+                                    "https://gıthub.com/o/here.git"),
                                    ("a URL rewrite", "url.https://github.com/o/.insteadOf", "gh:")]:
                 subprocess.run(["git", "-C", repo, "config", key, url], check=True)
                 with self.subTest(name):
