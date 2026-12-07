@@ -190,13 +190,18 @@ const PUSH_ROWS: PushRow[] = [
     refused: false,
   },
   {
-    name: 'a merge that drops a changed line of the head the base never added is refused',
-    state: headingFold({ dropped: '+- also mine', keptAt: 2 }),
+    name: 'a merge that drops a changed line of the head into a context line the base did not add is refused',
+    state: headingFold({ dropped: '+### Changed', keptAt: 0, baseAt: 11 }),
     refused: true,
   },
   {
-    name: 'a merge that drops a changed line of the head the base added elsewhere in the file is refused',
-    state: headingFold({ dropped: '+- mine', keptAt: 2, baseAdds: '+- mine' }),
+    name: 'a merge that only drops the final newline of a line the head changed is refused',
+    state: {
+      ownWork: {
+        a1: changelogFile(HEAD_BLOB, '@@ -5 +5 @@\n-end\n+end2'),
+        [LOCAL]: changelogFile(BASE_BLOB, '@@ -6 +6 @@\n-end\n+end2\n\\ No newline at end of file'),
+      },
+    },
     refused: true,
   },
   {
@@ -232,16 +237,15 @@ function changelogMerge(
   }
 }
 
-// The PR and the base each added a `### Changed` heading with an entry under it. The merged tip keeps the head's
-// changed lines but `dropped`, which its diff shows as a context line at `keptAt` among them; the base also added
-// `baseAdds`, at the end of the file.
+// The PR and the base each added a `### Changed` heading with an entry under it, the base's from line `baseAt` of its
+// tip. The merged tip keeps the head's changed lines but `dropped`, which its diff shows as a context line at `keptAt`
+// among them, line 3 of the base's tip.
 function headingFold(
-  { dropped, keptAt, baseAdds }: { dropped: string; keptAt: number; baseAdds?: string },
+  { dropped, keptAt, baseAt = 3 }: { dropped: string; keptAt: number; baseAt?: number },
 ): Partial<Seen> {
   const head = ['+### Changed', '+- mine', '+- also mine']
   const tip = head.filter(line => line !== dropped)
   tip.splice(keptAt, 0, ` ${dropped.slice(1)}`)
-  const theirs = baseAdds === undefined ? '' : `\n@@ -9,0 +11 @@\n${baseAdds}`
   return {
     branchTips: { develop: DEVELOP_SHA },
     ownWork: {
@@ -250,7 +254,7 @@ function headingFold(
     },
     bareWork: {
       a1: changelogFile(HEAD_BLOB, `@@ -2,0 +3,3 @@\n${head.join('\n')}`),
-      [DEVELOP_SHA]: changelogFile(HEAD_BLOB, `@@ -2,0 +3,2 @@\n+### Changed\n+- theirs${theirs}`),
+      [DEVELOP_SHA]: changelogFile(HEAD_BLOB, `@@ -${baseAt - 1},0 +${baseAt},2 @@\n+### Changed\n+- theirs`),
     },
   }
 }

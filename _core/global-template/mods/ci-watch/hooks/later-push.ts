@@ -103,29 +103,46 @@ const PATCH_ID = /^[0-9a-f]{40,64}$/
 const FILE_START = /(?<=\n)(?=diff --git )/
 
 /**
+ * One hunk line: its text with its mark, `+`, `-` or a space for a context line, followed by git's `\ No newline at
+ * end of file` when that marker comes after it; and its line number in the old file and in the new one, 0 on a side
+ * the line is not on.
+ */
+type HunkLine = { text: string; old: number; new: number }
+
+/**
  * One file's part of a diff: the blob its change starts from (empty when the diff names none), its patch ID, its
  * header above the first hunk less the `index` line, whose blob ids differ whenever the base moved the file, and its
- * hunk lines, each with its mark: `+`, `-`, or a space for a context line.
+ * hunk lines.
  */
-type FileWork = { from: string; id: string; header: string; lines: string[] }
+type FileWork = { from: string; id: string; header: string; lines: HunkLine[] }
+
+// A hunk's `@@ -<old start>[,<count>] +<new start>[,<count>] @@` line.
+const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/
 
 // One file's header and hunk lines, split at its first hunk, so the `---` and `+++` lines stay in the header.
 function partsOf(file: string): Pick<FileWork, 'header' | 'lines'> {
   const hunks = file.indexOf('\n@@')
   const top = hunks < 0 ? file : file.slice(0, hunks)
-  const body = hunks < 0 ? [] : file.slice(hunks).split('\n')
-  return {
-    header: top.split('\n').filter(line => !line.startsWith('index ')).join('\n'),
-    lines: body.filter(line => /^[-+ ]/.test(line)),
+  const lines: HunkLine[] = []
+  let old = 0
+  let now = 0
+  for (const text of hunks < 0 ? [] : file.slice(hunks + 1).split('\n')) {
+    const [hunk, oldStart, newStart] = HUNK.exec(text) ?? []
+    if (hunk !== undefined) [old, now] = [Number(oldStart), Number(newStart)]
+    const mark = text[0]
+    if (mark === '\\' && lines.length > 0) lines.at(-1)!.text += `\n${text}`
+    if (hunk !== undefined || (mark !== ' ' && mark !== '-' && mark !== '+')) continue
+    lines.push({ text, old: mark === '+' ? 0 : old++, new: mark === '-' ? 0 : now++ })
   }
+  return { header: top.split('\n').filter(line => !line.startsWith('index ')).join('\n'), lines }
 }
 
-// The `+` and `-` lines of a file's diff.
-const changedOf = (work?: FileWork) => (work?.lines ?? []).filter(line => !line.startsWith(' '))
+// The text of each `+` and `-` line of a file's diff.
+const changedOf = (work?: FileWork) => (work?.lines ?? []).map(line => line.text).filter(text => !text.startsWith(' '))
 
 // The index of the first changed line of `lines` at or after `from`, or their length when none is left.
-function nextChange(lines: readonly string[], from: number): number {
-  const at = lines.findIndex((line, index) => index >= from && !line.startsWith(' '))
+function nextChange(lines: readonly HunkLine[], from: number): number {
+  const at = lines.findIndex((line, index) => index >= from && !line.text.startsWith(' '))
   return at < 0 ? lines.length : at
 }
 
@@ -175,25 +192,22 @@ async function fileWork(
 }
 
 // Whether the tip's diff of a file holds the head's changed lines, `theirs`, in order and nothing else, where a line
-// may be missing only when a merge folded it: the head and the base each added it, and the tip's diff shows it as a
-// context line in the head's place, between the same changed lines, as git's zealous merge keeps a line both sides
-// added at the edge of a conflict. A file with no changed text lines (a binary file) or another header (a mode change)
-// is left to its patch ID, which already differs.
+// may be missing only when a merge folded it: the tip's diff shows it as a context line in the head's place, between
+// the same changed lines, and that line of the base's tip is one the base added (`base`), as git's zealous merge keeps
+// a line both sides added at the edge of a conflict. The tip's diff starts from the base's tip, where the base's diff
+// ends, so the context line's old number is the base's new number for it. A file with no changed text lines (a binary
+// file) or another header (a mode change) is left to its patch ID, which already differs.
 function keepsOwnLines(theirs?: FileWork, tip?: FileWork, base?: FileWork): boolean {
   const own = changedOf(theirs)
   if (tip === undefined || own.length === 0 || theirs?.header !== tip.header) return false
-  const baseAdded = changedOf(base).filter(line => line.startsWith('+'))
+  const baseAdded = new Set((base?.lines ?? []).filter(line => line.text.startsWith('+')).map(line => line.new))
   let at = 0
   for (const line of own) {
     const next = nextChange(tip.lines, at)
-    if (tip.lines[next] === line) {
-      at = next + 1
-      continue
-    }
-    const fold = tip.lines.indexOf(` ${line.slice(1)}`, at)
-    const added = baseAdded.indexOf(line)
-    if (!line.startsWith('+') || fold < 0 || fold > next || added < 0) return false
-    baseAdded.splice(added, 1)
+    const isFold = (kept: HunkLine, index: number) =>
+      index >= at && index < next && kept.text === ` ${line.slice(1)}` && baseAdded.has(kept.old)
+    const fold = tip.lines[next]?.text === line ? next : tip.lines.findIndex(isFold)
+    if (fold < 0 || (fold < next && !line.startsWith('+'))) return false
     at = fold + 1
   }
   return nextChange(tip.lines, at) === tip.lines.length
