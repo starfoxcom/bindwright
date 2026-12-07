@@ -111,10 +111,10 @@ type HunkLine = { text: string; old: number; new: number; hunk: number }
 
 /**
  * One file's part of a diff: the blob its change starts from (empty when the diff names none), its patch ID, its
- * header above the first hunk less the `index` line, whose blob ids differ whenever the base moved the file, and its
- * hunk lines.
+ * header above the first hunk less the `index` line, whose blob ids differ whenever the base moved the file, its
+ * hunk lines, and whether git printed it in two parts, as for a change of type.
  */
-type FileWork = { from: string; id: string; header: string; lines: HunkLine[] }
+type FileWork = { from: string; id: string; header: string; lines: HunkLine[]; isTypeChange: boolean }
 
 // A hunk's `@@ -<old start>[,<count>] +<new start>[,<count>] @@` line.
 const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/
@@ -186,7 +186,9 @@ async function fileWork(
   const ids = await patchIdsOf($, [...files.values()])
   if (ids === undefined || [...files.keys()].some(header => !header.startsWith('diff --git '))) return undefined
   const fromOf = (file: string) => /\nindex ([0-9a-f]+)\.\./.exec(file)?.[1] ?? ''
-  const workOf = (file: string, at: number): FileWork => ({ from: fromOf(file), id: ids[at]!, ...partsOf(file) })
+  const workOf = (file: string, at: number): FileWork => ({
+    from: fromOf(file), id: ids[at]!, ...partsOf(file), isTypeChange: file.split(FILE_START).length > 1,
+  })
   return new Map([...files].map(([header, file], at) => [header, workOf(file, at)]))
 }
 
@@ -210,11 +212,12 @@ function foldOf(lines: readonly HunkLine[], line: string, from: number, to: numb
 // Whether the tip's diff of a file holds the head's changed lines, `theirs`, in order and nothing else, where a line
 // the head added may be missing only when a merge folded it into the base's copy (foldOf). The tip's diff starts from
 // the base commit it merged, where `base`, the base's own diff, ends, so a context line's old number is the base's new
-// number for it. A file with no changed text lines (a binary file) or another header (a mode change) is left to its
-// patch ID, which already differs.
+// number for it. A file with no changed text lines (a binary file), another header (a mode change) or two parts (a
+// change of type, whose first part may be a binary file's) is left to its patch ID, which already differs.
 function keepsOwnLines(theirs?: FileWork, tip?: FileWork, base?: FileWork): boolean {
   const own = changedOf(theirs)
   if (tip === undefined || own.length === 0 || theirs?.header !== tip.header) return false
+  if (theirs.isTypeChange || tip.isTypeChange) return false
   const baseAdded = new Set((base?.lines ?? []).filter(line => line.text.startsWith('+')).map(line => line.new))
   let at = 0
   for (const line of own) {

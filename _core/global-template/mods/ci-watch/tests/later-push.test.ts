@@ -187,6 +187,11 @@ const PUSH_ROWS: PushRow[] = [
     refused: true,
   },
   {
+    name: 'a binary file the base changed too, turned into a symlink, is refused though its link lines match',
+    state: { ownWork: { a1: binaryToLink(HEAD_BLOB), [LOCAL]: binaryToLink(BASE_BLOB) } },
+    refused: true,
+  },
+  {
     name: 'a merge of the base that folded a heading both sides added into the base\'s copy goes on',
     state: headingFold({ dropped: '+### Changed', keptAt: 0 }),
     refused: false,
@@ -231,6 +236,14 @@ const PUSH_ROWS: PushRow[] = [
 // A binary file's diff from blob `from` to blob `to`: git prints no hunk for it.
 function binaryFile(from: string, to: string): string {
   return `diff --git a/b.png b/b.png\nindex ${from}..${to} 100644\nBinary files a/b.png and b/b.png differ`
+}
+
+// A binary file at blob `from` turned into a symlink: its deletion and the link's addition, as two parts of one file.
+function binaryToLink(from: string): string {
+  return [
+    `diff --git a/f b/f\ndeleted file mode 100644\nindex ${from}..0000000\nBinary files a/f and /dev/null differ`,
+    'diff --git a/f b/f\nnew file mode 120000\nindex 0000000..2222222\n--- /dev/null\n+++ b/f\n@@ -0,0 +1 @@\n+target',
+  ].join('\n')
 }
 
 // A changelog file's diff from `blob`, with `mode` lines above its index line.
