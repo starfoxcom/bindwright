@@ -8,6 +8,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ### Changed
 
+- **The state line now shows where a turn's end may compact the session.** The ctx bar in the facts line, which the state line at the end of each reply copies, draws the same tick the budgets row draws at the `tasks` mod's compaction line, so a phone that shows only the chat can see when the fill has passed it. The phone text (`/session-facts phone`) draws the tick too. The words "may compact at turn end" stay on the row and the phone text only, so the model reads a mark, not a warning (session-facts 1.8.0).
 - **Bindwright's helper now installs only when you run a Bindwright command, never at session start.** When the plugin updated, `/start-session` used to download the helper the new plugin pins and install it without asking. Now session start only reports: it says once a day per repo that the helper is at another version than the plugin and that `/bindwright:update` installs it, as setup, the doctor's fix and the other `/bindwright:` commands that use the helper still do. The install itself is unchanged, pinned by version and checked against its SHA-256, and every setup or update run brings the hook copies setup installed to the shipped text, also on a current helper, so a refresh cut short finishes at the next run; it leaves any copy you edited and names it. The plugin directory accepts no plugin that downloads and swaps in code after its review, so this keeps Bindwright listable (#695).
 
 ## [v8.9.0] — 2026-12-06

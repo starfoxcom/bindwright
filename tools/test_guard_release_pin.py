@@ -1,0 +1,87 @@
+"""Tests for .claude/hooks/release-pin.py, this repo's own guard that refuses a Bindwright release until
+the wrights marketplace pins it. The marketplace read is the network, so it is the one stand-in; the
+command reader is the real one from version-check.py, run with the helper's shell parser in this repo.
+"""
+
+import importlib.util
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HOOK = os.path.join(ROOT, ".claude", "hooks", "release-pin.py")
+HELPER = os.path.join(ROOT, "helper")
+VERSION = "8.10.0"
+ZIP = f"https://github.com/starfoxcom/bindwright/releases/download/v{VERSION}/bindwright-{VERSION}.zip"
+
+
+def load_hook():
+    spec = importlib.util.spec_from_file_location("release_pin", HOOK)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class ReleasePinTest(unittest.TestCase):
+    def setUp(self):
+        self.hook = load_hook()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.project = folder.name
+        with open(os.path.join(self.project, "VERSION"), "w", encoding="utf-8") as handle:
+            handle.write(f"v{VERSION}\n")
+        patcher = mock.patch.dict(os.environ, {"BINDWRIGHT_HELPER": HELPER})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def refusal(self, command, pin=(VERSION, ZIP)):
+        """The hook's answer for the command, with the marketplace pinning `pin` or failing with it."""
+        def read():
+            if isinstance(pin, Exception):
+                raise pin
+            return pin
+        with mock.patch.object(self.hook, "marketplace_pin", side_effect=read):
+            return self.hook.refusal(command, "bash", self.project)
+
+    def test_a_release_of_the_repo_version_waits_for_its_pin(self):
+        rows = [
+            ("a tag with its pin merged", f"git tag v{VERSION}", (VERSION, ZIP), None),
+            ("a tag on an older pin", f"git tag v{VERSION}", ("8.9.0", ZIP), "pins Bindwright 8.9.0"),
+            ("a release on an older pin", f"gh release create v{VERSION} --notes-file n.md", ("8.9.0", ZIP),
+             "pins Bindwright 8.9.0"),
+            ("a pin whose zip names another release", f"git tag v{VERSION}", (VERSION, ZIP.replace(VERSION, "8.9.0")),
+             f"pins Bindwright {VERSION}"),
+            ("a tag behind a wrapper", f"env A=1 git tag v{VERSION}", ("8.9.0", ZIP), "pins Bindwright 8.9.0"),
+            ("an unreadable marketplace", f"git tag v{VERSION}", self.hook.PinUnreadable("HTTP 502"),
+             "could not be read (HTTP 502)"),
+        ]
+        for name, command, pin, expected in rows:
+            with self.subTest(name):
+                answer = self.refusal(command, pin)
+                if expected is None:
+                    self.assertIsNone(answer)
+                else:
+                    self.assertIn(expected, answer or "")
+
+    def test_what_releases_no_bindwright_version_runs(self):
+        rows = [
+            ("another project's release", "gh release create v2.8.0 -R starfoxcom/findwright --notes-file n.md"),
+            ("a backup tag", "git tag backup-before-merge"),
+            ("a tag deleted", f"git tag -d v{VERSION}"),
+            ("a release PR, which comes before the pin", f"gh pr create --head release/v{VERSION} --base main"),
+            ("the command only printed", f'echo "git tag v{VERSION}"'),
+            ("no release at all", "git status"),
+        ]
+        for name, command in rows:
+            with self.subTest(name):
+                self.assertIsNone(self.refusal(command, ("8.9.0", ZIP)))
+
+    def test_an_unreadable_release_command_is_blocked(self):
+        with mock.patch.dict(os.environ, {"BINDWRIGHT_HELPER": os.path.join(self.project, "no-helper")}):
+            answer = self.refusal(f"git tag v{VERSION}", ("8.9.0", ZIP))
+        self.assertIn("could not read it", answer or "")
+
+
+if __name__ == "__main__":
+    unittest.main()
