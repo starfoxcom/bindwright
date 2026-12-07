@@ -3,7 +3,8 @@
 The directory refuses such a plugin when it ships anything other than
 Markdown, text, JSON, YAML or a PNG, JPEG, GIF, WebP or ICO image; a text file
 that is not UTF-8, holds a NUL byte, starts with `#!` or holds a shell brace
-list such as `*.{js,ts}`, which its validator cannot check in full; a package manager's
+list such as `*.{js,ts}`, which its validator cannot check in full; a skill,
+command or agent with an `@` file mention, which can attach a dot file; a package manager's
 configuration; command hooks, mods or local MCP servers; or a skill whose
 frontmatter carries keys outside the allowed list (`allowed-tools` among them).
 It also refuses what the directory's policy scan holds for a reviewer as a
@@ -51,6 +52,11 @@ NETWORK_CALL = re.compile(r"https?://|\b(?:curl|wget|Invoke-WebRequest|iwr)\b|\b
 # A shell brace list such as `*.{js,ts}`: the directory's validator does not expand one, and refuses
 # the file it sits in as not checked in full. JSON (`{"a", "b"}`) and `{{PLACEHOLDER}}` do not match.
 BRACE_LIST = re.compile(r"\{[^{}\s\"',]+(?:,[^{}\s\"',]*)+\}")
+# An `@` after whitespace or at a line's start, which Claude Code reads in a skill, command or agent as a
+# file to attach: the directory refuses one that can name a dot file such as `.env`. `name@marketplace`
+# and an `@` right after a backtick are not mentions.
+FILE_MENTION = re.compile(r"(?:^|\s)@\S")
+MENTION_FOLDERS = ("skills/", "commands/", "agents/")
 CREDENTIAL = re.compile(
     r"\$\{?[A-Za-z_]\w*|\$env:\w+|%[A-Za-z_]\w*%"
     r"|token|secret|passw(?:or)?d|credential|api[ _-]?key|bearer|authorization",
@@ -120,6 +126,12 @@ def _text_problems(rel, data):
         for number, line in enumerate(text.split("\n"), 1)
         if BRACE_LIST.search(line)
     ]
+    if rel.startswith(MENTION_FOLDERS):
+        problems += [
+            "%s:%d holds an @ file mention, which the directory refuses" % (rel, number)
+            for number, line in enumerate(text.split("\n"), 1)
+            if FILE_MENTION.search(line)
+        ]
     if rel.endswith("SKILL.md") or rel.startswith(("agents/", "commands/")):
         problems += _frontmatter_problems(rel, text)
     if rel == ".claude-plugin/plugin.json":
