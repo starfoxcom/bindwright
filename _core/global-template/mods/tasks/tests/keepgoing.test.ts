@@ -759,7 +759,7 @@ test('with no task left, a CI watch that settles during the compaction still hol
   const files = { [CONFIG]: '{}', [WATCH_FILE]: JSON.stringify({ watches: [{ polledAt: 9e12 }] }) }
   const { seen, clock } = world(on, [task('1', 'completed')], files)
   const settle = async () => {
-    files[WATCH_FILE] = JSON.stringify({ watches: [{ polledAt: 9e12, outcome: 'pass' }] })
+    seen.files.set(WATCH_FILE, JSON.stringify({ watches: [{ polledAt: 9e12, outcome: 'pass' }] }))
   }
   const compactions = compaction(on, seen.prompts, { tokens: 96_000 }, { meanwhile: settle })
   on('classic.Stop', () => ({}) as never)
