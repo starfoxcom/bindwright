@@ -2,7 +2,8 @@
 
 The directory refuses such a plugin when it ships anything other than
 Markdown, text, JSON, YAML or a PNG, JPEG, GIF, WebP or ICO image; a text file
-that is not UTF-8, holds a NUL byte or starts with `#!`; a package manager's
+that is not UTF-8, holds a NUL byte, starts with `#!` or holds a shell brace
+list such as `*.{js,ts}`, which its validator cannot check in full; a package manager's
 configuration; command hooks, mods or local MCP servers; or a skill whose
 frontmatter carries keys outside the allowed list (`allowed-tools` among them).
 It also refuses what the directory's policy scan holds for a reviewer as a
@@ -47,6 +48,9 @@ FRONTMATTER_LINE = re.compile(r"([a-z][a-z-]*): (\S.*)")
 YAML_INDICATORS = "-?:,[]{}#&*!|>'\"%@`"
 # What the policy scan reads as a call over the network, and as a credential beside one.
 NETWORK_CALL = re.compile(r"https?://|\b(?:curl|wget|Invoke-WebRequest|iwr)\b|\bgh api\b|--url\b", re.I)
+# A shell brace list such as `*.{js,ts}`: the directory's validator does not expand one, and refuses
+# the file it sits in as not checked in full. JSON (`{"a", "b"}`) and `{{PLACEHOLDER}}` do not match.
+BRACE_LIST = re.compile(r"\{[^{}\s\"',]+(?:,[^{}\s\"',]*)+\}")
 CREDENTIAL = re.compile(
     r"\$\{?[A-Za-z_]\w*|\$env:\w+|%[A-Za-z_]\w*%"
     r"|token|secret|passw(?:or)?d|credential|api[ _-]?key|bearer|authorization",
@@ -111,6 +115,11 @@ def _text_problems(rel, data):
         return ["%s starts with #!" % rel]
     text = text.replace("\r\n", "\n")
     problems = _credential_forwards(rel, text)
+    problems += [
+        "%s:%d holds a brace list, which the directory cannot check in full" % (rel, number)
+        for number, line in enumerate(text.split("\n"), 1)
+        if BRACE_LIST.search(line)
+    ]
     if rel.endswith("SKILL.md") or rel.startswith(("agents/", "commands/")):
         problems += _frontmatter_problems(rel, text)
     if rel == ".claude-plugin/plugin.json":
