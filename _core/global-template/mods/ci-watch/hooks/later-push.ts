@@ -136,9 +136,6 @@ function partsOf(file: string): Pick<FileWork, 'header' | 'lines'> {
   return { header: top.split('\n').filter(line => !line.startsWith('index ')).join('\n'), lines }
 }
 
-// The text of each `+` and `-` line of a file's diff.
-const changedOf = (work?: FileWork) => (work?.lines ?? []).map(line => line.text).filter(text => !text.startsWith(' '))
-
 // The index of the first changed line of `lines` at or after `from`, or their length when none is left.
 function nextChange(lines: readonly HunkLine[], from: number): number {
   const at = lines.findIndex((line, index) => index >= from && !line.text.startsWith(' '))
@@ -195,19 +192,26 @@ async function fileWork(
 // Where the tip's diff `lines` keeps the base's copy of `line`, a line the head added, between `from` and the tip's
 // next changed line `to`, or -1: a context line of the same text at a line the base added, joined to the line before
 // `from` or to the one at `to` by lines the base added, all in one hunk, so the base's copy and the head's neighbour
-// form one block, as git's zealous merge leaves a line both sides added at the edge of a conflict.
-function foldOf(lines: readonly HunkLine[], line: string, from: number, to: number, baseAdded: Set<number>): number {
+// form one block, as git's zealous merge leaves a line both sides added at the edge of a conflict. A side counts
+// only when `near` says the head itself had the line right beside that neighbour.
+function foldOf(lines: readonly HunkLine[], line: string, from: number, to: number, baseAdded: Set<number>,
+  near: { before: boolean; after: boolean }): number {
   if (!line.startsWith('+')) return -1
   const isJoined = (run: readonly HunkLine[], anchor?: HunkLine) =>
     anchor !== undefined && run.every(kept => kept.hunk === anchor.hunk && baseAdded.has(kept.old))
   for (let index = from; index < to; index++) {
     if (lines[index]!.text !== ` ${line.slice(1)}`) continue
-    if (isJoined(lines.slice(from, index + 1), lines[from - 1]) || isJoined(lines.slice(index, to), lines[to])) {
+    if ((near.before && isJoined(lines.slice(from, index + 1), lines[from - 1]))
+      || (near.after && isJoined(lines.slice(index, to), lines[to]))) {
       return index
     }
   }
   return -1
 }
+
+// Whether the head's added lines `first` and `second` sit next to each other in the head's own file.
+const areNeighbours = (first?: HunkLine, second?: HunkLine) =>
+  first !== undefined && second !== undefined && first.new > 0 && second.new === first.new + 1
 
 // Whether the tip's diff of a file holds the head's changed lines, `theirs`, in order and nothing else, where a line
 // the head added may be missing only when a merge folded it into the base's copy (foldOf). The tip's diff starts from
@@ -215,14 +219,17 @@ function foldOf(lines: readonly HunkLine[], line: string, from: number, to: numb
 // number for it. A file with no changed text lines (a binary file), another header (a mode change) or two parts (a
 // change of type, whose first part may be a binary file's) is left to its patch ID, which already differs.
 function keepsOwnLines(theirs?: FileWork, tip?: FileWork, base?: FileWork): boolean {
-  const own = changedOf(theirs)
+  const own = (theirs?.lines ?? []).filter(line => !line.text.startsWith(' '))
   if (tip === undefined || own.length === 0 || theirs?.header !== tip.header) return false
   if (theirs.isTypeChange || tip.isTypeChange) return false
   const baseAdded = new Set((base?.lines ?? []).filter(line => line.text.startsWith('+')).map(line => line.new))
   let at = 0
-  for (const line of own) {
+  for (const [index, { text: line }] of own.entries()) {
     const next = nextChange(tip.lines, at)
-    const fold = tip.lines[next]?.text === line ? next : foldOf(tip.lines, line, at, next, baseAdded)
+    const near = {
+      before: areNeighbours(own[index - 1], own[index]), after: areNeighbours(own[index], own[index + 1]),
+    }
+    const fold = tip.lines[next]?.text === line ? next : foldOf(tip.lines, line, at, next, baseAdded, near)
     if (fold < 0) return false
     at = fold + 1
   }

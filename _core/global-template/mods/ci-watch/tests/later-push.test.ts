@@ -217,6 +217,11 @@ const PUSH_ROWS: PushRow[] = [
     refused: true,
   },
   {
+    name: 'a fold of a head line that never sat beside the line it folds onto is refused, as a removed own line',
+    state: headingFold({ dropped: '+### Changed', keptAt: 0, gap: 'between' }),
+    refused: true,
+  },
+  {
     name: 'a merge that only drops the final newline of a line the head changed is refused',
     state: {
       ownWork: {
@@ -268,21 +273,26 @@ function changelogMerge(
 // tip, or of the older base commit the tip merged when `mergedAt` is set. The merged tip keeps the head's changed
 // lines but `dropped`, which its diff shows as a context line at `keptAt` among them, line 3 of the commit it merged,
 // followed by the context lines `between`.
-function headingFold({ dropped, keptAt, baseAt = 3, mergedAt, between = [] }: {
-  dropped: string; keptAt: number; baseAt?: number; mergedAt?: number; between?: string[]
+function headingFold({ dropped, keptAt, baseAt = 3, mergedAt, between = [], gap }: {
+  dropped: string; keptAt: number; baseAt?: number; mergedAt?: number; between?: string[]; gap?: string
 }): Partial<Seen> {
   const head = ['+### Changed', '+- mine', '+- also mine']
   const tip = head.filter(line => line !== dropped)
   tip.splice(keptAt, 0, ` ${dropped.slice(1)}`, ...between)
   const baseFrom = (at: number) => changelogFile(HEAD_BLOB, `@@ -${at - 1},0 +${at},2 @@\n+### Changed\n+- theirs`)
   const bareWork: Record<string, string> = {
-    a1: changelogFile(HEAD_BLOB, `@@ -2,0 +3,3 @@\n${head.join('\n')}`),
+    a1: gap === undefined
+      ? changelogFile(HEAD_BLOB, `@@ -2,0 +3,3 @@\n${head.join('\n')}`)
+      : changelogFile(HEAD_BLOB, `@@ -2,1 +3,4 @@\n${head[0]}\n ${gap}\n${head.slice(1).join('\n')}`),
     [DEVELOP_SHA]: baseFrom(baseAt),
   }
   const state: Partial<Seen> = {
     branchTips: { develop: DEVELOP_SHA },
     ownWork: {
-      a1: changelogFile(HEAD_BLOB, `@@ -2,1 +2,4 @@\n ## [Unreleased]\n${head.join('\n')}`),
+      a1: gap === undefined
+        ? changelogFile(HEAD_BLOB, `@@ -2,1 +2,4 @@\n ## [Unreleased]\n${head.join('\n')}`)
+        : changelogFile(HEAD_BLOB,
+          `@@ -2,2 +2,5 @@\n ## [Unreleased]\n${head[0]}\n ${gap}\n${head.slice(1).join('\n')}`),
       [LOCAL]: changelogFile(BASE_BLOB, `@@ -2,3 +2,5 @@\n ## [Unreleased]\n${tip.join('\n')}\n - theirs`),
     },
     bareWork,
