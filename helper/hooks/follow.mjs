@@ -1,5 +1,6 @@
-// Installs the helper the installed plugin pins. Only setup and /bindwright:update run it, as
-// `node follow.mjs install <plugin folder>`, under an install lock the Python twin shares, so two
+// Installs the helper the installed plugin pins. Only a /bindwright: command the user starts runs
+// it, never a hook or session start, as `node follow.mjs install <plugin folder>`, under an install
+// lock the Python twin shares, so two
 // runs never install at once. It downloads the file the plugin's helper.json names, checks it
 // against its SHA-256 and installs it with setup's own npm line, moving to the pin in either
 // direction. Every run then brings the hook copies setup installed into ~/.claude/hooks to the
@@ -275,7 +276,7 @@ function isEntry() {
 }
 
 /**
- * Setup's and the update's install: the exact pin under the install lock, then the hook copies
+ * The install a user's /bindwright: command runs: the exact pin under the install lock, then the hook copies
  * refreshed. Returns { ready: true, hooks: { refreshed, kept } } once the helper reads the
  * plugin's version, with `hooksError` when a hook could not be refreshed, { busy: true } while
  * another session holds the lock, or { error }. `fetchFile`, `runInstall` and `rename` stand in
