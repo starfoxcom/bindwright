@@ -204,13 +204,13 @@ A feature is done when it works end to end in the running app, not when it compi
 Gate: **lefthook**, config `lefthook.yml`. Activate with `lefthook install`. If `git config core.hooksPath` prints a folder, ask the user to run `git config --local core.hooksPath "$(cd "$(git rev-parse --git-common-dir)" && pwd -P)/hooks"` first (POSIX shell), then activate with `lefthook install --force`: lefthook writes its hooks into whatever folder that setting names, even on `lefthook run`, so a global one would replace the hooks of every repo that shares it. Lefthook 2 refuses a plain install while any such setting exists; `--force` installs into the local folder, while `--reset-hooks-path` would remove the global setting for every repo. With its own folder the repo no longer runs the global folder's hooks, so copy any it still needs (an indexer's sync, say) into its own `post-commit` or `post-checkout`.
 <!-- TOGGLE:precommit:lefthook END -->
 <!-- TOGGLE:precommit:husky START -->
-Gate: **husky**, config `.husky/pre-commit`, `.husky/commit-msg` and `.husky/pre-push`, one file per git hook. Activate with `npm install --save-dev husky && npm pkg set scripts.prepare=husky && npm run prepare`. A `core.hooksPath` that `git config core.hooksPath` prints needs no step: husky sets this repo's own (`.husky/_`), which overrides a global one.
+Gate: **husky**, config `.husky/pre-commit`, `.husky/commit-msg` and `.husky/pre-push`, one file per git hook. Activate with `npm install --save-dev husky@9.1.7 && npm pkg set scripts.prepare=husky && npm run prepare`. A `core.hooksPath` that `git config core.hooksPath` prints needs no step: husky sets this repo's own (`.husky/_`), which overrides a global one.
 <!-- TOGGLE:precommit:husky END -->
 <!-- TOGGLE:precommit:pre-commit START -->
 Gate: **pre-commit**, config `.pre-commit-config.yaml`. Activate with `pre-commit install`. It refuses to install while `git config core.hooksPath` prints anything, at any level; removing a global value changes every repo on the machine, so that is the user's call.
 <!-- TOGGLE:precommit:pre-commit END -->
 <!-- TOGGLE:precommit:simple-git-hooks START -->
-Gate: **simple-git-hooks**, config `.simple-git-hooks.json`. Activate with `npx simple-git-hooks`. It installs into `.git/hooks` whatever `core.hooksPath` says, so if `git config core.hooksPath` prints a folder, ask the user to run `git config --local core.hooksPath "$(cd "$(git rev-parse --git-common-dir)" && pwd -P)/hooks"` (POSIX shell) so git looks there.
+Gate: **simple-git-hooks**, config `.simple-git-hooks.json`. Activate with `npx simple-git-hooks@2.14.0`. It installs into `.git/hooks` whatever `core.hooksPath` says, so if `git config core.hooksPath` prints a folder, ask the user to run `git config --local core.hooksPath "$(cd "$(git rev-parse --git-common-dir)" && pwd -P)/hooks"` (POSIX shell) so git looks there.
 <!-- TOGGLE:precommit:simple-git-hooks END -->
 
 Before each commit the hook runs the lint, the type check and, when it is on, the size check, and it checks the commit message; before each push it runs the tests. Do not bypass it with `--no-verify` or the manager's off switch; fix the failure.
