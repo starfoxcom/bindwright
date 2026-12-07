@@ -515,6 +515,23 @@ class Hook(unittest.TestCase):
                 with self.subTest(name):
                     self.assertEqual(got, expected, err)
 
+    def test_a_gh_release_naming_another_repo_is_left_to_that_repo(self):
+        with make_repo("v5.2.1", self.COMMITS, self.CHANGELOG) as repo:
+            as_project(repo, "semver")
+            subprocess.run(["git", "-C", repo, "remote", "add", "origin", "https://github.com/o/here.git"],
+                           check=True)
+            rows = [("another repo by --repo", "gh release create v5.2.2 --repo o/elsewhere", 0),
+                    ("another repo by -R before the group", "gh -R o/elsewhere release create v5.2.2", 0),
+                    ("this repo by --repo", "gh release create v5.2.2 --repo o/here", 2),
+                    ("this repo in another letter case", "gh release create v5.2.2 -R O/Here", 2),
+                    ("another repo and this one", "gh -R o/elsewhere release create v5.2.2 -R o/here", 2),
+                    ("a repo built at run time", 'gh release create v5.2.2 --repo "$REPO"', 2),
+                    ("a repo named with its host", "gh release create v5.2.2 --repo github.com/o/elsewhere", 2)]
+            for (name, _, expected), (got, err) in zip(
+                    rows, in_parallel(lambda row: run_hook(repo, row[1]), rows)):
+                with self.subTest(name):
+                    self.assertEqual(got, expected, err)
+
     def test_without_the_parser_a_command_that_may_release_is_blocked(self):
         with make_repo("v5.2.1", self.COMMITS, self.CHANGELOG) as repo:
             as_project(repo, "semver")

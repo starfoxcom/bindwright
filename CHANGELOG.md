@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **A release of another repository cut with `gh release create --repo <owner/repo>` is no longer checked against this repository's version.** The version-check hook now leaves a `gh release create` to the repository its `-R` or `--repo` names, when that is a plain `owner/repo` no remote of this repository points at. A repository named with its host or built at run time, or a project with no remote, keeps the check.
+
 ## [v8.11.0] — 2026-12-07
 
 ### Changed
