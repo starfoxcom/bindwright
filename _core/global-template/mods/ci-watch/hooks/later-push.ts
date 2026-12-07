@@ -102,8 +102,17 @@ const PATCH_ID = /^[0-9a-f]{40,64}$/
 // After a line feed only: with the `m` flag `^` also matches after a CR, U+2028 and U+2029, inside a diff line.
 const FILE_START = /(?<=\n)(?=diff --git )/
 
-/** One file's part of a diff: the blob its change starts from (empty when the diff names none), and its patch ID. */
-type FileWork = { from: string; id: string }
+/**
+ * One file's part of a diff: the blob its change starts from (empty when the diff names none), its patch ID, and its
+ * changed lines, each with its `+` or `-`.
+ */
+type FileWork = { from: string; id: string; changed: string[] }
+
+// The `+` and `-` lines of one file's diff, read from its first hunk on, so the `---` and `+++` header lines are not.
+function changedLinesOf(file: string): string[] {
+  const hunks = file.indexOf('\n@@')
+  return hunks < 0 ? [] : file.slice(hunks).split('\n').filter(line => line.startsWith('+') || line.startsWith('-'))
+}
 
 // The patch ID of each diff from one git run, in order, or undefined when git does not give exactly one for each.
 // patch-id reads `git log -p` output, so a `commit <id>` line before each diff starts a patch, and git prints one
@@ -146,12 +155,36 @@ async function fileWork(
   const ids = await patchIdsOf($, [...files.values()])
   if (ids === undefined || [...files.keys()].some(header => !header.startsWith('diff --git '))) return undefined
   const fromOf = (file: string) => /\nindex ([0-9a-f]+)\.\./.exec(file)?.[1] ?? ''
-  return new Map([...files].map(([header, file], at) => [header, { from: fromOf(file), id: ids[at]! }]))
+  const workOf = (file: string, at: number): FileWork => ({
+    from: fromOf(file), id: ids[at]!, changed: changedLinesOf(file),
+  })
+  return new Map([...files].map(([header, file], at) => [header, workOf(file, at)]))
+}
+
+// Whether the tip's changed lines in a file are the head's, in order, less only lines the base itself added: a merge
+// that folds a line both sides added, such as one changelog heading, keeps a single copy, the base's.
+function keepsOwnLines(theirs?: FileWork, ours?: FileWork, base?: FileWork): boolean {
+  if (theirs === undefined || ours === undefined) return false
+  if (theirs.id === ours.id) return true
+  const dropped: string[] = []
+  let kept = 0
+  for (const line of theirs.changed) {
+    if (line === ours.changed[kept]) kept++
+    else dropped.push(line)
+  }
+  if (kept !== ours.changed.length) return false
+  const baseAdded = (base?.changed ?? []).filter(line => line.startsWith('+'))
+  return dropped.every(line => {
+    const at = baseAdded.indexOf(line)
+    if (at >= 0) baseAdded.splice(at, 1)
+    return at >= 0
+  })
 }
 
 // Whether `tip` carries the head's own work, `theirs`: each file's patch ID matches, or the base changed that file
-// under the PR's lines (its change starts from another blob) and its changed lines alone match, so only the context
-// lines the base wrote differ, as after a merge that resolved a changelog conflict by keeping both sides.
+// under the PR's lines (its change starts from another blob) and its changed lines are the head's (keepsOwnLines), so
+// only the context lines the base wrote differ, as after a merge that resolved a changelog conflict by keeping both
+// sides, or folded a heading both sides added into the base's copy.
 async function isSameWork(
   $: EngineInterface, baseTip: string, head: string, theirs: Map<string, FileWork>, tip: string,
 ): Promise<boolean> {
@@ -166,10 +199,9 @@ async function isSameWork(
   if (moved.length === 0) return true
   const theirsBare = await fileWork($, baseTip, head, 0)
   const oursBare = await fileWork($, baseTip, tip, 0)
-  return moved.every(file => {
-    const id = theirsBare?.get(file)?.id
-    return id !== undefined && id === oursBare?.get(file)?.id
-  })
+  // What the base added since the head left it: the merge base of the two, to the base's tip.
+  const baseBare = await fileWork($, head, baseTip, 0)
+  return moved.every(file => keepsOwnLines(theirsBare?.get(file), oursBare?.get(file), baseBare?.get(file)))
 }
 
 // Whether the updates leave the PR's own work as GitHub shows it: none lands on its branch in its head repo, or each

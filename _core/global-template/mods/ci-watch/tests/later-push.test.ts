@@ -173,6 +173,16 @@ const PUSH_ROWS: PushRow[] = [
     refused: true,
   },
   {
+    name: 'a merge of the base that folded a heading both sides added into the base\'s copy goes on',
+    state: headingFold('+### Changed'),
+    refused: false,
+  },
+  {
+    name: 'a merge that drops a changed line of the head the base never added is refused',
+    state: headingFold('+- also mine'),
+    refused: true,
+  },
+  {
     name: 'a merge of the base into a PR that turns a file into a symlink goes on, its two parts read as one file',
     state: { ownWork: { a1: TYPE_CHANGE, [LOCAL]: TYPE_CHANGE } },
     refused: false,
@@ -188,6 +198,26 @@ function changelogMerge({ from, line = '+- mine' }: { from: string; line?: strin
       [LOCAL]: file(from, `@@ -2,3 +2,4 @@\n ### Fixed\n${line}\n - base\n - old`),
     },
     bareWork: { a1: file(HEAD_BLOB, '@@ -2,0 +3 @@\n+- mine'), [LOCAL]: file(from, `@@ -2,0 +3 @@\n${line}`) },
+  }
+}
+
+// The PR and the base each added a `### Changed` heading with an entry under it; the merged tip keeps the head's
+// changed lines but `dropped`.
+function headingFold(dropped: string): Partial<Seen> {
+  const file = (blob: string, hunk: string) => `diff --git a/C.md b/C.md\nindex ${blob}..9999999 100644\n${hunk}`
+  const head = ['+### Changed', '+- mine', '+- also mine']
+  const tip = head.filter(line => line !== dropped)
+  return {
+    branchTips: { develop: DEVELOP_SHA },
+    ownWork: {
+      a1: file(HEAD_BLOB, `@@ -2,1 +2,4 @@\n ## [Unreleased]\n${head.join('\n')}`),
+      [LOCAL]: file(BASE_BLOB, `@@ -2,3 +2,5 @@\n ## [Unreleased]\n${tip.join('\n')}\n - theirs`),
+    },
+    bareWork: {
+      a1: file(HEAD_BLOB, `@@ -2,0 +3,3 @@\n${head.join('\n')}`),
+      [LOCAL]: file(BASE_BLOB, `@@ -3,0 +4,2 @@\n${tip.join('\n')}`),
+      [DEVELOP_SHA]: file(HEAD_BLOB, '@@ -2,0 +3,2 @@\n+### Changed\n+- theirs'),
+    },
   }
 }
 
