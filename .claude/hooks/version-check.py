@@ -23,11 +23,10 @@ read as getopt reads them (`-am <message>`, `--head=<branch>`). `gh release
 create` is measured at the version's tag when it exists, else at `--target`. A
 version, commit or branch built at run time (`git tag $NEXT`, `--target=$BRANCH`) is out of
 reach, so that release is not checked. A release in another repo is that repo's to check, read
-in two shapes only: a command whose first step moves to an absolute folder of another git repo
-(`cd` or `pushd` as Bash spells them, `Set-Location` or an alias of it in PowerShell) runs
-unread whole, and a git command whose `-C` names one runs unread on its own. The folder must be
-one literal absolute path with no `.` or `..` part, with a drive on Windows; in Git Bash a drive
-path (`/c/...`) is read as its drive. Any other move, a later one included, keeps the check.
+in one shape only: a git command whose `-C` names a folder of another git repo runs unread on
+its own. That folder must be one literal absolute path with no `.` or `..` part, with a drive on
+Windows; in Git Bash a drive path (`/c/...`) is read as its drive. A `cd` is never read as a
+move, since the parser's flat list cannot show a subshell, a pipeline or a function it sits in.
 Another worktree of this repo is this repo, since it shares the tags; a submodule is a repo of
 its own. The parser is a requirement, not an option: when it
 cannot read the command (no helper or Node, a command it cannot parse, out of time), a command
@@ -76,12 +75,7 @@ RELEASE_BRANCH = re.compile(r"release/(.+)")
 GIT_GLOBAL_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path",
                     "--config-env", "--attr-source", "--super-prefix"}
 GH_GROUP_VALUE = {"-R", "--repo"}
-# Commands that move the commands after them to another folder: Bash's builtins, matched as
-# written, and PowerShell's cmdlets and aliases, matched in any case; then git's options that
-# point git itself at one.
-BASH_MOVERS = {"cd", "pushd", "popd"}
-POWERSHELL_MOVERS = {"cd", "chdir", "pushd", "popd", "set-location", "sl", "push-location",
-                     "pop-location"}
+# git's options that point git itself at another folder.
 GIT_TREE_OPTIONS = ("--git-dir", "--work-tree")
 TAG_VALUE = {"-m", "--message", "-F", "--file", "-u", "--local-user", "--cleanup",
              "--sort", "--format", "--contains", "--no-contains", "--merged", "--no-merged",
@@ -337,15 +331,6 @@ def git_subcommand(words):
     return rest
 
 
-def move_target(words, shell):
-    """The one plain word a cd-like command of the shell moves to, or None: its name must be the
-    bare word the shell reads as a move (as written in Bash, in any case in PowerShell)."""
-    name = words[0] if words and isinstance(words[0], str) else ""
-    moves = name in BASH_MOVERS if shell == "bash" else name.lower() in POWERSHELL_MOVERS
-    plain = moves and len(words) == 2 and isinstance(words[1], str)
-    return words[1] if plain else None
-
-
 def git_folder(words):
     """The folder `git -C` points git at: "" when none, None when it cannot be read."""
     if program(words) != "git":
@@ -560,10 +545,9 @@ def leads_away(target, shell, top):
 
 
 def commands_here(commands, top, shell):
-    """The commands that run in the repo at `top`: none when the first moves into a literal folder
-    of another repo, else every command but each git command `-C` points into one."""
-    if commands and leads_away(move_target(commands[0], shell), shell, top):
-        return []
+    """The commands that run in the repo at `top`: every command but each git command whose `-C`
+    names a literal folder of another repo. A `cd` is not read as a move, since the flat list
+    the parser gives cannot show a subshell, a pipeline or a function it sits in."""
     return [words for words in commands
             if not any(leads_away(git_folder(run), shell, top) for run in runs_in(words))]
 
