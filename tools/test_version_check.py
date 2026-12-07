@@ -32,6 +32,12 @@ def in_parallel(run, rows):
         return list(pool.map(run, rows))
 
 
+def git_bash_path(path):
+    """A Windows path as Git Bash spells it (`C:/x` as `/c/x`); a POSIX path as it stands."""
+    drive, rest = os.path.splitdrive(path)
+    return f"/{drive[0].lower()}{rest}" if drive.endswith(":") else path
+
+
 def commit_block(mark, message, branch, parents=()):
     """One fast-import commit; the first parent continues the branch, the rest merge in."""
     data = message.encode("utf-8")
@@ -371,6 +377,13 @@ class Hook(unittest.TestCase):
          "gh pr create --base main --head release/v5.2.2 --title x", 2),
         ("a refused tag after another statement", "git push -q && git tag v5.2.2", 2),
         ("a tag after git's own options", "git -C . tag v5.2.2", 2),
+        ("a tag after a cd into a folder of the same repo", "cd .github && git tag v5.2.2", 2),
+        ("a tag after a cd to a folder built at run time", 'cd "$DIR" && git tag v5.2.2', 2),
+        ("a tag after popd, whose folder is known only at run time", "popd && git tag v5.2.2", 2),
+        ("a tag with git pointed at a folder built at run time", "git -C $DIR tag v5.2.2", 2),
+        ("a tag with git's work tree named", "git --work-tree=x tag v5.2.2", 2),
+        ("a tag after a cd home", "cd ~ && git tag v5.2.2", 2),
+        ("a tag after a cd behind an option", "cd -- .github && git tag v5.2.2", 2),
         ("a tag whose options are clustered, message first", 'git tag -am "v5.2.2" v5.2.2', 2),
         ("a release PR whose head is attached with =", "gh pr create --head=release/v5.2.2", 2),
         ("a clustered list of tags", "git tag -ln v5.2.2", 0),
@@ -447,6 +460,60 @@ class Hook(unittest.TestCase):
                     if code == 2:
                         self.assertIn("Blocked release v5.2.2", err)
                         self.assertIn("feat(mods): add the task panel", err)
+
+    def test_only_a_release_in_another_repo_is_left_to_that_repo(self):
+        with make_repo("v5.2.1", self.COMMITS, self.CHANGELOG) as repo, \
+                make_repo("v5.2.1", ["fix: a typo"]) as other, tempfile.TemporaryDirectory() as plain:
+            as_project(repo, "semver")
+            other, here, plain = (path.replace("\\", "/") for path in (other, repo, plain))
+            worktree = f"{plain}/worktree"
+            subprocess.run(["git", "-C", here, "worktree", "add", "-q", "-b", "side", worktree], check=True)
+            rows = [("git -C into another repo", f'git -C "{other}" tag v5.2.2', "Bash", 0),
+                    ("git -C in PowerShell, whose native arguments can split differently",
+                     f"git -C '{other}' tag v5.2.2", "PowerShell", 2),
+                    ("a quoted word holding a quote, which a Windows command line splits",
+                     f"git -C \"{other}\" -c 'a.b=x\" -C \"{here}' tag v5.2.2", "Bash", 2),
+                    ("a tag and its push, both git -C into another repo",
+                     f'git -C "{other}" tag v5.2.2 && git -C "{other}" push origin v5.2.2', "Bash", 0),
+                    ("a tag here after git -C into another repo",
+                     f'git -C "{other}" status && git tag v5.2.2', "Bash", 2),
+                    ("GIT_DIR set for git -C, which points git back here",
+                     f'GIT_DIR="{here}/.git" git -C "{other}" tag v5.2.2', "Bash", 2),
+                    ("GIT_DIR exported before git -C",
+                     f'export GIT_DIR="{here}/.git"; git -C "{other}" tag v5.2.2', "Bash", 2),
+                    ("git -C into another repo running a tag back here",
+                     f'git -C "{other}" bisect run git -C "{here}" tag v5.2.2', "Bash", 2),
+                    ("GIT_DIR set through env before git -C",
+                     f'env GIT_DIR="{here}/.git" git -C "{other}" tag v5.2.2', "Bash", 2),
+                    ("GIT_DIR exported bare and set inside an argument",
+                     f'export GIT_DIR; git -C "{other}" -c x.y=${{GIT_DIR:={here}/.git}} tag v5.2.2',
+                     "Bash", 2),
+                    ("GIT_DIR set as a loop variable",
+                     f'for GIT_DIR in "{here}/.git"; do export GIT_DIR; git -C "{other}" tag v5.2.2; done',
+                     "Bash", 2),
+                    ("a long word then a redirect, which the plain-word pattern rejects at once",
+                     f'git -C "{other}" tag v5.2.2 -m {"x" * 60} 2>&1', "Bash", 2),
+                    ("a cd into another repo, which is never read as a move",
+                     f'cd "{other}" && git tag v5.2.2', "Bash", 2),
+                    ("git -C into another worktree of this repo", f'git -C "{worktree}" tag v5.2.2',
+                     "Bash", 2),
+                    ("git -C to this repo's own top", f'git -C "{here}" tag v5.2.2', "Bash", 2),
+                    ("this repo's top in another letter case", f'git -C "{here.upper()}" tag v5.2.2',
+                     "Bash", 2),
+                    ("another repo through a .. part",
+                     f'git -C "{other}/../{os.path.basename(other)}" tag v5.2.2', "Bash", 2),
+                    ("this repo's top in Git Bash's drive spelling",
+                     f'git -C "{git_bash_path(here)}" tag v5.2.2', "Bash", 2),
+                    ("git -C into a folder outside any repo", f'git -C "{plain}" tag v5.2.2', "Bash", 2)]
+            if os.name == "nt":
+                rows += [("another repo in Git Bash's drive spelling",
+                          f'git -C "{git_bash_path(other)}" tag v5.2.2', "Bash", 0),
+                         ("a path from / in Git Bash, which is Git Bash's own folder",
+                          f'git -C "{os.path.splitdrive(other)[1]}" tag v5.2.2', "Bash", 2)]
+            for (name, _, _, expected), (got, err) in zip(
+                    rows, in_parallel(lambda row: run_hook(repo, row[1], row[2]), rows)):
+                with self.subTest(name):
+                    self.assertEqual(got, expected, err)
 
     def test_without_the_parser_a_command_that_may_release_is_blocked(self):
         with make_repo("v5.2.1", self.COMMITS, self.CHANGELOG) as repo:
