@@ -26,6 +26,9 @@ const DOUBLE_QUOTED = String.raw`"((?:[\x20\x21\x23\x25-\x5b\x5d-\x5f\x61-\x7e]|
 const WORD = new RegExp(String.raw`[ \t]*(?:${SINGLE_QUOTED}|${DOUBLE_QUOTED}|([\w./:=-]+))${WORD_END}`, 'y')
 
 const PUSH_OPTION = /^(?:-[quv]+|--(?:quiet|verbose|set-upstream))$/
+// Options that let a push replace a branch's commits, as after an amend or a rebase. Without one, git's dry run reports
+// such an update as rejected, so the dry run takes them too.
+const FORCE_OPTION = /^(?:-f|--force|--force-with-lease|--force-if-includes)$/
 const PUSH_NAME = /^\w[\w./-]*$/
 // Git steps that stage or read in the shell's folder and leave the branch where it is.
 const STAYS_PUT = new Set(['add', 'status', 'log', 'diff', 'show'])
@@ -108,7 +111,8 @@ function isPlainStep({ words: [git, verb, ...args], joint }: Step): boolean {
   if (!isBare(git, 'git')) return false
   if (isBare(verb, 'commit')) return true
   if (verb && !verb.isQuoted && STAYS_PUT.has(verb.text)) return !args.some(a => isOutputOption(a.text))
-  return isBare(verb, 'push') && args.every(a => !a.isQuoted && (PUSH_OPTION.test(a.text) || PUSH_NAME.test(a.text)))
+  const isPushWord = (text: string) => PUSH_OPTION.test(text) || FORCE_OPTION.test(text) || PUSH_NAME.test(text)
+  return isBare(verb, 'push') && args.every(a => !a.isQuoted && isPushWord(a.text))
 }
 
 // Whether a step runs `git <verb>`: the command is the first word, so `echo push` or `grep commit` is none.
@@ -150,13 +154,13 @@ function withoutGitFolder(step: Step): { step: Step; folder?: string } {
 }
 
 /**
- * For a plain command with one `git push` step, the names it pushes, its options left out, whether a step
- * before it commits, and the folder a first `cd <absolute folder> &&` step, or a `-C <absolute folder>` on the
- * push itself, moves it to; null for any other command, or one that names both.
+ * For a plain command with one `git push` step, the names it pushes, its options left out, the force options it
+ * gives, whether a step before it commits, and the folder a first `cd <absolute folder> &&` step, or a
+ * `-C <absolute folder>` on the push itself, moves it to; null for any other command, or one that names both.
  */
 export function plainPushNames(
   command: string,
-): { names: string[]; commitsFirst: boolean; folder?: string } | null {
+): { names: string[]; force: string[]; commitsFirst: boolean; folder?: string } | null {
   const all = wordSteps(command)
   if (!all) return null
   const cd = cdFolder(all)
@@ -167,7 +171,9 @@ export function plainPushNames(
   const steps = read.map(entry => entry.step)
   const at = steps.findIndex(isPushStep)
   if (at < 0 || !steps.every(isPlainStep) || steps.filter(isPushStep).length !== 1) return null
-  const names = steps[at]!.words.slice(2).map(word => word.text).filter(text => !text.startsWith('-'))
+  const words = steps[at]!.words.slice(2).map(word => word.text)
+  const names = words.filter(text => !text.startsWith('-'))
+  const force = words.filter(text => FORCE_OPTION.test(text))
   const commitsFirst = steps.slice(0, at).some(isCommitStep)
-  return folder === undefined ? { names, commitsFirst } : { names, commitsFirst, folder }
+  return folder === undefined ? { names, force, commitsFirst } : { names, force, commitsFirst, folder }
 }

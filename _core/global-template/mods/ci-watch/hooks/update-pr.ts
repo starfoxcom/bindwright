@@ -6,7 +6,8 @@ import { ghApi, requiresPullRequest, tipOf } from './nothing-new'
 import { landsPublishedPin, releaseDigests } from './pin-pr'
 
 // Whether a PR takes the research off the files of a Bindwright update, by one of three exemptions, each a clean yes
-// or no. Files the base's bind record holds back, each changed to its held text (held-pr.ts). A helper pin moved to a
+// or no. Files a bind record holds back, the base's or another branch's that requires a pull request, each changed to
+// its held text (held-pr.ts). A helper pin moved to a
 // published release, the only file changed (pin-pr.ts). The rest of an update whose pin the base already holds: the
 // head's bind record moves forward to the version the base's pin names, or to a published release when the base has
 // no pin, and every path the PR changes is the bind record or a file the base's record names, or a project file whose
@@ -207,7 +208,7 @@ export async function pathsKeepingResearch(
   const compare = `repos/${repo}/compare/${baseTip}...${headTip}`
   const listed = await changedFiles($, compare)
   if (listed === undefined) return undefined
-  if (await landsHeldFiles($, repo, baseTip, headTip, listed)) return []
+  if (await landsHeldFiles($, repo, { base, baseTip, head, headTip }, listed)) return []
   if (await landsPublishedPin($, repo, baseTip, headTip, listed)) return []
   return restOfUpdate($, repo, baseTip, headTip, compare, listed)
 }

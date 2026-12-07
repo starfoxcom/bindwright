@@ -1,9 +1,10 @@
 import { expect, test } from 'claude-code/testing'
 
-import { type CompareFile, DEVELOP_SHA, HEAD_SHA, type Seen, world } from './world'
+import { type CompareFile, DEVELOP_SHA, HEAD_SHA, MAIN_SHA, type Seen, world } from './world'
 
 // A PR that lands a Bindwright update opens without research when GitHub shows its files are covered: the rest of an
-// update whose pin the base holds, a helper pin moved to a published release, or held-back files at their held text.
+// update whose pin the base holds, a helper pin moved to a published release, or held-back files at their held text,
+// held back by the base's record or by that of another branch that requires a pull request.
 
 const OPEN = 'gh pr create --repo o/r --head feature/x --base develop --title t --body-file b.md'
 const RECORD = '.bindwright/pristine.json'
@@ -88,6 +89,9 @@ const heldState = (
 })
 const HELD_UPDATE = heldState([WORKFLOW], { [WORKFLOW]: WORKFLOW_TEXT }, { [WORKFLOW]: WORKFLOW_TEXT })
 const WORKFLOW_HELD = { [WORKFLOW]: WORKFLOW_TEXT }
+// The update landed on develop, and its held workflow file goes to main, whose record holds nothing back.
+const OPEN_INTO_MAIN = OPEN.replace('--base develop', '--base main')
+const HELD_INTO_MAIN: Partial<Seen> = { ...HELD_UPDATE, branchTips: { main: MAIN_SHA } }
 const BOTH_HELD = { [WORKFLOW]: WORKFLOW_TEXT, [DOC]: DOC_TEXT }
 
 type UpdateRow = { name: string; state?: Partial<Seen>; command?: string; refused: boolean; names?: string }
@@ -280,6 +284,35 @@ const HELD_ROWS: UpdateRow[] = [
   {
     name: 'a held file on a head that lacks the base tip is refused',
     state: { ...HELD_UPDATE, fileCompare: { status: 'diverged', behindBy: 1, files: [WORKFLOW] } },
+    refused: true,
+  },
+  {
+    name: 'a held file into main at the text develop\'s record holds back opens',
+    state: HELD_INTO_MAIN,
+    command: OPEN_INTO_MAIN,
+    refused: false,
+  },
+  {
+    name: 'a held file into main at a text develop\'s record does not hold back is refused',
+    state: { ...HELD_INTO_MAIN, headFiles: { [WORKFLOW]: WORKFLOW_TEXT.replace('review', 'reviem') } },
+    command: OPEN_INTO_MAIN,
+    refused: true,
+  },
+  {
+    name: 'a held file into main is refused when the branch holding it back lacks the pull request rule',
+    state: { ...HELD_INTO_MAIN, prRuleBranches: ['main'] },
+    command: OPEN_INTO_MAIN,
+    refused: true,
+  },
+  {
+    name: 'a held file is refused when only the PR\'s own head branch holds it back',
+    state: {
+      ...HELD_INTO_MAIN,
+      protectedShas: { main: MAIN_SHA, 'feature/x': HEAD_SHA },
+      prRuleBranches: ['main', 'feature/x'],
+      held: { [HEAD_SHA]: WORKFLOW_HELD },
+    },
+    command: OPEN_INTO_MAIN,
     refused: true,
   },
 ]
