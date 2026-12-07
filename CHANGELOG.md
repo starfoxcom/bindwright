@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Changed
+
+- **The state line now shows where a turn's end may compact the session.** The ctx bar in the facts line, which the state line at the end of each reply copies, draws the same tick the budgets row draws at the `tasks` mod's compaction line, so a phone that shows only the chat can see when the fill has passed it. The words "may compact at turn end" stay on the row only, so the model reads a mark, not a warning (session-facts 1.8.0).
+
 ## [v8.9.0] — 2026-12-06
 
 ### Added
