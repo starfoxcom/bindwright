@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **Both READMEs name the lizard download.** Setup installs lizard 1.24.3 from PyPI when the code-size check needs it and it is missing, and the privacy lists now say so, with where it installs and how to skip it.
+
 ## [v8.11.0] — 2026-12-07
 
 ### Changed
