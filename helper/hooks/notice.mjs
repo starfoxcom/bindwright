@@ -20,8 +20,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { readState, repoKey, stateFileIn } from "./counts.mjs";
 import { isDue, savedUsage, scratchLine } from "./scratch-size.mjs";
 
-// The released version: main moves only on a release, and the plugin packs this file.
-export const LATEST_URL = "https://raw.githubusercontent.com/starfoxcom/bindwright/main/VERSION";
+// The version users can install: the wrights marketplace's pin, which moves only after a release's
+// files are built, so a tagged release whose pin has not landed is never announced.
+export const LATEST_URL =
+  "https://raw.githubusercontent.com/starfoxcom/wrights/main/.claude-plugin/marketplace.json";
 const PRISTINE = join(".bindwright", "pristine.json");
 
 // "v1.4.0" or "1.4.0" as [1, 4, 0], or null for anything else.
@@ -76,15 +78,76 @@ function lineOrNull(check) {
   }
 }
 
+const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const localToday = () => new Date().toLocaleDateString("en-CA");
+
+// Whether Bindwright `version` was announced today in the update-notice hook's shown record, which
+// this notice shares with the hook, so the same news never shows twice and a hook that could not
+// speak leaves this notice to say it.
+export function hookShownToday(config, version) {
+  const shown = readJson(join(config, "bindwright", "update-notice.json"))?.shown;
+  return Boolean(version) && isRecord(shown) && shown[`bindwright@${version}`] === localToday();
+}
+
+// Marks Bindwright `version` as announced today in that shared record, so the hook does not announce
+// it again today. Only when the hook claimed today's check (its marker file for today exists), since
+// otherwise it is not running; a write that fails costs a repeated line, never this notice.
+export function markHookShown(config, version) {
+  const folder = join(config, "bindwright");
+  const today = localToday();
+  if (!version || !existsSync(join(folder, `update-notice-checked-${today}`))) return;
+  const file = join(folder, "update-notice.json");
+  const record = readJson(file);
+  const cache = isRecord(record) ? record : {};
+  const shown = isRecord(cache.shown) ? cache.shown : {};
+  try {
+    writeFileAtomic(file, JSON.stringify({ ...cache, shown: { ...shown, [`bindwright@${version}`]: today } }));
+  } catch {
+    // The hook may repeat the line today; this notice already went out.
+  }
+}
+
+// The line announcing a newer released plugin, or null when the plugin is current.
+function releaseLine(pluginVersion, latest) {
+  if (!older(pluginVersion, latest)) return null;
+  return `Bindwright ${latest} is out; this machine has ${pluginVersion}. Update the plugin with /plugin.`;
+}
+
+// The lines about the set-up repo itself: files older than the plugin, extras this machine lacks,
+// and a failed review counts send.
+async function repoLines(repo, pluginVersion, driftFor, countsFailedAt) {
+  const lines = [];
+  const repoVersion = clean(readJson(join(repo, PRISTINE))?.version);
+  if (older(repoVersion, pluginVersion)) {
+    lines.push(`This repo's Bindwright files come from ${repoVersion} and the plugin is ${pluginVersion}: `
+      + "/bindwright:update brings them up to date and keeps the repo's own edits.");
+  }
+  // Only extra names, which come from the engine's fixed list, reach the text.
+  const drift = (await driftFor(repo).catch(() => [])).filter((name) => /^[a-z][a-z-]{0,40}$/.test(name));
+  if (drift.length) {
+    lines.push(`This repo's Bindwright setup expects extras this machine lacks (${drift.join(", ")}): `
+      + "/bindwright:join walks through them, and remembers a no.");
+  }
+  if (Number.isFinite(countsFailedAt)) {
+    const day = new Date(countsFailedAt).toLocaleDateString("en-CA");
+    lines.push(`This computer shares the review counts, but this repo's last send failed (${day}): `
+      + "the next session start or merge tries again. If this keeps showing, check that gh is signed in "
+      + "and the network is up.");
+  }
+  return lines;
+}
+
 // The notice text, or null. `fetchLatest()` gives the released version or
 // null; `driftFor(repo)` the extras the repo's setup expects that this machine
 // lacks; `helperVersion` is the helper's own version; `cacheFile` remembers
 // the day of the last check, what it found, and the day each repo last saw a notice.
 // `countsFailedAt` is when this repo's last review counts send failed (ms), or null.
 // `scratchFor()` gives the line about Claude Code's scratch folders grown huge, or null.
+// `hookShown(version)` is true when that version was already announced today in the record shared with
+// the update-notice hook, and `markShown(version)` records this notice's announcement there.
 export async function notice({
   cwd, today, cacheFile, pluginVersion, helperVersion = null, fetchLatest, driftFor = async () => [],
-  countsFailedAt = null, scratchFor = () => null,
+  countsFailedAt = null, scratchFor = () => null, hookShown = () => false, markShown = () => {},
 }) {
   const cache = { checked: null, latest: null, ...readJson(cacheFile) };
   cache.shown = Object.fromEntries(todays(cache.shown, today));
@@ -98,35 +161,19 @@ export async function notice({
     cache.latest = (await fetchLatest().catch(() => null)) ?? cache.latest;
     dirty = true;
   }
-  const lines = [];
-  const latest = clean(cache.latest);
-  if (older(pluginVersion, latest)) {
-    lines.push(`Bindwright ${latest} is out; this machine has ${pluginVersion}. Update the plugin with /plugin.`);
-  }
   const helper = clean(helperVersion);
-  if (helper && helper !== clean(pluginVersion)) {
-    lines.push(`Bindwright's helper is ${helper} and the plugin is ${pluginVersion}: `
-      + "/bindwright:update brings the helper to the plugin's version.");
-  }
-  const repoVersion = repo && clean(readJson(join(repo, PRISTINE))?.version);
-  if (older(repoVersion, pluginVersion)) {
-    lines.push(`This repo's Bindwright files come from ${repoVersion} and the plugin is ${pluginVersion}: `
-      + "/bindwright:update brings them up to date and keeps the repo's own edits.");
-  }
-  // Only extra names, which come from the engine's fixed list, reach the text.
-  const drift = repo ? (await driftFor(repo).catch(() => [])).filter((name) => /^[a-z][a-z-]{0,40}$/.test(name)) : [];
-  if (drift.length) {
-    lines.push(`This repo's Bindwright setup expects extras this machine lacks (${drift.join(", ")}): `
-      + "/bindwright:join walks through them, and remembers a no.");
-  }
-  if (repo && Number.isFinite(countsFailedAt)) {
-    const day = new Date(countsFailedAt).toLocaleDateString("en-CA");
-    lines.push(`This computer shares the review counts, but this repo's last send failed (${day}): `
-      + "the next session start or merge tries again. If this keeps showing, check that gh is signed in "
-      + "and the network is up.");
-  }
-  const scratch = lineOrNull(scratchFor);
-  if (scratch) lines.push(scratch);
+  const latest = clean(cache.latest);
+  const release = hookShown(latest) ? null : releaseLine(pluginVersion, latest);
+  if (release) markShown(latest);
+  const lines = [
+    release,
+    helper && helper !== clean(pluginVersion)
+      ? `Bindwright's helper is ${helper} and the plugin is ${pluginVersion}: `
+        + "/bindwright:update brings the helper to the plugin's version."
+      : null,
+    ...(repo ? await repoLines(repo, pluginVersion, driftFor, countsFailedAt) : []),
+    lineOrNull(scratchFor),
+  ].filter(Boolean);
   if (lines.length) {
     cache.shown[key] = today;
     dirty = true;
@@ -142,12 +189,23 @@ export async function notice({
   return lines.length ? lines.join("\n") : null;
 }
 
-// The released version at `url`, or null; gives up after two seconds.
+// The Bindwright version the marketplace file at `url` pins, or null; gives up after two seconds.
 export async function fetchVersion(url) {
   const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
   if (!res.ok) return null;
-  const text = (await res.text()).trim();
-  return parse(text) ? text.replace(/^v+/, "") : null;
+  return pinnedVersion(await res.text());
+}
+
+/** The version the marketplace text pins for Bindwright, as "x.y.z", or null. */
+export function pinnedVersion(text) {
+  let plugins;
+  try {
+    plugins = JSON.parse(text)?.plugins;
+  } catch {
+    return null;
+  }
+  const entry = Array.isArray(plugins) ? plugins.find((p) => p?.name === "bindwright") : null;
+  return clean(entry?.version);
 }
 
 // The engine ships beside this script in the helper.
@@ -271,6 +329,8 @@ async function main() {
     driftFor: (repo) => driftOf(root, repo, config),
     countsFailedAt,
     scratchFor: () => scratch,
+    hookShown: (version) => hookShownToday(config, version),
+    markShown: (version) => markHookShown(config, version),
   });
   if (text) process.stdout.write(`${text}\n`);
 }

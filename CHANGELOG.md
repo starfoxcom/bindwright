@@ -6,6 +6,14 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Added
+
+- **A session that starts while a newer Bindwright or FindWright is out now says so.** A new hook, on by default wherever a plugin from the wrights marketplace is installed, compares each one with the version the marketplace pins and shows one line naming both versions and how to update, at most once a day per version, whether or not plugin auto-update is on. It asks the network at most once a day, in a background copy of itself, so a session start never waits on it, and stays quiet offline. `/bindwright:update` installs it on computers set up before it; `/bindwright:setup global` turns it off.
+
+### Fixed
+
+- **The `/start-session` notice no longer announces a release users cannot install yet.** It read the newest version from the repo's `VERSION` file, which moves when the release is tagged, before the marketplace pins it; it now reads the marketplace pin. With the new update notice installed, it leaves new versions to that hook, so the same news never shows twice.
+
 ## [v8.8.0] — 2026-12-06
 
 ### Added
