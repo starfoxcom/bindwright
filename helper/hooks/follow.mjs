@@ -112,7 +112,8 @@ const helperVersion = (helperHome) =>
   plain(readFileSync(join(helperHome, "node_modules", "bindwright", "VERSION"), "utf8"));
 
 // Present from the moment npm starts until the installed helper reads the pin, so an install that was
-// cut short, its process killed included, never reads as current, even once npm wrote VERSION.
+// cut short, its process killed included, never reads as current, even once npm wrote VERSION. Setup's manual
+// install steps create and delete it the same way, so either path finishes what the other left undone.
 const pendingMark = (helperHome) => join(helperHome, "install.pending");
 
 // Whether the helper folder reads `version`; false while it has no VERSION file or an install is unfinished.

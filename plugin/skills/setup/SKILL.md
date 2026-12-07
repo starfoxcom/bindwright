@@ -38,10 +38,10 @@ The helper is ready when `<helper>/VERSION` holds the same version as the plugin
 1. Download its `url` under its `file` name into a folder of this run's own, `<download>`, made with a command that picks a name no other run has and fails rather than reuse one: create `<home>/.bindwright/helper` first, then `mktemp -d "<home>/.bindwright/helper/download-XXXXXX"` on Linux, macOS and in Git Bash, or `(New-Item -ItemType Directory "<home>/.bindwright/helper/download-$([guid]::NewGuid())").FullName` in PowerShell, and take `<download>` from the path it prints. Another session may install the helper at the same moment, and its own folder keeps it from deleting or replacing the file this run installs from: `curl -fsSL -o "<download>/<file>" "<url>"`, typed `curl.exe` in Windows PowerShell, where `curl` names another command.
 2. Check that the download's SHA-256 is the entry's `sha256`: `sha256sum` on Linux and in Git Bash, `shasum -a 256` on macOS, `Get-FileHash -Algorithm SHA256` in PowerShell. When it differs, the step fails: the download does not match the plugin.
 3. Install from that file, with no install scripts, then delete `<download>`:
-   - Node: `npm install --prefix "<home>/.bindwright/helper" --no-save --ignore-scripts --no-audit --no-fund "<download>/<file>"`
+   - Node: first create the empty file `<home>/.bindwright/helper/install.pending`, which tells a later run the install is unfinished until it is deleted, then `npm install --prefix "<home>/.bindwright/helper" --no-save --ignore-scripts --no-audit --no-fund "<download>/<file>"`
    - Python: `<python> -m pip install --upgrade --no-deps --no-index --target "<home>/.bindwright/helper/python" "<download>/<file>"`. It works on a Python the system or Homebrew manages, since it installs into its own folder. When `pip` itself is missing, the step fails: say how to add it (`sudo apt install python3-pip` on Debian and Ubuntu, for the user to run).
 
-Then read `<helper>/VERSION` again: when it still does not match, the install failed, and the same rule applies.
+Then read `<helper>/VERSION` again: when it still does not match, the install failed, and the same rule applies. When it matches and the engine is Node, delete `<home>/.bindwright/helper/install.pending`.
 
 **Programs a feature needs.** Some features need a program beyond Git and the engine. Check them now, once the helper is ready and before any question, so that installing one never leaves a run half done:
 
