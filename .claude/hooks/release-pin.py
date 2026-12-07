@@ -8,11 +8,16 @@ this hook reads `.claude-plugin/marketplace.json` on the main branch of `starfox
 
 A tag or release of another version (a FindWright release cut from this session, a backup tag) is
 not this repo's release and runs. Commands are read by the release reader in `version-check.py`
-beside this file, so quoted text and wrapped commands read as they do there. The read is an
-allow-list: a command skips the pin only when it provably makes no Bindwright release (a literal tag
-or release of another version, a tag listing or deletion, a pull request). Any other tag or release,
-its version or its words built at run time included, counts as this release and runs only once the
-pin names `VERSION`.
+beside this file, so quoted text and wrapped commands read as they do there. What is read: `git` and
+`gh` as command words, first in a command or behind a wrapper (`env`, `sudo`, `xargs`). Among those,
+a command skips the pin only when it provably makes no Bindwright release (a literal tag or release
+of another version, a tag listing or deletion, any other literal subcommand). Any other tag or
+release, its version or its words built at run time included, counts as this release and runs only
+once the pin names `VERSION`; so does a wrapped `git` or `gh` whose subcommand, or tag, the wrapper
+may still supply, a bare one included (`command -v gh` reads like `xargs gh`). Text another
+program runs is not read: a string handed to a shell (`bash -c`, `eval`, a here-document), a
+script, an alias, `gh api` or a push of a tag ref. The release build backs those up, since it
+refuses a zip the marketplace does not pin.
 It fails closed: when a command whose text names a tag or release cannot be read, the check runs out
 of time or the marketplace cannot be read, the release is blocked with why.
 Not a template: `_core/` has no copy, and no other project gets it.
@@ -103,25 +108,34 @@ def git_tag_release(args):
     return found[0] and found[0].lstrip("v")
 
 
-def release_of(words):
+def release_of(words, wrapped=False):
     """What one command releases, read as an allow-list: the literal version it tags or releases,
-    bare of a leading v; "" when it provably makes no release; None for anything else that may."""
+    bare of a leading v; "" when it provably makes no release; None for anything else that may. A
+    wrapped command (`xargs git tag`) may get more words when it runs, so one whose words stop
+    before naming what it does is unread."""
     if not words or not isinstance(words[0], str):
         return None
     rest = READER.git_subcommand(words)
     if rest is not None:
-        if rest and rest[0] == "tag":
-            return git_tag_release(rest[1:])
-        return None if rest and not isinstance(rest[0], str) else ""
+        if not rest:
+            return None if wrapped else ""
+        if rest[0] == "tag":
+            release = git_tag_release(rest[1:])
+            return None if wrapped and release == "" and len(rest) == 1 else release
+        return None if not isinstance(rest[0], str) else ""
     if READER.program(words) != "gh":
         return ""
+    at = READER.past_gh_options(words, 1)
+    group = words[at] if at < len(words) else None
+    if not isinstance(group, str):
+        return None
+    if group != "release":
+        return ""
     parts = READER.gh_action(words)
-    if parts is None:
+    if parts is None or not isinstance(parts[1], str):
         return None
-    group, action, args = parts
-    if not isinstance(group, str) or not isinstance(action, str):
-        return None
-    if group != "release" or action not in READER.GH_CREATE:
+    _, action, args = parts
+    if action not in READER.GH_CREATE:
         return ""
     found, options = READER.read_options(args, READER.RELEASE_VALUE)
     if not found or found[0] is None or READER.UNKNOWN_OPTION in options:
@@ -134,8 +148,7 @@ def released_versions(commands):
     found = []
     for words in commands:
         for at, run in enumerate(READER.runs_in(words)):
-            # A wrapper (env, sudo, xargs) may add words to the git or gh it runs, so that run is unread.
-            release = release_of(run) if at == 0 else None
+            release = release_of(run, wrapped=at > 0)
             if release != "":
                 found.append(release)
     return found
