@@ -111,9 +111,14 @@ function lock(path) {
 const helperVersion = (helperHome) =>
   plain(readFileSync(join(helperHome, "node_modules", "bindwright", "VERSION"), "utf8"));
 
-// Whether the helper folder reads `version`; false while it has no VERSION file.
+// Present from the moment npm starts until the installed helper reads the pin, so an install that was
+// cut short, its process killed included, never reads as current, even once npm wrote VERSION.
+const pendingMark = (helperHome) => join(helperHome, "install.pending");
+
+// Whether the helper folder reads `version`; false while it has no VERSION file or an install is unfinished.
 function helperReads(helperHome, version) {
   return existsSync(join(helperHome, "node_modules", "bindwright", "VERSION"))
+    && !existsSync(pendingMark(helperHome))
     && helperVersion(helperHome) === version;
 }
 
@@ -123,6 +128,7 @@ async function install(pin, helperHome, fetchFile, runInstall) {
     return { error: "the download does not match the plugin's pin" };
   }
   const file = join(helperHome, pin.file);
+  writeFileSync(pendingMark(helperHome), "");
   try {
     writeFileSync(file, bytes);
     runInstall(helperHome, file);
@@ -131,6 +137,7 @@ async function install(pin, helperHome, fetchFile, runInstall) {
   }
   const now = helperVersion(helperHome);
   if (now !== pin.version) return { error: `the helper still reads ${now}` };
+  rmSync(pendingMark(helperHome), { force: true });
   return { moved: now };
 }
 

@@ -114,9 +114,36 @@ test("a download that does not match the pin, or a failed install, keeps the old
       throw new Error("npm ERR! network\nmore");
     };
     assert.deepEqual(await setup({ runInstall }), { error: "npm ERR! network" });
-    assert.deepEqual(readdirSync(helperHome), ["node_modules"], "no download or lock is left");
+    const left = readdirSync(helperHome).filter((f) => f === "follow.lock" || f.endsWith(".tgz"));
+    assert.deepEqual(left, [], "no download or lock is left");
   });
 });
+
+test("after an install cut short past VERSION, the next run installs again before it refreshes a hook", () =>
+  scene({}, async ({ calls, helperHome, setup }) => {
+    const cutShort = (prefix) => {
+      writeFileSync(join(prefix, "node_modules", "bindwright", "VERSION"), "7.2.0\n");
+      throw new Error("npm timed out");
+    };
+    assert.deepEqual(await setup({ runInstall: cutShort }), { error: "npm timed out" });
+    // The half-written helper ships a hook whose installed copy is recorded unedited.
+    put(hookSourcesIn(helperHome), "guard.py", "half\n");
+    const home = join(helperHome, "..", "..");
+    put(join(home, ".claude", "hooks"), "guard.py", "old\n");
+    put(join(home, ".bindwright"), "hooks.json", JSON.stringify({ schema: 1, files: { "guard.py": sha("old\n") } }));
+    let refreshedBeforeInstall = false;
+    const runInstall = (prefix, file) => {
+      refreshedBeforeInstall = readFileSync(join(home, ".claude", "hooks", "guard.py"), "utf8") !== "old\n";
+      put(hookSourcesIn(helperHome), "guard.py", "whole\n");
+      writeFileSync(join(prefix, "node_modules", "bindwright", "VERSION"), "7.2.0\n");
+      calls.installed.push(file);
+    };
+    const second = await setup({ runInstall });
+    assert.deepEqual(second, { ready: true, hooks: { refreshed: ["guard.py"], kept: [] } });
+    assert.equal(calls.fetched.length, 2, "the second run downloads the pin again");
+    assert.equal(refreshedBeforeInstall, false, "no hook took the cut-short helper's text");
+    assert.equal(readFileSync(join(home, ".claude", "hooks", "guard.py"), "utf8"), "whole\n");
+  }));
 
 test("setup's install moves the helper to the pin from any state, or answers the failure", async () => {
   const offline = async () => {
