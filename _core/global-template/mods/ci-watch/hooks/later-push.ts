@@ -104,10 +104,10 @@ const FILE_START = /(?<=\n)(?=diff --git )/
 
 /**
  * One hunk line: its text with its mark, `+`, `-` or a space for a context line, followed by git's `\ No newline at
- * end of file` when that marker comes after it; and its line number in the old file and in the new one, 0 on a side
- * the line is not on.
+ * end of file` when that marker comes after it; its line number in the old file and in the new one, 0 on a side the
+ * line is not on; and the hunk it is in, counted from 1.
  */
-type HunkLine = { text: string; old: number; new: number }
+type HunkLine = { text: string; old: number; new: number; hunk: number }
 
 /**
  * One file's part of a diff: the blob its change starts from (empty when the diff names none), its patch ID, its
@@ -124,15 +124,14 @@ function partsOf(file: string): Pick<FileWork, 'header' | 'lines'> {
   const hunks = file.indexOf('\n@@')
   const top = hunks < 0 ? file : file.slice(0, hunks)
   const lines: HunkLine[] = []
-  let old = 0
-  let now = 0
+  let [old, now, count] = [0, 0, 0]
   for (const text of hunks < 0 ? [] : file.slice(hunks + 1).split('\n')) {
     const [hunk, oldStart, newStart] = HUNK.exec(text) ?? []
-    if (hunk !== undefined) [old, now] = [Number(oldStart), Number(newStart)]
+    if (hunk !== undefined) [old, now, count] = [Number(oldStart), Number(newStart), count + 1]
     const mark = text[0]
     if (mark === '\\' && lines.length > 0) lines.at(-1)!.text += `\n${text}`
     if (hunk !== undefined || (mark !== ' ' && mark !== '-' && mark !== '+')) continue
-    lines.push({ text, old: mark === '+' ? 0 : old++, new: mark === '-' ? 0 : now++ })
+    lines.push({ text, old: mark === '+' ? 0 : old++, new: mark === '-' ? 0 : now++, hunk: count })
   }
   return { header: top.split('\n').filter(line => !line.startsWith('index ')).join('\n'), lines }
 }
@@ -191,12 +190,28 @@ async function fileWork(
   return new Map([...files].map(([header, file], at) => [header, workOf(file, at)]))
 }
 
+// Where the tip's diff `lines` keeps the base's copy of `line`, a line the head added, between `from` and the tip's
+// next changed line `to`, or -1: a context line of the same text at a line the base added, joined to the line before
+// `from` or to the one at `to` by lines the base added, all in one hunk, so the base's copy and the head's neighbour
+// form one block, as git's zealous merge leaves a line both sides added at the edge of a conflict.
+function foldOf(lines: readonly HunkLine[], line: string, from: number, to: number, baseAdded: Set<number>): number {
+  if (!line.startsWith('+')) return -1
+  const isJoined = (run: readonly HunkLine[], anchor?: HunkLine) =>
+    anchor !== undefined && run.every(kept => kept.hunk === anchor.hunk && baseAdded.has(kept.old))
+  for (let index = from; index < to; index++) {
+    if (lines[index]!.text !== ` ${line.slice(1)}`) continue
+    if (isJoined(lines.slice(from, index + 1), lines[from - 1]) || isJoined(lines.slice(index, to), lines[to])) {
+      return index
+    }
+  }
+  return -1
+}
+
 // Whether the tip's diff of a file holds the head's changed lines, `theirs`, in order and nothing else, where a line
-// may be missing only when a merge folded it: the tip's diff shows it as a context line in the head's place, between
-// the same changed lines, and that line of the base's tip is one the base added (`base`), as git's zealous merge keeps
-// a line both sides added at the edge of a conflict. The tip's diff starts from the base's tip, where the base's diff
-// ends, so the context line's old number is the base's new number for it. A file with no changed text lines (a binary
-// file) or another header (a mode change) is left to its patch ID, which already differs.
+// the head added may be missing only when a merge folded it into the base's copy (foldOf). The tip's diff starts from
+// the base commit it merged, where `base`, the base's own diff, ends, so a context line's old number is the base's new
+// number for it. A file with no changed text lines (a binary file) or another header (a mode change) is left to its
+// patch ID, which already differs.
 function keepsOwnLines(theirs?: FileWork, tip?: FileWork, base?: FileWork): boolean {
   const own = changedOf(theirs)
   if (tip === undefined || own.length === 0 || theirs?.header !== tip.header) return false
@@ -204,10 +219,8 @@ function keepsOwnLines(theirs?: FileWork, tip?: FileWork, base?: FileWork): bool
   let at = 0
   for (const line of own) {
     const next = nextChange(tip.lines, at)
-    const isFold = (kept: HunkLine, index: number) =>
-      index >= at && index < next && kept.text === ` ${line.slice(1)}` && baseAdded.has(kept.old)
-    const fold = tip.lines[next]?.text === line ? next : tip.lines.findIndex(isFold)
-    if (fold < 0 || (fold < next && !line.startsWith('+'))) return false
+    const fold = tip.lines[next]?.text === line ? next : foldOf(tip.lines, line, at, next, baseAdded)
+    if (fold < 0) return false
     at = fold + 1
   }
   return nextChange(tip.lines, at) === tip.lines.length
@@ -230,8 +243,10 @@ async function isSameWork(
   }
   if (moved.length === 0) return true
   const theirsBare = await fileWork($, baseTip, head, 0)
-  // What the base added since the head left it: the merge base of the two, to the base's tip.
-  const baseBare = await fileWork($, head, baseTip, 0)
+  // What the base added since the head left it, up to the base commit the tip merged, which may be older than the
+  // base's tip: the tip's diff starts from that commit, so the line numbers of the two diffs meet there.
+  const merged = (await gitIn($, undefined, ['merge-base', '--end-of-options', baseTip, tip])).out.split('\n')[0]
+  const baseBare = merged ? await fileWork($, head, merged, 0) : undefined
   return moved.every(file => keepsOwnLines(theirsBare?.get(file), ours.get(file), baseBare?.get(file)))
 }
 

@@ -140,11 +140,14 @@ export type Seen = {
   /**
    * The PR's own diff git prints from where each tip leaves the base, by tip: the head `gh pr view` reports or a
    * local ref a push sends (OWN_WORK for a tip without an entry). A tip set to null is a commit the clone lacks.
-   * `merge-base` answers the base it is given, the tip GitHub reports for the PR's base branch, `develop`.
+   * `merge-base` answers the base it is given, the tip GitHub reports for the PR's base branch, `develop`, unless
+   * `forks` names another for the tip.
    */
   ownWork?: Record<string, string | null>
   /** The own diff git prints at no context lines, by tip (ownWork's answer for a tip without an entry). */
   bareWork?: Record<string, string>
+  /** What `merge-base` answers by its second commit, as for a tip that merged an older base commit than its tip. */
+  forks?: Record<string, string>
   /** The diffs git printed, each as where it starts and its tip (`fork..tip`). */
   diffRanges?: string[]
   /**
@@ -679,7 +682,9 @@ function pushCheckAnswer(
 ): [number, string] | undefined {
   const [verb] = words
   if (verb === 'version') return [0, `${seen.gitVersion ?? 'git version 2.56.0'}\n`]
-  if (verb === 'merge-base' && words[1] !== '--is-ancestor') return [0, `${words.at(-2)}\n`]
+  if (verb === 'merge-base' && words[1] !== '--is-ancestor') {
+    return [0, `${seen.forks?.[words.at(-1) ?? ''] ?? words.at(-2)}\n`]
+  }
   if (verb === 'push') {
     seen.dryRuns = [...(seen.dryRuns ?? []), words.join(' ')]
     const named = words.filter(word => !word.startsWith('-'))[2]

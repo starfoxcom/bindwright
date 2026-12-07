@@ -14,6 +14,8 @@ const dryRunOf = (line: string) => `To https://github.com/o/r.git\n${line}\nDone
 // The blob a changelog change starts from where the head leaves its base, and at the base's tip.
 const HEAD_BLOB = '1111111'
 const BASE_BLOB = '3333333'
+// A base commit older than the base's tip, which a merge took before the base moved on.
+const MERGED_SHA = 'b1'
 // git's line for an update that replaces the branch's commits, as a push after an amend makes.
 const FORCED = '+\trefs/heads/feature/x:refs/heads/feature/x\ta1...b2 (forced update)'
 const PUSH_TO_FORK ='To git@github.com:me/r.git\n \trefs/heads/feature/x:refs/heads/feature/x\ta1..b2\nDone'
@@ -195,6 +197,21 @@ const PUSH_ROWS: PushRow[] = [
     refused: true,
   },
   {
+    name: 'a fold into a base commit older than the base\'s tip goes on, read against the commit the merge took',
+    state: headingFold({ dropped: '+### Changed', keptAt: 0, baseAt: 11, mergedAt: 3 }),
+    refused: false,
+  },
+  {
+    name: 'a fold into a line the merged base commit already had is refused, though the base\'s tip added one there',
+    state: headingFold({ dropped: '+### Changed', keptAt: 0, mergedAt: 11 }),
+    refused: true,
+  },
+  {
+    name: 'a fold into a base line set apart from the head\'s lines by a line the base did not add is refused',
+    state: headingFold({ dropped: '+### Changed', keptAt: 0, between: [' - theirs', ' unrelated'] }),
+    refused: true,
+  },
+  {
     name: 'a merge that only drops the final newline of a line the head changed is refused',
     state: {
       ownWork: {
@@ -238,23 +255,28 @@ function changelogMerge(
 }
 
 // The PR and the base each added a `### Changed` heading with an entry under it, the base's from line `baseAt` of its
-// tip. The merged tip keeps the head's changed lines but `dropped`, which its diff shows as a context line at `keptAt`
-// among them, line 3 of the base's tip.
-function headingFold(
-  { dropped, keptAt, baseAt = 3 }: { dropped: string; keptAt: number; baseAt?: number },
-): Partial<Seen> {
+// tip, or of the older base commit the tip merged when `mergedAt` is set. The merged tip keeps the head's changed
+// lines but `dropped`, which its diff shows as a context line at `keptAt` among them, line 3 of the commit it merged,
+// followed by the context lines `between`.
+function headingFold({ dropped, keptAt, baseAt = 3, mergedAt, between = [] }: {
+  dropped: string; keptAt: number; baseAt?: number; mergedAt?: number; between?: string[]
+}): Partial<Seen> {
   const head = ['+### Changed', '+- mine', '+- also mine']
   const tip = head.filter(line => line !== dropped)
-  tip.splice(keptAt, 0, ` ${dropped.slice(1)}`)
+  tip.splice(keptAt, 0, ` ${dropped.slice(1)}`, ...between)
+  const baseFrom = (at: number) => changelogFile(HEAD_BLOB, `@@ -${at - 1},0 +${at},2 @@\n+### Changed\n+- theirs`)
+  const older = mergedAt === undefined ? {} : { [MERGED_SHA]: baseFrom(mergedAt) }
   return {
     branchTips: { develop: DEVELOP_SHA },
+    ...(mergedAt === undefined ? {} : { forks: { [LOCAL]: MERGED_SHA } }),
     ownWork: {
       a1: changelogFile(HEAD_BLOB, `@@ -2,1 +2,4 @@\n ## [Unreleased]\n${head.join('\n')}`),
       [LOCAL]: changelogFile(BASE_BLOB, `@@ -2,3 +2,5 @@\n ## [Unreleased]\n${tip.join('\n')}\n - theirs`),
     },
     bareWork: {
       a1: changelogFile(HEAD_BLOB, `@@ -2,0 +3,3 @@\n${head.join('\n')}`),
-      [DEVELOP_SHA]: changelogFile(HEAD_BLOB, `@@ -${baseAt - 1},0 +${baseAt},2 @@\n+### Changed\n+- theirs`),
+      [DEVELOP_SHA]: baseFrom(baseAt),
+      ...older,
     },
   }
 }
