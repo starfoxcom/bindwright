@@ -532,7 +532,13 @@ class Hook(unittest.TestCase):
                     ("this repo as --repo= between the group and the action",
                      "gh --repo o/elsewhere release --repo=o/here create v5.2.2", 2),
                     ("a repo name ending in .git", "gh release create v5.2.2 --repo o/here.git", 2),
-                    ("this repo named only by a push URL", "gh release create v5.2.2 --repo o/pushed", 2)]
+                    ("this repo named only by a push URL", "gh release create v5.2.2 --repo o/pushed", 2),
+                    ("a wrapper that may add this repo",
+                     "printf '%s\\n' -R o/here | xargs gh release create v5.2.2 -R o/elsewhere", 2),
+                    ("a repo option another option takes as its value",
+                     "gh release create v5.2.2 --notes -R o/elsewhere", 2),
+                    ("a release branch's PR in another repo",
+                     "gh pr create --repo o/elsewhere --head release/v5.2.2", 2)]
             subprocess.run(["git", "-C", repo, "config", "remote.origin.pushurl", "https://github.com/o/pushed.git"],
                            check=True)
             rows += [("another repo in PowerShell", "gh release create v5.2.2 --repo o/elsewhere", 2, "PowerShell")]
@@ -540,6 +546,13 @@ class Hook(unittest.TestCase):
                     rows, in_parallel(lambda row: run_hook(repo, row[1], *row[3:]), rows)):
                 with self.subTest(name):
                     self.assertEqual(got, expected, err)
+            for name, key, url in [("a remote off GitHub", "remote.mirror.url", "/srv/git/here.git"),
+                                   ("a URL rewrite", "url.https://github.com/o/.insteadOf", "gh:")]:
+                subprocess.run(["git", "-C", repo, "config", key, url], check=True)
+                with self.subTest(name):
+                    got, err = run_hook(repo, "gh release create v5.2.2 --repo o/elsewhere")
+                    self.assertEqual(got, 2, err)
+                subprocess.run(["git", "-C", repo, "config", "--unset", key], check=True)
 
     def test_without_the_parser_a_command_that_may_release_is_blocked(self):
         with make_repo("v5.2.1", self.COMMITS, self.CHANGELOG) as repo:

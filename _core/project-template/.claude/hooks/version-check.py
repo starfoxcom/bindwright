@@ -23,9 +23,11 @@ read as getopt reads them (`-am <message>`, `--head=<branch>`). `gh release
 create` is measured at the version's tag when it exists, else at `--target`. A
 version, commit or branch built at run time (`git tag $NEXT`, `--target=$BRANCH`) is out of
 reach, so that release is not checked. A release in another repo is that repo's to check, read
-in two shapes only, both on Bash. One is a `gh` command of literal words whose only repo
-option is `-R` or `--repo` followed by a plain OWNER/REPO that no fetch or push URL of this
-repo's remotes names; a repo whose remotes hold only an old name is read as another repo. In
+in two shapes only, both on Bash. One is a `gh release` command of literal words, run by no
+wrapper, whose only repo option is `-R` or `--repo`, ahead of every other option and followed
+by a plain OWNER/REPO that no fetch or push URL of this repo's remotes names, each of them a
+github.com URL that no `insteadOf` rewrites. A repo whose remotes hold only an old name, or one
+`-R` names by an old name GitHub redirects, is read as another repo. In
 the other, a command whose text is nothing but `git` commands joined by `&&` or
 `;`, each with a `-C` naming a folder of another git repo, runs unread. Its words must be plain:
 printable ASCII, unquoted characters from a short allow-list, and quoted text with no `"` or `\`
@@ -83,10 +85,10 @@ RELEASE_BRANCH = re.compile(r"release/(.+)")
 GIT_GLOBAL_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path",
                     "--config-env", "--attr-source", "--super-prefix"}
 GH_GROUP_VALUE = {"-R", "--repo"}
-# A repo option's plain OWNER/REPO, and the OWNER/REPO at the end of an https or ssh remote URL.
+# A repo option's plain OWNER/REPO, and the OWNER/REPO of an https or ssh github.com remote URL.
 REPO_NAME = re.compile(r"[\w.-]+/[\w.-]+")
 REPO_OPTION = re.compile(r"--repo(=|$)|-[^-]*R")
-REMOTE_REPO = re.compile(r"[/:]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
+GITHUB_REMOTE = re.compile(r"(?:^|[/@])github\.com[/:]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", re.I)
 # git's options that point git itself at another folder.
 GIT_TREE_OPTIONS = ("--git-dir", "--work-tree")
 TAG_VALUE = {"-m", "--message", "-F", "--file", "-u", "--local-user", "--cleanup",
@@ -437,20 +439,30 @@ def gh_action(words):
 
 
 def remote_repos(project):
-    """The OWNER/REPO, in lower case, of each fetch and push URL the project's remotes name."""
-    urls = git_output(project, "config", "--get-regexp", r"^remote\..*\.(push)?url$").splitlines()
-    found = (REMOTE_REPO.search(line.split()[-1]) for line in urls if line.split())
-    return {match.group(1).lower() for match in found if match}
+    """The OWNER/REPO, in lower case, of each fetch and push URL the project's remotes name, or
+    none when any of them is not a plain github.com URL or git rewrites URLs (`insteadOf`): a
+    mirror's path, or a value git reads as another URL, is no GitHub name."""
+    pattern = r"^(remote\..*\.(push)?url|url\..*\.(push)?insteadof)$"
+    lines = git_output(project, "config", "--get-regexp", pattern).splitlines()
+    found = [GITHUB_REMOTE.search(line.split()[-1]) if line.startswith("remote.") else None
+             for line in lines if line.strip()]
+    return {match.group(1).lower() for match in found} if all(found) else set()
 
 
 def named_repo(words):
-    """The repo a plain gh command names, or None. Read in one shape only: every word literal,
-    and exactly one word anywhere that may name a repo (`-R`, `--repo`, `--repo=...`, a short
-    bundle holding R), which is `-R` or `--repo` followed by a plain OWNER/REPO."""
-    if program(words) != "gh" or not all(isinstance(word, str) for word in words):
+    """The repo a plain `gh release` command names, or None. Read in one shape only: every word
+    literal, and exactly one word anywhere that may name a repo (`-R`, `--repo`, `--repo=...`, a
+    short bundle holding R), which is `-R` or `--repo` ahead of every other option, so none can
+    take it as its value, and followed by a plain OWNER/REPO."""
+    parts = gh_action(words)
+    if not parts or parts[0] != "release" or not all(isinstance(word, str) for word in words):
         return None
     at = [index for index, word in enumerate(words) if REPO_OPTION.match(word)]
-    value = words[at[0] + 1] if len(at) == 1 and words[at[0]] in GH_GROUP_VALUE and at[0] + 1 < len(words) else ""
+    if len(at) != 1 or words[at[0]] not in GH_GROUP_VALUE or at[0] + 1 >= len(words):
+        return None
+    if any(word.startswith("-") for word in words[1:at[0]]):
+        return None
+    value = words[at[0] + 1]
     return value if REPO_NAME.fullmatch(value) and not value.lower().endswith(".git") else None
 
 
@@ -629,11 +641,12 @@ def read_and_check(command, shell, folder):
 def first_refusal(commands, project, scheme, fmt, shell):
     """The block message for the first release in the commands the check refuses, or None."""
     shape = SEMVER_TAG if scheme == "semver" else CALVER_TAG
-    for words in (run for words in commands for run in runs_in(words)):
+    for whole, words in ((whole, run) for whole in commands for run in runs_in(whole)):
         release = release_from_git(words) or release_from_gh(words, project)
         if not release or None in release or not shape.fullmatch(release[0]):
             continue
-        if shell == "bash" and names_another_repo(words, project):
+        # A wrapper (`xargs`) can add words gh reads, a repo option among them.
+        if shell == "bash" and words is whole and names_another_repo(words, project):
             continue
         reasons = check_release(project, scheme, fmt, *release)
         if reasons:
