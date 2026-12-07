@@ -337,8 +337,9 @@ export default {
   "settings.reply-style.value": "Sí",
   "settings.plugin-auto-update.title": "Actualización automática de plugins",
   "settings.plugin-auto-update.text": "Claude Code baja solo las versiones nuevas de Bindwright y FindWright, "
-    + "unos minutos después de empezar una sesión. Se activa sin preguntar cuando vienen del marketplace wrights.",
-  "settings.plugin-auto-update.value": "Sí",
+    + "unos minutos después de empezar una sesión. Se pregunta en la configuración cuando vienen "
+    + "del marketplace wrights, y queda apagada salvo que digas que sí.",
+  "settings.plugin-auto-update.value": "No",
 
   "settings.who-works.title": "Quién trabaja en él",
   "settings.who-works.text": "Un equipo recibe reglas de colaboración y un hook de pre-commit.",
