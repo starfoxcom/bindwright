@@ -32,6 +32,12 @@ def in_parallel(run, rows):
         return list(pool.map(run, rows))
 
 
+def git_bash_path(path):
+    """A Windows path as Git Bash spells it (`C:/x` as `/c/x`); a POSIX path as it stands."""
+    drive, rest = os.path.splitdrive(path)
+    return f"/{drive[0].lower()}{rest}" if drive.endswith(":") else path
+
+
 def commit_block(mark, message, branch, parents=()):
     """One fast-import commit; the first parent continues the branch, the rest merge in."""
     data = message.encode("utf-8")
@@ -372,10 +378,12 @@ class Hook(unittest.TestCase):
         ("a refused tag after another statement", "git push -q && git tag v5.2.2", 2),
         ("a tag after git's own options", "git -C . tag v5.2.2", 2),
         ("a tag after a cd into a folder of the same repo", "cd .github && git tag v5.2.2", 2),
-        ("a tag after a cd to a folder built at run time", 'cd "$DIR" && git tag v5.2.2', 0),
-        ("a tag after popd, whose folder is known only at run time", "popd && git tag v5.2.2", 0),
-        ("a tag with git pointed at a folder built at run time", "git -C $DIR tag v5.2.2", 0),
-        ("a tag with git's work tree named", "git --work-tree=x tag v5.2.2", 0),
+        ("a tag after a cd to a folder built at run time", 'cd "$DIR" && git tag v5.2.2', 2),
+        ("a tag after popd, whose folder is known only at run time", "popd && git tag v5.2.2", 2),
+        ("a tag with git pointed at a folder built at run time", "git -C $DIR tag v5.2.2", 2),
+        ("a tag with git's work tree named", "git --work-tree=x tag v5.2.2", 2),
+        ("a tag after a cd home", "cd ~ && git tag v5.2.2", 2),
+        ("a tag after a cd behind an option", "cd -- .github && git tag v5.2.2", 2),
         ("a tag whose options are clustered, message first", 'git tag -am "v5.2.2" v5.2.2', 2),
         ("a release PR whose head is attached with =", "gh pr create --head=release/v5.2.2", 2),
         ("a clustered list of tags", "git tag -ln v5.2.2", 0),
@@ -453,18 +461,27 @@ class Hook(unittest.TestCase):
                         self.assertIn("Blocked release v5.2.2", err)
                         self.assertIn("feat(mods): add the task panel", err)
 
-    def test_a_release_in_another_repo_is_left_to_that_repo(self):
+    def test_only_a_release_in_another_repo_is_left_to_that_repo(self):
         with make_repo("v5.2.1", self.COMMITS, self.CHANGELOG) as repo, \
-                make_repo("v5.2.1", ["fix: a typo"]) as other:
+                make_repo("v5.2.1", ["fix: a typo"]) as other, tempfile.TemporaryDirectory() as plain:
             as_project(repo, "semver")
-            other = other.replace("\\", "/")
-            rows = [("a cd", f'cd "{other}" && git tag v5.2.2', "Bash"),
-                    ("git -C", f'git -C "{other}" tag v5.2.2', "Bash"),
-                    ("Set-Location", f"Set-Location '{other}'; git tag v5.2.2", "PowerShell")]
-            for (name, command, tool), (got, err) in zip(
+            other, here, plain = (path.replace("\\", "/") for path in (other, repo, plain))
+            rows = [("a cd into another repo", f'cd "{other}" && git tag v5.2.2', "Bash", 0),
+                    ("git -C into another repo", f'git -C "{other}" tag v5.2.2', "Bash", 0),
+                    ("Set-Location into another repo", f"Set-Location '{other}'; git tag v5.2.2",
+                     "PowerShell", 0),
+                    ("a cd to this repo's own top", f'cd "{here}" && git tag v5.2.2', "Bash", 2),
+                    ("this repo's top in Git Bash's drive spelling",
+                     f'cd "{git_bash_path(here)}" && git tag v5.2.2', "Bash", 2),
+                    ("a cd into a folder outside any repo", f'cd "{plain}" && git tag v5.2.2', "Bash", 2),
+                    ("a tag before the cd into another repo", f'git tag v5.2.2 && cd "{other}"', "Bash", 2)]
+            if os.name == "nt":
+                rows.append(("another repo in Git Bash's drive spelling",
+                             f'cd "{git_bash_path(other)}" && git tag v5.2.2', "Bash", 0))
+            for (name, _, _, expected), (got, err) in zip(
                     rows, in_parallel(lambda row: run_hook(repo, row[1], row[2]), rows)):
                 with self.subTest(name):
-                    self.assertEqual(got, 0, err)
+                    self.assertEqual(got, expected, err)
 
     def test_without_the_parser_a_command_that_may_release_is_blocked(self):
         with make_repo("v5.2.1", self.COMMITS, self.CHANGELOG) as repo:

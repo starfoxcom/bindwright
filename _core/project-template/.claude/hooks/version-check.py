@@ -22,7 +22,13 @@ command behind a wrapper (`env`, `sudo`, `xargs`) is checked too. Options are
 read as getopt reads them (`-am <message>`, `--head=<branch>`). `gh release
 create` is measured at the version's tag when it exists, else at `--target`. A
 version, commit or branch built at run time (`git tag $NEXT`, `--target=$BRANCH`) is out of
-reach, so that release is not checked. The parser is a requirement, not an option: when it
+reach, so that release is not checked. A release in another repo is that repo's to check: from
+the first `cd`, `pushd` or `Set-Location` (or an alias of one) to a literal folder that exists in
+another git repo, or a `git -C` pointing into one, the rest of the command runs unread, a subshell
+or a branch that may not run included, since the parser hands every command over in one list. A
+folder of this repo, or one the hook cannot find as written (`~`, `cd -`, a folder built at run
+time, a folder outside any repo), keeps the check; on Windows a Git Bash drive path (`/c/...`) is
+read as its drive. The parser is a requirement, not an option: when it
 cannot read the command (no helper or Node, a command it cannot parse, out of time), a command
 that may make a release is blocked with what to install. The check refusing or failing to run
 blocks the command with the reason.
@@ -506,28 +512,38 @@ def refusal(command, shell, project):
         return f"Blocked: this command may make a release, and {OUT_OF_TIME}"
 
 
-def same_repo(folder, top):
-    """Whether `folder` is a folder of the repo whose top is `top`."""
+def drive_path(target):
+    """On Windows, a Git Bash drive path (`/c/Users`) as Windows spells it (`c:/Users`); any other
+    word as it stands."""
+    match = re.fullmatch(r"/([A-Za-z])(/.*)?", target) if os.name == "nt" else None
+    return f"{match.group(1)}:{match.group(2) or '/'}" if match else target
+
+
+def other_repo(folder, top):
+    """Whether `folder` exists and git places it in a repo other than the one whose top is `top`."""
     found = git_output(folder, "rev-parse", "--show-toplevel") if os.path.isdir(folder) else ""
-    return bool(found) and real_path(found) == real_path(top)
+    return bool(found) and real_path(found) != real_path(top)
 
 
-def leaves_repo(commands, folder, top):
-    """Whether a command moves the commands after it, or points git, anywhere but a folder of the
-    repo at `top`: the check reads that one repo, so such a command is left unread and runs."""
-    for words in commands:
+def first_move_away(commands, folder, top):
+    """The index of the first command that moves the commands after it, or points git, into a repo
+    other than the one at `top`, else len(commands). Only a literal folder that exists in another
+    repo counts; after a move the hook cannot place, every command is read against `top`."""
+    for index, words in enumerate(commands):
         target = move_target(words)
         if target is None:
-            return True
+            return len(commands)
         if target:
-            folder = os.path.join(folder, target)
-            if not same_repo(folder, top):
-                return True
+            folder = os.path.join(folder, drive_path(target))
+            if other_repo(folder, top):
+                return index
         for run in runs_in(words):
             target = git_folder(run)
-            if target is None or target and not same_repo(os.path.join(folder, target), top):
-                return True
-    return False
+            if target is None:
+                return len(commands)
+            if target and other_repo(os.path.join(folder, drive_path(target)), top):
+                return index
+    return len(commands)
 
 
 def read_and_check(command, shell, folder):
@@ -540,9 +556,7 @@ def read_and_check(command, shell, folder):
     commands = shell_commands(command, shell)
     if commands is None:
         return UNREAD
-    if leaves_repo(commands, folder, project):
-        return None
-    return first_refusal(commands, project, scheme, fmt)
+    return first_refusal(commands[:first_move_away(commands, folder, project)], project, scheme, fmt)
 
 
 def first_refusal(commands, project, scheme, fmt):
