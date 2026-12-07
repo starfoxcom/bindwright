@@ -55,6 +55,13 @@ class ReleasePinTest(unittest.TestCase):
             ("a tag behind a wrapper", f"env A=1 git tag v{VERSION}", ("8.9.0", ZIP), "pins Bindwright 8.9.0"),
             ("an unreadable marketplace", f"git tag v{VERSION}", self.hook.PinUnreadable("HTTP 502"),
              "could not be read (HTTP 502)"),
+            ("a tag built at run time on an older pin", 'git tag "v$(cat VERSION)"', ("8.9.0", ZIP),
+             "pins Bindwright 8.9.0"),
+            ("a release built at run time on an older pin", 'gh release create "v$(cat VERSION)" --notes-file n.md',
+             ("8.9.0", ZIP), "pins Bindwright 8.9.0"),
+            ("a tag behind a run-time option on an older pin", f"git tag $SIGN v{VERSION}", ("8.9.0", ZIP),
+             "pins Bindwright 8.9.0"),
+            ("a tag built at run time with its pin merged", 'git tag "v$(cat VERSION)"', (VERSION, ZIP), None),
         ]
         for name, command, pin, expected in rows:
             with self.subTest(name):
@@ -81,6 +88,11 @@ class ReleasePinTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"BINDWRIGHT_HELPER": os.path.join(self.project, "no-helper")}):
             answer = self.refusal(f"git tag v{VERSION}", ("8.9.0", ZIP))
         self.assertIn("could not read it", answer or "")
+
+    def test_a_check_out_of_time_is_blocked_with_why(self):
+        with mock.patch.object(self.hook.READER, "shell_commands", side_effect=self.hook.READER.OutOfTime()):
+            answer = self.refusal(f"git tag v{VERSION}", ("8.9.0", ZIP))
+        self.assertIn("did not finish", answer or "")
 
 
 if __name__ == "__main__":
