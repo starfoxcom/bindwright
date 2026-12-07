@@ -29,14 +29,17 @@ type Update = { remote: string; from: string; to: string; flag: string }
 const UPDATE_LINE = /^(.)\t([^\t:]*):([^\t]+)\t/
 
 /**
- * The refs a plain push of `names` from the shell's folder would update, from `git push --dry-run --porcelain`, or
- * undefined when git gives no full answer. With `commitsFirst`, a commit lands before the push, so a ref up to date
- * now counts too. The dry run sends nothing, so it skips the push hooks, which the real push runs, and git never stops
- * to ask for credentials.
+ * The refs a plain push of `names` from the shell's folder, with its `force` options, would update, from
+ * `git push --dry-run --porcelain`, or undefined when git gives no full answer. With `commitsFirst`, a commit lands
+ * before the push, so a ref up to date now counts too. The dry run sends nothing, so it skips the push hooks, which
+ * the real push runs, and git never stops to ask for credentials.
  */
-async function updatesOf($: EngineInterface, { names, commitsFirst }: PlainPush): Promise<Update[] | undefined> {
+async function updatesOf(
+  $: EngineInterface, { names, force, commitsFirst }: PlainPush,
+): Promise<Update[] | undefined> {
   const env = { GIT_TERMINAL_PROMPT: '0' }
-  const run = await gitIn($, undefined, ['push', '--dry-run', '--porcelain', '--no-verify', ...names], { env })
+  const args = ['push', '--dry-run', '--porcelain', '--no-verify', ...force, ...names]
+  const run = await gitIn($, undefined, args, { env })
   const lines = run.out.split(/\r?\n/)
   if ((run.exitCode !== 0 && run.exitCode !== 1) || lines.at(-1) !== 'Done') return undefined
   const updates: Update[] = []
@@ -196,7 +199,7 @@ async function leavesWork(
 async function plainPushOf($: EngineInterface, command: string, isPowerShell: boolean): Promise<PlainPush | null> {
   const push = isPowerShell ? null : plainPushNames(command)
   if (push?.folder === undefined || !(await isSessionFolder($, push.folder))) return push
-  return { names: push.names, commitsFirst: push.commitsFirst }
+  return { names: push.names, force: push.force, commitsFirst: push.commitsFirst }
 }
 
 /**

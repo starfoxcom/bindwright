@@ -266,9 +266,10 @@ test("a step back holds only work on the red PR's branch", async ($, on) => {
   expect(await call({ ...editInput, file_path: 'C:\\repo\\a.ts' })).toHaveProperty('deny')
   // The PowerShell tool keeps its own folder, so its commits wait.
   expect(await call({ tool: 'PowerShell', command: 'git commit -m x' })).toHaveProperty('deny')
-  // Every shape whose branch the reader cannot see in full waits.
+  // Every shape whose branch the reader cannot see in full waits, and so does any forced push.
   const waits = [
-    'git push origin feature/x', 'git -C C:/repo commit -m "fix it"', '  cd C:/repo && git commit -m x',
+    'git push origin feature/x', 'git push -f', 'git push --force-with-lease origin feature/y',
+    'git -C C:/repo commit -m "fix it"', '  cd C:/repo && git commit -m x',
     'git -C C:/other commit -m "b"; cd C:/repo && git push', '(cd C:/repo && git commit -m x)',
     '{ cd C:/repo; git commit -m x; }', 'if true; then cd C:/repo; git commit -m x; fi',
     'git -c user.name=a -C C:/repo commit -m x', 'GIT_DIR=C:/repo/.git git commit -m x',

@@ -83,9 +83,11 @@ async function classicRequiresPullRequest($: EngineInterface, repo: string, bran
   return (await ghApi($, path, jq)) === 'true'
 }
 
-// The protected branches whose commits are compared with the branch's tip: those with a rule requiring a pull
-// request, and not the branch itself, since its own commit would prove itself.
-async function gatedBranches($: EngineInterface, repo: string, branch: string): Promise<GitHubBranch[]> {
+/**
+ * The protected branches of `repo` whose rules require a pull request, each with its tip, leaving out `branch`
+ * itself, since its own commits would prove themselves.
+ */
+export async function gatedBranches($: EngineInterface, repo: string, branch: string): Promise<GitHubBranch[]> {
   const gated: GitHubBranch[] = []
   for (const found of await protectedBranches($, repo)) {
     if (found.name.toLowerCase() === branch.toLowerCase()) continue
