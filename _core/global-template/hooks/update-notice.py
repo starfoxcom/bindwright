@@ -1,14 +1,15 @@
 """SessionStart hook: say once a day when a Bindwright or FindWright release newer than this
 computer's install is out.
 
-The hook changes nothing but its own cache, in the Claude Code config folder. A session start
-reads only that cache: the wrights plugins Claude Code has installed, the versions the wrights
-marketplace pins, and the day each notice was last shown. It never touches the network. On the
-first start of a calendar day it stamps the check in the cache and starts a detached copy of this
-file with `--refresh`. That copy asks the marketplace in the background, with a short timeout, and
-keeps the pins it gets. So a pin shows from the next session start, not from the one that began
-the check, and the marketplace is asked at most once a day. When it cannot be read, the pins from
-the last answer stay in force.
+The hook changes nothing but its own cache and a marker file beside it, in the Claude Code config
+folder. A session start reads only the cache: the wrights plugins Claude Code has installed, the
+versions the wrights marketplace pins, and the day each notice was last shown. It never touches
+the network. The first start of a calendar day claims the day by creating that day's marker file,
+which only one process can do, and starts a detached copy of this file with `--refresh`. That
+copy asks the marketplace in the background, with a short timeout, and keeps the pins it gets.
+So a pin shows from the next session start, not from the one that claimed the day, and the
+marketplace is asked at most once a day. When it cannot be read, the pins from the last answer
+stay in force.
 """
 import contextlib
 import datetime
@@ -25,6 +26,8 @@ FETCH_SECONDS = 2
 MAX_ANSWER_BYTES = 1024 * 1024
 DEFAULT_REPO = "starfoxcom/wrights"
 MARKETPLACE = "wrights"
+# Followed by the local date: the marker of the day whose marketplace check has been claimed.
+CLAIM_PREFIX = "update-notice-checked-"
 REPO_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 NAME_PATTERN = re.compile(r"[a-z][a-z0-9-]{0,40}")
 VERSION_PATTERN = re.compile(r"v?([0-9]+)\.([0-9]+)\.([0-9]+)")
@@ -200,8 +203,8 @@ def notices(installed, pins, shown, today):
 
 
 def save_cache(path, cache):
-    """Writes `cache` through a temp file, so a read during the write sees the old copy. A write
-    that fails is dropped: the notice still prints."""
+    """Writes `cache` through a temp file, so a read during the write sees the old copy. True
+    when the write landed."""
     temp = None
     try:
         folder = os.path.dirname(path)
@@ -210,34 +213,45 @@ def save_cache(path, cache):
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump(cache, handle)
         os.replace(temp, path)
+        return True
     except OSError:
         if temp is not None:
             with contextlib.suppress(OSError):
                 os.remove(temp)
+        return False
 
 
 def todays_shown(cache, today):
     return {key: day for key, day in as_object(cache.get("shown")).items() if day == today}
 
 
-def stamp_checked(path, today):
-    """Marks today's check as begun before the marketplace is asked, so a stalled or failed ask
-    is not repeated today. The pins and today's shown entries stay."""
-    cache = as_object(read_json(path))
-    cache["checked"] = today
-    cache["shown"] = todays_shown(cache, today)
-    save_cache(path, cache)
-
-
 def record_shown(path, keys, today):
+    """Marks `keys` as shown today. True when the mark landed."""
     cache = as_object(read_json(path))
     cache["shown"] = {**todays_shown(cache, today), **dict.fromkeys(keys, today)}
-    save_cache(path, cache)
+    return save_cache(path, cache)
+
+
+def claim_day(folder, today):
+    """True for the one process that creates today's marker file in `folder`. Exclusive creation
+    makes the claim atomic, so sessions that start together ask the marketplace once between
+    them, and a folder that cannot be written claims nothing. Earlier days' markers are removed."""
+    try:
+        os.makedirs(folder, exist_ok=True)
+        os.close(os.open(os.path.join(folder, CLAIM_PREFIX + today),
+                         os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    except OSError:
+        return False
+    for name in os.listdir(folder):
+        if name.startswith(CLAIM_PREFIX) and name != CLAIM_PREFIX + today:
+            with contextlib.suppress(OSError):
+                os.remove(os.path.join(folder, name))
+    return True
 
 
 def start_refresh():
     """Starts a detached copy of this file with `--refresh`, so the marketplace is asked outside
-    the session start. A copy that cannot be started is dropped: the day is already stamped."""
+    the session start. A copy that cannot be started is dropped: the day is already claimed."""
     options = {
         "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,
         "cwd": tempfile.gettempdir(),
@@ -255,8 +269,8 @@ def start_refresh():
 
 
 def refresh(config):
-    """Asks the marketplace and keeps its pins in the cache. The cache's `checked` and `shown`
-    stay as they are on disk. A marketplace that cannot be read leaves the cache as it is."""
+    """Asks the marketplace and keeps its pins in the cache. The cache's `shown` marks stay as
+    they are on disk. A marketplace that cannot be read leaves the cache as it is."""
     fetched = fetch_pins(marketplace_url(config))
     if fetched is None:
         return
@@ -287,13 +301,12 @@ def notice_for(event):
     today = datetime.date.today().isoformat()
     path = cache_path(config)
     cache = as_object(read_json(path))
-    if cache.get("checked") != today:
-        stamp_checked(path, today)
+    if claim_day(os.path.dirname(path), today):
         start_refresh()
     found = notices(installed, as_object(cache.get("pins")), todays_shown(cache, today), today)
-    if not found:
+    # A mark that cannot be saved would repeat the notice at every start, so it is not shown.
+    if not found or not record_shown(path, [key for key, _ in found], today):
         return None
-    record_shown(path, [key for key, _ in found], today)
     return message([line for _, line in found])
 
 

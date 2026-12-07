@@ -1,11 +1,11 @@
 // update-notice.py (the global hook) runs against a throwaway Claude config folder and a
-// marketplace file on disk. A session start is checked by what it prints and by the cache it
-// leaves; `--refresh` is run directly, since a session start's detached copy is not waited on.
+// marketplace file on disk. A session start is checked by what it prints and by the files it
+// leaves; `--refresh` is run directly, except where a local server counts the detached copy's ask.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -87,6 +87,40 @@ function readCache(layout) {
   return JSON.parse(readFileSync(cachePath(layout), "utf8"));
 }
 
+// The marker whose creation claims a day's marketplace check.
+function claimPath(layout, day) {
+  return join(layout.config, "bindwright", `update-notice-checked-${day}`);
+}
+
+function claim(layout, day) {
+  mkdirSync(join(layout.config, "bindwright"), { recursive: true });
+  writeFileSync(claimPath(layout, day), "");
+}
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// A local marketplace that answers with `pins` and counts the requests it gets.
+async function countingMarketplace(pins) {
+  const body = JSON.stringify({ plugins: Object.entries(pins).map(([name, version]) => ({ name, version })) });
+  const server = createServer((_, res) => {
+    server.requests += 1;
+    res.end(body);
+  });
+  server.requests = 0;
+  await new Promise((listening) => server.listen(0, "127.0.0.1", listening));
+  server.url = `http://127.0.0.1:${server.address().port}/marketplace.json`;
+  return server;
+}
+
+async function withLayoutAsync(fn) {
+  const layout = makeLayout();
+  try {
+    return await fn(layout);
+  } finally {
+    rmSync(layout.base, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
 function env(layout, url) {
   return {
     ...process.env, CLAUDE_CONFIG_DIR: layout.config, BINDWRIGHT_MARKETPLACE_URL: url,
@@ -113,10 +147,10 @@ function refresh(layout, url = fileUrl(layout.marketplace)) {
   assert.equal(r.stdout, "");
 }
 
-// A session that began today: the check is already stamped, so a start asks nothing, and the
+// A session that began today: the day is already claimed, so a start asks nothing, and the
 // pins are the ones a refresh of the published marketplace brings in.
 function refreshedToday(layout) {
-  writeCache(layout, { checked: localDay(), pins: {}, shown: {} });
+  claim(layout, localDay());
   refresh(layout);
 }
 
@@ -133,31 +167,77 @@ test("a newer pin shows from the next start as one line naming both versions", {
   });
 });
 
-test("a refresh's pin is not shown by the start that stamped the day", { skip }, () => {
+test("a refresh's pin is not shown by the start that claimed the day", { skip }, () => {
   withLayout((layout) => {
     writePlugins(layout, { "bindwright@wrights": [user("8.7.4")] });
     publish(layout, { bindwright: "8.8.0" });
-    writeCache(layout, { checked: localDay(), pins: {}, shown: {} });
+    claim(layout, localDay());
     assert.equal(start(layout), null, "a start before the refresh has no pin to show");
     refresh(layout);
     assert.equal(start(layout).systemMessage, bindLine("8.7.4", "8.8.0"), "the next start");
   });
 });
 
-test("the session start never waits on the marketplace and stamps the day", { skip }, async () => {
+test("the session start never waits on the marketplace and claims the day", { skip }, async () => {
   // Accepts connections and never answers, so a start that fetched would wait out the timeout.
   const server = createServer(() => {});
   await new Promise((listening) => server.listen(0, "127.0.0.1", listening));
   try {
     withLayout((layout) => {
       writePlugins(layout, { "bindwright@wrights": [user("8.7.4")] });
-      writeCache(layout, { checked: localDay(-1), pins: {}, shown: {} });
+      claim(layout, localDay(-1));
       const url = `http://127.0.0.1:${server.address().port}/marketplace.json`;
       const began = Date.now();
       const out = start(layout, { url });
       assert.ok(Date.now() - began < NOT_STARTED_MS, "the start waited on the marketplace");
       assert.equal(out, null, "nothing new is shown before a refresh");
-      assert.equal(readCache(layout).checked, localDay());
+      assert.ok(existsSync(claimPath(layout, localDay())), "today is claimed");
+      assert.ok(!existsSync(claimPath(layout, localDay(-1))), "yesterday's marker is removed");
+    });
+  } finally {
+    server.close();
+  }
+});
+
+test("the marketplace is asked once a day, by the start that claims it", { skip }, async () => {
+  const server = await countingMarketplace({ bindwright: "8.8.0" });
+  try {
+    await withLayoutAsync(async (layout) => {
+      writePlugins(layout, { "bindwright@wrights": [user("8.7.4")] });
+      assert.equal(start(layout, { url: server.url }), null, "the claiming start");
+      for (let waited = 0; server.requests === 0 && waited < 5000; waited += 50) await pause(50);
+      assert.equal(server.requests, 1, "the detached copy asked the marketplace");
+      for (let waited = 0; !existsSync(cachePath(layout)) && waited < 5000; waited += 50) await pause(50);
+      assert.equal(start(layout, { url: server.url }).systemMessage, bindLine("8.7.4", "8.8.0"));
+      await pause(1000);
+      assert.equal(server.requests, 1, "a later start the same day asks nothing");
+    });
+  } finally {
+    server.close();
+  }
+});
+
+// A folder its owner cannot write is still writable for root, and on Windows a folder's
+// read-only flag does not stop new files.
+const canLockFolder = process.platform !== "win32" && process.getuid?.() !== 0;
+
+test("a config folder that cannot be written shows nothing and asks nothing", {
+  skip: skip || (!canLockFolder && "needs a folder its owner cannot write"),
+}, async () => {
+  const server = await countingMarketplace({ bindwright: "8.8.0" });
+  try {
+    await withLayoutAsync(async (layout) => {
+      writePlugins(layout, { "bindwright@wrights": [user("8.7.4")] });
+      writeCache(layout, { pins: { bindwright: "8.8.0" }, shown: {} });
+      chmodSync(join(layout.config, "bindwright"), 0o500);
+      try {
+        assert.equal(start(layout, { url: server.url }), null, "a notice it cannot mark would repeat");
+        assert.equal(start(layout, { url: server.url }), null, "the second start");
+        await pause(1000);
+        assert.equal(server.requests, 0, "no start claimed the day");
+      } finally {
+        chmodSync(join(layout.config, "bindwright"), 0o700);
+      }
     });
   } finally {
     server.close();
@@ -247,13 +327,13 @@ test("a plugin with no display name is named as the marketplace names it", { ski
   });
 });
 
-test("a refresh writes the marketplace's pins and keeps checked and shown as they are", { skip }, () => {
+test("a refresh writes the marketplace's pins and keeps the shown marks as they are", { skip }, () => {
   withLayout((layout) => {
     publish(layout, { bindwright: "8.8.0", findwright: "2.7.0" });
-    writeCache(layout, { checked: localDay(-1), pins: {}, shown: { "bindwright@8.7.0": localDay(-1) } });
+    writeCache(layout, { pins: {}, shown: { "bindwright@8.7.0": localDay(-1) } });
     refresh(layout);
     assert.deepEqual(readCache(layout), {
-      checked: localDay(-1), pins: { bindwright: "8.8.0", findwright: "2.7.0" },
+      pins: { bindwright: "8.8.0", findwright: "2.7.0" },
       shown: { "bindwright@8.7.0": localDay(-1) },
     });
   });
@@ -262,7 +342,8 @@ test("a refresh writes the marketplace's pins and keeps checked and shown as the
 test("a refresh against a missing marketplace keeps the old pins", { skip }, () => {
   withLayout((layout) => {
     writePlugins(layout, { "bindwright@wrights": [user("8.7.4")] });
-    writeCache(layout, { checked: localDay(), pins: { bindwright: "8.8.0" }, shown: {} });
+    claim(layout, localDay());
+    writeCache(layout, { pins: { bindwright: "8.8.0" }, shown: {} });
     refresh(layout, fileUrl(join(layout.base, "missing.json")));
     assert.equal(start(layout).systemMessage, bindLine("8.7.4", "8.8.0"));
   });

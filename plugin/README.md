@@ -57,11 +57,12 @@ All of it is plain text you can read and edit. `/bindwright:remove` takes it bac
 
 ## Privacy
 
-The plugin sends nothing about you or your code. It makes five kinds of network call of its own:
+The plugin sends nothing about you or your code. It makes six kinds of network call of its own:
 
 - **The helper install**, after your yes, downloads the helper file the plugin pins from the plugin's release at `github.com/starfoxcom/bindwright/releases`.
 - **The helper follow** (the helper's `hooks/follow.mjs`), at `/start-session` once the plugin has moved ahead of its helper, downloads the file the new plugin pins from the same place and installs it without asking, checked against its SHA-256; after a failure it tries again at most once a day.
-- **The version check** (the helper's `hooks/notice.mjs`) reads one version number a day from `https://raw.githubusercontent.com/starfoxcom/bindwright/main/VERSION`.
+- **The version check** (the helper's `hooks/notice.mjs`) reads the wrights marketplace file once a day, `https://raw.githubusercontent.com/starfoxcom/wrights/main/.claude-plugin/marketplace.json`, for the Bindwright version it pins.
+- **The update notice** (the hook `~/.claude/hooks/update-notice.py`, which setup installs), once a day, starts a background copy of itself that reads the same marketplace file for the versions it pins of the wrights plugins this computer has; nothing about you or your code is sent. `/bindwright:setup global` turns it off.
 - **The tool release check** (the helper's `hooks/tool-versions.mjs`), when setup or `/bindwright:doctor` runs, reads the newest release numbers of the tools this computer has: Node from `nodejs.org` and its release schedule from `raw.githubusercontent.com`, Git for Windows, the GitHub CLI and uv from GitHub's API, and the Claude Code CLI from the npm registry.
 - **Review counts** (the helper's `hooks/counts.mjs`) are off unless you say yes at setup. Then, once a day, each project you picked sends a random id, a project kind, eleven numbers (review counts, red review rounds, rebuilds and dropped pull requests) and the time span they cover to `https://bindwright-counter.starfoxcom.workers.dev`, a Cloudflare Worker that also keeps the country Cloudflare reads from the connection. To count, it reads your own merged pull requests, and those closed without merging that carry a `dropped:` label, with the GitHub CLI already on your computer; nothing else leaves your computer, your code included.
 
