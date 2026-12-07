@@ -10,6 +10,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 - **A release of another repository cut with `gh release create --repo <owner/repo>` is no longer checked against this repository's version.** The version-check hook now leaves a `gh release create` to the repository its `-R` or `--repo` names, when that option comes before every other option and names a plain `owner/repo` that none of this repository's remotes points at, all of them github.com URLs. A command run by a wrapper such as `xargs`, a repository named with its host or built at run time, a remote off GitHub or rewritten by `insteadOf`, a project with no remote, and `gh pr create` keep the check.
 - **Both READMEs name the lizard download.** Setup installs lizard 1.24.3 from PyPI when the code-size check needs it and it is missing, and the privacy lists now say so, with where it installs and how to skip it.
+- **A late release run never puts an older plugin on the branch the plugin directory reviews.** The release workflow now leaves the `plugin` branch alone when it already holds a newer version than the release being built, so a run GitHub held in its queue, or an old release run again by hand, cannot replace the version under review. The release files and the marketplace pin go out as before.
 
 ## [v8.11.0] — 2026-12-07
 

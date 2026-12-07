@@ -187,7 +187,8 @@ jobs:
 
       # The plugin directory listing follows the `plugin` branch, whose root
       # is the packed plugin of the newest release: the same files as the zip,
-      # one commit per release on top of the last. Each push the directory
+      # one commit per release on top of the last, never back to an older
+      # release. Each push the directory
       # finds replaces the version under its review, so while the repository
       # variable DIRECTORY_HOLD is set the branch stays where it is; the release
       # and the marketplace pin go out as usual.
@@ -212,6 +213,16 @@ jobs:
           if git -c http.extraheader="$auth" ls-remote --exit-code -q "$url" refs/heads/plugin >/dev/null; then
             git -c http.extraheader="$auth" fetch -q --depth 1 "$url" plugin
             git checkout -q -b plugin FETCH_HEAD
+            # A late run for an older release (one GitHub held in its queue, or a re-run by hand)
+            # leaves a newer plugin in place, since the directory reviews whatever the branch holds.
+            # Release tags are plain vX.Y.Z (the release check), so sort -V orders them.
+            have=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' \
+              .claude-plugin/plugin.json)
+            newest=$(printf '%s\n%s\n' "$have" "${TAG#v}" | sort -V | tail -n 1)
+            if [ "$have" != "${TAG#v}" ] && [ "$newest" = "$have" ]; then
+              echo "::notice::The plugin branch holds $have, newer than $TAG, so it stays there"
+              exit 0
+            fi
             git rm -rq --ignore-unmatch .
           else
             git checkout -q --orphan plugin
