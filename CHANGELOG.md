@@ -8,7 +8,7 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ### Fixed
 
-- **The plugin no longer carries the file mention the plugin directory refuses.** The directory refused v8.10.2 for organizations that are not Verified, since `/bindwright:update` showed ``git show @{upstream}:./.bindwright/pristine.json``, and an `@` after a space is what Claude Code reads in a skill as a file to attach, here one in a dot folder. The skill now names the upstream with `git for-each-ref --format=%(upstream:short)` and reads the same copy without an `@`. The directory check the packer runs on every pack now refuses an `@` file mention in a shipped skill, command or agent.
+- **The plugin no longer carries the file mention the plugin directory refuses.** The directory refused v8.10.2 for organizations that are not Verified, since `/bindwright:update` showed ``git show @{upstream}:./.bindwright/pristine.json``, and an `@` after a space is what Claude Code reads in a skill as a file to attach, here one in a dot folder. The skill now takes the upstream from the `# branch.upstream` line of `git status --porcelain=v2 --branch` and reads the same copy without an `@`, skipping it on a detached HEAD or a branch with no upstream as before. The directory check the packer runs on every pack now refuses an `@` file mention in a shipped skill, command or agent.
 
 ## [v8.10.2] — 2026-12-07
 
