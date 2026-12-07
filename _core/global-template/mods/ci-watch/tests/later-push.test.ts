@@ -173,13 +173,30 @@ const PUSH_ROWS: PushRow[] = [
     refused: true,
   },
   {
+    name: 'a mode change added to a file the base changed too is refused, its changed lines alike',
+    state: changelogMerge({ from: BASE_BLOB, mode: 'old mode 100644\nnew mode 100755\n' }),
+    refused: true,
+  },
+  {
+    name: 'other bytes for a binary file the base changed too are refused, as a file with no changed lines',
+    state: {
+      ownWork: { a1: binaryFile(HEAD_BLOB, '4444444'), [LOCAL]: binaryFile(BASE_BLOB, '5555555') },
+    },
+    refused: true,
+  },
+  {
     name: 'a merge of the base that folded a heading both sides added into the base\'s copy goes on',
-    state: headingFold('+### Changed'),
+    state: headingFold({ dropped: '+### Changed', keptAt: 0 }),
     refused: false,
   },
   {
     name: 'a merge that drops a changed line of the head the base never added is refused',
-    state: headingFold('+- also mine'),
+    state: headingFold({ dropped: '+- also mine', keptAt: 2 }),
+    refused: true,
+  },
+  {
+    name: 'a merge that drops a changed line of the head the base added elsewhere in the file is refused',
+    state: headingFold({ dropped: '+- mine', keptAt: 2, baseAdds: '+- mine' }),
     refused: true,
   },
   {
@@ -189,34 +206,51 @@ const PUSH_ROWS: PushRow[] = [
   },
 ]
 
+// A binary file's diff from blob `from` to blob `to`: git prints no hunk for it.
+function binaryFile(from: string, to: string): string {
+  return `diff --git a/b.png b/b.png\nindex ${from}..${to} 100644\nBinary files a/b.png and b/b.png differ`
+}
+
+// A changelog file's diff from `blob`, with `mode` lines above its index line.
+function changelogFile(blob: string, hunk: string, mode = ''): string {
+  return `diff --git a/C.md b/C.md\n${mode}index ${blob}..9999999 100644\n${hunk}`
+}
+
 // The PR adds a changelog line, and the base has since added one beside it.
-function changelogMerge({ from, line = '+- mine' }: { from: string; line?: string }): Partial<Seen> {
-  const file = (blob: string, hunk: string) => `diff --git a/C.md b/C.md\nindex ${blob}..9999999 100644\n${hunk}`
+function changelogMerge(
+  { from, line = '+- mine', mode = '' }: { from: string; line?: string; mode?: string },
+): Partial<Seen> {
   return {
     ownWork: {
-      a1: file(HEAD_BLOB, '@@ -2,2 +2,3 @@\n ### Fixed\n+- mine\n - old'),
-      [LOCAL]: file(from, `@@ -2,3 +2,4 @@\n ### Fixed\n${line}\n - base\n - old`),
+      a1: changelogFile(HEAD_BLOB, '@@ -2,2 +2,3 @@\n ### Fixed\n+- mine\n - old'),
+      [LOCAL]: changelogFile(from, `@@ -2,3 +2,4 @@\n ### Fixed\n${line}\n - base\n - old`, mode),
     },
-    bareWork: { a1: file(HEAD_BLOB, '@@ -2,0 +3 @@\n+- mine'), [LOCAL]: file(from, `@@ -2,0 +3 @@\n${line}`) },
+    bareWork: {
+      a1: changelogFile(HEAD_BLOB, '@@ -2,0 +3 @@\n+- mine'),
+      [LOCAL]: changelogFile(from, `@@ -2,0 +3 @@\n${line}`, mode),
+    },
   }
 }
 
-// The PR and the base each added a `### Changed` heading with an entry under it; the merged tip keeps the head's
-// changed lines but `dropped`.
-function headingFold(dropped: string): Partial<Seen> {
-  const file = (blob: string, hunk: string) => `diff --git a/C.md b/C.md\nindex ${blob}..9999999 100644\n${hunk}`
+// The PR and the base each added a `### Changed` heading with an entry under it. The merged tip keeps the head's
+// changed lines but `dropped`, which its diff shows as a context line at `keptAt` among them; the base also added
+// `baseAdds`, at the end of the file.
+function headingFold(
+  { dropped, keptAt, baseAdds }: { dropped: string; keptAt: number; baseAdds?: string },
+): Partial<Seen> {
   const head = ['+### Changed', '+- mine', '+- also mine']
   const tip = head.filter(line => line !== dropped)
+  tip.splice(keptAt, 0, ` ${dropped.slice(1)}`)
+  const theirs = baseAdds === undefined ? '' : `\n@@ -9,0 +11 @@\n${baseAdds}`
   return {
     branchTips: { develop: DEVELOP_SHA },
     ownWork: {
-      a1: file(HEAD_BLOB, `@@ -2,1 +2,4 @@\n ## [Unreleased]\n${head.join('\n')}`),
-      [LOCAL]: file(BASE_BLOB, `@@ -2,3 +2,5 @@\n ## [Unreleased]\n${tip.join('\n')}\n - theirs`),
+      a1: changelogFile(HEAD_BLOB, `@@ -2,1 +2,4 @@\n ## [Unreleased]\n${head.join('\n')}`),
+      [LOCAL]: changelogFile(BASE_BLOB, `@@ -2,3 +2,5 @@\n ## [Unreleased]\n${tip.join('\n')}\n - theirs`),
     },
     bareWork: {
-      a1: file(HEAD_BLOB, `@@ -2,0 +3,3 @@\n${head.join('\n')}`),
-      [LOCAL]: file(BASE_BLOB, `@@ -3,0 +4,2 @@\n${tip.join('\n')}`),
-      [DEVELOP_SHA]: file(HEAD_BLOB, '@@ -2,0 +3,2 @@\n+### Changed\n+- theirs'),
+      a1: changelogFile(HEAD_BLOB, `@@ -2,0 +3,3 @@\n${head.join('\n')}`),
+      [DEVELOP_SHA]: changelogFile(HEAD_BLOB, `@@ -2,0 +3,2 @@\n+### Changed\n+- theirs${theirs}`),
     },
   }
 }

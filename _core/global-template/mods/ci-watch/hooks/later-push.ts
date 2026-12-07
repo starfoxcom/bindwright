@@ -15,8 +15,8 @@ type PlainPush = NonNullable<ReturnType<typeof plainPushNames>>
 // carries other own work than its head on GitHub: its diff from where it leaves its base branch, at the tip GitHub
 // shows now, read as git's patch ID of each file. Line numbers do not count, so a push that only merges the base in
 // leaves it as it was, while whitespace and the context lines keep what each change holds and where it sits; only in
-// a file the base changed too may the context lines differ. Any answer that is not a clean "the same" counts as a
-// change.
+// a file the base changed too may the context lines differ, and a line the head added be missing where the merge kept
+// the base's copy of it in the same place. Any answer that is not a clean "the same" counts as a change.
 
 /**
  * One ref a push would update: the remote's address, the local source and remote destination, and git's flag. A push
@@ -103,15 +103,30 @@ const PATCH_ID = /^[0-9a-f]{40,64}$/
 const FILE_START = /(?<=\n)(?=diff --git )/
 
 /**
- * One file's part of a diff: the blob its change starts from (empty when the diff names none), its patch ID, and its
- * changed lines, each with its `+` or `-`.
+ * One file's part of a diff: the blob its change starts from (empty when the diff names none), its patch ID, its
+ * header above the first hunk less the `index` line, whose blob ids differ whenever the base moved the file, and its
+ * hunk lines, each with its mark: `+`, `-`, or a space for a context line.
  */
-type FileWork = { from: string; id: string; changed: string[] }
+type FileWork = { from: string; id: string; header: string; lines: string[] }
 
-// The `+` and `-` lines of one file's diff, read from its first hunk on, so the `---` and `+++` header lines are not.
-function changedLinesOf(file: string): string[] {
+// One file's header and hunk lines, split at its first hunk, so the `---` and `+++` lines stay in the header.
+function partsOf(file: string): Pick<FileWork, 'header' | 'lines'> {
   const hunks = file.indexOf('\n@@')
-  return hunks < 0 ? [] : file.slice(hunks).split('\n').filter(line => line.startsWith('+') || line.startsWith('-'))
+  const top = hunks < 0 ? file : file.slice(0, hunks)
+  const body = hunks < 0 ? [] : file.slice(hunks).split('\n')
+  return {
+    header: top.split('\n').filter(line => !line.startsWith('index ')).join('\n'),
+    lines: body.filter(line => /^[-+ ]/.test(line)),
+  }
+}
+
+// The `+` and `-` lines of a file's diff.
+const changedOf = (work?: FileWork) => (work?.lines ?? []).filter(line => !line.startsWith(' '))
+
+// The index of the first changed line of `lines` at or after `from`, or their length when none is left.
+function nextChange(lines: readonly string[], from: number): number {
+  const at = lines.findIndex((line, index) => index >= from && !line.startsWith(' '))
+  return at < 0 ? lines.length : at
 }
 
 // The patch ID of each diff from one git run, in order, or undefined when git does not give exactly one for each.
@@ -155,36 +170,39 @@ async function fileWork(
   const ids = await patchIdsOf($, [...files.values()])
   if (ids === undefined || [...files.keys()].some(header => !header.startsWith('diff --git '))) return undefined
   const fromOf = (file: string) => /\nindex ([0-9a-f]+)\.\./.exec(file)?.[1] ?? ''
-  const workOf = (file: string, at: number): FileWork => ({
-    from: fromOf(file), id: ids[at]!, changed: changedLinesOf(file),
-  })
+  const workOf = (file: string, at: number): FileWork => ({ from: fromOf(file), id: ids[at]!, ...partsOf(file) })
   return new Map([...files].map(([header, file], at) => [header, workOf(file, at)]))
 }
 
-// Whether the tip's changed lines in a file are the head's, in order, less only lines the base itself added: a merge
-// that folds a line both sides added, such as one changelog heading, keeps a single copy, the base's.
-function keepsOwnLines(theirs?: FileWork, ours?: FileWork, base?: FileWork): boolean {
-  if (theirs === undefined || ours === undefined) return false
-  if (theirs.id === ours.id) return true
-  const dropped: string[] = []
-  let kept = 0
-  for (const line of theirs.changed) {
-    if (line === ours.changed[kept]) kept++
-    else dropped.push(line)
+// Whether the tip's diff of a file holds the head's changed lines, `theirs`, in order and nothing else, where a line
+// may be missing only when a merge folded it: the head and the base each added it, and the tip's diff shows it as a
+// context line in the head's place, between the same changed lines, as git's zealous merge keeps a line both sides
+// added at the edge of a conflict. A file with no changed text lines (a binary file) or another header (a mode change)
+// is left to its patch ID, which already differs.
+function keepsOwnLines(theirs?: FileWork, tip?: FileWork, base?: FileWork): boolean {
+  const own = changedOf(theirs)
+  if (tip === undefined || own.length === 0 || theirs?.header !== tip.header) return false
+  const baseAdded = changedOf(base).filter(line => line.startsWith('+'))
+  let at = 0
+  for (const line of own) {
+    const next = nextChange(tip.lines, at)
+    if (tip.lines[next] === line) {
+      at = next + 1
+      continue
+    }
+    const fold = tip.lines.indexOf(` ${line.slice(1)}`, at)
+    const added = baseAdded.indexOf(line)
+    if (!line.startsWith('+') || fold < 0 || fold > next || added < 0) return false
+    baseAdded.splice(added, 1)
+    at = fold + 1
   }
-  if (kept !== ours.changed.length) return false
-  const baseAdded = (base?.changed ?? []).filter(line => line.startsWith('+'))
-  return dropped.every(line => {
-    const at = baseAdded.indexOf(line)
-    if (at >= 0) baseAdded.splice(at, 1)
-    return at >= 0
-  })
+  return nextChange(tip.lines, at) === tip.lines.length
 }
 
 // Whether `tip` carries the head's own work, `theirs`: each file's patch ID matches, or the base changed that file
-// under the PR's lines (its change starts from another blob) and its changed lines are the head's (keepsOwnLines), so
-// only the context lines the base wrote differ, as after a merge that resolved a changelog conflict by keeping both
-// sides, or folded a heading both sides added into the base's copy.
+// under the PR's lines (its change starts from another blob) and its diff holds the head's changed lines
+// (keepsOwnLines), so only the context lines the base wrote differ, as after a merge that resolved a changelog
+// conflict by keeping both sides, or folded a heading both sides added into the base's copy.
 async function isSameWork(
   $: EngineInterface, baseTip: string, head: string, theirs: Map<string, FileWork>, tip: string,
 ): Promise<boolean> {
@@ -198,10 +216,9 @@ async function isSameWork(
   }
   if (moved.length === 0) return true
   const theirsBare = await fileWork($, baseTip, head, 0)
-  const oursBare = await fileWork($, baseTip, tip, 0)
   // What the base added since the head left it: the merge base of the two, to the base's tip.
   const baseBare = await fileWork($, head, baseTip, 0)
-  return moved.every(file => keepsOwnLines(theirsBare?.get(file), oursBare?.get(file), baseBare?.get(file)))
+  return moved.every(file => keepsOwnLines(theirsBare?.get(file), ours.get(file), baseBare?.get(file)))
 }
 
 // Whether the updates leave the PR's own work as GitHub shows it: none lands on its branch in its head repo, or each
