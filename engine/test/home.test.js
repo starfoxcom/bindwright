@@ -1023,7 +1023,7 @@ test("a hook copy the user edited is left as it is and listed as kept", { skip }
 test("a helper with an unfinished install is not ready, and the install runs again", { skip }, () => {
   withHome((dir) => {
     readyPythonHelper(dir, { shipped: "print('new')\n", copy: "print('old')\n", recorded: "print('old')\n" });
-    const marker = join(dir, ".bindwright", "helper", "install.pending");
+    const marker = join(dir, ".bindwright", "helper", "install-python.pending");
     writeFileSync(marker, "");
     const deadProxy = { HTTPS_PROXY: "http://127.0.0.1:9", https_proxy: "http://127.0.0.1:9" };
     const r = homeWithEnv(deadProxy, dir, "helper-install", pluginWithPin(dir, pinEntry()));

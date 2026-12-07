@@ -29,8 +29,9 @@ INSTALL_TIMEOUT_SECONDS = 60
 STALE_LOCK_SECONDS = 5 * 60
 LOCK_NAME = "follow.lock"
 # Present from the moment pip starts until the installed helper reads the pin, so an install cut short,
-# its process killed included, never reads as current. follow.mjs uses the same file.
-PENDING_NAME = "install.pending"
+# its process killed included, never reads as current. The Node install keeps its own, install.pending, since the
+# two install apart and one finishing says nothing of the other.
+PENDING_NAME = "install-python.pending"
 PIN_ERROR = "the plugin's helper pin is missing or names an unexpected file"
 
 
