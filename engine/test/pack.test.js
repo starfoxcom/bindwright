@@ -129,6 +129,14 @@ test("the release zip has the same bytes on every build and the folder pack's fi
   }
 });
 
+test("--findwright-check exits 0 inside the FindWright range and 1 outside it", needsPython, () => {
+  const check = (version) => run(python, [join(repo, "tools", "pack_plugin.py"), "--findwright-check", version]);
+  const inside = check("2.7.0");
+  assert.equal(inside.status, 0, inside.stderr);
+  const outside = check("3.0.0");
+  assert.equal(outside.status, 1);
+});
+
 test("the marketplace entry lists the release zip by version and SHA-256", needsPython, () => {
   const script = "import json, sys; sys.path.insert(0, sys.argv[1]); import pack_plugin as p; "
     + "print(json.dumps(p.marketplace_entry({'version': '2.0.0', 'description': 'd'}, 'ab' * 32)))";
