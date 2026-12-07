@@ -15,6 +15,7 @@ name: Release plugin
 # the release is published. The same files then go to the `plugin` branch,
 # which the plugin directory follows.
 #
+# A run that fails opens an issue for the release, so a missing pin is seen at once.
 # When a run refuses, fix the pin in wrights and run this again for the same
 # release, never moving its tag:
 #   gh workflow run release-plugin.yml -f tag=vX.Y.Z
@@ -135,6 +136,14 @@ jobs:
                     "then run: gh workflow run release-plugin.yml -f tag=v%s" % version)
           sys.exit(1 if problems else 0)
           EOF
+          # Releases that state a FindWright range refuse a marketplace pinning a FindWright outside it.
+          if [ -f engine/findwright_range.py ]; then
+            findwright=$(python3 -c 'import json, sys; print(next((p.get("version", "") for p in json.load(open(sys.argv[1], encoding="utf-8"))["plugins"] if p.get("name") == "findwright"), ""))' "$RUNNER_TEMP/wrights.json")
+            if [ -n "$findwright" ] && ! python3 tools/pack_plugin.py --findwright-check "$findwright"; then
+              echo "::error::$MARKETPLACE_REPO pins FindWright $findwright, outside the range this release works with"
+              exit 1
+            fi
+          fi
           echo "zip=$zip" >> "$GITHUB_OUTPUT"
 
       - name: Build the helper files
@@ -218,3 +227,31 @@ jobs:
             commit -q -m "chore(release): plugin $TAG"
           git -c http.extraheader="$auth" push -q "$url" plugin:plugin
           echo "::notice::The plugin branch now holds $TAG's plugin"
+
+  # A release whose files never get attached leaves users on the old version, so a failed build
+  # opens an issue, or comments on the one already open for the same release, instead of waiting
+  # for someone to look at the run.
+  report:
+    name: Report a failed release build
+    needs: [check, zip]
+    if: always() && contains(needs.*.result, 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the release build issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Release build failed: $TAG"
+          body="The release build for $TAG failed: $RUN_URL. Fix the cause the run names (often the wrights marketplace pin), then run: gh workflow run release-plugin.yml -f tag=$TAG"
+          # An exact title match over the open issues, without GitHub's search syntax.
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 500 \
+            --json number,title --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
