@@ -8,16 +8,20 @@ this hook reads `.claude-plugin/marketplace.json` on the main branch of `starfox
 
 A tag or release of another version (a FindWright release cut from this session, a backup tag) is
 not this repo's release and runs. Commands are read by the release reader in `version-check.py`
-beside this file, so quoted text and wrapped commands read as they do there. A tag or release whose
-version is built at run time counts as this release, so it runs only once the pin names `VERSION`.
-It fails closed: when the command cannot be read, the check runs out of time or the marketplace
-cannot be read, the release is blocked with why.
+beside this file, so quoted text and wrapped commands read as they do there. The read is an
+allow-list: a command skips the pin only when it provably makes no Bindwright release (a literal tag
+or release of another version, a tag listing or deletion, a pull request). Any other tag or release,
+its version or its words built at run time included, counts as this release and runs only once the
+pin names `VERSION`.
+It fails closed: when a command whose text names a tag or release cannot be read, the check runs out
+of time or the marketplace cannot be read, the release is blocked with why.
 Not a template: `_core/` has no copy, and no other project gets it.
 """
 
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -74,40 +78,69 @@ def repo_version(project):
         return None
 
 
-def is_unread_release(words):
-    """Whether the words may create a tag or release whose version the reader cannot know: one built
-    at run time (`git tag "v$(cat VERSION)"`), or one behind an option word built at run time."""
+# The first pass over a command's text, before the shell parser: git or gh named as a word, with
+# `tag` or `release` anywhere or a word the shell builds at run time, which could spell either.
+NAMES_GIT = re.compile(r"\b(?:git|gh)\b", re.IGNORECASE)
+MAY_NAME_RELEASE = re.compile(r"tag|release|[$`]", re.IGNORECASE)
+
+
+def may_release(command):
+    """Whether the command may tag or publish a release, so the shell parser reads it."""
+    return bool(NAMES_GIT.search(command) and MAY_NAME_RELEASE.search(command))
+
+
+def git_tag_release(args, is_wrapped):
+    """What `git tag <args>` releases: its literal version, "" when it provably makes no tag (a
+    named list or delete mode, or a plain listing no wrapper can add a name to), else None."""
+    found, options = READER.read_options(args, READER.TAG_VALUE)
+    # A list or delete mode named in the words makes no tag, whatever a run-time word adds to it.
+    if READER.TAG_NOT_CREATING & {READER.long_name(option, READER.TAG_NOT_CREATING) for option in options}:
+        return ""
+    if READER.UNKNOWN_OPTION in options:
+        return None
+    if not found:
+        return None if is_wrapped else ""
+    return found[0] and found[0].lstrip("v")
+
+
+def release_of(words, is_wrapped):
+    """What one command releases, read as an allow-list: the literal version it tags or releases,
+    bare of a leading v; "" when it provably makes no release; None for anything else that may."""
+    if not words or not isinstance(words[0], str):
+        return None
     rest = READER.git_subcommand(words)
-    if rest and rest[0] == "tag":
-        found, options = READER.read_options(rest[1:], READER.TAG_VALUE)
-        named = {READER.long_name(option, READER.TAG_NOT_CREATING) for option in options}
-        is_creating = bool(found) and not READER.TAG_NOT_CREATING & named
-        return is_creating and (found[0] is None or READER.UNKNOWN_OPTION in options)
+    if rest is not None:
+        if rest and rest[0] == "tag":
+            return git_tag_release(rest[1:], is_wrapped)
+        return None if rest and not isinstance(rest[0], str) else ""
     parts = READER.gh_action(words)
-    if not parts or parts[0] != "release" or parts[1] not in READER.GH_CREATE:
-        return False
-    found, options = READER.read_options(parts[2], READER.RELEASE_VALUE)
-    return not found or found[0] is None or READER.UNKNOWN_OPTION in options
+    if parts is None:
+        return ""
+    group, action, args = parts
+    if not isinstance(group, str) or not isinstance(action, str):
+        return None
+    if group != "release" or action not in READER.GH_CREATE:
+        return ""
+    found, options = READER.read_options(args, READER.RELEASE_VALUE)
+    if not found or found[0] is None or READER.UNKNOWN_OPTION in options:
+        return None
+    return found[0].lstrip("v")
 
 
-def released_versions(commands, project):
-    """Every version the commands tag or release, bare of a leading v; None for one the reader cannot know."""
+def released_versions(commands):
+    """Every version the commands may tag or release; None for one the reader cannot name."""
     found = []
-    for words in (run for words in commands for run in READER.runs_in(words)):
-        if is_unread_release(words):
-            found.append(None)
-            continue
-        parts = READER.gh_action(words)
-        is_pr = parts is not None and parts[0] == "pr"
-        release = READER.release_from_git(words) or (None if is_pr else READER.release_from_gh(words, project))
-        if release:
-            found.append(release[0].lstrip("v"))
+    for words in commands:
+        for at, run in enumerate(READER.runs_in(words)):
+            release = release_of(run, is_wrapped=at > 0)
+            if release != "":
+                found.append(release)
     return found
 
 
 def refusal(command, shell, project):
     """Why the command is blocked, or None."""
-    if not READER.may_be_release(command):
+    if not may_release(command):
         return None
     try:
         return pin_refusal(command, shell, project)
@@ -124,9 +157,13 @@ def pin_refusal(command, shell, project):
         return None
     commands = READER.shell_commands(command, shell)
     if commands is None:
+        # Read wider than the version check, so an unreadable command blocks only when its text
+        # names a release the way that check's own first pass does.
+        if not READER.may_be_release(command):
+            return None
         return ("Blocked: this command may tag or publish a Bindwright release, and the release pin check "
                 "could not read it. Run the release as a plain git tag or gh release create command.")
-    versions = released_versions(commands, project)
+    versions = released_versions(commands)
     if version not in versions and None not in versions:
         return None
     try:

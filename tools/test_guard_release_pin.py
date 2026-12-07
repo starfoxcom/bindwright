@@ -62,6 +62,12 @@ class ReleasePinTest(unittest.TestCase):
             ("a tag behind a run-time option on an older pin", f"git tag $SIGN v{VERSION}", ("8.9.0", ZIP),
              "pins Bindwright 8.9.0"),
             ("a tag built at run time with its pin merged", 'git tag "v$(cat VERSION)"', (VERSION, ZIP), None),
+            ("a tag named by a whole run-time word", 'git tag -a "$TAG" -m x', ("8.9.0", ZIP),
+             "pins Bindwright 8.9.0"),
+            ("a tag whose name a wrapper supplies", f"echo v{VERSION} | xargs git tag", ("8.9.0", ZIP),
+             "pins Bindwright 8.9.0"),
+            ("a release whose action is built at run time", f'gh release "$A" v{VERSION}', ("8.9.0", ZIP),
+             "pins Bindwright 8.9.0"),
         ]
         for name, command, pin, expected in rows:
             with self.subTest(name):
@@ -76,6 +82,8 @@ class ReleasePinTest(unittest.TestCase):
             ("another project's release", "gh release create v2.8.0 -R starfoxcom/findwright --notes-file n.md"),
             ("a backup tag", "git tag backup-before-merge"),
             ("a tag deleted", f"git tag -d v{VERSION}"),
+            ("the tags listed by a run-time pattern", 'git tag -l "$PATTERN"'),
+            ("the tags listed", "git tag"),
             ("a release PR, which comes before the pin", f"gh pr create --head release/v{VERSION} --base main"),
             ("the command only printed", f'echo "git tag v{VERSION}"'),
             ("no release at all", "git status"),
