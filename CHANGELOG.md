@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.10.0] — 2026-12-07
+
 ### Changed
 
 - **The state line now shows where a turn's end may compact the session.** The ctx bar in the facts line, which the state line at the end of each reply copies, draws the same tick the budgets row draws at the `tasks` mod's compaction line, so a phone that shows only the chat can see when the fill has passed it. The phone text (`/session-facts phone`) draws the tick too. The words "may compact at turn end" stay on the row and the phone text only, so the model reads a mark, not a warning (session-facts 1.8.0).
@@ -15,7 +17,6 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 ### Fixed
 
 - **A session past the compaction line now compacts while it waits on a CI watch or background work.** With every task on hold or waiting on you, a turn that ended past the `tasks` mod's line skipped the compaction whenever something would wake the session later, so the turn that wake started began with the context nearly full and could run into Claude Code's own compaction mid-work. The idle gap is now used for the compaction, and the wake only holds back the prompt to carry on (tasks 1.13.0, #1822).
-- **A merge of the base into a PR no longer waits for research when both added the same changelog heading.** When the PR and its base each added a `### Changed` heading, the merge kept one copy, so the PR's own changed lines lost the heading and the `ci-watch` push gate counted the merge as new work. A line the PR's head added may now drop out of the merged diff when the base added that same line and the merge kept the base's copy in the same place, and the rest of the head's changed lines must stay as they were, in order (ci-watch 1.13.5, #1828).
 - **On a computer with Python and no Node, setup and `/bindwright:update` now bring the hook copies to the shipped text too.** The Python helper install left the hooks setup copied into `~/.claude/hooks` at their old text, so only Node computers got hook fixes. It now refreshes every copy you have not edited and names any you did, as the Node install does, also on a current helper, which it does not download again (#1827).
 
 ## [v8.9.0] — 2026-12-06
