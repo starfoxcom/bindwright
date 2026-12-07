@@ -14,6 +14,8 @@ const dryRunOf = (line: string) => `To https://github.com/o/r.git\n${line}\nDone
 // The blob a changelog change starts from where the head leaves its base, and at the base's tip.
 const HEAD_BLOB = '1111111'
 const BASE_BLOB = '3333333'
+// A base commit older than the base's tip, which a merge took before the base moved on.
+const MERGED_SHA = 'b1'
 // git's line for an update that replaces the branch's commits, as a push after an amend makes.
 const FORCED = '+\trefs/heads/feature/x:refs/heads/feature/x\ta1...b2 (forced update)'
 const PUSH_TO_FORK ='To git@github.com:me/r.git\n \trefs/heads/feature/x:refs/heads/feature/x\ta1..b2\nDone'
@@ -173,22 +175,123 @@ const PUSH_ROWS: PushRow[] = [
     refused: true,
   },
   {
+    name: 'a mode change added to a file the base changed too is refused, its changed lines alike',
+    state: changelogMerge({ from: BASE_BLOB, mode: 'old mode 100644\nnew mode 100755\n' }),
+    refused: true,
+  },
+  {
+    name: 'other bytes for a binary file the base changed too are refused, as a file with no changed lines',
+    state: {
+      ownWork: { a1: binaryFile(HEAD_BLOB, '4444444'), [LOCAL]: binaryFile(BASE_BLOB, '5555555') },
+    },
+    refused: true,
+  },
+  {
+    name: 'a binary file the base changed too, turned into a symlink, is refused though its link lines match',
+    state: { ownWork: { a1: binaryToLink(HEAD_BLOB), [LOCAL]: binaryToLink(BASE_BLOB) } },
+    refused: true,
+  },
+  {
+    name: 'a merge of the base that folded a heading both sides added into the base\'s copy goes on',
+    state: headingFold({ dropped: '+### Changed', keptAt: 0 }),
+    refused: false,
+  },
+  {
+    name: 'a merge that drops a changed line of the head into a context line the base did not add is refused',
+    state: headingFold({ dropped: '+### Changed', keptAt: 0, baseAt: 11 }),
+    refused: true,
+  },
+  {
+    name: 'a fold into a base commit older than the base\'s tip goes on, read against the commit the merge took',
+    state: headingFold({ dropped: '+### Changed', keptAt: 0, baseAt: 11, mergedAt: 3 }),
+    refused: false,
+  },
+  {
+    name: 'a fold into a line the merged base commit already had is refused, though the base\'s tip added one there',
+    state: headingFold({ dropped: '+### Changed', keptAt: 0, mergedAt: 11 }),
+    refused: true,
+  },
+  {
+    name: 'a fold into a base line set apart from the head\'s lines by a line the base did not add is refused',
+    state: headingFold({ dropped: '+### Changed', keptAt: 0, between: [' - theirs', ' unrelated'] }),
+    refused: true,
+  },
+  {
+    name: 'a merge that only drops the final newline of a line the head changed is refused',
+    state: {
+      ownWork: {
+        a1: changelogFile(HEAD_BLOB, '@@ -5 +5 @@\n-end\n+end2'),
+        [LOCAL]: changelogFile(BASE_BLOB, '@@ -6 +6 @@\n-end\n+end2\n\\ No newline at end of file'),
+      },
+    },
+    refused: true,
+  },
+  {
     name: 'a merge of the base into a PR that turns a file into a symlink goes on, its two parts read as one file',
     state: { ownWork: { a1: TYPE_CHANGE, [LOCAL]: TYPE_CHANGE } },
     refused: false,
   },
 ]
 
+// A binary file's diff from blob `from` to blob `to`: git prints no hunk for it.
+function binaryFile(from: string, to: string): string {
+  return `diff --git a/b.png b/b.png\nindex ${from}..${to} 100644\nBinary files a/b.png and b/b.png differ`
+}
+
+// A binary file at blob `from` turned into a symlink: its deletion and the link's addition, as two parts of one file.
+function binaryToLink(from: string): string {
+  return [
+    `diff --git a/f b/f\ndeleted file mode 100644\nindex ${from}..0000000\nBinary files a/f and /dev/null differ`,
+    'diff --git a/f b/f\nnew file mode 120000\nindex 0000000..2222222\n--- /dev/null\n+++ b/f\n@@ -0,0 +1 @@\n+target',
+  ].join('\n')
+}
+
+// A changelog file's diff from `blob`, with `mode` lines above its index line.
+function changelogFile(blob: string, hunk: string, mode = ''): string {
+  return `diff --git a/C.md b/C.md\n${mode}index ${blob}..9999999 100644\n${hunk}`
+}
+
 // The PR adds a changelog line, and the base has since added one beside it.
-function changelogMerge({ from, line = '+- mine' }: { from: string; line?: string }): Partial<Seen> {
-  const file = (blob: string, hunk: string) => `diff --git a/C.md b/C.md\nindex ${blob}..9999999 100644\n${hunk}`
+function changelogMerge(
+  { from, line = '+- mine', mode = '' }: { from: string; line?: string; mode?: string },
+): Partial<Seen> {
   return {
     ownWork: {
-      a1: file(HEAD_BLOB, '@@ -2,2 +2,3 @@\n ### Fixed\n+- mine\n - old'),
-      [LOCAL]: file(from, `@@ -2,3 +2,4 @@\n ### Fixed\n${line}\n - base\n - old`),
+      a1: changelogFile(HEAD_BLOB, '@@ -2,2 +2,3 @@\n ### Fixed\n+- mine\n - old'),
+      [LOCAL]: changelogFile(from, `@@ -2,3 +2,4 @@\n ### Fixed\n${line}\n - base\n - old`, mode),
     },
-    bareWork: { a1: file(HEAD_BLOB, '@@ -2,0 +3 @@\n+- mine'), [LOCAL]: file(from, `@@ -2,0 +3 @@\n${line}`) },
+    bareWork: { a1: changelogFile(HEAD_BLOB, '@@ -2,0 +3 @@\n+- mine') },
   }
+}
+
+// The PR and the base each added a `### Changed` heading with an entry under it, the base's from line `baseAt` of its
+// tip, or of the older base commit the tip merged when `mergedAt` is set. The merged tip keeps the head's changed
+// lines but `dropped`, which its diff shows as a context line at `keptAt` among them, line 3 of the commit it merged,
+// followed by the context lines `between`.
+function headingFold({ dropped, keptAt, baseAt = 3, mergedAt, between = [] }: {
+  dropped: string; keptAt: number; baseAt?: number; mergedAt?: number; between?: string[]
+}): Partial<Seen> {
+  const head = ['+### Changed', '+- mine', '+- also mine']
+  const tip = head.filter(line => line !== dropped)
+  tip.splice(keptAt, 0, ` ${dropped.slice(1)}`, ...between)
+  const baseFrom = (at: number) => changelogFile(HEAD_BLOB, `@@ -${at - 1},0 +${at},2 @@\n+### Changed\n+- theirs`)
+  const bareWork: Record<string, string> = {
+    a1: changelogFile(HEAD_BLOB, `@@ -2,0 +3,3 @@\n${head.join('\n')}`),
+    [DEVELOP_SHA]: baseFrom(baseAt),
+  }
+  const state: Partial<Seen> = {
+    branchTips: { develop: DEVELOP_SHA },
+    ownWork: {
+      a1: changelogFile(HEAD_BLOB, `@@ -2,1 +2,4 @@\n ## [Unreleased]\n${head.join('\n')}`),
+      [LOCAL]: changelogFile(BASE_BLOB, `@@ -2,3 +2,5 @@\n ## [Unreleased]\n${tip.join('\n')}\n - theirs`),
+    },
+    bareWork,
+  }
+  if (mergedAt !== undefined) {
+    bareWork[MERGED_SHA] = baseFrom(mergedAt)
+    state.forks = { [LOCAL]: MERGED_SHA }
+  }
+  return state
 }
 
 // The same push of the PR's own diff, written the ways a session writes it around its output.
