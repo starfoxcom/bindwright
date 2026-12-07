@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **A session past the compaction line now compacts while it waits on a CI watch or background work.** With every task on hold or waiting on you, a turn that ended past the `tasks` mod's line skipped the compaction whenever something would wake the session later, so the turn that wake started began with the context nearly full and could run into Claude Code's own compaction mid-work. The idle gap is now used for the compaction, and the wake only holds back the prompt to carry on (tasks 1.12.1, #1822).
+
 ## [v8.9.0] — 2026-12-06
 
 ### Added

@@ -730,14 +730,16 @@ test('a line set in /task-list settings reaches the ctx row at the next turn, ne
   expect(published.value).toBe(0.7)
 })
 
-const NO_TASK_SKIPPED: [string, Record<string, string>, unknown[]][] = [
-  ['a CI watch is coming', { [CONFIG]: '{}', [WATCH_FILE]: JSON.stringify({ watches: [{ polledAt: 9e12 }] }) }, []],
-  ['a plan-limit pause holds the session', { [CONFIG]: '{}', [PAUSE_FILE]: PAUSE }, []],
-  ['background work will wake the session', { [CONFIG]: '{}' }, [{ id: 'b1', type: 'shell', status: 'running' }]],
-  ['auto-compaction is off', { [CONFIG]: '{"autoCompactEnabled":false}' }, []],
+// A wake that will come holds back only the prompt to carry on: the idle gap is still where the compaction
+// cuts off no work, so the wake's turn starts in a fresh context. A pause or auto-compaction off holds both.
+const NO_TASK_WAKES: [string, Record<string, string>, unknown[], number][] = [
+  ['a CI watch is coming', { [CONFIG]: '{}', [WATCH_FILE]: JSON.stringify({ watches: [{ polledAt: 9e12 }] }) }, [], 1],
+  ['background work will wake the session', { [CONFIG]: '{}' }, [{ id: 'b1', type: 'shell', status: 'running' }], 1],
+  ['a plan-limit pause holds the session', { [CONFIG]: '{}', [PAUSE_FILE]: PAUSE }, [], 0],
+  ['auto-compaction is off', { [CONFIG]: '{"autoCompactEnabled":false}' }, [], 0],
 ]
-for (const [name, files, inFlight] of NO_TASK_SKIPPED)
-  test(`with no task left, no compaction and no prompt when ${name}`, async ($, on) => {
+for (const [name, files, inFlight, count] of NO_TASK_WAKES)
+  test(`with no task left past the line, ${count} compaction(s) and no prompt when ${name}`, async ($, on) => {
     const { seen, clock } = world(on, [task('1', 'completed')], files)
     const compactions = compaction(on, seen.prompts, { tokens: 96_000 })
     on('classic.Stop', () => ({}) as never)
@@ -745,7 +747,7 @@ for (const [name, files, inFlight] of NO_TASK_SKIPPED)
     await $.classic.Stop({ hook_event_name: 'Stop', background_tasks: inFlight, session_crons: [] } as never)
     await $.turn.complete({ turnId: 't', answer: '', durationMs: 1, isAborted: false, reason: 'answer' } as never)
     await clock.advance(5_000)
-    expect(compactions).toEqual([])
+    expect(compactions).toHaveLength(count)
     expect(seen.prompts).toEqual([])
   })
 

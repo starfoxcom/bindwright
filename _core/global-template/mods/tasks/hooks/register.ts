@@ -383,13 +383,13 @@ async function lookAfterCompaction(
 // one that never arrives cannot hold the prompt back for good; a pause is usage-guard's to end. Past the
 // compaction line the session compacts first, and background work or a CI watch no longer holds the prompt
 // back, since a task that waits on one is put on hold; `wasPastLine` carries that reading from before a
-// compaction this end ran, which lowers the fill. With no task left it compacts and is asked to carry on.
+// compaction this end ran, which lowers the fill. With no task left it compacts past the line too.
 async function keepGoing($: EngineInterface, wasPastLine = false): Promise<void> {
   if (live.isTurnRunning) return
   const mirror = await mirrorOf($)
   const tasks = workable(mirror)
   if (live.hasScheduledWake || (await isPauseComing($))) return
-  if (tasks.length === 0) return live.hasEngineWake ? undefined : compactIdleNearLimit($, String(mirror.changedAt))
+  if (tasks.length === 0) return compactIdleNearLimit($, String(mirror.changedAt))
   const state = String(mirror.changedAt)
   const isDue = wasPastLine || (await mayCompact($, live.compactAt))
   if (isDue && live.compactedFor !== state)
@@ -403,14 +403,15 @@ async function keepGoing($: EngineInterface, wasPastLine = false): Promise<void>
   await $.prompt.submit({ text: keepGoingText(tasks) })
 }
 
-// A turn that ended near the compaction point with no task left that needs no one and nothing coming to wake
-// the session: turns were seen stopping there only because the context was full, in words no phrase check
-// knows. The session compacts and is asked to carry on, once until the list changes or the person writes:
-// a context still past the line after a compaction, or a veto, then waits for them instead of looping. Never
-// in the turn of another compaction, whose look may land here when the last task went on hold meanwhile.
+// A turn that ended near the compaction point with no task left that needs no one. The idle gap is where a
+// compaction cuts off no work, so it runs even while a CI watch or background work will wake the session:
+// that wake's turn would otherwise start with the context nearly full. The prompt to carry on follows only
+// when nothing else wakes the session, since turns were seen stopping there only because the context was
+// full, in words no phrase check knows. Once until the list changes or the person writes: a context still
+// past the line after a compaction, or a veto, then waits for them instead of looping. Never in the turn of
+// another compaction, whose look may land here when the last task went on hold meanwhile.
 async function compactIdleNearLimit($: EngineInterface, state: string): Promise<void> {
   if (live.compactedTurn === live.turn || live.compactedFor === state) return
-  if (await isWatchComing($)) return
   if (!(await mayCompact($, live.compactAt))) return
   const look = (isCompacted: boolean) => lookAfterCompaction($, isCompacted, true)
   await compactThenLook($, state, compactInstructions([]), look)
