@@ -6,6 +6,10 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+### Fixed
+
+- **A late release run never puts an older plugin on the branch the plugin directory reviews.** The release workflow now leaves the `plugin` branch alone when it already holds a newer version than the release being built, so a run GitHub held in its queue, or an old release run again by hand, cannot replace the version under review. The release files and the marketplace pin go out as before.
+
 ## [v8.11.0] — 2026-12-07
 
 ### Changed
