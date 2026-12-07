@@ -23,8 +23,9 @@ read as getopt reads them (`-am <message>`, `--head=<branch>`). `gh release
 create` is measured at the version's tag when it exists, else at `--target`. A
 version, commit or branch built at run time (`git tag $NEXT`, `--target=$BRANCH`) is out of
 reach, so that release is not checked. A release in another repo is that repo's to check, read
-in one shape only: a git command whose `-C` names a folder of another git repo runs unread on
-its own. That folder must be one literal absolute path with no `.` or `..` part, with a drive on
+in one shape only: a command whose every part is `git` itself, behind no wrapper, with a `-C`
+naming a folder of another git repo, and which sets no variable (`GIT_DIR=...` would point git
+back at this repo), runs unread. That folder must be one literal absolute path with no `.` or `..` part, with a drive on
 Windows; in Git Bash a drive path (`/c/...`) is read as its drive. A `cd` is never read as a
 move, since the parser's flat list cannot show a subshell, a pipeline or a function it sits in.
 Another worktree of this repo is this repo, since it shares the tags; a submodule is a repo of
@@ -206,6 +207,13 @@ def trusted_folders(session):
 def shell_commands(command, shell):
     """Each simple command's words as the shell reads them, or None when the parser cannot run
     or read the command. A word built at run time is a RunTime."""
+    parsed = parsed_command(command, shell)
+    return None if parsed is None else parsed[0]
+
+
+def parsed_command(command, shell):
+    """(each simple command's words as `shell_commands` gives them, whether the command sets any
+    variable), or None when the parser cannot run or read the command."""
     node, script = trusted_program("node"), parser_script()
     if not node or not script:
         return None
@@ -222,8 +230,9 @@ def shell_commands(command, shell):
     # One entry of another shape makes the whole reply unread, never a command skipped.
     if not all(isinstance(words, list) and all(map(is_word, words)) for words in commands):
         return None
-    return [[word if isinstance(word, str) else RunTime(word.get("prefix")) for word in words]
-            for words in commands]
+    words_read = [[word if isinstance(word, str) else RunTime(word.get("prefix")) for word in words]
+                  for words in commands]
+    return words_read, data.get("assignments") != []
 
 
 def is_word(word):
@@ -544,12 +553,14 @@ def leads_away(target, shell, top):
     return bool(folder) and other_repo(folder, top)
 
 
-def commands_here(commands, top, shell):
-    """The commands that run in the repo at `top`: every command but each git command whose `-C`
-    names a literal folder of another repo. A `cd` is not read as a move, since the flat list
-    the parser gives cannot show a subshell, a pipeline or a function it sits in."""
-    return [words for words in commands
-            if not any(leads_away(git_folder(run), shell, top) for run in runs_in(words))]
+def in_other_repo(commands, sets_variables, top, shell):
+    """Whether the whole command runs in repos other than the one at `top`: every simple command
+    in it is `git` itself, behind no wrapper, whose `-C` names a literal folder of another repo,
+    and nothing in it sets a variable, since one such as `GIT_DIR` points git back at this repo.
+    A `cd` is not read as a move, since the flat list the parser gives cannot show a subshell,
+    a pipeline or a function it sits in."""
+    return not sets_variables and bool(commands) and all(
+        words[:1] == ["git"] and leads_away(git_folder(words), shell, top) for words in commands)
 
 
 def read_and_check(command, shell, folder):
@@ -559,10 +570,13 @@ def read_and_check(command, shell, folder):
     if not scheme_and_format or not os.path.isfile(check_script(project)):
         return None
     scheme, fmt = scheme_and_format
-    commands = shell_commands(command, shell)
-    if commands is None:
+    parsed = parsed_command(command, shell)
+    if parsed is None:
         return UNREAD
-    return first_refusal(commands_here(commands, project, shell), project, scheme, fmt)
+    commands, sets_variables = parsed
+    if in_other_repo(commands, sets_variables, project, shell):
+        return None
+    return first_refusal(commands, project, scheme, fmt)
 
 
 def first_refusal(commands, project, scheme, fmt):
