@@ -54,9 +54,11 @@ test('every prompt carries the local time, the context fill to compaction and pl
   expect(seen[0]).not.toContain('2026-10-04')
 })
 
-// A line that talks about the coming compaction reads as a cue to wrap up: near it, the line holds figures only.
-test('a bar near compaction carries no instruction about the compaction', async ($, on) => {
+// A line that talks about the coming compaction reads as a cue to wrap up: past the tasks mod's line, the
+// facts line carries its tick but no words about it.
+test('a bar past the compaction line carries its tick and no words about the compaction', async ($, on) => {
   mock.clock(on, { now: NOON_UTC })
+  on('state.get', { plugin: 'tasks', key: 'compactLine' }, () => ({ value: { value: 0.85, version: 1 } }) as never)
   on('process.run', () => {
     throw new Error('no node')
   })
@@ -80,8 +82,8 @@ test('a bar near compaction carries no instruction about the compaction', async 
   await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
   await $.prompt.submit({ text: 'hello' } as never)
 
-  expect(seen[0]).toContain('· 37k to compact')
-  expect(seen[0]).not.toMatch(/keep working|compaction is expected/)
+  expect(seen[0]).toContain('| ctx 🟥🟥🟥🟥🟥🟥🟥🟥┊🟥⬜ 92% · 37k to compact |')
+  expect(seen[0]).not.toMatch(/may compact|keep working|compaction is expected/)
 })
 
 test('an unreadable host zone and window fall back instead of failing the prompt', async ($, on) => {
