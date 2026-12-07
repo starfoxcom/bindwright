@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+## [v8.10.1] — 2026-12-07
+
 ### Fixed
 
 - **A release cut in another repository from a session no longer meets this repository's version check.** The version-check hook read every `git tag`, `gh release create` and release PR against the session's own `VERSION` and changelog, so releasing another project from the same session, as after `cd <other repo> &&` or with `git -C <other repo>`, was refused for versions that repository never claimed. Now a Bash command whose text is nothing but `git` commands joined by `&&` or `;`, each with a `-C` that names an absolute folder of another git repository, runs unread. Its words must be plain printable ASCII, with no `$`, quoted `"` or `\`, wrapper, loop or other shell structure in them, since a variable such as `GIT_DIR` set on the way would point git back at this repository, and none may start another git or gh command, as `git -C <other repo> bisect run git tag ...` would. The folder must be one literal absolute path with no `.` or `..` part, with a drive on Windows, and in Git Bash a drive path (`/c/...`) is read as its drive. Any other spelling keeps the check, as do another worktree of the same repository and every PowerShell command, since the words PowerShell hands a native program can split differently from the ones it parsed. A `cd` is never read as a move, since a subshell, pipeline or function around it would change where it applies, so a release after `cd <other repo> &&` still meets this check: run it as `git -C <other repo>` instead. A `gh` command naming another repository with `-R` is still read here, tracked in #1836 (#1833).
