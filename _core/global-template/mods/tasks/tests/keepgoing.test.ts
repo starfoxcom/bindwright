@@ -751,6 +751,26 @@ for (const [name, files, inFlight, count] of NO_TASK_WAKES)
     expect(seen.prompts).toEqual([])
   })
 
+// A CI wake sent while the compaction runs reads as settled afterwards; it still came, so no prompt follows.
+test('with no task left, a CI watch that settles during the compaction still holds the prompt back', async (
+  $,
+  on,
+) => {
+  const files = { [CONFIG]: '{}', [WATCH_FILE]: JSON.stringify({ watches: [{ polledAt: 9e12 }] }) }
+  const { seen, clock } = world(on, [task('1', 'completed')], files)
+  const settle = async () => {
+    files[WATCH_FILE] = JSON.stringify({ watches: [{ polledAt: 9e12, outcome: 'pass' }] })
+  }
+  const compactions = compaction(on, seen.prompts, { tokens: 96_000 }, { meanwhile: settle })
+  on('classic.Stop', () => ({}) as never)
+  await $.turn.start({ turnId: 't' } as never)
+  await $.classic.Stop({ hook_event_name: 'Stop', background_tasks: [], session_crons: [] } as never)
+  await $.turn.complete({ turnId: 't', answer: '', durationMs: 1, isAborted: false, reason: 'answer' } as never)
+  await clock.advance(5_000)
+  expect(compactions).toHaveLength(1)
+  expect(seen.prompts).toEqual([])
+})
+
 // A context still past the line after the compaction (a lowered compaction point, a large fixed context) must
 // not loop: the turn the mod's own prompt starts ends past the line too, and waits for the person or the list.
 test('with no task left, a context that stays past the line compacts once until the person writes', async (

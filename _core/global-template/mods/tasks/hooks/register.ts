@@ -370,9 +370,10 @@ async function lookAfterCompaction(
   $: EngineInterface,
   isCompacted: boolean,
   wasPastLine: boolean,
+  wasWatchComing = false,
 ): Promise<void> {
   if (workable(await mirrorOf($)).length > 0) return keepGoing($, wasPastLine)
-  if (!isCompacted || live.isTurnRunning || live.hasEngineWake) return
+  if (!isCompacted || live.isTurnRunning || live.hasEngineWake || wasWatchComing) return
   if ((await isPauseComing($)) || (await isWatchComing($))) return
   await $.prompt.submit({ text: compactedText() })
 }
@@ -413,7 +414,9 @@ async function keepGoing($: EngineInterface, wasPastLine = false): Promise<void>
 async function compactIdleNearLimit($: EngineInterface, state: string): Promise<void> {
   if (live.compactedTurn === live.turn || live.compactedFor === state) return
   if (!(await mayCompact($, live.compactAt))) return
-  const look = (isCompacted: boolean) => lookAfterCompaction($, isCompacted, true)
+  // Read before the compaction: a CI wake sent while it runs reads as settled afterwards, yet still came.
+  const wasWatchComing = await isWatchComing($)
+  const look = (isCompacted: boolean) => lookAfterCompaction($, isCompacted, true, wasWatchComing)
   await compactThenLook($, state, compactInstructions([]), look)
 }
 
