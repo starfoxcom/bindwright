@@ -114,8 +114,35 @@ def applying_entry(entries, cwd):
     return None
 
 
+def managed_settings_path():
+    """Where an administrator installs Claude Code's managed settings on this system."""
+    if os.name == "nt":
+        program_files = os.environ.get("ProgramFiles") or r"C:\Program Files"
+        return os.path.join(program_files, "ClaudeCode", "managed-settings.json")
+    if sys.platform == "darwin":
+        return "/Library/Application Support/ClaudeCode/managed-settings.json"
+    return "/etc/claude-code/managed-settings.json"
+
+
+def is_enabled(plugin_id, config, cwd):
+    """False when the most specific settings file that sets the plugin's `enabledPlugins` entry
+    sets it to false, in Claude Code's order: managed, the project's local and shared settings,
+    then the user's. A plugin turned off in /plugin stays installed, so this is what tells."""
+    settings = (
+        managed_settings_path(),
+        os.path.join(cwd, ".claude", "settings.local.json"),
+        os.path.join(cwd, ".claude", "settings.json"),
+        os.path.join(config, "settings.json"),
+    )
+    for path in settings:
+        enabled = get(read_json(path), "enabledPlugins")
+        if isinstance(enabled, dict) and plugin_id in enabled:
+            return enabled[plugin_id] is not False
+    return True
+
+
 def installed_versions(config, cwd):
-    """{plugin name: installed version} for each wrights plugin that applies to `cwd`."""
+    """{plugin name: installed version} for each enabled wrights plugin that applies to `cwd`."""
     plugins = get(read_json(os.path.join(config, "plugins", "installed_plugins.json")), "plugins")
     if not isinstance(plugins, dict):
         return {}
@@ -123,6 +150,8 @@ def installed_versions(config, cwd):
     for plugin_id, entries in plugins.items():
         name, _, marketplace = plugin_id.rpartition("@")
         if marketplace != MARKETPLACE or not isinstance(entries, list):
+            continue
+        if not is_enabled(plugin_id, config, cwd):
             continue
         entry = applying_entry(entries, cwd)
         if entry is not None:

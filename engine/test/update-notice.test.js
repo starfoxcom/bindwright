@@ -315,6 +315,36 @@ test("the project entry for the session folder decides, and another folder's ent
   }
 });
 
+test("a plugin turned off in the most specific settings file that names it gets no notice", { skip }, () => {
+  const writeSettings = (folder, name, enabled) => {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, name), JSON.stringify({ enabledPlugins: { "bindwright@wrights": enabled } }));
+  };
+  const rows = [
+    ["off for the user", (l) => writeSettings(l.config, "settings.json", false), false],
+    ["off in the project", (l) => writeSettings(join(l.cwd, ".claude"), "settings.json", false), false],
+    ["on locally over off for the user", (l) => {
+      writeSettings(l.config, "settings.json", false);
+      writeSettings(join(l.cwd, ".claude"), "settings.local.json", true);
+    }, true],
+    ["off locally over on in the project", (l) => {
+      writeSettings(join(l.cwd, ".claude"), "settings.json", true);
+      writeSettings(join(l.cwd, ".claude"), "settings.local.json", false);
+    }, false],
+  ];
+  for (const [name, setup, shows] of rows) {
+    withLayout((layout) => {
+      writePlugins(layout, { "bindwright@wrights": [user("8.7.4")] });
+      publish(layout, { bindwright: "8.8.0" });
+      setup(layout);
+      refreshedToday(layout);
+      const out = start(layout);
+      if (shows) assert.equal(out.systemMessage, bindLine("8.7.4", "8.8.0"), name);
+      else assert.equal(out, null, name);
+    });
+  }
+});
+
 test("a plugin installed from another marketplace is ignored", { skip }, () => {
   withLayout((layout) => {
     writePlugins(layout, { "bindwright@other": [user("8.7.4")] });
