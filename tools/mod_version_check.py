@@ -7,7 +7,8 @@ A mod is a folder under _core/global-template/mods/. Its code is every file in i
 For each mod whose code differs between the merge base of <base ref> and HEAD,
 .claude-plugin/plugin.json at HEAD must name an x.y.z version higher than the base's. A mod the
 base does not have passes, and so does one the change deletes.
-Each line the change adds under CHANGELOG.md's [Unreleased] heading that cites a mod as
+Each line the change adds to a changelog fragment in changelog.d/, or under CHANGELOG.md's
+[Unreleased] heading, that cites a mod as
 "(<mod> x.y.z, #N)" or "(<mod> x.y.z)" must name the version that mod's manifest names at HEAD.
 Standard library, Python 3.8+.
 """
@@ -22,6 +23,7 @@ VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 TEST_FOLDERS = {"tests", "test-helper"}
 TEST_FILE = re.compile(r"\.(test|spec)\.[^.]+$")
 CHANGELOG = "CHANGELOG.md"
+FRAGMENTS = "changelog.d"
 # A citation group is a parenthesis whose comma-separated items include "<mod> x.y.z", as in
 # "(tasks 1.13.0, #1822)" or "(session-facts 1.8.0)".
 CITATION_GROUP = re.compile(r"\(([^()]*)\)")
@@ -97,16 +99,23 @@ def is_shipped(mod, version, release):
     return not any(_is_code(rel) for rel in rels)
 
 
+def _added_lines(base, path):
+    """The lines the change adds to `path` (a file or a folder) since the merge base of `base`."""
+    diff = _git("diff", "--unified=0", "%s...HEAD" % base, "--", path)
+    return [line[1:].rstrip("\r") for line in diff.splitlines()
+            if line.startswith("+") and not line.startswith("+++")]
+
+
 def unreleased_lines_added(base):
-    """The lines under CHANGELOG.md's [Unreleased] heading at HEAD that the change adds."""
+    """The changelog lines the change adds: every line added to a fragment in changelog.d/, then
+    the lines added under CHANGELOG.md's [Unreleased] heading at HEAD."""
+    fragments = _added_lines(base, FRAGMENTS + "/")
     try:
         text = _git("show", "HEAD:./" + CHANGELOG)
     except subprocess.CalledProcessError:
-        return []
-    diff = _git("diff", "--unified=0", "%s...HEAD" % base, "--", CHANGELOG)
-    added = {line[1:].rstrip("\r") for line in diff.splitlines()
-             if line.startswith("+") and not line.startswith("+++")}
-    lines, inside = [], False
+        return fragments
+    added = set(_added_lines(base, CHANGELOG))
+    lines, inside = fragments, False
     for line in text.splitlines():
         line = line.rstrip("\r")
         if line.startswith("## "):
@@ -130,8 +139,8 @@ def citation_problems(base):
                 named = version_at("HEAD", mod)
                 if isinstance(named, tuple) and tuple(map(int, cited.split("."))) != named:
                     manifest_version = ".".join(map(str, named))
-                    found.append("%s: %s cites %s %s, but its manifest names %s: %s"
-                                 % (mod, CHANGELOG, mod, cited, manifest_version, line[:80]))
+                    found.append("%s: a changelog entry cites %s %s, but its manifest names %s: %s"
+                                 % (mod, mod, cited, manifest_version, line[:80]))
     return found
 
 

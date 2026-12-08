@@ -15,6 +15,7 @@ MOD = "_core/global-template/mods/tasks"
 MANIFEST = MOD + "/.claude-plugin/plugin.json"
 ODD = "_core/global-template/mods/odd"
 CHANGELOG = "CHANGELOG.md"
+FRAGMENT = "changelog.d/feature-x.md"
 
 
 def manifest(version):
@@ -58,6 +59,12 @@ ROWS = [
      {CHANGELOG: changelog("Both (odd 2.0.0, tasks 1.4.9).")}, ["tasks"]),
     ("a citation of a name that is no mod is ignored",
      {CHANGELOG: changelog("Runtime (node 22.16.0, #4).")}, []),
+    ("a fragment citing the manifest's version passes",
+     {MOD + "/hooks/register.ts": "b", MANIFEST: manifest("1.5.1"),
+      FRAGMENT: "### Fixed\n\n- New (tasks 1.5.1, #2).\n"}, []),
+    ("a fragment citing another version fails",
+     {MOD + "/hooks/register.ts": "b", MANIFEST: manifest("1.5.1"),
+      FRAGMENT: "### Fixed\n\n- New (tasks 1.5.0, #2).\n"}, ["tasks"]),
 ]
 
 

@@ -6,6 +6,8 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 ## [Unreleased]
 
+New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
+
 ### Fixed
 
 - **A release of another repository cut with `gh release create --repo <owner/repo>` is no longer checked against this repository's version.** The version-check hook now leaves a `gh release create` to the repository its `-R` or `--repo` names, when that option comes before every other option and names a plain `owner/repo` that none of this repository's remotes points at, all of them github.com URLs. A command run by a wrapper such as `xargs`, a repository named with its host or built at run time, a remote off GitHub or rewritten by `insteadOf`, a project with no remote, and `gh pr create` keep the check.
