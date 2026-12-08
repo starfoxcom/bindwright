@@ -8,11 +8,18 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.12.0] — 2026-12-07
+
+### Changed
+
+- **A pull request's changelog entry goes in a file of its own under `changelog.d/`, not under `[Unreleased]`.** Parallel pull requests and cascades no longer conflict in `CHANGELOG.md`. A release runs `python tools/changelog_compile.py vX.Y.Z <date>`, which folds every fragment and any entry left under `[Unreleased]` into the dated section, copying each entry exactly as written, and refuses an unknown heading without writing anything. The mod version check reads the new entries in `changelog.d/` as well.
+
 ### Fixed
 
 - **A release of another repository cut with `gh release create --repo <owner/repo>` is no longer checked against this repository's version.** The version-check hook now leaves a `gh release create` to the repository its `-R` or `--repo` names, when that option comes before every other option and names a plain `owner/repo` that none of this repository's remotes points at, all of them github.com URLs. A command run by a wrapper such as `xargs`, a repository named with its host or built at run time, a remote off GitHub or rewritten by `insteadOf`, a project with no remote, and `gh pr create` keep the check.
 - **Both READMEs name the lizard download.** Setup installs lizard 1.24.3 from PyPI when the code-size check needs it and it is missing, and the privacy lists now say so, with where it installs and how to skip it.
 - **A late release run never puts an older plugin on the branch the plugin directory reviews.** The release workflow now leaves the `plugin` branch alone when it already holds a newer version than the release being built, so a run GitHub held in its queue, or an old release run again by hand, cannot replace the version under review. The release files and the marketplace pin go out as before.
+- The setup skill no longer names the review token secrets beside the command that removes them, which the plugin directory's scan read as a credential sent over the network. The token script's `--help` now says how to list and remove an account token left from an earlier run.
 
 ## [v8.11.0] — 2026-12-07
 
