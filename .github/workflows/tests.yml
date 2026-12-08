@@ -125,6 +125,15 @@ jobs:
           grep -qE "^OK" mod-version-tests.txt || { echo "::error::Mod version check tests failed"; exit 1; }
           grep -qE "^Ran [1-9][0-9]* tests? in" mod-version-tests.txt || { echo "::error::No mod version check tests ran"; exit 1; }
 
+      # The release step that folds changelog.d/ fragments into CHANGELOG.md. The step runs
+      # once the script is on the branch.
+      - name: Changelog compile tests
+        if: hashFiles('tools/test_changelog_compile.py') != ''
+        run: |
+          python3 -m unittest -v tools/test_changelog_compile.py 2>&1 | tee changelog-tests.txt
+          grep -qE "^OK" changelog-tests.txt || { echo "::error::Changelog compile tests failed"; exit 1; }
+          grep -qE "^Ran [1-9][0-9]* tests? in" changelog-tests.txt || { echo "::error::No changelog compile tests ran"; exit 1; }
+
       # The helper's bash parser ships built from Go source. Rebuilding it with
       # the one Go release that gives the same bytes proves the shipped file is
       # that source. Go comes from go.dev, checked against its SHA-256; the
