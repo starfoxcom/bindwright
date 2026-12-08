@@ -1,3 +1,0 @@
-### Fixed
-
-- **A plugin marketplace PR that only moves one plugin to its next release no longer waits for five web lookups.** Pinning a new release in a marketplace repo, such as the three-line change after each Bindwright release, carries no design of its own, yet opening it waited for the research. Now it opens without the lookups when the marketplace file is the only change, exactly one plugin entry moves its version, archive URL and SHA-256 to a later release of the same repo at its standard archive name, nothing else in the file changes, and the base branch requires a pull request (ci-watch 1.13.6, #1835).
