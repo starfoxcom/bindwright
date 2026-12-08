@@ -28,7 +28,7 @@ const withFiles = (files: Files): Partial<Seen> => ({ ...UPDATE, fileCompare: co
 // A recorded workflow file moves an action's pin from v1.0.1 to v1.0.2, beside a project doc with these patch lines.
 const WORKFLOW = '.github/workflows/review.yml'
 const SWAP = '@@ -4,2 +4,2 @@\n steps:\n-      - uses: a/review@v1.0.1\n+      - uses: a/review@v1.0.2'
-const DOC = 'docs/ci.md'
+const DOC = 'docs/ci.txt'
 const withDoc = (lines: string[], status?: string, workflowPatch = SWAP): Partial<Seen> => ({
   ...withFiles([
     { path: WORKFLOW, patch: workflowPatch },
@@ -102,9 +102,25 @@ const UPDATE_ROWS: UpdateRow[] = [
   { name: 'the rest of an update whose pin landed opens', refused: false },
   {
     name: 'a file no record names is refused, and the refusal names it',
-    state: withFiles(['docs/notes.md']),
+    state: withFiles(['docs/notes.txt']),
     refused: true,
-    names: 'docs/notes.md',
+    names: 'docs/notes.txt',
+  },
+  {
+    name: 'Markdown docs edited in place beside the update open',
+    state: withFiles(['docs/ci.md', 'CLAUDE.md']),
+    refused: false,
+  },
+  {
+    name: 'a new Markdown doc is refused, and the refusal names it',
+    state: withFiles([{ path: 'docs/new.md', status: 'added' }]),
+    refused: true,
+    names: 'docs/new.md',
+  },
+  {
+    name: 'a Markdown doc edited beside a record that does not move is refused',
+    state: { ...withFiles(['docs/ci.md']), records: records('7.25.2', '7.25.2') },
+    refused: true,
   },
   { name: 'a doc that only swaps the workflow pin the update swaps opens', state: withDoc(DOC_SWAP), refused: false },
   {
@@ -422,7 +438,87 @@ const NO_PIN_ROWS: UpdateRow[] = [
   },
 ]
 
-for (const row of [...UPDATE_ROWS, ...HELD_ROWS, ...PIN_ROWS, ...NO_PIN_ROWS]) {
+// A marketplace pins each plugin to its release archive; the PR moves one plugin to its next release.
+const MARKET = '.claude-plugin/marketplace.json'
+const archiveUrl = (repo: string, name: string, version: string) =>
+  `https://github.com/${repo}/releases/download/v${version}/${name}-${version}.zip`
+const pluginOf = (name: string, version: string, extra: Record<string, unknown> = {}) => ({
+  name,
+  description: `The ${name} plugin.`,
+  version,
+  source: { source: 'archive', url: archiveUrl(`starfoxcom/${name}`, name, version), sha256: SUM },
+  ...extra,
+})
+const marketOf = (plugins: unknown[], owner = 'starfoxcom') => ({ name: 'wrights', owner: { name: owner }, plugins })
+const BASE_MARKET = marketOf([pluginOf('bindwright', '8.11.0'), pluginOf('findwright', '2.8.0')])
+// The head's file as written, its keys in the file's own order rather than the sorted order of the base read.
+const marketState = (head: unknown, files: CompareFile[] = [MARKET]): Partial<Seen> => ({
+  branchTips: { develop: DEVELOP_SHA },
+  fileCompare: { status: 'ahead', behindBy: 0, files },
+  marketplaces: { [DEVELOP_SHA]: BASE_MARKET },
+  headFiles: { [MARKET]: JSON.stringify(head, null, 2) },
+})
+const movedTo = (version: string, source: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
+  marketOf([
+    { ...pluginOf('bindwright', version, extra), source: { ...pluginOf('bindwright', version).source, ...source } },
+    pluginOf('findwright', '2.8.0'),
+  ])
+const MARKET_ROWS: UpdateRow[] = [
+  { name: 'one plugin moved to its next release archive opens', state: marketState(movedTo('8.12.0')), refused: false },
+  {
+    name: 'a plugin moved beside a changed description is refused',
+    state: marketState(movedTo('8.12.0', {}, { description: 'Other.' })),
+    refused: true,
+  },
+  {
+    name: 'two plugins moved at once are refused',
+    state: marketState(marketOf([pluginOf('bindwright', '8.12.0'), pluginOf('findwright', '2.9.0')])),
+    refused: true,
+  },
+  {
+    name: 'a plugin moved to the same version is refused',
+    state: marketState(movedTo('8.11.0', { sha256: 'c'.repeat(64) })),
+    refused: true,
+  },
+  { name: 'a plugin moved back to an older version is refused', state: marketState(movedTo('8.10.0')), refused: true },
+  {
+    name: 'an archive from another repo is refused',
+    state: marketState(movedTo('8.12.0', { url: archiveUrl('someone/bindwright', 'bindwright', '8.12.0') })),
+    refused: true,
+  },
+  {
+    name: 'an archive under another file name is refused',
+    state: marketState(movedTo('8.12.0', { url: archiveUrl('starfoxcom/bindwright', 'other', '8.12.0') })),
+    refused: true,
+  },
+  {
+    name: 'a digest that is not 64 hex digits is refused',
+    state: marketState(movedTo('8.12.0', { sha256: 'xyz' })),
+    refused: true,
+  },
+  {
+    name: 'a plugin moved beside a change outside the plugins is refused',
+    state: marketState({ ...movedTo('8.12.0'), owner: { name: 'someone' } }),
+    refused: true,
+  },
+  {
+    name: 'a plugin added to the marketplace is refused',
+    state: marketState(marketOf([...BASE_MARKET.plugins, pluginOf('newwright', '1.0.0')])),
+    refused: true,
+  },
+  {
+    name: 'the marketplace beside another file is refused',
+    state: marketState(movedTo('8.12.0'), [MARKET, 'README.md']),
+    refused: true,
+  },
+  {
+    name: 'a marketplace move on a base without the pull request rule is refused',
+    state: { ...marketState(movedTo('8.12.0')), prRuleBranches: ['main'] },
+    refused: true,
+  },
+]
+
+for (const row of [...UPDATE_ROWS, ...HELD_ROWS, ...PIN_ROWS, ...NO_PIN_ROWS, ...MARKET_ROWS]) {
   test(`opening a PR with ${row.name}`, async ($, on) => {
     const { seen } = world(on)
     await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })

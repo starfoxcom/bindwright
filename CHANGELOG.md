@@ -8,6 +8,13 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.12.1] — 2026-12-07
+
+### Fixed
+
+- **A plugin marketplace PR that only moves one plugin to its next release no longer waits for five web lookups.** Pinning a new release in a marketplace repo, such as the three-line change after each Bindwright release, carries no design of its own, yet opening it waited for the research. Now it opens without the lookups when the marketplace file is the only change, exactly one plugin entry moves its version, archive URL and SHA-256 to a later release of the same repo at its standard archive name, nothing else in the file changes, and the base branch requires a pull request (ci-watch 1.13.6, #1835).
+- **A Bindwright update PR that also fixes the project's own docs no longer waits for five web lookups.** The update asks the session to correct docs that describe what the release changed, such as a script's behaviour or a workflow pin, before the first push, but any file the release did not write made the PR wait for research. Now a Markdown file edited in place rides along in the update PR without the lookups; a new, renamed or removed Markdown file, any other kind of file, and a PR that is not an update still wait (ci-watch 1.13.5, #1801).
+
 ## [v8.12.0] — 2026-12-07
 
 ### Changed

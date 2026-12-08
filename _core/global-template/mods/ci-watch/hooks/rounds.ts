@@ -150,7 +150,8 @@ export function prCreateRefusal(topics: readonly string[]): string {
     'such as a cascade, opens without the lookups when written `gh pr create --repo <owner/repo> --head <branch>`, ' +
     'and so do a PR of only files the review gate passes without a review (Markdown, images and fonts outside its ' +
     'always-reviewed paths) and a later PR of a Bindwright update that lands only what its release wrote (the ' +
-    'helper pin, a file the update held back, or the rest of the update), when the command ' +
+    'helper pin, a file the update held back, or the rest of the update with the Markdown docs it edits in place) ' +
+    'or a plugin marketplace PR that only moves one plugin to a later release, when the command ' +
     'also names `--base <branch>`. Each is the whole command, run on its own with no step before it but a ' +
     '`cd <absolute path> &&` into the folder the shell is in already.'
   )

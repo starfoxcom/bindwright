@@ -106,6 +106,8 @@ export type Seen = {
   held?: Record<string, Record<string, string>>
   /** Each file's text at HEAD_SHA, read through the contents API as its decoded JSON string. */
   headFiles?: Record<string, string | { text: string; servedFrom: string }>
+  /** The marketplace document at each commit id, for the raw read through `tojson` (a commit without one has none). */
+  marketplaces?: Record<string, unknown>
   /**
    * The published releases of the upstream repo by version, each with its assets' digests (null for none). A draft
    * or prerelease is flagged. Unset, every release read fails.
@@ -470,7 +472,8 @@ function repoAnswer(seen: Seen, args: string) {
   const isRead = /branches\?protected=true|rules\/branches\/|\/compare\/|\/git\/(?:commits|blobs)\/|\/branches\//
     .test(args)
   const isHeadText = isHeadTextRead(args)
-  if (!isRead && !isHeadText && !/\/contents\/\.(?:bindwright[/?]|github(?:\/scripts)?\?)/.test(args)) return undefined
+  const isFileRead = /\/contents\/\.(?:bindwright[/?]|github(?:\/scripts)?\?|claude-plugin\/)/.test(args)
+  if (!isRead && !isHeadText && !isFileRead) return undefined
   if (!isOwnRepo(args)) return ghAnswer(false, '')
   if (args.includes('branches?protected=true')) return protectedAnswer(seen)
   if (args.includes('rules/branches/')) return ruleAnswer(seen, args)
@@ -479,6 +482,7 @@ function repoAnswer(seen: Seen, args: string) {
   if (args.includes('/git/commits/')) return treeAnswer(seen, args)
   if (/\/contents\/\.github(?:\/scripts)?\?|\/git\/blobs\//.test(args)) return gateSettingsAnswer(seen, args)
   if (isHeadText) return headTextAnswer(seen, args)
+  if (args.includes('/contents/.claude-plugin/marketplace.json?')) return marketplaceAnswer(seen, args)
   if (args.includes('/contents/.bindwright?')) return bindwrightFolderAnswer(seen, args)
   if (args.includes('/contents/')) return bindwrightFileAnswer(seen, args)
   return headAnswer(seen, args)
@@ -494,6 +498,22 @@ function bindwrightFileAnswer(seen: Seen, args: string) {
   const text = file === 'helper' ? helperAnswer(seen, sha, args) : recordAnswer(seen, sha, args)
   if (text === undefined) return ghAnswer(false, '')
   return ghAnswer(true, args.includes('Accept: application/vnd.github.raw') ? `${text}\n` : '\n')
+}
+
+// A value as gh's jq prints it through `tojson`: compact, with every object's keys sorted.
+function sortedJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(sortedJson).join(',')}]`
+  if (typeof value !== 'object' || value === null) return JSON.stringify(value)
+  const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))
+  return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${sortedJson(item)}`).join(',')}}`
+}
+
+// The marketplace file at a commit, read raw through `tojson`. Any other read, and a commit without one, fails.
+function marketplaceAnswer(seen: Seen, args: string) {
+  const sha = /marketplace\.json\?ref=([0-9a-f]{40})/.exec(args)?.[1] ?? ''
+  const doc = seen.marketplaces?.[sha]
+  const isRead = args.includes('Accept: application/vnd.github.raw') && args.includes('tojson')
+  return doc === undefined || !isRead ? ghAnswer(false, '') : ghAnswer(true, `${sortedJson(doc)}\n`)
 }
 
 // The `.bindwright` folder at a commit, as the jq that counts its helper.json prints it: 1 when the commit has a pin,
