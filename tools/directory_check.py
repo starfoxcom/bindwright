@@ -48,7 +48,8 @@ SKILL_KEYS = {"name", "description", "disable-model-invocation", "argument-hint"
 FRONTMATTER_LINE = re.compile(r"([a-z][a-z-]*): (\S.*)")
 YAML_INDICATORS = "-?:,[]{}#&*!|>'\"%@`"
 # What the policy scan reads as a call over the network, and as a credential beside one.
-NETWORK_CALL = re.compile(r"https?://|\b(?:curl|wget|Invoke-WebRequest|iwr)\b|\bgh api\b|--url\b", re.I)
+NETWORK_CALL = re.compile(
+    r"https?://|\b(?:curl|wget|Invoke-WebRequest|iwr)\b|\bgh (?:api|secret)\b|--url\b", re.I)
 # A shell brace list such as `*.{js,ts}`: the directory's validator does not expand one, and refuses
 # the file it sits in as not checked in full. JSON (`{"a", "b"}`) and `{{PLACEHOLDER}}` do not match.
 BRACE_LIST = re.compile(r"\{[^{}\s\"',]+(?:,[^{}\s\"',]*)+\}")

@@ -57,10 +57,11 @@ All of it is plain text you can read and edit. `/bindwright:remove` takes it bac
 
 ## Privacy
 
-The plugin sends nothing about you or your code. It makes six kinds of network call of its own:
+The plugin sends nothing about you or your code. It makes seven kinds of network call of its own:
 
 - **The helper install**, a one-time set-up step you start: `/bindwright:setup` after your yes, and `/bindwright:update` when the plugin has moved to a new version or an install was cut short. No other command installs it; each one that needs a missing or older helper tells you to run one of those two. It downloads the helper file the plugin pins from the plugin's release at `github.com/starfoxcom/bindwright/releases` and checks it against the SHA-256 the plugin pins. Nothing downloads or installs the helper at session start or from a hook.
 - **A hook manager**, only when setup's plan adds commit checks, the repo uses that manager and its program is missing, after your yes: lefthook 2.3.2 from npm (`lefthook`), Scoop, WinGet (`evilmartians.lefthook`) or Homebrew (the formula's current version, which can be newer), or pre-commit 4.7.0 from PyPI through pipx or pip.
+- **The size check's tool**, only when setup's plan keeps the code-size check, Python is in place and lizard is missing, after your yes to the plan: lizard 1.24.3 from PyPI, through pip into your user folder, or into setup's own environment (`~/.bindwright/size-check-venv`) when the system manages that Python. Turn the code-size check off in the plan to skip it.
 - **The version check** (the helper's `hooks/notice.mjs`) reads the wrights marketplace file once a day, `https://raw.githubusercontent.com/starfoxcom/wrights/main/.claude-plugin/marketplace.json`, for the Bindwright version it pins.
 - **The update notice** (the hook `~/.claude/hooks/update-notice.py`, which setup installs), once a day, starts a background copy of itself that reads the same marketplace file for the versions it pins of the wrights plugins this computer has; nothing about you or your code is sent. `/bindwright:setup global` turns it off.
 - **The tool release check** (the helper's `hooks/tool-versions.mjs`), when setup or `/bindwright:doctor` runs, reads the newest release numbers of the tools this computer has: Node from `nodejs.org` and its release schedule from `raw.githubusercontent.com`, Git for Windows, the GitHub CLI and uv from GitHub's API, and the Claude Code CLI from the npm registry.
