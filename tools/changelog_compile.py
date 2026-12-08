@@ -4,9 +4,10 @@
 
 Run it from the repo root, or pass --root. <version> is x.y.z, with or without a leading v, and
 <date> is YYYY-MM-DD. Every *.md file directly in changelog.d/ except README.md is a fragment:
-one or more "### <Heading>" lines, each followed by "- " bullets whose indented lines continue
-them. The headings are Breaking, Added, Changed, Removed, Fixed and Security, and they come out
-in that order. Bullets already under [Unreleased] come first under their heading, then each
+one or more "### <Heading>" lines, each followed by "- " bullets whose indented lines, and the
+blank lines between them, continue them; a bullet is copied exactly as written. The headings
+are Breaking, Added, Changed, Removed, Fixed and Security, and they come out in that order.
+Bullets already under [Unreleased] come first under their heading, then each
 fragment's bullets in file-name order. Prose in [Unreleased] above its first ### heading stays
 where it is.
 
@@ -50,32 +51,43 @@ def read_text(path, name):
         raise CompileError("%s is not valid UTF-8" % name)
 
 
+def trim_blank_tail(entry):
+    """Drops the blank lines at the end of a bullet, which separate it from the next one."""
+    while entry and not entry[-1].strip():
+        entry.pop()
+
+
 def parse_entries(lines, source):
-    """The bullets under each heading as {heading: [bullet, ...]}, a bullet being its lines."""
+    """The bullets under each heading as {heading: [bullet, ...]}. A bullet is its lines exactly as
+    written, from its "- " line up to the next bullet or heading, blank lines and trailing spaces
+    inside it included, so a second paragraph, a code block or a hard break keeps its layout."""
     entries = {}
     heading = entry = None
     for number, line in enumerate(lines, 1):
-        text = line.rstrip()
-        if not text:
-            continue
-        match = HEADING.fullmatch(text)
+        match = HEADING.fullmatch(line.rstrip())
         if match:
             heading = match.group(1)
             if heading not in HEADINGS:
                 raise CompileError("%s line %d: unknown heading '### %s', use one of %s"
                                    % (source, number, heading, ", ".join(HEADINGS)))
+            trim_blank_tail(entry or [])
             entries.setdefault(heading, [])
             entry = None
+        elif not line.strip():
+            if entry is not None:
+                entry.append(line)
         elif heading is None:
             raise CompileError("%s line %d: text before the first heading" % (source, number))
-        elif text.startswith("- "):
-            entry = [text]
+        elif line.startswith("- "):
+            trim_blank_tail(entry or [])
+            entry = [line]
             entries[heading].append(entry)
-        elif entry is not None and text[0] in " \t":
-            entry.append(text)
+        elif entry is not None and line[0] in " \t":
+            entry.append(line)
         else:
             raise CompileError("%s line %d: '%s' is neither a heading nor a bullet"
-                               % (source, number, text))
+                               % (source, number, line.rstrip()))
+    trim_blank_tail(entry or [])
     return entries
 
 

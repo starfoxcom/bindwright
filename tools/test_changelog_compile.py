@@ -44,6 +44,14 @@ ROWS = [
      HEAD + UNRELEASED + NEW
      + "### Changed\n\n- Long entry that\n  continues here.\n- Short one.\n\n" + OLD,
      ["README.md"], False),
+    ("a second paragraph, a code block and a hard break keep their layout", "",
+     {"001.md": "### Changed\n\n- First, with a break  \n  after it.\n\n  Second paragraph.\n\n"
+                "  ```\n  a\n\n  b\n  ```\n\n- Next.\n"},
+     "v8.12.0", "2026-12-08", 0,
+     HEAD + UNRELEASED + NEW
+     + "### Changed\n\n- First, with a break  \n  after it.\n\n  Second paragraph.\n\n"
+     + "  ```\n  a\n\n  b\n  ```\n- Next.\n\n" + OLD,
+     ["README.md"], False),
     ("pointer prose stays in [Unreleased]",
      "Older notes are in [the archive](docs/archive.md).\n\n### Fixed\n\n- Existing.\n\n",
      {"001.md": "### Added\n\n- New.\n"}, "v8.12.0", "2026-12-08", 0,

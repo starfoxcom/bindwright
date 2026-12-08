@@ -106,7 +106,7 @@ def _added_lines(base, path):
             if line.startswith("+") and not line.startswith("+++")]
 
 
-def unreleased_lines_added(base):
+def changelog_lines_added(base):
     """The changelog lines the change adds: every line added to a fragment in changelog.d/, then
     the lines added under CHANGELOG.md's [Unreleased] heading at HEAD."""
     fragments = _added_lines(base, FRAGMENTS + "/")
@@ -126,10 +126,11 @@ def unreleased_lines_added(base):
 
 
 def citation_problems(base):
-    """One line per mod version an added [Unreleased] entry cites that differs from the version
-    the mod's manifest names at HEAD. A name that is no mod at HEAD is not a citation."""
+    """One line per mod version an added changelog entry (a fragment line or an [Unreleased] line)
+    cites that differs from the version the mod's manifest names at HEAD. A name that is no mod
+    at HEAD is not a citation."""
     found = []
-    for line in unreleased_lines_added(base):
+    for line in changelog_lines_added(base):
         for group in CITATION_GROUP.findall(line):
             for item in group.split(","):
                 match = CITATION.match(item.strip())
