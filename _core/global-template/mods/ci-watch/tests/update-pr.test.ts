@@ -28,7 +28,7 @@ const withFiles = (files: Files): Partial<Seen> => ({ ...UPDATE, fileCompare: co
 // A recorded workflow file moves an action's pin from v1.0.1 to v1.0.2, beside a project doc with these patch lines.
 const WORKFLOW = '.github/workflows/review.yml'
 const SWAP = '@@ -4,2 +4,2 @@\n steps:\n-      - uses: a/review@v1.0.1\n+      - uses: a/review@v1.0.2'
-const DOC = 'docs/ci.md'
+const DOC = 'docs/ci.txt'
 const withDoc = (lines: string[], status?: string, workflowPatch = SWAP): Partial<Seen> => ({
   ...withFiles([
     { path: WORKFLOW, patch: workflowPatch },
@@ -102,9 +102,25 @@ const UPDATE_ROWS: UpdateRow[] = [
   { name: 'the rest of an update whose pin landed opens', refused: false },
   {
     name: 'a file no record names is refused, and the refusal names it',
-    state: withFiles(['docs/notes.md']),
+    state: withFiles(['docs/notes.txt']),
     refused: true,
-    names: 'docs/notes.md',
+    names: 'docs/notes.txt',
+  },
+  {
+    name: 'Markdown docs edited in place beside the update open',
+    state: withFiles(['docs/ci.md', 'CLAUDE.md']),
+    refused: false,
+  },
+  {
+    name: 'a new Markdown doc is refused, and the refusal names it',
+    state: withFiles([{ path: 'docs/new.md', status: 'added' }]),
+    refused: true,
+    names: 'docs/new.md',
+  },
+  {
+    name: 'a Markdown doc edited beside a record that does not move is refused',
+    state: { ...withFiles(['docs/ci.md']), records: records('7.25.2', '7.25.2') },
+    refused: true,
   },
   { name: 'a doc that only swaps the workflow pin the update swaps opens', state: withDoc(DOC_SWAP), refused: false },
   {

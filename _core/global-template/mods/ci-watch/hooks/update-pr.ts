@@ -10,8 +10,9 @@ import { landsPublishedPin, releaseDigests } from './pin-pr'
 // its held text (held-pr.ts). A helper pin moved to a
 // published release, the only file changed (pin-pr.ts). The rest of an update whose pin the base already holds: the
 // head's bind record moves forward to the version the base's pin names, or to a published release when the base has
-// no pin, and every path the PR changes is the bind record or a file the base's record names, or a project file whose
-// only change swaps a workflow pin that a recorded workflow file of the same PR swaps, as when a doc names it. The
+// no pin, and every path the PR changes is the bind record or a file the base's record names, a Markdown doc edited in
+// place, or a project file whose only change swaps a workflow pin that a recorded workflow file of the same PR swaps,
+// as when a doc names it. The
 // base requires a pull request, so its files went through one; the head holds the base's tip. Any answer that is not
 // a clean yes is no, so an update that adds a file keeps the research.
 
@@ -154,8 +155,13 @@ async function landsRecord($: EngineInterface, repo: string, baseTip: string, he
   return after === pinned && isAfter(pinned, before)
 }
 
+// Whether a file is a Markdown doc the PR edits in place, as the update skill asks a session to do for docs that
+// describe what the release changed. Its path keeps to the portable file name set.
+const isDocEdit = (file: ChangedFile) =>
+  file.status === 'modified' && file.paths.every(path => /^[A-Za-z0-9._/-]+\.md$/i.test(path))
+
 // The paths the PR changes that keep the research: each one neither the head's record nor the base's names, except a
-// file whose only change swaps a pin its workflow files swap.
+// Markdown doc edited in place and a file whose only change swaps a pin its workflow files swap.
 async function keptPaths(
   $: EngineInterface,
   repo: string,
@@ -164,7 +170,7 @@ async function keptPaths(
   recorded: ReadonlySet<string>,
 ): Promise<string[]> {
   const isRecorded = (path: string) => path === RECORD || recorded.has(path)
-  const isOutside = (file: ChangedFile) => !file.paths.every(isRecorded)
+  const isOutside = (file: ChangedFile) => !file.paths.every(isRecorded) && !isDocEdit(file)
   const mayBeSwap = (file: ChangedFile) => isOutside(file) && file.status === 'modified' && !file.paths.includes(PIN)
   const isWorkflow = isRecordedWorkflow(recorded)
   const isPinSource = (file: ChangedFile) => file.status === 'modified' && file.paths.every(isWorkflow)
