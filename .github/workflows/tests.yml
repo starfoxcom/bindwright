@@ -157,6 +157,22 @@ jobs:
           if grep -q "skipped=" gate-tests.txt; then echo "::error::Review gate tests were skipped"; exit 1; fi
           grep -qE "^Ran [1-9][0-9]* tests? in" gate-tests.txt || { echo "::error::No review gate tests ran"; exit 1; }
 
+      # The steps above name their test files by hand, so a new one could run nowhere.
+      # This expands the file arguments of every unittest command in this workflow and
+      # fails on any tools/test_*.py none of them names; a path in a comment counts for nothing.
+      - name: Every tools test file runs
+        run: |
+          shopt -s nullglob
+          args=$(grep -oE 'python3? -m unittest -v [^|>]*' .github/workflows/tests.yml | sed -E 's/.*unittest -v //; s/ 2$//')
+          ran=" "
+          for pattern in $args; do ran="$ran$pattern "; done
+          missing=0
+          for f in tools/test_*.py; do
+            case "$ran" in *" $f "*) ;; *) echo "::error file=$f::$f runs in no step of tests.yml"; missing=1 ;; esac
+          done
+          [ "$missing" = 0 ] || exit 1
+          echo "Every tools/test_*.py file runs in a step"
+
   # The engine suite again on Windows, where the Python twins take their junction,
   # drive-letter and line-ending paths, which never run on Linux.
   windows:
