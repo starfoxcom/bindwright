@@ -9,7 +9,7 @@ const path = require('path')
 const { execFileSync, spawnSync } = require('child_process')
 
 const SWEEP = path.join(__dirname, '..', 'scripts', 'sweep.cjs')
-const { rootCandidates } = require(SWEEP)
+const { rootCandidates, cleanFolders } = require(SWEEP)
 const DAY_MS = 24 * 60 * 60 * 1000
 const IDLE_DAYS = 3
 // The session the sweep runs for: its own folder is always live and never removed.
@@ -69,8 +69,12 @@ function writeRecord(fx, pid, body) {
   fs.writeFileSync(path.join(fx.sessions, `${pid}.json`), body)
 }
 
-function liveRecord(fx, sessionId, pid = process.pid) {
-  writeRecord(fx, pid, JSON.stringify({ sessionId }))
+function liveRecord(fx, sessionId, pid = process.pid, startedAt = msAgo(0)) {
+  writeRecord(fx, pid, JSON.stringify({ sessionId, startedAt }))
+}
+
+function msAgo(days) {
+  return Date.now() - days * DAY_MS
 }
 
 function sweep(fx, mode, idleDays = IDLE_DAYS) {
@@ -177,6 +181,36 @@ for (const [name, transcriptDays] of KEPT_WITHOUT_IDLE_TRANSCRIPT) {
   })
 }
 
+// A running process may hold a session whose record names another id (after /clear), so its start
+// bounds what is judged idle: a transcript written after that start is not the closed session's.
+const START_BOUND = [
+  ['its transcript is newer than the start of a live process', 5, 6, true],
+  ['its transcript is older than the start of every live process', 5, 4, false],
+]
+
+for (const [name, transcriptDays, startedDays, isKept] of START_BOUND) {
+  test(`a closed idle folder is ${isKept ? 'kept' : 'removed'} when ${name}`, t => {
+    const fx = fixture(t)
+    const dir = path.join(fx.root, 'proj', CLOSED)
+    writeSession(dir, 5)
+    writeTranscript(fx, CLOSED, transcriptDays)
+    liveRecord(fx, LIVE, process.pid, msAgo(startedDays))
+    sweep(fx, 'clean')
+    assert.strictEqual(fs.existsSync(dir), isKept)
+  })
+}
+
+test('a process that starts after a folder was judged keeps it when the clean reaches it', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5)
+  liveRecord(fx, LIVE, process.pid, msAgo(6))
+  const judged = { dir, bytes: SESSION_BYTES, transcriptMtime: msAgo(5) }
+  cleanFolders([judged], fx.sessions, OWN)
+  assert.strictEqual(fs.existsSync(dir), true)
+})
+
 // Each case leaves the config folder's projects folder missing or unreadable: no transcript can be
 // found, so nothing may be judged idle.
 const NO_PROJECTS_FOLDER = [
@@ -240,6 +274,10 @@ const UNSURE = [
   ['an empty record of a live process', fx => writeRecord(fx, process.pid, '')],
   ['an unparseable record of a live process', fx => writeRecord(fx, process.pid, '{not json')],
   ['a record with no session id of a live process', fx => writeRecord(fx, process.pid, '{}')],
+  [
+    'a record with no start time of a live process',
+    fx => writeRecord(fx, process.pid, JSON.stringify({ sessionId: LIVE })),
+  ],
   ['no sessions folder', fx => fs.rmSync(fx.sessions, { recursive: true })],
 ]
 

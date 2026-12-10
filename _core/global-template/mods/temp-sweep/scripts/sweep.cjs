@@ -125,12 +125,10 @@ function transcriptMtime(folder, transcripts) {
   return folder.id !== undefined ? transcripts.byId.get(folder.id) : transcripts.byShort.get(folder.short)
 }
 
-// The session id a record names, or undefined when the record cannot be used.
-function recordedId(file) {
+// The parsed session record in a file, or undefined when it cannot be read as JSON.
+function readRecord(file) {
   try {
-    const text = fs.readFileSync(file, 'utf8').replace(/^﻿/, '')
-    const record = JSON.parse(text)
-    return typeof record?.sessionId === 'string' ? record.sessionId : undefined
+    return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, ''))
   } catch {
     return undefined
   }
@@ -147,27 +145,32 @@ function pidAlive(pid) {
   }
 }
 
-// The sessions running now, from the records in sessionsDir. isUnsure is set when a record that
-// belongs to a live process cannot be used, or the directory cannot be read: then no folder may be
-// judged closed, so nothing is deleted.
+// The sessions running now, from the records in sessionsDir, and the oldest start among their processes
+// (epoch ms; Infinity when none runs). isUnsure is set when a record that belongs to a live process has
+// no usable session id or start time, or the directory cannot be read: then no folder may be judged
+// closed, so nothing is deleted.
 function readLive(sessionsDir, sessionId) {
   const ids = new Set([sessionId])
+  let oldestStart = Infinity
   let names
   try {
     names = fs.readdirSync(sessionsDir)
   } catch {
-    return { ids, names: new Set([shortName(sessionId)]), isUnsure: true }
+    return { ids, names: new Set([shortName(sessionId)]), oldestStart, isUnsure: true }
   }
   for (const name of names) {
     const match = /^([0-9]+)\.json$/.exec(name)
     if (!match) continue
     const pid = Number(match[1])
-    const id = recordedId(path.join(sessionsDir, name))
     if (!pidAlive(pid)) continue
-    if (id === undefined) return { ids, names: liveNames(ids), isUnsure: true }
-    ids.add(id)
+    const record = readRecord(path.join(sessionsDir, name))
+    if (typeof record?.sessionId !== 'string' || !Number.isFinite(record.startedAt)) {
+      return { ids, names: liveNames(ids), oldestStart, isUnsure: true }
+    }
+    ids.add(record.sessionId)
+    oldestStart = Math.min(oldestStart, record.startedAt)
   }
-  return { ids, names: liveNames(ids), isUnsure: false }
+  return { ids, names: liveNames(ids), oldestStart, isUnsure: false }
 }
 
 function liveNames(ids) {
@@ -213,17 +216,22 @@ function walk(target, scan) {
   for (const name of names) walk(path.join(target, name), scan)
 }
 
+// A running process can hold a session its record no longer names (after /clear), so a transcript is
+// judged only when it was last written before every running process started.
+function isBeforeLiveStart(folder, live) {
+  return folder.transcriptMtime < live.oldestStart
+}
+
 // The folders that may go: no running session holds them, their session's transcript in this config
-// folder is idle, and nothing in them is newer than idleDays.
+// folder is idle and older than every running process, and nothing in them is newer than idleDays.
 function deletableFolders(folders, live, idleDays, now, transcripts) {
   if (!transcripts) return []
   const cutoff = now - idleDays * DAY_MS
   return folders
     .filter(folder => !isLive(folder, live))
-    .filter(folder => {
-      const mtime = transcriptMtime(folder, transcripts)
-      return mtime !== undefined && mtime < cutoff
-    })
+    .map(folder => ({ ...folder, transcriptMtime: transcriptMtime(folder, transcripts) }))
+    .filter(folder => folder.transcriptMtime !== undefined && folder.transcriptMtime < cutoff)
+    .filter(folder => isBeforeLiveStart(folder, live))
     .map(folder => ({ ...folder, ...scanTree(folder.dir) }))
     .filter(folder => folder.newest < cutoff)
 }
@@ -238,14 +246,15 @@ function removeFolder(dir) {
 }
 
 // Removes each folder still closed when its turn comes. The live set is read again before each
-// delete, so a session resumed meanwhile keeps its folder, and an unsure read stops the run.
+// delete, so a session resumed or a process started meanwhile keeps its folder, and an unsure read
+// stops the run.
 function cleanFolders(deletable, sessionsDir, sessionId) {
   let freedBytes = 0
   let leftBytes = 0
   for (const folder of deletable) {
     const live = readLive(sessionsDir, sessionId)
     if (live.isUnsure) return { freedBytes, leftBytes: 0 }
-    if (isLive(folder, live)) continue
+    if (isLive(folder, live) || !isBeforeLiveStart(folder, live)) continue
     if (removeFolder(folder.dir)) freedBytes += folder.bytes
     else leftBytes += folder.bytes
   }

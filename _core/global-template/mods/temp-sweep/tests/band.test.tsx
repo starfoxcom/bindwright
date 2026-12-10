@@ -98,9 +98,14 @@ function machine(on: On, state: Sweep, exitCode = 0, saved?: Record<string, unkn
   const runs: string[] = []
   const idleDays: string[] = []
   const flags = { isSessionIdBroken: false }
+  const store = new Map<string, unknown>()
   const clock = mock.clock(on, { now: NOW })
   mock.env(on, { USERPROFILE: 'C:/Users/me' })
-  mock.store(on)
+  on('store.get', (_$, e) => ({ value: store.get(e.key) }))
+  on('store.set', (_$, e) => {
+    store.set(e.key, e.value)
+    return { value: undefined }
+  })
   on('session.id', () => {
     if (flags.isSessionIdBroken) throw new Error('no session id')
     return { value: SESSION }
@@ -127,7 +132,7 @@ function machine(on: On, state: Sweep, exitCode = 0, saved?: Record<string, unkn
   on('turn.start', () => ({ turnId: 'turn-1' }) as never)
   on('command.register', ($, e) => ({ value: { command: e.name } as never }))
   on('ui.render', () => ({ type: 'Box', props: { key: 'beneath' }, children: [] }) as never)
-  return { runs, idleDays, flags, clock }
+  return { runs, idleDays, flags, clock, store }
 }
 
 const PROPS = { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 100 } as never
@@ -218,4 +223,15 @@ test('a start-up clean that finds no temp root makes the next timer tick clean, 
   const made = await startWith($, on, { root: null, totalBytes: 0, freeableBytes: 0 })
   await made.clock.advance(MEASURE_EVERY_MS)
   expect(made.runs).toEqual(['clean', 'clean'])
+})
+
+test('a run that finds no root leaves the shared store on the earlier reading that has one', async ($, on) => {
+  const state: Sweep = { root: ROOT, totalBytes: 30 * GIB, freeableBytes: 9.1 * GIB }
+  const made = await startWith($, on, state)
+  state.root = null
+  state.totalBytes = 0
+  state.freeableBytes = 0
+  await made.clock.advance(MEASURE_EVERY_MS)
+  expect(made.runs).toContain('measure')
+  expect(readReading(made.store.get('reading'))?.root).toBe(ROOT)
 })

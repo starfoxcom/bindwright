@@ -78,8 +78,11 @@ async function knownReading($: Engine): Promise<TempReading | undefined> {
   return newerReading(stored, live.own)
 }
 
+// A reading with no root means no temp folder was found: other sessions would take it as fresh and hide
+// their row, so only this session keeps it.
 async function saveReading($: Engine, reading: TempReading): Promise<void> {
   live.own = reading
+  if (reading.root === null) return
   await $.store.set(READING_KEY, reading).catch(() => undefined)
 }
 
