@@ -420,3 +420,15 @@ for (const [name, { env, tmpdir, uid }, expected] of ROOT_CASES) {
     assert.deepStrictEqual(rootCandidates(env, tmpdir, uid), expected.map(dir => path.resolve(dir)))
   })
 }
+
+test('a projects folder that is itself a link is followed, as when two config folders share one', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5)
+  const shared = path.join(fx.base, 'shared-projects')
+  fs.renameSync(path.join(fx.base, 'projects'), shared)
+  fs.symlinkSync(shared, path.join(fx.base, 'projects'), 'junction')
+  assert.strictEqual(sweep(fx, 'clean').freedBytes, SESSION_BYTES)
+  assert.strictEqual(fs.existsSync(dir), false)
+})
