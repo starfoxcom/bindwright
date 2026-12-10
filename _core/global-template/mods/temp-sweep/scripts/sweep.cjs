@@ -27,11 +27,14 @@ function shortName(sessionId) {
   return (digest.readBigUInt64BE(0) % TEN_TO_TWELVE).toString().padStart(12, '0')
 }
 
-// The candidate temp roots in order: the one Claude Code reads from its own env var, then the OS one.
-function rootCandidates(env, tmpdir) {
-  const found = []
-  if (env.CLAUDE_CODE_TMPDIR) found.push(path.join(env.CLAUDE_CODE_TMPDIR, 'claude'))
-  found.push(path.join(tmpdir, 'claude'))
+// The candidate temp roots in order. Under each base, `claude-<uid>` comes before `claude`. The bases are
+// CLAUDE_CODE_TMPDIR, the OS temp folder and, when a uid is given (Linux and macOS), /tmp and /private/tmp.
+function rootCandidates(env, tmpdir, uid) {
+  const bases = [tmpdir]
+  if (env.CLAUDE_CODE_TMPDIR) bases.unshift(env.CLAUDE_CODE_TMPDIR)
+  if (uid !== undefined) bases.push('/tmp', '/private/tmp')
+  const names = uid === undefined ? ['claude'] : [`claude-${uid}`, 'claude']
+  const found = bases.flatMap(base => names.map(name => path.join(base, name)))
   return [...new Set(found.map(dir => path.resolve(dir)))]
 }
 
@@ -73,6 +76,53 @@ function locate(candidates, sessionId) {
     if (folders.some(f => f.id === sessionId || f.short === own)) return { root, folders }
   }
   return null
+}
+
+// The entries of a folder, or undefined when it cannot be read.
+function entriesOf(dir) {
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return undefined
+  }
+}
+
+function mtimeOf(file) {
+  try {
+    return fs.lstatSync(file).mtimeMs
+  } catch {
+    return undefined
+  }
+}
+
+function keepNewest(map, key, mtime) {
+  map.set(key, Math.max(map.get(key) ?? 0, mtime))
+}
+
+// The newest mtime of each transcript in the config folder's projects folder, by session id and by short
+// name. Only stat calls: no transcript is read. Undefined when the projects folder cannot be read, which
+// leaves nothing deletable.
+function transcriptIndex(sessionsDir) {
+  const projectsDir = path.join(path.dirname(sessionsDir), 'projects')
+  const projects = entriesOf(projectsDir)
+  if (!projects) return undefined
+  const index = { byId: new Map(), byShort: new Map() }
+  for (const project of projects.filter(entry => entry.isDirectory())) {
+    const projectDir = path.join(projectsDir, project.name)
+    for (const file of entriesOf(projectDir) ?? []) {
+      const match = /^(.+)\.jsonl$/.exec(file.name)
+      const mtime = match && file.isFile() ? mtimeOf(path.join(projectDir, file.name)) : undefined
+      if (mtime === undefined) continue
+      keepNewest(index.byId, match[1], mtime)
+      keepNewest(index.byShort, shortName(match[1]), mtime)
+    }
+  }
+  return index
+}
+
+// The newest transcript mtime of the session a folder belongs to; undefined when none is in the index.
+function transcriptMtime(folder, transcripts) {
+  return folder.id !== undefined ? transcripts.byId.get(folder.id) : transcripts.byShort.get(folder.short)
 }
 
 // The session id a record names, or undefined when the record cannot be used.
@@ -163,11 +213,17 @@ function walk(target, scan) {
   for (const name of names) walk(path.join(target, name), scan)
 }
 
-// The folders that may go: their session is not running and nothing in them is newer than idleDays.
-function deletableFolders(folders, live, idleDays, now) {
+// The folders that may go: no running session holds them, their session's transcript in this config
+// folder is idle, and nothing in them is newer than idleDays.
+function deletableFolders(folders, live, idleDays, now, transcripts) {
+  if (!transcripts) return []
   const cutoff = now - idleDays * DAY_MS
   return folders
     .filter(folder => !isLive(folder, live))
+    .filter(folder => {
+      const mtime = transcriptMtime(folder, transcripts)
+      return mtime !== undefined && mtime < cutoff
+    })
     .map(folder => ({ ...folder, ...scanTree(folder.dir) }))
     .filter(folder => folder.newest < cutoff)
 }
@@ -198,13 +254,15 @@ function cleanFolders(deletable, sessionsDir, sessionId) {
 
 const sum = folders => folders.reduce((total, folder) => total + folder.bytes, 0)
 
-// One measure or clean of the temp root that holds this session's folder.
-function sweepOnce(mode, sessionId, sessionsDir, idleDays, env, tmpdir, now) {
-  const found = locate(rootCandidates(env, tmpdir), sessionId)
+// One measure or clean of the temp root that holds this session's folder. `host` holds the environment,
+// the OS temp folder and the user id the root names are built from.
+function sweepOnce(mode, sessionId, sessionsDir, idleDays, host, now) {
+  const found = locate(rootCandidates(host.env, host.tmpdir, host.uid), sessionId)
   if (!found) return NOTHING
   const totalBytes = scanTree(found.root).bytes
   const live = readLive(sessionsDir, sessionId)
-  const deletable = live.isUnsure ? [] : deletableFolders(found.folders, live, idleDays, now)
+  const transcripts = transcriptIndex(sessionsDir)
+  const deletable = live.isUnsure ? [] : deletableFolders(found.folders, live, idleDays, now, transcripts)
   if (mode === 'measure') {
     const freeableBytes = live.isUnsure ? 0 : sum(deletable)
     return { root: found.root, totalBytes, freeableBytes, freedBytes: 0 }
@@ -235,6 +293,7 @@ if (require.main === module) {
     process.exit(2)
   }
   const days = Number(idleDays)
-  const result = sweepOnce(mode, sessionId, sessionsDir, days, process.env, os.tmpdir(), Date.now())
+  const host = { env: process.env, tmpdir: os.tmpdir(), uid: process.getuid?.() }
+  const result = sweepOnce(mode, sessionId, sessionsDir, days, host, Date.now())
   process.stdout.write(`${JSON.stringify(result)}\n`)
 }

@@ -36,6 +36,8 @@ const live = {
   /** This session's last reading, for when the shared store cannot be read or written. */
   own: undefined as TempReading | undefined,
   isBusy: false,
+  /** True until a clean finds the temp root; the timer cleans instead of measuring while it is true. */
+  needsClean: true,
   /** The job asked for while one runs; a clean asked for meanwhile outranks a measure. */
   queued: null as Mode | null,
 }
@@ -52,8 +54,7 @@ async function configDir($: Engine): Promise<string> {
   return (givenDir(await $.env.get('CLAUDE_CONFIG_DIR')) ?? `${home}/.claude`).replace(/\\/g, '/')
 }
 
-// The settings file at the session's start, before any tool call: the settings module follows it from
-// there. Read here, since an engine handle is never passed into another file.
+// Applies the settings file's values. Read here, since an engine handle is never passed into another file.
 async function readSettings($: Engine): Promise<void> {
   const settingsPath = `${await configDir($)}/mods-data/${NAME}/settings.json`
   const file = await $.fs.read(settingsPath).catch(() => '')
@@ -83,14 +84,20 @@ async function saveReading($: Engine, reading: TempReading): Promise<void> {
 }
 
 // One measure or clean, then the row shows its reading. A failed run keeps the last reading.
+// The row always leaves the cleaning state, even when a step before its end state throws.
 async function runOnce($: Engine, mode: Mode): Promise<void> {
   if (mode === 'clean') {
     await update($, view, shown => ({ reading: shown?.reading ?? null, isCleaning: true }))
   }
-  const sweep = await sweepRun($, mode)
-  const reading = sweep ? { ...sweep, at: await $.clock.now() } : undefined
-  if (reading) await saveReading($, reading)
-  await update($, view, shown => ({ reading: reading ?? shown?.reading ?? null, isCleaning: false }))
+  let reading: TempReading | undefined
+  try {
+    const sweep = await sweepRun($, mode)
+    reading = sweep ? { ...sweep, at: await $.clock.now() } : undefined
+    if (reading) await saveReading($, reading)
+    if (mode === 'clean') live.needsClean = sweep?.root == null
+  } finally {
+    await update($, view, shown => ({ reading: reading ?? shown?.reading ?? null, isCleaning: false }))
+  }
 }
 
 // One job at a time: a job asked for while one runs waits for it, and runs once after it.
@@ -122,13 +129,21 @@ async function measureIfStale($: Engine): Promise<void> {
   await update($, view, shown => ({ reading: known ?? null, isCleaning: shown?.isCleaning ?? false }))
 }
 
+// The timer's job: a clean until one finds the temp root, then a measure.
+async function timerJob($: Engine): Promise<void> {
+  if (live.needsClean) return runJob($, 'clean')
+  return measureIfStale($)
+}
+
 // Once per module load: a clean in the background, then the timer. Every caller waits for the one start,
 // and a hot reload starts the module over without a session.start.
 const start = ($: Engine): Promise<void> => (live.started ??= startOnce($).catch(() => undefined))
 
 async function startOnce($: Engine): Promise<void> {
+  // The saved settings first, so the start-up clean runs with them and not the loaded defaults.
+  await readSettings($).catch(() => undefined)
   void runJob($, 'clean').catch(() => undefined)
-  $.clock.every(MEASURE_EVERY_MS, () => void measureIfStale($).catch(() => undefined))
+  $.clock.every(MEASURE_EVERY_MS, () => void timerJob($).catch(() => undefined))
 }
 
 const HELP = [
@@ -190,8 +205,6 @@ export const register: Register = (on, options) => {
   })
 
   on('session.start', async ($, e, next) => {
-    // A settings file that cannot be read never costs the start: the loaded options stand.
-    await readSettings($).catch(() => undefined)
     const result = await next(e)
     await start($)
     await registerCommand($)

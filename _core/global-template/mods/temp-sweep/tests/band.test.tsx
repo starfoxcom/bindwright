@@ -24,6 +24,8 @@ const ROOT = 'C:/Users/me/AppData/Local/Temp/claude'
 const SHOWN: TempReading = { at: NOW, root: ROOT, totalBytes: 30 * GIB, freeableBytes: 9.1 * GIB }
 const ROW_TEXT = /^🗑 temp 30\.0 GB · 9\.1 GB can be freed$/
 const SESSION = '0f8c2b3a-1d4e-4f5a-9b6c-7d8e9f0a1b2c'
+// The manifest's field for the idle days, so a saved value is kept only when it is declared.
+const IDLE_FIELD = { idleDays: { type: 'number' } }
 
 test('the row shows only at or past the warning size, with the root and a reading', () => {
   const cases: [name: string, reading: TempReading | null, text: string | null][] = [
@@ -90,16 +92,30 @@ test('the timer measures when no reading is known or the newest is 30 minutes ol
 type Sweep = { root: string | null; totalBytes: number; freeableBytes: number }
 
 // `state` is what the sweep script reports: a clean frees the freeable bytes, and `exitCode` 1 fails.
-function machine(on: On, state: Sweep, exitCode = 0) {
+// `saved` is the settings file's content, when the test has one; `flags.isSessionIdBroken` makes the
+// session id unreadable, so a run fails before its end.
+function machine(on: On, state: Sweep, exitCode = 0, saved?: Record<string, unknown>) {
   const runs: string[] = []
+  const idleDays: string[] = []
+  const flags = { isSessionIdBroken: false }
   const clock = mock.clock(on, { now: NOW })
   mock.env(on, { USERPROFILE: 'C:/Users/me' })
   mock.store(on)
-  on('session.id', () => ({ value: SESSION }))
+  on('session.id', () => {
+    if (flags.isSessionIdBroken) throw new Error('no session id')
+    return { value: SESSION }
+  })
+  on('fs.read', ($, e) => {
+    const path = String(e.path).replace(/\\/g, '/')
+    if (path.endsWith('plugin.json')) return { value: JSON.stringify({ userConfig: IDLE_FIELD }) }
+    if (saved && path.endsWith('mods-data/temp-sweep/settings.json')) return { value: JSON.stringify(saved) }
+    throw new Error('no such file')
+  })
   on('process.run', ($, e) => {
     const argv = [...e.argv]
     if (argv[0] !== 'node') return { value: { exitCode: 0, stdout: '', stderr: '' } } as never
     runs.push(String(argv[2]))
+    idleDays.push(String(argv[5]))
     const reported = JSON.stringify({ ...state, freedBytes: 0 })
     if (argv[2] === 'clean') {
       state.totalBytes -= state.freeableBytes
@@ -108,9 +124,10 @@ function machine(on: On, state: Sweep, exitCode = 0) {
     return { value: { exitCode, stdout: `${reported}\n`, stderr: '' } } as never
   })
   on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('turn.start', () => ({ turnId: 'turn-1' }) as never)
   on('command.register', ($, e) => ({ value: { command: e.name } as never }))
   on('ui.render', () => ({ type: 'Box', props: { key: 'beneath' }, children: [] }) as never)
-  return { runs, clock }
+  return { runs, idleDays, flags, clock }
 }
 
 const PROPS = { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 100 } as never
@@ -177,4 +194,28 @@ test('a failed sweep leaves no reading, so the command says so', async ($, on) =
   await startWith($, on, { root: ROOT, totalBytes: 30 * GIB, freeableBytes: 9.1 * GIB }, 1)
   const text = await $.command.run({ command: 'temp-sweep', args: '' } as never)
   expect((text as { text: string }).text).toBe(NO_READING_TEXT)
+})
+
+test('a start with no session.start passes the saved idle days to its first clean', async ($, on) => {
+  const made = machine(on, { root: ROOT, totalBytes: 30 * GIB, freeableBytes: 9.1 * GIB }, 0, { idleDays: 9 })
+  await $.turn.start({ turnId: 'turn-1' } as never)
+  await made.clock.advance(1_000)
+  expect(made.idleDays).toEqual(['9'])
+})
+
+test('a clean whose run throws before its end leaves the row showing its reading, not cleaning', async ($, on) => {
+  const made = await startWith($, on, { root: ROOT, totalBytes: 30 * GIB, freeableBytes: 9.1 * GIB })
+  const ui = await $.ui.mount({ plugin: 'temp-sweep', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  made.flags.isSessionIdBroken = true
+  await ui.press({ key: 'temp-sweep-clean' })
+  await made.clock.advance(1_000)
+  await ui.redraw()
+  expect(await ui.find({ type: 'Text', text: ROW_TEXT })).toBeDefined()
+  expect(await ui.find({ key: 'temp-sweep-clean' })).toBeDefined()
+})
+
+test('a start-up clean that finds no temp root makes the next timer tick clean, not measure', async ($, on) => {
+  const made = await startWith($, on, { root: null, totalBytes: 0, freeableBytes: 0 })
+  await made.clock.advance(MEASURE_EVERY_MS)
+  expect(made.runs).toEqual(['clean', 'clean'])
 })
