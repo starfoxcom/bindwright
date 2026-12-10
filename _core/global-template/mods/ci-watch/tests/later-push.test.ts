@@ -103,6 +103,18 @@ const PUSH_ROWS: PushRow[] = [
     refused: true,
   },
   {
+    name: 'a push that deletes the PR\'s branch by option is refused',
+    state: { dryRun: dryRunOf('-\t:refs/heads/feature/x\t[deleted]') },
+    call: { command: 'git push origin --delete feature/x' },
+    refused: true,
+  },
+  {
+    name: 'a push that deletes another branch, as a closed PR\'s, goes on',
+    state: { ...NEW_WORK, dryRun: dryRunOf('-\t:refs/heads/feature/old\t[deleted]') },
+    call: { command: 'git push origin --delete feature/old' },
+    refused: false,
+  },
+  {
     name: 'an amend force-pushed to another branch goes on',
     state: { dryRun: dryRunOf(FORCED.replace(/feature\/x/g, 'feature/y')) },
     call: { command: 'git commit --amend --no-edit && git push --force-with-lease origin feature/y' },
@@ -364,6 +376,16 @@ test('the dry run pushes the same names without their options, and both sides st
   expect(await $.tool.call(push as never)).not.toHaveProperty('deny')
   expect(seen.dryRuns).toEqual(['push --dry-run --porcelain --no-verify origin feature/x'])
   expect([...seen.diffRanges].sort()).toEqual([`${DEVELOP_SHA}..a1`, `${DEVELOP_SHA}..${LOCAL}`])
+})
+
+test('a delete of a closed PR\'s branch keeps the lookups, so the rebuild\'s PR opens on them', async ($, on) => {
+  const { seen, search } = await openPr($, on)
+  seen.dryRun = dryRunOf('-\t:refs/heads/feature/old\t[deleted]')
+  for (const query of ['f', 'g', 'h', 'i', 'j']) await search(query)
+  const remove = { tool: 'Bash', command: 'git push origin --delete feature/old' }
+  expect(await $.tool.call(remove as never)).not.toHaveProperty('deny')
+  expect(seen.dryRuns).toEqual(['push --dry-run --porcelain --no-verify --delete origin feature/old'])
+  expect(await $.tool.call({ tool: 'Bash', command: OPEN } as never)).not.toHaveProperty('deny')
 })
 
 test('a push with no open watched PR makes no dry run', async ($, on) => {
