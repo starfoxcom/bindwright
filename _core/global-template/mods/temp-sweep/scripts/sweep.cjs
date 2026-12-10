@@ -2,7 +2,9 @@
 // folders, so the measure and the clean run here, started by the mod through $.process.run.
 //   node sweep.cjs <measure|clean> <sessionId> <sessionsDir> <idleDays>
 // Prints one JSON line: { root, totalBytes, freeableBytes, freedBytes }. A measure deletes nothing.
-// A clean reports the bytes still freeable after it, and totalBytes after the bytes it freed.
+// A clean deletes folder by folder and reports the bytes still freeable after it, and totalBytes after
+// the bytes it freed. A run past its time budget stops walking and exits 3 with no line, a clean
+// keeping what it already deleted.
 'use strict'
 
 const crypto = require('crypto')
@@ -19,6 +21,11 @@ const MODES = new Set(['measure', 'clean'])
 const DAY_MS = 24 * 60 * 60 * 1000
 const TEN_TO_TWELVE = 10n ** 12n
 const NOTHING = { root: null, totalBytes: 0, freeableBytes: 0, freedBytes: 0 }
+// Under the mod's 300 s run timeout, so the script ends its own run instead of outliving it.
+const BUDGET_MS = 240 * 1000
+const OUT_OF_TIME_EXIT = 3
+
+class OutOfTime extends Error {}
 
 // The name Claude Code gives a session's folder under `s/`: the first 8 bytes of SHA-256 of the
 // session id, read as an unsigned big-endian integer, modulo 10^12, zero-padded to 12 digits.
@@ -202,14 +209,15 @@ function isLive(folder, live) {
 
 // Bytes and the newest mtime of everything under a path, without following links: a link counts as
 // its own size. An entry that cannot be read is skipped for size and marks its tree as recent, so
-// a folder with one is never deleted.
-function scanTree(target) {
-  const scan = { bytes: 0, newest: 0 }
+// a folder with one is never deleted. Throws OutOfTime once the deadline (epoch ms) has passed.
+function scanTree(target, deadline = Infinity) {
+  const scan = { bytes: 0, newest: 0, deadline }
   walk(target, scan)
-  return scan
+  return { bytes: scan.bytes, newest: scan.newest }
 }
 
 function walk(target, scan) {
+  if (Date.now() > scan.deadline) throw new OutOfTime()
   let stat
   try {
     stat = fs.lstatSync(target)
@@ -238,17 +246,21 @@ function isBeforeLiveStart(folder, live) {
   return folder.transcriptMtime < live.oldestStart
 }
 
-// The folders that may go: no running session holds them, their session's transcript in this config
-// folder is idle and older than every running process, and nothing in them is newer than idleDays.
-function deletableFolders(folders, live, idleDays, now, transcripts) {
+// The folders of closed sessions: no running session holds them, and their session's transcript in this
+// config folder is older than the cutoff and than every running process. Their trees are not walked yet.
+function closedFolders(folders, live, cutoff, transcripts) {
   if (!transcripts) return []
-  const cutoff = now - idleDays * DAY_MS
   return folders
     .filter(folder => !isLive(folder, live))
     .map(folder => ({ ...folder, transcriptMtime: transcriptMtime(folder, transcripts) }))
     .filter(folder => folder.transcriptMtime !== undefined && folder.transcriptMtime < cutoff)
     .filter(folder => isBeforeLiveStart(folder, live))
-    .map(folder => ({ ...folder, ...scanTree(folder.dir) }))
+}
+
+// The closed folders in which nothing is newer than the cutoff, with their bytes.
+function idleFolders(closed, cutoff, deadline) {
+  return closed
+    .map(folder => ({ ...folder, ...scanTree(folder.dir, deadline) }))
     .filter(folder => folder.newest < cutoff)
 }
 
@@ -261,18 +273,26 @@ function removeFolder(dir) {
   }
 }
 
-// Removes each folder still closed when its turn comes. The live set is read again before each
-// delete, so a session resumed or a process started meanwhile keeps its folder, and an unsure read
-// stops the run.
-function cleanFolders(deletable, sessionsDir, sessionId) {
+// Walks and removes each closed folder in turn, while it is still closed and idle, so a run cut short
+// keeps what it freed. The live set is read again before each one, so a session resumed or a process
+// started meanwhile keeps its folder, and an unsure read stops the run, as does the deadline.
+function cleanFolders(closed, sessionsDir, sessionId, cutoff, deadline = Infinity) {
   let freedBytes = 0
   let leftBytes = 0
-  for (const folder of deletable) {
+  for (const folder of closed) {
     const live = readLive(sessionsDir, sessionId)
     if (live.isUnsure) return { freedBytes, leftBytes: 0 }
     if (isLive(folder, live) || !isBeforeLiveStart(folder, live)) continue
-    if (removeFolder(folder.dir)) freedBytes += folder.bytes
-    else leftBytes += folder.bytes
+    let scan
+    try {
+      scan = scanTree(folder.dir, deadline)
+    } catch (err) {
+      if (err instanceof OutOfTime) return { freedBytes, leftBytes }
+      throw err
+    }
+    if (scan.newest >= cutoff) continue
+    if (removeFolder(folder.dir)) freedBytes += scan.bytes
+    else leftBytes += scan.bytes
   }
   return { freedBytes, leftBytes }
 }
@@ -281,20 +301,21 @@ const sum = folders => folders.reduce((total, folder) => total + folder.bytes, 0
 
 // One measure or clean of the temp root that holds this session's folder. `host` holds the environment,
 // the OS temp folder and the user id the root names are built from.
+// Throws OutOfTime when a walk passes the time budget.
 function sweepOnce(mode, sessionId, sessionsDir, idleDays, host, now) {
+  const deadline = now + BUDGET_MS
   const found = locate(rootCandidates(host.env, host.tmpdir, host.uid), sessionId, host.uid)
   if (!found) return NOTHING
-  const totalBytes = scanTree(found.root).bytes
   const live = readLive(sessionsDir, sessionId)
-  const transcripts = transcriptIndex(sessionsDir)
-  const deletable = live.isUnsure ? [] : deletableFolders(found.folders, live, idleDays, now, transcripts)
+  const cutoff = now - idleDays * DAY_MS
+  const closed = live.isUnsure ? [] : closedFolders(found.folders, live, cutoff, transcriptIndex(sessionsDir))
   if (mode === 'measure') {
-    const freeableBytes = live.isUnsure ? 0 : sum(deletable)
-    return { root: found.root, totalBytes, freeableBytes, freedBytes: 0 }
+    const freeableBytes = sum(idleFolders(closed, cutoff, deadline))
+    return { root: found.root, totalBytes: scanTree(found.root, deadline).bytes, freeableBytes, freedBytes: 0 }
   }
-  const { freedBytes, leftBytes } = cleanFolders(deletable, sessionsDir, sessionId)
-  const totalAfter = totalBytes - freedBytes
-  return { root: found.root, totalBytes: totalAfter, freeableBytes: leftBytes, freedBytes }
+  const { freedBytes, leftBytes } = cleanFolders(closed, sessionsDir, sessionId, cutoff, deadline)
+  const totalBytes = scanTree(found.root, deadline).bytes
+  return { root: found.root, totalBytes, freeableBytes: leftBytes, freedBytes }
 }
 
 module.exports = {
@@ -304,8 +325,8 @@ module.exports = {
   locate,
   readLive,
   scanTree,
-  deletableFolders,
   cleanFolders,
+  OutOfTime,
   sweepOnce,
 }
 
@@ -319,6 +340,12 @@ if (require.main === module) {
   }
   const days = Number(idleDays)
   const host = { env: process.env, tmpdir: os.tmpdir(), uid: process.getuid?.() }
-  const result = sweepOnce(mode, sessionId, sessionsDir, days, host, Date.now())
-  process.stdout.write(`${JSON.stringify(result)}\n`)
+  try {
+    const result = sweepOnce(mode, sessionId, sessionsDir, days, host, Date.now())
+    process.stdout.write(`${JSON.stringify(result)}\n`)
+  } catch (err) {
+    if (!(err instanceof OutOfTime)) throw err
+    process.stderr.write('out of time\n')
+    process.exit(OUT_OF_TIME_EXIT)
+  }
 }

@@ -9,7 +9,7 @@ const path = require('path')
 const { execFileSync, spawnSync } = require('child_process')
 
 const SWEEP = path.join(__dirname, '..', 'scripts', 'sweep.cjs')
-const { rootCandidates, cleanFolders, locate } = require(SWEEP)
+const { rootCandidates, cleanFolders, locate, sweepOnce, OutOfTime } = require(SWEEP)
 const DAY_MS = 24 * 60 * 60 * 1000
 const IDLE_DAYS = 3
 // The session the sweep runs for: its own folder is always live and never removed.
@@ -208,9 +208,25 @@ test('a process that starts after a folder was judged keeps it when the clean re
   writeSession(dir, 5)
   writeTranscript(fx, CLOSED, 5)
   liveRecord(fx, LIVE, process.pid, msAgo(6))
-  const judged = { dir, bytes: SESSION_BYTES, transcriptMtime: msAgo(5) }
-  cleanFolders([judged], fx.sessions, OWN)
+  cleanFolders([{ dir, transcriptMtime: msAgo(5) }], fx.sessions, OWN, msAgo(IDLE_DAYS))
   assert.strictEqual(fs.existsSync(dir), true)
+})
+
+test('a clean past its deadline stops before the next folder and keeps it', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  const closed = [{ dir, transcriptMtime: msAgo(5) }]
+  const result = cleanFolders(closed, fx.sessions, OWN, msAgo(IDLE_DAYS), Date.now() - 1)
+  assert.deepStrictEqual(result, { freedBytes: 0, leftBytes: 0 })
+  assert.strictEqual(fs.existsSync(dir), true)
+})
+
+test('a measure past its time budget throws OutOfTime instead of reporting part of a walk', t => {
+  const fx = fixture(t)
+  const host = { env: { CLAUDE_CODE_TMPDIR: fx.base }, tmpdir: os.tmpdir(), uid: process.getuid?.() }
+  const longAgo = Date.now() - 300 * 1000
+  assert.throws(() => sweepOnce('measure', OWN, fx.sessions, IDLE_DAYS, host, longAgo), OutOfTime)
 })
 
 // Each case leaves the config folder's projects folder, or one project folder in it, missing or

@@ -86,10 +86,13 @@ test('a reading with the temp folder wins, then the newer, this session keeping 
   expect(shownReading(undefined, undefined)).toBeUndefined()
 })
 
-test('the timer measures when no reading is known or the newest is 30 minutes old', () => {
+test('the timer measures when no reading or measure is known or the newer is 30 minutes old', () => {
+  const old = { ...SHOWN, at: NOW - MEASURE_EVERY_MS }
   expect(isStale(undefined, NOW)).toBe(true)
   expect(isStale({ ...SHOWN, at: NOW - MEASURE_EVERY_MS + 1 }, NOW)).toBe(false)
-  expect(isStale({ ...SHOWN, at: NOW - MEASURE_EVERY_MS }, NOW)).toBe(true)
+  expect(isStale(old, NOW)).toBe(true)
+  expect(isStale(old, NOW, NOW - MEASURE_EVERY_MS + 1)).toBe(false)
+  expect(isStale(undefined, NOW, NOW - MEASURE_EVERY_MS)).toBe(true)
 })
 
 type Sweep = { root: string | null; totalBytes: number; freeableBytes: number }
@@ -247,4 +250,17 @@ test('a session that finds no temp folder shows the reading of it another sessio
   const ui = await $.ui.mount({ plugin: 'temp-sweep', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
   expect(made.runs).toEqual(['clean'])
   expect(await ui.find({ type: 'Text', text: ROW_TEXT })).toBeDefined()
+})
+
+test('a start-up clean that fails is not retried: the next timer tick measures', async ($, on) => {
+  const made = await startWith($, on, { root: ROOT, totalBytes: 30 * GIB, freeableBytes: 9.1 * GIB }, 1)
+  await made.clock.advance(MEASURE_EVERY_MS)
+  expect(made.runs).toEqual(['clean', 'measure'])
+})
+
+test('a measure another session started within 30 minutes holds the measure of this one', async ($, on) => {
+  const made = await startWith($, on, { root: ROOT, totalBytes: 30 * GIB, freeableBytes: 9.1 * GIB })
+  made.store.set('tried', NOW + MEASURE_EVERY_MS - 1)
+  await made.clock.advance(MEASURE_EVERY_MS)
+  expect(made.runs).toEqual(['clean'])
 })

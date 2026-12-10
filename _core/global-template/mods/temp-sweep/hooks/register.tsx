@@ -21,9 +21,12 @@ import { applyFile, givenDir, register as settings, SETTINGS_PANE } from './sett
 
 const NAME = 'temp-sweep'
 const SWEEP_SCRIPT = 'scripts/sweep.cjs'
-// A walk of a large temp folder can take minutes; a run that outlives this keeps the last reading.
+// A walk of a large temp folder can take minutes; a run that outlives this keeps the last reading. The
+// script stops its own walk before it.
 const SWEEP_TIMEOUT_MS = 300_000
 const READING_KEY = 'reading'
+// When a session last started a measure, so a measure that fails is not repeated by every session.
+const TRIED_KEY = 'tried'
 const view = atom({ plugin: 'temp-sweep', key: 'view' } as const, null)
 
 type Mode = 'measure' | 'clean'
@@ -36,7 +39,8 @@ const live = {
   /** This session's last reading, for when the shared store cannot be read or written. */
   own: undefined as TempReading | undefined,
   isBusy: false,
-  /** True until a clean finds the temp root; the timer cleans instead of measuring while it is true. */
+  /** True until a clean runs to its end and finds the temp root; the timer cleans instead of measuring
+   * while it is true. A clean that fails ends it too, so a clean too long for its timeout is not retried. */
   needsClean: true,
   /** The job asked for while one runs; a clean asked for meanwhile outranks a measure. */
   queued: null as Mode | null,
@@ -100,7 +104,7 @@ async function runOnce($: Engine, mode: Mode): Promise<void> {
       await saveReading($, { ...sweep, at: await $.clock.now() })
       reading = await knownReading($)
     }
-    if (mode === 'clean') live.needsClean = sweep?.root == null
+    if (mode === 'clean') live.needsClean = sweep?.root === null
   } finally {
     await update($, view, shown => ({ reading: reading ?? shown?.reading ?? null, isCleaning: false }))
   }
@@ -125,10 +129,14 @@ async function runJob($: Engine, mode: Mode): Promise<void> {
   }
 }
 
-// The timer's measure: only when the newest reading is 30 minutes old, so the sessions share one walk.
+// The timer's measure: only when the newest reading and the newest measure started by any session are
+// 30 minutes old, so the sessions share one walk, a failed one included.
 async function measureIfStale($: Engine): Promise<void> {
   const known = await knownReading($)
-  if (isStale(known, await $.clock.now())) {
+  const now = await $.clock.now()
+  const triedAt = Number(await $.store.get(TRIED_KEY).catch(() => undefined))
+  if (isStale(known, now, triedAt)) {
+    await $.store.set(TRIED_KEY, now).catch(() => undefined)
     await runJob($, 'measure')
     return
   }

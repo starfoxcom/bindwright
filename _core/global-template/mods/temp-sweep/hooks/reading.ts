@@ -57,9 +57,13 @@ export function shownReading(stored?: TempReading, own?: TempReading): TempReadi
   return own.at >= stored.at ? own : stored
 }
 
-/** Whether the timer should take a reading: none is known, or the newest is 30 minutes old. */
-export function isStale(reading: TempReading | undefined, now: number): boolean {
-  return reading === undefined || now - reading.at >= MEASURE_EVERY_MS
+/**
+ * Whether the timer should take a reading: neither a reading nor a measure started (`triedAt`, epoch ms)
+ * is known, or the newer of them is 30 minutes old.
+ */
+export function isStale(reading: TempReading | undefined, now: number, triedAt = Number.NaN): boolean {
+  const last = Math.max(reading?.at ?? -Infinity, Number.isFinite(triedAt) ? triedAt : -Infinity)
+  return now - last >= MEASURE_EVERY_MS
 }
 
 /** The row's text and whether it has a clean button; null when the row is hidden. */
