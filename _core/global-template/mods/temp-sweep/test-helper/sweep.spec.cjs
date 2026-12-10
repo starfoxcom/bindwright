@@ -421,7 +421,7 @@ for (const [name, { env, tmpdir, uid }, expected] of ROOT_CASES) {
   })
 }
 
-test('a projects folder that is itself a link is followed, as when two config folders share one', t => {
+test('a projects folder that is a link, shared with another config folder, deletes nothing', t => {
   const fx = fixture(t)
   const dir = path.join(fx.root, 'proj', CLOSED)
   writeSession(dir, 5)
@@ -429,6 +429,6 @@ test('a projects folder that is itself a link is followed, as when two config fo
   const shared = path.join(fx.base, 'shared-projects')
   fs.renameSync(path.join(fx.base, 'projects'), shared)
   fs.symlinkSync(shared, path.join(fx.base, 'projects'), 'junction')
-  assert.strictEqual(sweep(fx, 'clean').freedBytes, SESSION_BYTES)
-  assert.strictEqual(fs.existsSync(dir), false)
+  assert.strictEqual(sweep(fx, 'clean').freedBytes, 0)
+  assert.strictEqual(fs.existsSync(dir), true)
 })

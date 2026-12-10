@@ -113,17 +113,26 @@ function mtimeOf(file) {
   }
 }
 
+function isLinkOrMissing(target) {
+  try {
+    return fs.lstatSync(target).isSymbolicLink()
+  } catch {
+    return true
+  }
+}
+
 function keepNewest(map, key, mtime) {
   map.set(key, Math.max(map.get(key) ?? 0, mtime))
 }
 
 // The newest mtime of each transcript in the config folder's projects folder, by session id and by short
-// name. Only stat calls: no transcript is read. The projects folder itself may be a link, as when two
-// config folders share one. Undefined when it, a project folder or a transcript cannot be read, or a
-// project folder or transcript in it is a link, since a transcript missed could be the newer copy, which
-// leaves nothing deletable.
+// name. Only stat calls: no transcript is read. Undefined when the projects folder, a project folder or a
+// transcript cannot be read or is a link, which leaves nothing deletable: a transcript missed could be the
+// newer copy, and a linked projects folder is shared with another config folder whose running sessions
+// this one cannot see.
 function transcriptIndex(sessionsDir) {
   const projectsDir = path.join(path.dirname(sessionsDir), 'projects')
+  if (isLinkOrMissing(projectsDir)) return undefined
   const projects = entriesOf(projectsDir)
   if (!projects) return undefined
   const index = { byId: new Map(), byShort: new Map() }
