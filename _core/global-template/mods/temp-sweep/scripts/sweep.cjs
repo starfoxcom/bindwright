@@ -24,6 +24,7 @@ const NOTHING = { root: null, totalBytes: 0, freeableBytes: 0, freedBytes: 0 }
 // Under the mod's 300 s run timeout, so the script ends its own run instead of outliving it.
 const BUDGET_MS = 240 * 1000
 const OUT_OF_TIME_EXIT = 3
+const JOURNAL = path.join('mods-data', 'temp-sweep', 'sessions.txt')
 
 class OutOfTime extends Error {}
 
@@ -154,6 +155,30 @@ function transcriptIndex(sessionsDir) {
   return index
 }
 
+// The sessions this config folder ran, from the journal in the mod's own data folder: each run adds the
+// session it runs for. No other config folder writes it, while a transcript or a history line can come
+// from one through a shared projects folder or history. Undefined when the journal cannot be read or
+// written or is a link, which leaves nothing deletable.
+function journalSessions(sessionsDir, sessionId) {
+  const file = path.join(path.dirname(sessionsDir), JOURNAL)
+  try {
+    let text = ''
+    if (fs.existsSync(file)) {
+      if (fs.lstatSync(file).isSymbolicLink()) return undefined
+      text = fs.readFileSync(file, 'utf8')
+    }
+    const ids = new Set(text.split(/\r?\n/).filter(line => UUID.test(line)))
+    if (UUID.test(sessionId) && !ids.has(sessionId)) {
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.appendFileSync(file, `${sessionId}\n`)
+      ids.add(sessionId)
+    }
+    return { ids, names: liveNames(ids) }
+  } catch {
+    return undefined
+  }
+}
+
 // The newest transcript mtime of the session a folder belongs to; undefined when none is in the index.
 function transcriptMtime(folder, transcripts) {
   return folder.id !== undefined ? transcripts.byId.get(folder.id) : transcripts.byShort.get(folder.short)
@@ -258,11 +283,14 @@ function isBeforeLiveStart(folder, live) {
   return folder.transcriptMtime < live.oldestStart
 }
 
-// The folders of closed sessions: no running session holds them, and their session's transcript in this
-// config folder is older than the cutoff and than every running process. Their trees are not walked yet.
-function closedFolders(folders, live, cutoff, transcripts) {
-  if (!transcripts) return []
+// The folders of closed sessions this config folder ran: its journal names their session, no running
+// session holds them, and their transcript here is older than the cutoff and than every running process.
+// Their trees are not walked yet.
+function closedFolders(folders, live, cutoff, own) {
+  if (!own.transcripts || !own.journal) return []
+  const transcripts = own.transcripts
   return folders
+    .filter(folder => isLive(folder, own.journal))
     .filter(folder => !isLive(folder, live))
     .map(folder => ({ ...folder, transcriptMtime: transcriptMtime(folder, transcripts) }))
     .filter(folder => folder.transcriptMtime !== undefined && folder.transcriptMtime < cutoff)
@@ -316,11 +344,13 @@ const sum = folders => folders.reduce((total, folder) => total + folder.bytes, 0
 // Throws OutOfTime when a walk passes the time budget.
 function sweepOnce(mode, sessionId, sessionsDir, idleDays, host, now) {
   const deadline = now + BUDGET_MS
+  const journal = journalSessions(sessionsDir, sessionId)
   const found = locate(rootCandidates(host.env, host.tmpdir, host.uid), sessionId, host.uid)
   if (!found) return NOTHING
   const live = readLive(sessionsDir, sessionId)
   const cutoff = now - idleDays * DAY_MS
-  const closed = live.isUnsure ? [] : closedFolders(found.folders, live, cutoff, transcriptIndex(sessionsDir))
+  const own = { transcripts: transcriptIndex(sessionsDir), journal }
+  const closed = live.isUnsure ? [] : closedFolders(found.folders, live, cutoff, own)
   if (mode === 'measure') {
     const freeableBytes = sum(idleFolders(closed, cutoff, deadline))
     return { root: found.root, totalBytes: scanTree(found.root, deadline).bytes, freeableBytes, freedBytes: 0 }

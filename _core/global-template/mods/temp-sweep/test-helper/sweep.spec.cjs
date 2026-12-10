@@ -59,7 +59,12 @@ function writeSession(dir, days) {
 
 // The session's transcript in the config folder's projects folder, its mtime `days` ago. The sweep
 // reads only its stat, so a single byte is enough.
-function writeTranscript(fx, sessionId, days, project = 'my-project') {
+function writeTranscript(fx, sessionId, days, project = 'my-project', isJournaled = true) {
+  if (isJournaled) {
+    const journal = path.join(fx.base, 'mods-data', 'temp-sweep', 'sessions.txt')
+    fs.mkdirSync(path.dirname(journal), { recursive: true })
+    fs.appendFileSync(journal, `${sessionId}\n`)
+  }
   const file = path.join(fx.base, 'projects', project, `${sessionId}.jsonl`)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, 'x')
@@ -420,6 +425,17 @@ for (const [name, { env, tmpdir, uid }, expected] of ROOT_CASES) {
     assert.deepStrictEqual(rootCandidates(env, tmpdir, uid), expected.map(dir => path.resolve(dir)))
   })
 }
+
+test('a session this config folder never ran keeps its folder, as one written through a shared projects', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5, 'my-project', false)
+  assert.strictEqual(sweep(fx, 'clean').freedBytes, 0)
+  assert.strictEqual(fs.existsSync(dir), true)
+  const journal = fs.readFileSync(path.join(fx.base, 'mods-data', 'temp-sweep', 'sessions.txt'), 'utf8')
+  assert.deepStrictEqual(journal.trim().split(/\r?\n/), [OWN])
+})
 
 test('a projects folder that is a link, shared with another config folder, deletes nothing', t => {
   const fx = fixture(t)
