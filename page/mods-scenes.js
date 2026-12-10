@@ -15,7 +15,7 @@
 
 // The order the band's rows stack in, top to bottom: the rows build up from the input box,
 // so the first mod loaded (the session row) sits right above it.
-export const BAND_ORDER = ["usage", "pc", "tasks", "budgets", "runners", "ci", "session"];
+export const BAND_ORDER = ["usage", "pc", "tasks", "budgets", "temp", "runners", "ci", "session"];
 
 // The compaction point, in thousands of tokens. The context left is this, less the share used.
 const COMPACT_POINT_K = 400;
@@ -78,6 +78,7 @@ function session(branch, changed = 0, ahead = 0) {
 }
 
 const runners = (online) => row("runners", `⚙ runners on · ${online} online ${btn("Stop")}`);
+const temp = (text, button) => row("temp", `🗑 ${text}${button ? ` ${btn(button)}` : ""}`);
 
 const CI_BUTTONS = `open ${btn("checks")}${btn("stop")}`;
 // A watched PR: yellow while checks run, green when all pass, red on a failure.
@@ -194,6 +195,17 @@ export const SCENES = {
     ["wait", 1200],
     ["out", "mods.scene.runners.start", "okt"],
     ["band", [runners(2)]],
+    ["wait", 2000],
+  ],
+  "temp-sweep": [
+    ["band", [temp("temp 23.4 GB · 9.1 GB can be freed", "clean now")]],
+    ["type", "/temp-sweep"],
+    ["out", "mods.scene.temp-sweep.status", "mute"],
+    ["wait", 1200],
+    ["band", [temp("temp 23.4 GB · cleaning…")]],
+    ["wait", 1200],
+    ["out", "mods.scene.temp-sweep.cleaned", "okt"],
+    ["band", []],
     ["wait", 2000],
   ],
   "session-facts": [

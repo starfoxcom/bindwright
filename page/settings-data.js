@@ -367,5 +367,10 @@ export const MODS_ROWS = [
   { id: "shared-pc", text: "One session at a time runs heavy work, the rest wait in line.", value: "Off" },
   { id: "skill-check", text: "Checks a skill ran every step it requires.", value: "On" },
   { id: "tasks", text: "Keeps the task list honest and carries it across compactions.", value: "On" },
+  {
+    id: "temp-sweep",
+    text: "Deletes the old temp folders of closed sessions and warns when temp space grows.",
+    value: "On",
+  },
   { id: "usage-guard", text: "Saves work near a plan limit and resumes after it resets.", value: "On" },
 ];
