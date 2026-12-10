@@ -45,7 +45,7 @@ const SETTING_EXTRAS = {
 };
 export const MODS = [
   "ci-watch", "compact-handoff", "mods", "runners", "session-facts",
-  "session-info", "shared-pc", "skill-check", "tasks", "usage-guard",
+  "session-info", "shared-pc", "skill-check", "tasks", "temp-sweep", "usage-guard",
 ];
 export const EXTRAS = [...Object.keys(EXTRA_FILES), ...Object.keys(SETTING_EXTRAS), ...MODS].sort();
 const LEVELS = ["required", "recommended"];

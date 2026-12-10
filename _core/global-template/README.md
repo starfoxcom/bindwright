@@ -29,6 +29,7 @@ global-template/
     ├── shared-pc/                         # One session at a time runs heavy work on the machine
     ├── skill-check/                       # Follows up when a skill's run skips a required step
     ├── tasks/                             # Keeps the task list honest and visible
+    ├── temp-sweep/                        # Deletes closed sessions' old temp folders
     └── usage-guard/                       # Pauses sessions near a plan limit, resumes after the reset
 ```
 
@@ -171,7 +172,7 @@ By default a bind ships both guards inside the project instead (`.claude/hooks/`
 
 ## 4c. Mods (optional, Claude Code 2.1.287+)
 
-`mods/` holds ten function-hook plugins that run inside Claude Code: session facts on every prompt, a session row (model, project, branch), a compaction hand-off, a local CI watcher, an in-process guard, a shared-machine work queue, skill step checks, task-list upkeep, a plan-usage pause and a local CI runner row. Each is optional; every mod but `runners` and `shared-pc` is recommended for everyone, and `session-facts` puts the date and time on every prompt. They install globally through `CLAUDE_CODE_PLUGIN_DIRS` in `~/.claude/settings.json` and keep their data under `~/.claude/mods-data/<mod>/`. Four of them draw rows above the prompt that take the place of a status line, in the terminal and in the Desktop app (see `mods/README.md`).
+`mods/` holds eleven function-hook plugins that run inside Claude Code: session facts on every prompt, a session row (model, project, branch), a compaction hand-off, a local CI watcher, an in-process guard, a shared-machine work queue, skill step checks, task-list upkeep, a plan-usage pause, a local CI runner row and a cleanup of old session temp folders. Each is optional; every mod but `runners` and `shared-pc` is recommended for everyone, and `session-facts` puts the date and time on every prompt. They install globally through `CLAUDE_CODE_PLUGIN_DIRS` in `~/.claude/settings.json` and keep their data under `~/.claude/mods-data/<mod>/`. Four of them draw rows above the prompt that take the place of a status line, in the terminal and in the Desktop app (see `mods/README.md`).
 
 See [`mods/README.md`](mods/README.md) for what each mod does, its default and options, how to install, test and validate it, and notes for writing your own.
 

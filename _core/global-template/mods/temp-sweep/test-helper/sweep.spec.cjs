@@ -1,0 +1,465 @@
+// Run: node --test test-helper/sweep.spec.cjs
+'use strict'
+
+const { test } = require('node:test')
+const assert = require('node:assert')
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+const { execFileSync, spawnSync } = require('child_process')
+
+const SWEEP = path.join(__dirname, '..', 'scripts', 'sweep.cjs')
+const { rootCandidates, cleanFolders, locate, sweepOnce, OutOfTime } = require(SWEEP)
+const DAY_MS = 24 * 60 * 60 * 1000
+const IDLE_DAYS = 3
+// The session the sweep runs for: its own folder is always live and never removed.
+const OWN = '0f8c2b3a-1d4e-4f5a-9b6c-7d8e9f0a1b2c'
+const CLOSED = '11111111-2222-4333-8444-555555555555'
+const LIVE = '22222222-3333-4444-8555-666666666666'
+// A session id in capitals: not a lowercase session id, so its folder is not one of the sweep's.
+const UPPER_ID = 'ABCDEF12-3456-4789-8ABC-DEF123456789'
+// A session whose `s/` folder name is the value its SHA-256 hash gives.
+const HASHED = 'd43653db-3153-4783-b7dd-c339050a4f7e'
+const HASHED_NAME = '215943793704'
+// A pid that ran and exited, so no live process holds it.
+const DEAD_PID = spawnSync(process.execPath, ['-e', '']).pid
+// The two files writeSession makes: 60 + 10 bytes.
+const SESSION_BYTES = 70
+
+// A config folder and a temp root holding this session's folder, with the record of the process that
+// runs the sweep: the test runner stands for it.
+function fixture(t) {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'temp-sweep-'))
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }))
+  const fx = { base, root: path.join(base, 'claude'), sessions: path.join(base, 'sessions') }
+  fs.mkdirSync(fx.sessions)
+  writeSession(path.join(fx.root, 'own-project', OWN), 0)
+  liveRecord(fx, OWN)
+  return fx
+}
+
+// Sets every entry's mtime to `days` ago, children before their folder, so the folder keeps it. A
+// link's own time is set with lutimes: utimes would age the target instead.
+function ageTree(dir, days) {
+  const at = (Date.now() - days * DAY_MS) / 1000
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const entryPath = path.join(dir, entry.name)
+    if (entry.isDirectory()) ageTree(entryPath, days)
+    fs.lutimesSync(entryPath, at, at)
+  }
+  fs.utimesSync(dir, at, at)
+}
+
+function writeSession(dir, days) {
+  fs.mkdirSync(path.join(dir, 'sub'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'chat.jsonl'), 'x'.repeat(60))
+  fs.writeFileSync(path.join(dir, 'sub', 'tool.txt'), 'y'.repeat(10))
+  ageTree(dir, days)
+}
+
+// The session's transcript in the config folder's projects folder, its mtime `days` ago. The sweep
+// reads only its stat, so a single byte is enough.
+function writeTranscript(fx, sessionId, days, project = 'my-project', isJournaled = true) {
+  if (isJournaled) {
+    const journal = path.join(fx.base, 'mods-data', 'temp-sweep', 'sessions.txt')
+    fs.mkdirSync(path.dirname(journal), { recursive: true })
+    fs.appendFileSync(journal, `${sessionId}\n`)
+  }
+  const file = path.join(fx.base, 'projects', project, `${sessionId}.jsonl`)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, 'x')
+  const at = (Date.now() - days * DAY_MS) / 1000
+  fs.utimesSync(file, at, at)
+}
+
+function writeRecord(fx, pid, body) {
+  fs.writeFileSync(path.join(fx.sessions, `${pid}.json`), body)
+}
+
+function liveRecord(fx, sessionId, pid = process.pid, startedAt = msAgo(0)) {
+  writeRecord(fx, pid, JSON.stringify({ sessionId, startedAt }))
+}
+
+function msAgo(days) {
+  return Date.now() - days * DAY_MS
+}
+
+function sweep(fx, mode, idleDays = IDLE_DAYS) {
+  const env = { ...process.env, CLAUDE_CODE_TMPDIR: fx.base }
+  const args = [SWEEP, mode, OWN, fx.sessions, String(idleDays)]
+  return JSON.parse(execFileSync(process.execPath, args, { encoding: 'utf8', env }))
+}
+
+// Every path under a directory, relative and sorted: what a run left behind.
+function listing(dir, prefix = '') {
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .flatMap(entry => {
+      const rel = path.join(prefix, entry.name)
+      return entry.isDirectory() ? [rel, ...listing(path.join(dir, entry.name), rel)] : [rel]
+    })
+    .sort()
+}
+
+// Each closed folder with the session whose transcript is idle beside it.
+const CLOSED_FOLDERS = [
+  ['a project-hash folder', path.join('3f9a0c12', CLOSED), CLOSED],
+  ['a project-slug folder', path.join('my-project', CLOSED), CLOSED],
+  ['the s/ folder named by the session hash', path.join('s', HASHED_NAME), HASHED],
+]
+
+for (const [name, rel, transcriptId] of CLOSED_FOLDERS) {
+  test(`a closed idle session in ${name} with an idle transcript is removed, and its bytes are reported`, t => {
+    const fx = fixture(t)
+    const dir = path.join(fx.root, rel)
+    writeSession(dir, 5)
+    writeTranscript(fx, transcriptId, 5)
+    assert.strictEqual(sweep(fx, 'clean').freedBytes, SESSION_BYTES)
+    assert.strictEqual(fs.existsSync(dir), false)
+  })
+}
+
+test('the s/ folder name is the hash of the session it stands for, and a live one keeps it', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 's', HASHED_NAME)
+  writeSession(dir, 5)
+  writeTranscript(fx, HASHED, 5)
+  liveRecord(fx, HASHED)
+  assert.strictEqual(sweep(fx, 'clean').freedBytes, 0)
+  assert.strictEqual(fs.existsSync(dir), true)
+})
+
+test('entries that are not session folders are never removed or counted as freeable', t => {
+  const fx = fixture(t)
+  const others = [
+    path.join(fx.root, 'bash-edit-diff', CLOSED),
+    path.join(fx.root, 'loose-project', 'not-a-session'),
+    path.join(fx.root, 'loose-project', UPPER_ID),
+    path.join(fx.root, 's', '12345'),
+    path.join(fx.root, 's', 'notes'),
+    path.join(fx.root, 's', CLOSED),
+  ]
+  for (const dir of others) writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5)
+  fs.writeFileSync(path.join(fx.root, 'notes.txt'), 'x')
+  ageTree(fx.root, 5)
+  const before = listing(fx.root)
+  const result = sweep(fx, 'measure')
+  assert.strictEqual(result.freeableBytes, 0)
+  assert.strictEqual(sweep(fx, 'clean').freedBytes, 0)
+  assert.deepStrictEqual(listing(fx.root), before)
+})
+
+// A folder goes only when its session is closed, its transcript and everything in it are idle.
+const KEEP_OR_DROP = [
+  ['closed and idle', { live: 'none', days: 5 }, false],
+  ['closed and recent', { live: 'none', days: 1 }, true],
+  ['live and idle', { live: 'alive', days: 5 }, true],
+  ['a record of a dead process does not keep it', { live: 'dead', days: 5 }, false],
+]
+
+for (const [name, { live, days }, isKept] of KEEP_OR_DROP) {
+  test(`a session folder that is ${name} is ${isKept ? 'kept' : 'removed'}`, t => {
+    const fx = fixture(t)
+    const dir = path.join(fx.root, 'proj', LIVE)
+    writeSession(dir, days)
+    writeTranscript(fx, LIVE, days)
+    if (live === 'alive') liveRecord(fx, LIVE)
+    if (live === 'dead') liveRecord(fx, LIVE, DEAD_PID)
+    sweep(fx, 'clean')
+    assert.strictEqual(fs.existsSync(dir), isKept)
+  })
+}
+
+// A closed, idle folder stays when its session's transcript is missing or is not yet idle.
+const KEPT_WITHOUT_IDLE_TRANSCRIPT = [
+  ['no transcript of its session exists', undefined],
+  ['its transcript is newer than the idle days', 1],
+]
+
+for (const [name, transcriptDays] of KEPT_WITHOUT_IDLE_TRANSCRIPT) {
+  test(`a closed idle folder is kept when ${name}`, t => {
+    const fx = fixture(t)
+    const dir = path.join(fx.root, 'proj', CLOSED)
+    writeSession(dir, 5)
+    if (transcriptDays !== undefined) writeTranscript(fx, CLOSED, transcriptDays)
+    assert.strictEqual(sweep(fx, 'clean').freedBytes, 0)
+    assert.strictEqual(fs.existsSync(dir), true)
+  })
+}
+
+// A running process may hold a session whose record names another id (after /clear), so its start
+// bounds what is judged idle: a transcript written after that start is not the closed session's.
+const START_BOUND = [
+  ['its transcript is newer than the start of a live process', 5, 6, true],
+  ['its transcript is older than the start of every live process', 5, 4, false],
+]
+
+for (const [name, transcriptDays, startedDays, isKept] of START_BOUND) {
+  test(`a closed idle folder is ${isKept ? 'kept' : 'removed'} when ${name}`, t => {
+    const fx = fixture(t)
+    const dir = path.join(fx.root, 'proj', CLOSED)
+    writeSession(dir, 5)
+    writeTranscript(fx, CLOSED, transcriptDays)
+    liveRecord(fx, LIVE, process.pid, msAgo(startedDays))
+    sweep(fx, 'clean')
+    assert.strictEqual(fs.existsSync(dir), isKept)
+  })
+}
+
+test('a process that starts after a folder was judged keeps it when the clean reaches it', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5)
+  liveRecord(fx, LIVE, process.pid, msAgo(6))
+  cleanFolders([{ dir, transcriptMtime: msAgo(5) }], fx.sessions, OWN, msAgo(IDLE_DAYS))
+  assert.strictEqual(fs.existsSync(dir), true)
+})
+
+test('a clean past its deadline stops before the next folder and keeps it', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  const closed = [{ dir, transcriptMtime: msAgo(5) }]
+  const result = cleanFolders(closed, fx.sessions, OWN, msAgo(IDLE_DAYS), Date.now() - 1)
+  assert.deepStrictEqual(result, { freedBytes: 0, leftBytes: 0 })
+  assert.strictEqual(fs.existsSync(dir), true)
+})
+
+test('a measure past its time budget throws OutOfTime instead of reporting part of a walk', t => {
+  const fx = fixture(t)
+  const host = { env: { CLAUDE_CODE_TMPDIR: fx.base }, tmpdir: os.tmpdir(), uid: process.getuid?.() }
+  const longAgo = Date.now() - 300 * 1000
+  assert.throws(() => sweepOnce('measure', OWN, fx.sessions, IDLE_DAYS, host, longAgo), OutOfTime)
+})
+
+// Each case leaves the config folder's projects folder, or one project folder in it, missing or
+// unreadable: the newest transcript of a session may not be found, so nothing may be judged idle.
+const NO_PROJECTS_FOLDER = [
+  ['a projects folder that is missing', () => undefined],
+  ['a projects path that is a file', fx => fs.writeFileSync(path.join(fx.base, 'projects'), 'x')],
+]
+// chmod cannot take read access away on Windows, nor from root.
+const CAN_UNREAD = process.platform !== 'win32' && process.getuid?.() !== 0
+
+test('a linked project folder deletes nothing, since it may hold the newer transcript', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5)
+  writeTranscript(fx, CLOSED, 0, 'linked-target')
+  const target = path.join(fx.base, 'projects', 'linked-target')
+  const elsewhere = path.join(fx.base, 'linked-elsewhere')
+  fs.renameSync(target, elsewhere)
+  fs.symlinkSync(elsewhere, path.join(fx.base, 'projects', 'linked'), 'junction')
+  assert.strictEqual(sweep(fx, 'clean').freedBytes, 0)
+  assert.strictEqual(fs.existsSync(dir), true)
+})
+
+const UNREAD_NAME = 'an unreadable project folder deletes nothing, since it may hold the newer transcript'
+test(UNREAD_NAME, { skip: !CAN_UNREAD }, t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5)
+  writeTranscript(fx, CLOSED, 0, 'other-project')
+  const locked = path.join(fx.base, 'projects', 'other-project')
+  fs.chmodSync(locked, 0o000)
+  t.after(() => fs.chmodSync(locked, 0o700))
+  assert.strictEqual(sweep(fx, 'clean').freedBytes, 0)
+  assert.strictEqual(fs.existsSync(dir), true)
+})
+
+for (const [name, breakProjects] of NO_PROJECTS_FOLDER) {
+  test(`with ${name} the sweep deletes nothing and frees nothing`, t => {
+    const fx = fixture(t)
+    const dir = path.join(fx.root, 'proj', CLOSED)
+    writeSession(dir, 5)
+    breakProjects(fx)
+    assert.strictEqual(sweep(fx, 'measure').freeableBytes, 0)
+    assert.strictEqual(sweep(fx, 'clean').freedBytes, 0)
+    assert.strictEqual(fs.existsSync(dir), true)
+  })
+}
+
+test('a recent file deep inside an old folder keeps the whole folder', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5)
+  fs.mkdirSync(path.join(dir, 'sub', 'deep'))
+  fs.writeFileSync(path.join(dir, 'sub', 'deep', 'new.txt'), 'fresh')
+  assert.strictEqual(sweep(fx, 'clean').freedBytes, 0)
+  assert.strictEqual(fs.existsSync(dir), true)
+})
+
+test('a folder is idle once it is older than the idle days, not before', t => {
+  const fx = fixture(t)
+  const recent = path.join(fx.root, 'proj', CLOSED)
+  const old = path.join(fx.root, 'proj', LIVE)
+  writeSession(recent, 2)
+  writeSession(old, 4)
+  writeTranscript(fx, CLOSED, 2)
+  writeTranscript(fx, LIVE, 4)
+  sweep(fx, 'clean')
+  assert.strictEqual(fs.existsSync(recent), true)
+  assert.strictEqual(fs.existsSync(old), false)
+})
+
+test('a link inside an old folder is never followed: its target survives the clean', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  const victim = path.join(fx.base, 'victim')
+  writeSession(victim, 5)
+  // The link goes in before the folder is aged: creating it would otherwise make the folder recent.
+  fs.mkdirSync(dir, { recursive: true })
+  fs.symlinkSync(victim, path.join(dir, 'link'), 'junction')
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5)
+  sweep(fx, 'clean')
+  assert.strictEqual(fs.existsSync(path.join(victim, 'chat.jsonl')), true)
+  assert.strictEqual(fs.existsSync(dir), false)
+})
+
+// Each case leaves the layout unknown or the live set unreadable: nothing may be judged closed.
+const UNSURE = [
+  ['an empty record of a live process', fx => writeRecord(fx, process.pid, '')],
+  ['an unparseable record of a live process', fx => writeRecord(fx, process.pid, '{not json')],
+  ['a record with no session id of a live process', fx => writeRecord(fx, process.pid, '{}')],
+  [
+    'a record with no start time of a live process',
+    fx => writeRecord(fx, process.pid, JSON.stringify({ sessionId: LIVE })),
+  ],
+  ['no sessions folder', fx => fs.rmSync(fx.sessions, { recursive: true })],
+  ['no record of any live process', fx => fs.rmSync(path.join(fx.sessions, `${process.pid}.json`))],
+]
+
+for (const [name, breakSessions] of UNSURE) {
+  test(`with ${name} the sweep deletes nothing and frees nothing`, t => {
+    const fx = fixture(t)
+    const dir = path.join(fx.root, 'proj', CLOSED)
+    writeSession(dir, 5)
+    writeTranscript(fx, CLOSED, 5)
+    breakSessions(fx)
+    assert.strictEqual(sweep(fx, 'measure').freeableBytes, 0)
+    assert.strictEqual(sweep(fx, 'clean').freedBytes, 0)
+    assert.strictEqual(fs.existsSync(dir), true)
+  })
+}
+
+test('an empty record of a dead process is ignored, so the closed folder goes', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5)
+  writeRecord(fx, DEAD_PID, '')
+  assert.strictEqual(sweep(fx, 'clean').freedBytes, SESSION_BYTES)
+  assert.strictEqual(fs.existsSync(dir), false)
+})
+
+test('a temp root that is a link is never used, so the folders behind it survive', t => {
+  const fx = fixture(t)
+  const target = path.join(fx.base, 'elsewhere')
+  fs.renameSync(fx.root, target)
+  fs.symlinkSync(target, fx.root, 'junction')
+  const dir = path.join(target, 'proj', CLOSED)
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5)
+  assert.strictEqual(sweep(fx, 'clean').root, null)
+  assert.strictEqual(fs.existsSync(dir), true)
+})
+
+test('a temp root owned by another user is never used', t => {
+  const fx = fixture(t)
+  const owner = fs.statSync(fx.root).uid
+  assert.strictEqual(locate([fx.root], OWN, owner + 1), null)
+  assert.strictEqual(locate([fx.root], OWN, owner).root, fx.root)
+})
+
+test('with no folder of the session in any temp root, the root is null and nothing is touched', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5)
+  fs.rmSync(path.join(fx.root, 'own-project'), { recursive: true })
+  const result = sweep(fx, 'clean')
+  assert.deepStrictEqual(result, { root: null, totalBytes: 0, freeableBytes: 0, freedBytes: 0 })
+  assert.strictEqual(fs.existsSync(dir), true)
+})
+
+test('the freeable bytes of a measure are the bytes the clean then frees', t => {
+  const fx = fixture(t)
+  writeSession(path.join(fx.root, 'proj', CLOSED), 5)
+  writeTranscript(fx, CLOSED, 5)
+  writeSession(path.join(fx.root, 's', HASHED_NAME), 5)
+  writeTranscript(fx, HASHED, 5)
+  const measured = sweep(fx, 'measure')
+  assert.strictEqual(measured.freeableBytes, 2 * SESSION_BYTES)
+  assert.strictEqual(sweep(fx, 'clean').freedBytes, measured.freeableBytes)
+  assert.strictEqual(sweep(fx, 'measure').freeableBytes, 0)
+})
+
+// The temp roots to try, in order, for a uid and a temp folder: the uid spellings first under each base.
+const ROOT_CASES = [
+  [
+    'a uid gives each base its claude-<uid> spelling before its claude one',
+    { env: { CLAUDE_CODE_TMPDIR: '/env' }, tmpdir: '/os', uid: 1000 },
+    ['/env/claude-1000', '/env/claude', '/os/claude-1000', '/os/claude', '/tmp/claude-1000', '/tmp/claude',
+      '/private/tmp/claude-1000', '/private/tmp/claude'],
+  ],
+  [
+    'no uid gives only the claude names',
+    { env: { CLAUDE_CODE_TMPDIR: '/env' }, tmpdir: '/os' },
+    ['/env/claude', '/os/claude'],
+  ],
+  [
+    'a base reached twice is listed once',
+    { env: {}, tmpdir: '/tmp', uid: 1000 },
+    ['/tmp/claude-1000', '/tmp/claude', '/private/tmp/claude-1000', '/private/tmp/claude'],
+  ],
+]
+
+for (const [name, { env, tmpdir, uid }, expected] of ROOT_CASES) {
+  test(`root candidates: ${name}`, () => {
+    assert.deepStrictEqual(rootCandidates(env, tmpdir, uid), expected.map(dir => path.resolve(dir)))
+  })
+}
+
+test('a session this config folder never ran keeps its folder, as one written through a shared projects', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5, 'my-project', false)
+  assert.strictEqual(sweep(fx, 'clean').freedBytes, 0)
+  assert.strictEqual(fs.existsSync(dir), true)
+  const journal = fs.readFileSync(path.join(fx.base, 'mods-data', 'temp-sweep', 'sessions.txt'), 'utf8')
+  assert.deepStrictEqual(journal.trim().split(/\r?\n/), [OWN])
+})
+
+test('a projects folder that is a link, shared with another config folder, deletes nothing', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5)
+  const shared = path.join(fx.base, 'shared-projects')
+  fs.renameSync(path.join(fx.base, 'projects'), shared)
+  fs.symlinkSync(shared, path.join(fx.base, 'projects'), 'junction')
+  assert.strictEqual(sweep(fx, 'clean').freedBytes, 0)
+  assert.strictEqual(fs.existsSync(dir), true)
+})
+
+test('journal mode adds the session once and touches no temp, and a linked journal fails it', t => {
+  const fx = fixture(t)
+  const journal = path.join(fx.base, 'mods-data', 'temp-sweep', 'sessions.txt')
+  const run = () => spawnSync(process.execPath, [SWEEP, 'journal', CLOSED, fx.sessions], { encoding: 'utf8' })
+  const before = listing(fx.root)
+  assert.strictEqual(run().status, 0)
+  assert.strictEqual(run().status, 0)
+  assert.deepStrictEqual(fs.readFileSync(journal, 'utf8').trim().split(/\r?\n/), [CLOSED])
+  assert.deepStrictEqual(listing(fx.root), before)
+  const elsewhere = path.join(fx.base, 'elsewhere.txt')
+  fs.renameSync(journal, elsewhere)
+  fs.symlinkSync(elsewhere, journal, 'file')
+  assert.strictEqual(run().status, 1)
+})
