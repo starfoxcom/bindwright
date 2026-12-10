@@ -922,7 +922,7 @@ test('a plain commit or push is read word by word, and anything else is not plai
     ['git commit -m "a\\\\b" && git push', null],
     ['git commit --amend --no-edit && git push --force-with-lease origin y', null], ['git push -f', null],
     ['git push --force-if-includes', null], ['git push --force-with-lease=y origin y', null],
-    ['git push -fu origin y', null],
+    ['git push -fu origin y', null], ['git push origin --delete y', true], ['git push -d origin y', true],
   ]
   for (const [command, isPush] of cases) expect([command, plainPush(command)]).toEqual([command, isPush])
 })
