@@ -119,19 +119,21 @@ function keepNewest(map, key, mtime) {
 
 // The newest mtime of each transcript in the config folder's projects folder, by session id and by short
 // name. Only stat calls: no transcript is read. Undefined when the projects folder, a project folder or a
-// transcript cannot be read, since a transcript missed could be the newer copy, which leaves nothing
-// deletable.
+// transcript cannot be read, or one of them is a link, since a transcript missed could be the newer copy,
+// which leaves nothing deletable.
 function transcriptIndex(sessionsDir) {
   const projectsDir = path.join(path.dirname(sessionsDir), 'projects')
   const projects = entriesOf(projectsDir)
   if (!projects) return undefined
   const index = { byId: new Map(), byShort: new Map() }
+  if (projects.some(entry => entry.isSymbolicLink())) return undefined
   for (const project of projects.filter(entry => entry.isDirectory())) {
     const projectDir = path.join(projectsDir, project.name)
     const files = entriesOf(projectDir)
     if (!files) return undefined
     for (const file of files) {
       const match = /^(.+)\.jsonl$/.exec(file.name)
+      if (match && file.isSymbolicLink()) return undefined
       if (!match || !file.isFile()) continue
       const mtime = mtimeOf(path.join(projectDir, file.name))
       if (mtime === undefined) return undefined

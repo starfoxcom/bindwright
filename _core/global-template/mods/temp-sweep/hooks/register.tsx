@@ -91,7 +91,8 @@ async function saveReading($: Engine, reading: TempReading): Promise<void> {
 }
 
 // One measure or clean, then the row shows the reading to show, which is a fresher reading of the
-// temp folder when this run found none. A failed run keeps the last reading.
+// temp folder when this run found none. A failed run keeps the last reading. A reading is stamped with
+// the time its run started, so the next 30-minute tick finds it due however long the run took.
 // The row always leaves the cleaning state, even when a step before its end state throws.
 async function runOnce($: Engine, mode: Mode): Promise<void> {
   if (mode === 'clean') {
@@ -99,9 +100,10 @@ async function runOnce($: Engine, mode: Mode): Promise<void> {
   }
   let reading: TempReading | undefined
   try {
+    const startedAt = await $.clock.now()
     const sweep = await sweepRun($, mode)
     if (sweep) {
-      await saveReading($, { ...sweep, at: await $.clock.now() })
+      await saveReading($, { ...sweep, at: startedAt })
       reading = await knownReading($)
     }
     if (mode === 'clean') live.needsClean = sweep?.root === null

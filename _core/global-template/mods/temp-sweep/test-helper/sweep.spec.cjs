@@ -238,6 +238,20 @@ const NO_PROJECTS_FOLDER = [
 // chmod cannot take read access away on Windows, nor from root.
 const CAN_UNREAD = process.platform !== 'win32' && process.getuid?.() !== 0
 
+test('a linked project folder deletes nothing, since it may hold the newer transcript', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5)
+  writeTranscript(fx, CLOSED, 0, 'linked-target')
+  const target = path.join(fx.base, 'projects', 'linked-target')
+  const elsewhere = path.join(fx.base, 'linked-elsewhere')
+  fs.renameSync(target, elsewhere)
+  fs.symlinkSync(elsewhere, path.join(fx.base, 'projects', 'linked'), 'junction')
+  assert.strictEqual(sweep(fx, 'clean').freedBytes, 0)
+  assert.strictEqual(fs.existsSync(dir), true)
+})
+
 const UNREAD_NAME = 'an unreadable project folder deletes nothing, since it may hold the newer transcript'
 test(UNREAD_NAME, { skip: !CAN_UNREAD }, t => {
   const fx = fixture(t)

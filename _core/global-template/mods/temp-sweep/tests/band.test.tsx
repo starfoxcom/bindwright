@@ -103,7 +103,7 @@ type Sweep = { root: string | null; totalBytes: number; freeableBytes: number }
 function machine(on: On, state: Sweep, exitCode = 0, saved?: Record<string, unknown>) {
   const runs: string[] = []
   const idleDays: string[] = []
-  const flags = { isSessionIdBroken: false }
+  const flags = { isSessionIdBroken: false, runMs: 0 }
   const store = new Map<string, unknown>()
   const clock = mock.clock(on, { now: NOW })
   mock.env(on, { USERPROFILE: 'C:/Users/me' })
@@ -122,11 +122,12 @@ function machine(on: On, state: Sweep, exitCode = 0, saved?: Record<string, unkn
     if (saved && path.endsWith('mods-data/temp-sweep/settings.json')) return { value: JSON.stringify(saved) }
     throw new Error('no such file')
   })
-  on('process.run', ($, e) => {
+  on('process.run', async ($, e) => {
     const argv = [...e.argv]
     if (argv[0] !== 'node') return { value: { exitCode: 0, stdout: '', stderr: '' } } as never
     runs.push(String(argv[2]))
     idleDays.push(String(argv[5]))
+    if (flags.runMs) await clock.sleep(flags.runMs)
     const reported = JSON.stringify({ ...state, freedBytes: 0 })
     if (argv[2] === 'clean') {
       state.totalBytes -= state.freeableBytes
@@ -263,4 +264,12 @@ test('a measure another session started within 30 minutes holds the measure of t
   made.store.set('tried', NOW + MEASURE_EVERY_MS - 1)
   await made.clock.advance(MEASURE_EVERY_MS)
   expect(made.runs).toEqual(['clean'])
+})
+
+test('the timer measures every 30 minutes even when each measure takes time', async ($, on) => {
+  const made = await startWith($, on, { root: ROOT, totalBytes: 30 * GIB, freeableBytes: 9.1 * GIB })
+  made.flags.runMs = 60_000
+  await made.clock.advance(MEASURE_EVERY_MS)
+  await made.clock.advance(MEASURE_EVERY_MS)
+  expect(made.runs).toEqual(['clean', 'measure', 'measure'])
 })
