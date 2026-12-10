@@ -45,7 +45,7 @@ SETTING_EXTRAS = {
 }
 MODS = [
     "ci-watch", "compact-handoff", "mods", "runners", "session-facts",
-    "session-info", "shared-pc", "skill-check", "tasks", "usage-guard",
+    "session-info", "shared-pc", "skill-check", "tasks", "temp-sweep", "usage-guard",
 ]
 EXTRAS = sorted(list(EXTRA_FILES) + list(SETTING_EXTRAS) + MODS, key=_code_units)
 LEVELS = ["required", "recommended"]
