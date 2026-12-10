@@ -6,7 +6,7 @@ import {
   GIB,
   isStale,
   MEASURE_EVERY_MS,
-  newerReading,
+  shownReading,
   NO_READING_TEXT,
   NO_ROOT_TEXT,
   parseSweep,
@@ -74,13 +74,16 @@ test('a stored reading is kept only when its fields have the right types', () =>
   expect(readReading(undefined)).toBeUndefined()
 })
 
-test('the newer reading wins, this session keeping its own on a tie', () => {
+test('a reading with the temp folder wins, then the newer, this session keeping its own on a tie', () => {
   const older = { ...SHOWN, at: NOW - 1, totalBytes: 1 }
   const ownTie = { ...SHOWN, totalBytes: 2 }
-  expect(newerReading(older, SHOWN)).toBe(SHOWN)
-  expect(newerReading(SHOWN, older)).toBe(SHOWN)
-  expect(newerReading(SHOWN, ownTie)).toBe(ownTie)
-  expect(newerReading(undefined, undefined)).toBeUndefined()
+  const newerNoRoot = { ...SHOWN, at: NOW + 1, root: null }
+  expect(shownReading(older, SHOWN)).toBe(SHOWN)
+  expect(shownReading(SHOWN, older)).toBe(SHOWN)
+  expect(shownReading(SHOWN, ownTie)).toBe(ownTie)
+  expect(shownReading(older, newerNoRoot)).toBe(older)
+  expect(shownReading(newerNoRoot, older)).toBe(older)
+  expect(shownReading(undefined, undefined)).toBeUndefined()
 })
 
 test('the timer measures when no reading is known or the newest is 30 minutes old', () => {
@@ -234,4 +237,14 @@ test('a run that finds no root leaves the shared store on the earlier reading th
   await made.clock.advance(MEASURE_EVERY_MS)
   expect(made.runs).toContain('measure')
   expect(readReading(made.store.get('reading'))?.root).toBe(ROOT)
+})
+
+test('a session that finds no temp folder shows the reading of it another session stored', async ($, on) => {
+  const made = machine(on, { root: null, totalBytes: 0, freeableBytes: 0 })
+  made.store.set('reading', { ...SHOWN, at: NOW - 60_000 })
+  await $.session.start({ cwd: 'C:/Repos/x', surface: 'terminal', isInteractive: true })
+  await made.clock.advance(1_000)
+  const ui = await $.ui.mount({ plugin: 'temp-sweep', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  expect(made.runs).toEqual(['clean'])
+  expect(await ui.find({ type: 'Text', text: ROW_TEXT })).toBeDefined()
 })

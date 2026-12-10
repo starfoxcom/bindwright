@@ -67,11 +67,22 @@ function sessionFolders(root) {
   return folders
 }
 
-// The first candidate root holding this session's own folder, with that root's folders; null when
-// none does, which means the layout is unknown and nothing may be touched.
-function locate(candidates, sessionId) {
+// Whether a candidate root may be used: a real directory, never a link, and on Linux and macOS owned by
+// this user, since a root another user made in a shared /tmp could lead anywhere.
+function isOwnRoot(root, uid) {
+  try {
+    const stat = fs.lstatSync(root)
+    return stat.isDirectory() && (uid === undefined || stat.uid === uid)
+  } catch {
+    return false
+  }
+}
+
+// The first candidate root of this user holding this session's own folder, with that root's folders;
+// null when none does, which means the layout is unknown and nothing may be touched.
+function locate(candidates, sessionId, uid) {
   const own = shortName(sessionId)
-  for (const root of candidates) {
+  for (const root of candidates.filter(candidate => isOwnRoot(candidate, uid))) {
     const folders = sessionFolders(root)
     if (folders.some(f => f.id === sessionId || f.short === own)) return { root, folders }
   }
@@ -100,8 +111,9 @@ function keepNewest(map, key, mtime) {
 }
 
 // The newest mtime of each transcript in the config folder's projects folder, by session id and by short
-// name. Only stat calls: no transcript is read. Undefined when the projects folder cannot be read, which
-// leaves nothing deletable.
+// name. Only stat calls: no transcript is read. Undefined when the projects folder, a project folder or a
+// transcript cannot be read, since a transcript missed could be the newer copy, which leaves nothing
+// deletable.
 function transcriptIndex(sessionsDir) {
   const projectsDir = path.join(path.dirname(sessionsDir), 'projects')
   const projects = entriesOf(projectsDir)
@@ -109,10 +121,13 @@ function transcriptIndex(sessionsDir) {
   const index = { byId: new Map(), byShort: new Map() }
   for (const project of projects.filter(entry => entry.isDirectory())) {
     const projectDir = path.join(projectsDir, project.name)
-    for (const file of entriesOf(projectDir) ?? []) {
+    const files = entriesOf(projectDir)
+    if (!files) return undefined
+    for (const file of files) {
       const match = /^(.+)\.jsonl$/.exec(file.name)
-      const mtime = match && file.isFile() ? mtimeOf(path.join(projectDir, file.name)) : undefined
-      if (mtime === undefined) continue
+      if (!match || !file.isFile()) continue
+      const mtime = mtimeOf(path.join(projectDir, file.name))
+      if (mtime === undefined) return undefined
       keepNewest(index.byId, match[1], mtime)
       keepNewest(index.byShort, shortName(match[1]), mtime)
     }
@@ -146,9 +161,10 @@ function pidAlive(pid) {
 }
 
 // The sessions running now, from the records in sessionsDir, and the oldest start among their processes
-// (epoch ms; Infinity when none runs). isUnsure is set when a record that belongs to a live process has
-// no usable session id or start time, or the directory cannot be read: then no folder may be judged
-// closed, so nothing is deleted.
+// (epoch ms). isUnsure is set when a record that belongs to a live process has no usable session id or
+// start time, when no live process has a record (the one running this sweep has none, so the records are
+// incomplete), or when the directory cannot be read: then no folder may be judged closed, so nothing is
+// deleted.
 function readLive(sessionsDir, sessionId) {
   const ids = new Set([sessionId])
   let oldestStart = Infinity
@@ -170,7 +186,7 @@ function readLive(sessionsDir, sessionId) {
     ids.add(record.sessionId)
     oldestStart = Math.min(oldestStart, record.startedAt)
   }
-  return { ids, names: liveNames(ids), oldestStart, isUnsure: false }
+  return { ids, names: liveNames(ids), oldestStart, isUnsure: oldestStart === Infinity }
 }
 
 function liveNames(ids) {
@@ -266,7 +282,7 @@ const sum = folders => folders.reduce((total, folder) => total + folder.bytes, 0
 // One measure or clean of the temp root that holds this session's folder. `host` holds the environment,
 // the OS temp folder and the user id the root names are built from.
 function sweepOnce(mode, sessionId, sessionsDir, idleDays, host, now) {
-  const found = locate(rootCandidates(host.env, host.tmpdir, host.uid), sessionId)
+  const found = locate(rootCandidates(host.env, host.tmpdir, host.uid), sessionId, host.uid)
   if (!found) return NOTHING
   const totalBytes = scanTree(found.root).bytes
   const live = readLive(sessionsDir, sessionId)

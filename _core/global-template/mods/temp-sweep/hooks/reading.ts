@@ -46,10 +46,14 @@ export function readReading(stored: unknown): TempReading | undefined {
   return { at: reading.at, root, totalBytes, freeableBytes }
 }
 
-/** The newer of the store's reading and this session's own; the own one on a tie. */
-export function newerReading(stored?: TempReading, own?: TempReading): TempReading | undefined {
+/**
+ * The reading to show from the store's and this session's own: one that found the temp folder over one
+ * that did not, then the newer, the own one on a tie.
+ */
+export function shownReading(stored?: TempReading, own?: TempReading): TempReading | undefined {
   if (!stored) return own
   if (!own) return stored
+  if ((own.root === null) !== (stored.root === null)) return own.root === null ? stored : own
   return own.at >= stored.at ? own : stored
 }
 

@@ -7,7 +7,7 @@ import {
   GIB,
   isStale,
   MEASURE_EVERY_MS,
-  newerReading,
+  shownReading,
   parseSweep,
   readReading,
   readingText,
@@ -75,7 +75,7 @@ async function sweepRun($: Engine, mode: Mode): Promise<Sweep | undefined> {
 // The newest reading the shared store holds or this session took, for the row, the command and the timer.
 async function knownReading($: Engine): Promise<TempReading | undefined> {
   const stored = readReading(await $.store.get(READING_KEY).catch(() => undefined))
-  return newerReading(stored, live.own)
+  return shownReading(stored, live.own)
 }
 
 // A reading with no root means no temp folder was found: other sessions would take it as fresh and hide
@@ -86,7 +86,8 @@ async function saveReading($: Engine, reading: TempReading): Promise<void> {
   await $.store.set(READING_KEY, reading).catch(() => undefined)
 }
 
-// One measure or clean, then the row shows its reading. A failed run keeps the last reading.
+// One measure or clean, then the row shows the reading to show, which is a fresher reading of the
+// temp folder when this run found none. A failed run keeps the last reading.
 // The row always leaves the cleaning state, even when a step before its end state throws.
 async function runOnce($: Engine, mode: Mode): Promise<void> {
   if (mode === 'clean') {
@@ -95,8 +96,10 @@ async function runOnce($: Engine, mode: Mode): Promise<void> {
   let reading: TempReading | undefined
   try {
     const sweep = await sweepRun($, mode)
-    reading = sweep ? { ...sweep, at: await $.clock.now() } : undefined
-    if (reading) await saveReading($, reading)
+    if (sweep) {
+      await saveReading($, { ...sweep, at: await $.clock.now() })
+      reading = await knownReading($)
+    }
     if (mode === 'clean') live.needsClean = sweep?.root == null
   } finally {
     await update($, view, shown => ({ reading: reading ?? shown?.reading ?? null, isCleaning: false }))

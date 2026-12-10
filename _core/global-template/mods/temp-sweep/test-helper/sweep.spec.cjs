@@ -9,7 +9,7 @@ const path = require('path')
 const { execFileSync, spawnSync } = require('child_process')
 
 const SWEEP = path.join(__dirname, '..', 'scripts', 'sweep.cjs')
-const { rootCandidates, cleanFolders } = require(SWEEP)
+const { rootCandidates, cleanFolders, locate } = require(SWEEP)
 const DAY_MS = 24 * 60 * 60 * 1000
 const IDLE_DAYS = 3
 // The session the sweep runs for: its own folder is always live and never removed.
@@ -26,14 +26,16 @@ const DEAD_PID = spawnSync(process.execPath, ['-e', '']).pid
 // The two files writeSession makes: 60 + 10 bytes.
 const SESSION_BYTES = 70
 
+// A config folder and a temp root holding this session's folder, with the record of the process that
+// runs the sweep: the test runner stands for it.
 function fixture(t) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'temp-sweep-'))
   t.after(() => fs.rmSync(base, { recursive: true, force: true }))
-  const sessions = path.join(base, 'sessions')
-  const root = path.join(base, 'claude')
-  fs.mkdirSync(sessions)
-  writeSession(path.join(root, 'own-project', OWN), 0)
-  return { base, root, sessions }
+  const fx = { base, root: path.join(base, 'claude'), sessions: path.join(base, 'sessions') }
+  fs.mkdirSync(fx.sessions)
+  writeSession(path.join(fx.root, 'own-project', OWN), 0)
+  liveRecord(fx, OWN)
+  return fx
 }
 
 // Sets every entry's mtime to `days` ago, children before their folder, so the folder keeps it. A
@@ -211,12 +213,28 @@ test('a process that starts after a folder was judged keeps it when the clean re
   assert.strictEqual(fs.existsSync(dir), true)
 })
 
-// Each case leaves the config folder's projects folder missing or unreadable: no transcript can be
-// found, so nothing may be judged idle.
+// Each case leaves the config folder's projects folder, or one project folder in it, missing or
+// unreadable: the newest transcript of a session may not be found, so nothing may be judged idle.
 const NO_PROJECTS_FOLDER = [
   ['a projects folder that is missing', () => undefined],
   ['a projects path that is a file', fx => fs.writeFileSync(path.join(fx.base, 'projects'), 'x')],
 ]
+// chmod cannot take read access away on Windows, nor from root.
+const CAN_UNREAD = process.platform !== 'win32' && process.getuid?.() !== 0
+
+const UNREAD_NAME = 'an unreadable project folder deletes nothing, since it may hold the newer transcript'
+test(UNREAD_NAME, { skip: !CAN_UNREAD }, t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5)
+  writeTranscript(fx, CLOSED, 0, 'other-project')
+  const locked = path.join(fx.base, 'projects', 'other-project')
+  fs.chmodSync(locked, 0o000)
+  t.after(() => fs.chmodSync(locked, 0o700))
+  assert.strictEqual(sweep(fx, 'clean').freedBytes, 0)
+  assert.strictEqual(fs.existsSync(dir), true)
+})
 
 for (const [name, breakProjects] of NO_PROJECTS_FOLDER) {
   test(`with ${name} the sweep deletes nothing and frees nothing`, t => {
@@ -279,6 +297,7 @@ const UNSURE = [
     fx => writeRecord(fx, process.pid, JSON.stringify({ sessionId: LIVE })),
   ],
   ['no sessions folder', fx => fs.rmSync(fx.sessions, { recursive: true })],
+  ['no record of any live process', fx => fs.rmSync(path.join(fx.sessions, `${process.pid}.json`))],
 ]
 
 for (const [name, breakSessions] of UNSURE) {
@@ -302,6 +321,25 @@ test('an empty record of a dead process is ignored, so the closed folder goes', 
   writeRecord(fx, DEAD_PID, '')
   assert.strictEqual(sweep(fx, 'clean').freedBytes, SESSION_BYTES)
   assert.strictEqual(fs.existsSync(dir), false)
+})
+
+test('a temp root that is a link is never used, so the folders behind it survive', t => {
+  const fx = fixture(t)
+  const target = path.join(fx.base, 'elsewhere')
+  fs.renameSync(fx.root, target)
+  fs.symlinkSync(target, fx.root, 'junction')
+  const dir = path.join(target, 'proj', CLOSED)
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5)
+  assert.strictEqual(sweep(fx, 'clean').root, null)
+  assert.strictEqual(fs.existsSync(dir), true)
+})
+
+test('a temp root owned by another user is never used', t => {
+  const fx = fixture(t)
+  const owner = fs.statSync(fx.root).uid
+  assert.strictEqual(locate([fx.root], OWN, owner + 1), null)
+  assert.strictEqual(locate([fx.root], OWN, owner).root, fx.root)
 })
 
 test('with no folder of the session in any temp root, the root is null and nothing is touched', t => {
