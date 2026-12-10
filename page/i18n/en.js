@@ -75,6 +75,8 @@ export default {
   "mods.scene.runners.running": "runner-1 · running [stop]",
   "mods.scene.runners.stopped": "runner-2 · stopped [start]",
   "mods.scene.runners.start": "The stopped runner started from its button.",
+  "mods.scene.temp-sweep.status": "temp 23.4 GB · 9.1 GB can be freed",
+  "mods.scene.temp-sweep.cleaned": "Deleted 9.1 GB: the temp folders of closed sessions idle for 3 days.",
   "mods.scene.shared-pc.queued": "Another session has the PC for a measurement. Waiting in line, 2nd.",
   "mods.scene.shared-pc.turn": "Your turn: the seat is free, running now.",
   "mods.scene.skill-check.missing": "Step 5 of 5 never ran: the hand-off note.",
