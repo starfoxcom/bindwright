@@ -1,0 +1,3 @@
+### Added
+
+- **A new computer-wide mod, `temp-sweep`, keeps Claude Code's session temp space from piling up (temp-sweep 1.0.0, #1881).** Claude Code keeps a temp folder per session and nothing removes it, so it can grow by gigabytes a day. At each session start the mod deletes, in the background, the temp folders of closed sessions in which nothing was written for 3 days (`idleDays`). It deletes only folders it can tie to a session, only when no running Claude Code process has that session open, and nothing at all while a running session's record cannot be read. A row above the prompt shows once the temp space passes 20 GB (`warnGB`), with how much a cleanup would free now and a "clean now" button. `/bindwright:setup global` offers it, and it is recommended on.

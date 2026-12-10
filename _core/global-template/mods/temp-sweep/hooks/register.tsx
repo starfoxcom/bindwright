@@ -1,0 +1,228 @@
+import { atom, read, update } from 'claude-code'
+import type { Elements, EngineInterface as Engine, Register } from 'claude-code'
+
+import type { TempReading } from '../types'
+import type { Sweep } from './reading'
+import {
+  GIB,
+  isStale,
+  MEASURE_EVERY_MS,
+  newerReading,
+  parseSweep,
+  readReading,
+  readingText,
+  rowView,
+} from './reading'
+import { applyFile, givenDir, register as settings, SETTINGS_PANE } from './settings'
+
+// The temp folder's size above the prompt once it passes warnGB, with a button that removes the temp
+// folders of closed sessions idle for idleDays. Every measure and clean runs in the background through
+// scripts/sweep.cjs, since the mod's sandbox cannot delete files; the row only shows the last reading.
+
+const NAME = 'temp-sweep'
+const SWEEP_SCRIPT = 'scripts/sweep.cjs'
+// A walk of a large temp folder can take minutes; a run that outlives this keeps the last reading.
+const SWEEP_TIMEOUT_MS = 300_000
+const READING_KEY = 'reading'
+const view = atom({ plugin: 'temp-sweep', key: 'view' } as const, null)
+
+type Mode = 'measure' | 'clean'
+
+const live = {
+  idleDays: 3,
+  warnGB: 20,
+  /** The module's one start (the first clean, then the timer), awaited by the hooks that need it. */
+  started: undefined as Promise<void> | undefined,
+  /** This session's last reading, for when the shared store cannot be read or written. */
+  own: undefined as TempReading | undefined,
+  isBusy: false,
+  /** The job asked for while one runs; a clean asked for meanwhile outranks a measure. */
+  queued: null as Mode | null,
+}
+
+// A setting that is not a number keeps its default; the minimum is 1.
+function atLeastOne(value: unknown, fallback: number): number {
+  const number = Number(value ?? fallback)
+  return Number.isFinite(number) ? Math.max(1, number) : fallback
+}
+
+// The Claude Code config folder: CLAUDE_CONFIG_DIR when set, else the user's .claude folder.
+async function configDir($: Engine): Promise<string> {
+  const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? '.'
+  return (givenDir(await $.env.get('CLAUDE_CONFIG_DIR')) ?? `${home}/.claude`).replace(/\\/g, '/')
+}
+
+// The settings file at the session's start, before any tool call: the settings module follows it from
+// there. Read here, since an engine handle is never passed into another file.
+async function readSettings($: Engine): Promise<void> {
+  const settingsPath = `${await configDir($)}/mods-data/${NAME}/settings.json`
+  const file = await $.fs.read(settingsPath).catch(() => '')
+  const manifest = (dir: string) => $.fs.read(`${$.plugin.root}${dir}/plugin.json`)
+  const manifestText = await manifest('/.claude-plugin').catch(() => manifest('').catch(() => ''))
+  applyFile(String(file), String(manifestText))
+}
+
+// One run of the sweep script for this session; undefined when it fails, exits non-zero or times out.
+async function sweepRun($: Engine, mode: Mode): Promise<Sweep | undefined> {
+  const sessionsDir = `${await configDir($)}/sessions`
+  const script = `${$.plugin.root}/${SWEEP_SCRIPT}`
+  const argv = ['node', script, mode, await $.session.id(), sessionsDir, String(live.idleDays)]
+  const run = await $.process.run(argv, { timeoutMs: SWEEP_TIMEOUT_MS }).catch(() => null)
+  return run?.exitCode === 0 ? parseSweep(run.stdout) : undefined
+}
+
+// The newest reading the shared store holds or this session took, for the row, the command and the timer.
+async function knownReading($: Engine): Promise<TempReading | undefined> {
+  const stored = readReading(await $.store.get(READING_KEY).catch(() => undefined))
+  return newerReading(stored, live.own)
+}
+
+async function saveReading($: Engine, reading: TempReading): Promise<void> {
+  live.own = reading
+  await $.store.set(READING_KEY, reading).catch(() => undefined)
+}
+
+// One measure or clean, then the row shows its reading. A failed run keeps the last reading.
+async function runOnce($: Engine, mode: Mode): Promise<void> {
+  if (mode === 'clean') {
+    await update($, view, shown => ({ reading: shown?.reading ?? null, isCleaning: true }))
+  }
+  const sweep = await sweepRun($, mode)
+  const reading = sweep ? { ...sweep, at: await $.clock.now() } : undefined
+  if (reading) await saveReading($, reading)
+  await update($, view, shown => ({ reading: reading ?? shown?.reading ?? null, isCleaning: false }))
+}
+
+// One job at a time: a job asked for while one runs waits for it, and runs once after it.
+async function runJob($: Engine, mode: Mode): Promise<void> {
+  if (live.isBusy) {
+    live.queued = (live.queued === 'clean' || mode === 'clean') ? 'clean' : 'measure'
+    return
+  }
+  live.isBusy = true
+  let next: Mode | null = mode
+  try {
+    while (next) {
+      live.queued = null
+      await runOnce($, next)
+      next = live.queued
+    }
+  } finally {
+    live.isBusy = false
+  }
+}
+
+// The timer's measure: only when the newest reading is 30 minutes old, so the sessions share one walk.
+async function measureIfStale($: Engine): Promise<void> {
+  const known = await knownReading($)
+  if (isStale(known, await $.clock.now())) {
+    await runJob($, 'measure')
+    return
+  }
+  await update($, view, shown => ({ reading: known ?? null, isCleaning: shown?.isCleaning ?? false }))
+}
+
+// Once per module load: a clean in the background, then the timer. Every caller waits for the one start,
+// and a hot reload starts the module over without a session.start.
+const start = ($: Engine): Promise<void> => (live.started ??= startOnce($).catch(() => undefined))
+
+async function startOnce($: Engine): Promise<void> {
+  void runJob($, 'clean').catch(() => undefined)
+  $.clock.every(MEASURE_EVERY_MS, () => void measureIfStale($).catch(() => undefined))
+}
+
+const HELP = [
+  "/temp-sweep: the temp folder's size above the prompt, with a clean-now button past the warning.",
+  '  /temp-sweep           the last reading as text',
+  '  /temp-sweep settings  open the settings pane',
+  '  /temp-sweep set       change a setting: set <name> <value>; alone, list them',
+  '  /temp-sweep phone     the same as text, for phone chats',
+  '  /temp-sweep help      this list',
+].join('\n')
+const ARGUMENT_HINT = '[help | settings | set | phone]'
+
+// `/temp-sweep [help | settings | phone]`; with no argument, or `phone`, the last reading as text.
+async function runCommand($: Engine, args: string): Promise<string> {
+  const verb = args.trim().split(/\s+/)[0] ?? ''
+  if (verb === 'settings') {
+    await $.ui.open({ id: SETTINGS_PANE, title: 'Temp sweep settings', focus: true })
+    return 'Opened the temp-sweep settings.'
+  }
+  if (verb !== '' && verb !== 'phone') return HELP
+  return readingText((await knownReading($)) ?? null)
+}
+
+async function registerCommand($: Engine): Promise<void> {
+  await $.command
+    .register({
+      name: NAME,
+      description: "The temp folder's size and its clean-up. Also: settings, set, phone, help",
+      argumentHint: ARGUMENT_HINT,
+    })
+    .catch(() => undefined)
+}
+
+type Ui = Elements['terminal'] | Elements['desktop'] | Elements['vscode']
+
+// The row above the prompt: its text, and the clean button while a clean can run.
+function drawRow(ui: Ui, $: Engine, row: { text: string; canClean: boolean }) {
+  return (
+    <ui.Box key="temp-sweep-row">
+      <ui.Text wrap="truncate-end">{row.text}</ui.Text>
+      {row.canClean ? (
+        <ui.Box marginLeft={1}>
+          <ui.Button
+            key="temp-sweep-clean"
+            label="clean now"
+            onPress={() => void runJob($, 'clean').catch(() => undefined)}
+          />
+        </ui.Box>
+      ) : null}
+    </ui.Box>
+  )
+}
+
+export const register: Register = (on, options) => {
+  // The settings come from the mod's own file over the loaded options, read again as it changes.
+  settings(on, options, values => {
+    live.idleDays = atLeastOne(values.idleDays, 3)
+    live.warnGB = atLeastOne(values.warnGB, 20)
+  })
+
+  on('session.start', async ($, e, next) => {
+    // A settings file that cannot be read never costs the start: the loaded options stand.
+    await readSettings($).catch(() => undefined)
+    const result = await next(e)
+    await start($)
+    await registerCommand($)
+    return result
+  })
+  // Typed with no word over Remote Control, where no row draws: the bare command answers the text too.
+  on('command.run', { command: NAME }, async ($, e) => ({ text: await runCommand($, e.args) }))
+  // A Desktop session joins its surface after session.start, and a hot reload skips session.start.
+  on('session.attach', async ($, e, next) => {
+    const result = await next(e)
+    await start($)
+    return result
+  })
+  on('turn.start', async ($, e, next) => {
+    await start($).catch(() => undefined)
+    return next(e)
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const inner = await next(e)
+    const shown = await read($, view)
+    const row = e.props.hasSurvey
+      ? null
+      : rowView(shown?.reading ?? null, live.warnGB * GIB, shown?.isCleaning ?? false)
+    if (!row) return inner
+    const ui = $.ui.resolve(e) as Ui
+    return (
+      <ui.Box flexDirection="column">
+        {inner}
+        {drawRow(ui, $, row)}
+      </ui.Box>
+    )
+  })
+}

@@ -1,0 +1,180 @@
+import type { On } from 'claude-code'
+import type { Engine } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
+
+import {
+  GIB,
+  isStale,
+  MEASURE_EVERY_MS,
+  newerReading,
+  NO_READING_TEXT,
+  NO_ROOT_TEXT,
+  parseSweep,
+  readingText,
+  readReading,
+  rowView,
+} from '../hooks/reading'
+import type { TempReading } from '../types'
+
+// The row and the command over a faked sweep script: each run answers the state the test holds, and a
+// clean frees the freeable bytes. The mod's own store is faked too, so readings are shared in memory.
+const NOW = Date.UTC(2026, 11, 10, 9, 0, 0)
+const WARN = 20 * GIB
+const ROOT = 'C:/Users/me/AppData/Local/Temp/claude'
+const SHOWN: TempReading = { at: NOW, root: ROOT, totalBytes: 30 * GIB, freeableBytes: 9.1 * GIB }
+const ROW_TEXT = /^🗑 temp 30\.0 GB · 9\.1 GB can be freed$/
+const SESSION = '0f8c2b3a-1d4e-4f5a-9b6c-7d8e9f0a1b2c'
+
+test('the row shows only at or past the warning size, with the root and a reading', () => {
+  const cases: [name: string, reading: TempReading | null, text: string | null][] = [
+    ['no reading yet', null, null],
+    ['no temp root', { ...SHOWN, root: null }, null],
+    ['under the warning', { ...SHOWN, totalBytes: 20 * GIB - 1 }, null],
+    ['exactly at the warning', { ...SHOWN, totalBytes: WARN }, '🗑 temp 20.0 GB · 9.1 GB can be freed'],
+    ['past the warning', SHOWN, '🗑 temp 30.0 GB · 9.1 GB can be freed'],
+  ]
+  for (const [name, reading, text] of cases) {
+    expect([name, rowView(reading, WARN, false)?.text ?? null]).toEqual([name, text])
+  }
+})
+
+test('the row has its clean button only when something can be freed and no clean runs', () => {
+  const cases: [name: string, reading: TempReading, isCleaning: boolean, view: unknown][] = [
+    ['freeable, idle', SHOWN, false, { text: '🗑 temp 30.0 GB · 9.1 GB can be freed', canClean: true }],
+    ['nothing freeable', { ...SHOWN, freeableBytes: 0 }, false, { text: '🗑 temp 30.0 GB', canClean: false }],
+    ['a clean running', SHOWN, true, { text: '🗑 temp 30.0 GB · cleaning…', canClean: false }],
+  ]
+  for (const [name, reading, isCleaning, view] of cases) {
+    expect([name, rowView(reading, WARN, isCleaning)]).toEqual([name, view])
+  }
+})
+
+test('the command text: the reading, the no-root notice, or that none is known yet', () => {
+  expect(readingText(null)).toBe(NO_READING_TEXT)
+  expect(readingText({ ...SHOWN, root: null })).toBe(NO_ROOT_TEXT)
+  expect(readingText(SHOWN)).toBe('temp 30.0 GB · 9.1 GB can be freed')
+  expect(readingText({ ...SHOWN, freeableBytes: 0 })).toBe('temp 30.0 GB')
+})
+
+test('the sweep line parses, after any earlier output, and anything else is no reading', () => {
+  const line = '{"root":null,"totalBytes":0,"freeableBytes":0,"freedBytes":0}'
+  expect(parseSweep(`${line}\r\n`)).toEqual({ root: null, totalBytes: 0, freeableBytes: 0 })
+  expect(parseSweep(`warning\n${line}\n`)).toEqual({ root: null, totalBytes: 0, freeableBytes: 0 })
+  expect(parseSweep('')).toBeUndefined()
+  expect(parseSweep('{"root":5,"totalBytes":1,"freeableBytes":0}')).toBeUndefined()
+  expect(parseSweep('{"root":"x","totalBytes":"1","freeableBytes":0}')).toBeUndefined()
+})
+
+test('a stored reading is kept only when its fields have the right types', () => {
+  expect(readReading(SHOWN)).toEqual(SHOWN)
+  expect(readReading({ ...SHOWN, at: 'today' })).toBeUndefined()
+  expect(readReading({ ...SHOWN, totalBytes: null })).toBeUndefined()
+  expect(readReading(undefined)).toBeUndefined()
+})
+
+test('the newer reading wins, this session keeping its own on a tie', () => {
+  const older = { ...SHOWN, at: NOW - 1, totalBytes: 1 }
+  const ownTie = { ...SHOWN, totalBytes: 2 }
+  expect(newerReading(older, SHOWN)).toBe(SHOWN)
+  expect(newerReading(SHOWN, older)).toBe(SHOWN)
+  expect(newerReading(SHOWN, ownTie)).toBe(ownTie)
+  expect(newerReading(undefined, undefined)).toBeUndefined()
+})
+
+test('the timer measures when no reading is known or the newest is 30 minutes old', () => {
+  expect(isStale(undefined, NOW)).toBe(true)
+  expect(isStale({ ...SHOWN, at: NOW - MEASURE_EVERY_MS + 1 }, NOW)).toBe(false)
+  expect(isStale({ ...SHOWN, at: NOW - MEASURE_EVERY_MS }, NOW)).toBe(true)
+})
+
+type Sweep = { root: string | null; totalBytes: number; freeableBytes: number }
+
+// `state` is what the sweep script reports: a clean frees the freeable bytes, and `exitCode` 1 fails.
+function machine(on: On, state: Sweep, exitCode = 0) {
+  const runs: string[] = []
+  const clock = mock.clock(on, { now: NOW })
+  mock.env(on, { USERPROFILE: 'C:/Users/me' })
+  mock.store(on)
+  on('session.id', () => ({ value: SESSION }))
+  on('process.run', ($, e) => {
+    const argv = [...e.argv]
+    if (argv[0] !== 'node') return { value: { exitCode: 0, stdout: '', stderr: '' } } as never
+    runs.push(String(argv[2]))
+    const reported = JSON.stringify({ ...state, freedBytes: 0 })
+    if (argv[2] === 'clean') {
+      state.totalBytes -= state.freeableBytes
+      state.freeableBytes = 0
+    }
+    return { value: { exitCode, stdout: `${reported}\n`, stderr: '' } } as never
+  })
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('command.register', ($, e) => ({ value: { command: e.name } as never }))
+  on('ui.render', () => ({ type: 'Box', props: { key: 'beneath' }, children: [] }) as never)
+  return { runs, clock }
+}
+
+const PROPS = { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 100 } as never
+
+async function startWith($: Engine, on: On, state: Sweep, exitCode = 0) {
+  const made = machine(on, state, exitCode)
+  await $.session.start({ cwd: 'C:/Repos/x', surface: 'terminal', isInteractive: true })
+  // The first clean runs in the background: it lands moments later.
+  await made.clock.advance(1_000)
+  return made
+}
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`the row shows the reading and a clean button on ${surface}`, async ($, on) => {
+    await startWith($, on, { root: ROOT, totalBytes: 30 * GIB, freeableBytes: 9.1 * GIB })
+    const ui = await $.ui.mount({ plugin: 'temp-sweep', surface, component: 'AbovePrompt', props: PROPS })
+    expect(await ui.find({ key: 'temp-sweep-row' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: ROW_TEXT })).toBeDefined()
+    expect(await ui.find({ key: 'temp-sweep-clean' })).toBeDefined()
+  })
+}
+
+test('the row is hidden under the warning size and when there is no temp root', async ($, on) => {
+  await startWith($, on, { root: ROOT, totalBytes: 19 * GIB, freeableBytes: 9.1 * GIB })
+  const small = await $.ui.mount({ plugin: 'temp-sweep', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  expect(await small.find({ key: 'temp-sweep-row' })).toBeUndefined()
+  expect(await small.find({ key: 'beneath' })).toBeDefined()
+})
+
+test('the row is hidden when the sweep finds no temp root', async ($, on) => {
+  await startWith($, on, { root: null, totalBytes: 0, freeableBytes: 0 })
+  const ui = await $.ui.mount({ plugin: 'temp-sweep', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  expect(await ui.find({ key: 'temp-sweep-row' })).toBeUndefined()
+})
+
+test('the row has no button when nothing can be freed', async ($, on) => {
+  await startWith($, on, { root: ROOT, totalBytes: 30 * GIB, freeableBytes: 0 })
+  const ui = await $.ui.mount({ plugin: 'temp-sweep', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  expect(await ui.find({ type: 'Text', text: '🗑 temp 30.0 GB' })).toBeDefined()
+  expect(await ui.find({ key: 'temp-sweep-clean' })).toBeUndefined()
+})
+
+test('clean now runs a clean, then the row shows the new reading', async ($, on) => {
+  const seen = await startWith($, on, { root: ROOT, totalBytes: 30 * GIB, freeableBytes: 9.1 * GIB })
+  const ui = await $.ui.mount({ plugin: 'temp-sweep', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  await ui.press({ key: 'temp-sweep-clean' })
+  await seen.clock.advance(1_000)
+  await ui.redraw()
+  expect(seen.runs).toContain('clean')
+  expect(await ui.find({ type: 'Text', text: /^🗑 temp 20\.9 GB$/ })).toBeDefined()
+  expect(await ui.find({ key: 'temp-sweep-clean' })).toBeUndefined()
+})
+
+test('the command answers the last reading as text, the help for an unknown word', async ($, on) => {
+  await startWith($, on, { root: ROOT, totalBytes: 30 * GIB, freeableBytes: 9.1 * GIB })
+  const run = async (args: string) =>
+    ((await $.command.run({ command: 'temp-sweep', args } as never)) as { text: string }).text
+  expect(await run('')).toBe('temp 30.0 GB · 9.1 GB can be freed')
+  expect(await run('phone')).toBe('temp 30.0 GB · 9.1 GB can be freed')
+  expect(await run('nope')).toContain('/temp-sweep help')
+})
+
+test('a failed sweep leaves no reading, so the command says so', async ($, on) => {
+  await startWith($, on, { root: ROOT, totalBytes: 30 * GIB, freeableBytes: 9.1 * GIB }, 1)
+  const text = await $.command.run({ command: 'temp-sweep', args: '' } as never)
+  expect((text as { text: string }).text).toBe(NO_READING_TEXT)
+})
