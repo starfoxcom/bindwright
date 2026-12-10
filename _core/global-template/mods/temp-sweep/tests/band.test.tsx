@@ -4,6 +4,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import {
   GIB,
+  FRESH_FOR_MS,
   isStale,
   MEASURE_EVERY_MS,
   shownReading,
@@ -86,13 +87,14 @@ test('a reading with the temp folder wins, then the newer, this session keeping 
   expect(shownReading(undefined, undefined)).toBeUndefined()
 })
 
-test('the timer measures when no reading or measure is known or the newer is 30 minutes old', () => {
-  const old = { ...SHOWN, at: NOW - MEASURE_EVERY_MS }
+test('the timer measures unless a reading or a failed measure is under 20 minutes old', () => {
+  const old = { ...SHOWN, at: NOW - FRESH_FOR_MS }
   expect(isStale(undefined, NOW)).toBe(true)
-  expect(isStale({ ...SHOWN, at: NOW - MEASURE_EVERY_MS + 1 }, NOW)).toBe(false)
+  expect(isStale({ ...SHOWN, at: NOW - FRESH_FOR_MS + 1 }, NOW)).toBe(false)
   expect(isStale(old, NOW)).toBe(true)
-  expect(isStale(old, NOW, NOW - MEASURE_EVERY_MS + 1)).toBe(false)
-  expect(isStale(undefined, NOW, NOW - MEASURE_EVERY_MS)).toBe(true)
+  expect(isStale(old, NOW, NOW - FRESH_FOR_MS + 1)).toBe(false)
+  expect(isStale(undefined, NOW, NOW - FRESH_FOR_MS)).toBe(true)
+  expect(isStale({ ...SHOWN, at: NOW - MEASURE_EVERY_MS + 5 * 60_000 }, NOW)).toBe(true)
 })
 
 type Sweep = { root: string | null; totalBytes: number; freeableBytes: number }
@@ -259,11 +261,21 @@ test('a start-up clean that fails is not retried: the next timer tick measures',
   expect(made.runs).toEqual(['clean', 'measure'])
 })
 
-test('a measure another session started within 30 minutes holds the measure of this one', async ($, on) => {
+test('a measure that failed in another session within 20 minutes holds the measure of this one', async ($, on) => {
   const made = await startWith($, on, { root: ROOT, totalBytes: 30 * GIB, freeableBytes: 9.1 * GIB })
-  made.store.set('tried', NOW + MEASURE_EVERY_MS - 1)
+  made.store.set('failed', NOW + MEASURE_EVERY_MS - 1)
   await made.clock.advance(MEASURE_EVERY_MS)
   expect(made.runs).toEqual(['clean'])
+})
+
+test('a measure that finds no temp folder leaves nothing shared that holds other sessions', async ($, on) => {
+  const state: Sweep = { root: ROOT, totalBytes: 30 * GIB, freeableBytes: 9.1 * GIB }
+  const made = await startWith($, on, state)
+  state.root = null
+  await made.clock.advance(MEASURE_EVERY_MS)
+  expect(made.runs).toEqual(['clean', 'measure'])
+  expect(made.store.get('failed')).toBeUndefined()
+  expect(readReading(made.store.get('reading'))?.at).toBe(NOW)
 })
 
 test('the timer measures every 30 minutes even when each measure takes time', async ($, on) => {

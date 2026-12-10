@@ -25,8 +25,8 @@ const SWEEP_SCRIPT = 'scripts/sweep.cjs'
 // script stops its own walk before it.
 const SWEEP_TIMEOUT_MS = 300_000
 const READING_KEY = 'reading'
-// When a session last started a measure, so a measure that fails is not repeated by every session.
-const TRIED_KEY = 'tried'
+// When a measure last failed in any session, so a failing walk is not repeated by every session.
+const FAILED_KEY = 'failed'
 const view = atom({ plugin: 'temp-sweep', key: 'view' } as const, null)
 
 type Mode = 'measure' | 'clean'
@@ -105,6 +105,8 @@ async function runOnce($: Engine, mode: Mode): Promise<void> {
     if (sweep) {
       await saveReading($, { ...sweep, at: startedAt })
       reading = await knownReading($)
+    } else if (mode === 'measure') {
+      await $.store.set(FAILED_KEY, startedAt).catch(() => undefined)
     }
     if (mode === 'clean') live.needsClean = sweep?.root === null
   } finally {
@@ -131,14 +133,12 @@ async function runJob($: Engine, mode: Mode): Promise<void> {
   }
 }
 
-// The timer's measure: only when the newest reading and the newest measure started by any session are
-// 30 minutes old, so the sessions share one walk, a failed one included.
+// The timer's measure: skipped while another session's reading, or a measure that failed, is fresh, so
+// the sessions mostly share one walk.
 async function measureIfStale($: Engine): Promise<void> {
   const known = await knownReading($)
-  const now = await $.clock.now()
-  const triedAt = Number(await $.store.get(TRIED_KEY).catch(() => undefined))
-  if (isStale(known, now, triedAt)) {
-    await $.store.set(TRIED_KEY, now).catch(() => undefined)
+  const failedAt = Number(await $.store.get(FAILED_KEY).catch(() => undefined))
+  if (isStale(known, await $.clock.now(), failedAt)) {
     await runJob($, 'measure')
     return
   }

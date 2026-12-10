@@ -4,7 +4,9 @@ import type { TempReading } from '../types'
 // sweep script or the shared store hands back. Nothing here touches the engine.
 
 export const GIB = 1024 ** 3
-// A reading this old is taken again by the timer; a newer one, from any session, is shown as it is.
+// How long a reading or a failed measure holds every session's timer back from a measure of its own.
+export const FRESH_FOR_MS = 20 * 60_000
+// The timer's period.
 export const MEASURE_EVERY_MS = 30 * 60_000
 export const NO_READING_TEXT = 'No reading yet; ask again in a moment.'
 export const NO_ROOT_TEXT =
@@ -58,12 +60,14 @@ export function shownReading(stored?: TempReading, own?: TempReading): TempReadi
 }
 
 /**
- * Whether the timer should take a reading: neither a reading nor a measure started (`triedAt`, epoch ms)
- * is known, or the newer of them is 30 minutes old.
+ * Whether the timer should take a reading: neither a reading nor a failed measure (`failedAt`, epoch ms)
+ * is known, or the newer of them is FRESH_FOR_MS old. That window is shorter than the timer's period, so
+ * a tick always finds the reading of its own tick before due, however late either was stamped, while a
+ * reading another session took since then holds it.
  */
-export function isStale(reading: TempReading | undefined, now: number, triedAt = Number.NaN): boolean {
-  const last = Math.max(reading?.at ?? -Infinity, Number.isFinite(triedAt) ? triedAt : -Infinity)
-  return now - last >= MEASURE_EVERY_MS
+export function isStale(reading: TempReading | undefined, now: number, failedAt = Number.NaN): boolean {
+  const last = Math.max(reading?.at ?? -Infinity, Number.isFinite(failedAt) ? failedAt : -Infinity)
+  return now - last >= FRESH_FOR_MS
 }
 
 /** The row's text and whether it has a clean button; null when the row is hidden. */
