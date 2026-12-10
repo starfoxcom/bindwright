@@ -8,6 +8,16 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.13.0] — 2026-12-10
+
+### Added
+
+- **A new computer-wide mod, `temp-sweep`, keeps Claude Code's session temp space from piling up (temp-sweep 1.0.0, #1881).** Claude Code keeps a temp folder per session and removes its scratchpad only with the session's transcript, after `cleanupPeriodDays`, so the space can grow by gigabytes a day. At each session start the mod deletes, in the background, the temp folders of closed sessions in which nothing was written for 3 days (`idleDays`). It deletes only a folder it can tie to a session of this config folder whose transcript was not written for those days either and is older than the start of the oldest Claude Code process still running, so a running session keeps its folder when Claude Code's record of its process names it or it was written after that start, which covers `/clear`, and a folder of another config folder is kept. It deletes only for sessions this config folder ran, from a journal the mod keeps itself of every session id it runs under, the new one after `/clear` included. A clean deletes folder by folder within a 4-minute budget, and a failed one is not retried until the next session start. It deletes nothing while a running session's record or a transcripts folder cannot be read, or no running process has a record, and it never uses a temp root that is a link or, on Linux and macOS, that another user owns. It looks for the temp root where each system keeps it (`<temp>/claude` on Windows, `/tmp/claude-<uid>` on Linux and macOS). A row above the prompt shows once the temp space passes 20 GB (`warnGB`), with how much a cleanup would free now and a "clean now" button. `/bindwright:setup global` offers it, and it is recommended on.
+
+### Changed
+
+- **A PR closed without merging now loses its branch too (ci-watch 1.14.0, #1880).** GitHub deletes a branch by itself only when its PR merges, so every PR closed unmerged left its branch on the remote for good. The review rules for the 10th-red-round hard stop and for a PR dropped for good, and the ci-watch wake that asks for the hard stop, now say to close it with `gh pr close <n>` and then, when its branch lives in the repo rather than a fork, delete that branch on the remote only with `git push origin --delete <branch>`, which leaves the local branch and any unpushed work alone; the closed PR's Restore branch button brings the branch back. ci-watch's push check now reads `-d` and `--delete` and passes them to its dry run, so that delete goes on without new research while another watched PR is open, and a delete of an open watched PR's branch still counts as new work.
+
 ## [v8.12.1] — 2026-12-07
 
 ### Fixed
