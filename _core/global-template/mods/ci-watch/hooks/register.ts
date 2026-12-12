@@ -20,7 +20,7 @@ import { wakeText } from './wake'
 import { claimWake, isRecorded, wakeKey } from './wakes'
 import { keyOf, phoneText, registerView, STOP_PREFIX, summary } from './view'
 import { isJudgedPass, isNothingToWatch, readChecks, withMergeable, withWorkflows } from './checks'
-import { claim, followId, ownerAfterTakeover } from './owner'
+import { claim, followId, INSTANCE, ownerAfterTakeover } from './owner'
 import { HELP, HINT } from './help'
 import { checkRuns, noteRun, registerRuns, takeRunNotes } from './runs'
 export { HELP } from './help'
@@ -357,7 +357,7 @@ function fromSaved($: EngineInterface, saved: Watch[]): Watch[] {
 // Which settled watches wake the session (`due`) and why each of the others does not.
 function logWakes($: EngineInterface, toWake: Watch[], due: Watch[], recorded: Watch[] | undefined): void {
   const skipWhy = (w: Watch) =>
-    isRecorded(recorded, w) ? 'the saved file records it settled' : 'this load already woke for it'
+    isRecorded(recorded, w) ? 'another load recorded it settled' : 'this load already woke for it'
   for (const w of toWake.filter(w => !due.includes(w))) logEvent($, 'wake skipped', skipWhy(w), w)
   const heldWhy = live.isTurnRunning ? 'a turn is running: a tool result or the next idle poll sends it' : 'sending'
   for (const w of due) logEvent($, 'wake held', heldWhy, w)
@@ -415,8 +415,9 @@ async function poll($: EngineInterface): Promise<void> {
       : now - asked.startedAt > live.timeoutMs
         ? { ...asked, outcome: 'timeout' as const, settledAt: now }
         : asked
-    // Settled: its own wake says it all, so an incident note not sent yet is dropped.
-    const next = polled.outcome && polled.incidentPending ? { ...polled, incidentPending: undefined } : polled
+    // Settled: its own wake says it all, so an incident note not sent yet is dropped. The load that settled
+    // it is named, so its own save is never read as another load's wake.
+    const next = polled.outcome ? { ...polled, incidentPending: undefined, settledBy: INSTANCE } : polled
     kept.push(next)
     changed = true
     if (next.outcome) settled.push(next)

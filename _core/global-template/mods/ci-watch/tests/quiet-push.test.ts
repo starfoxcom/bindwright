@@ -45,3 +45,28 @@ for (const row of ROWS) {
     expect(seen.prompts.filter(p => p.includes('o/r#7'))).toHaveLength(1)
   })
 }
+
+// A save made by anything else (another hook, or a poll that ran long and overlapped the next tick) lands after
+// the settling poll laid the outcome into memory and before it reads the file again to see whether another load
+// already woke the session: the file then records the outcome, though no wake went out.
+test('a save that lands while the settling poll checks its ownership keeps the wake', async ($, on) => {
+  const { seen, clock } = world(on)
+  on('tool.call', { tool: 'WebSearch' }, async () => ({ result: 'done' }))
+  seen.isReadable = true
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  await research($)
+  await $.tool.call({ tool: 'Bash', command: OPEN } as never)
+  await clock.advance(POLL_MS)
+  seen.bucket = 'pass'
+  // The first owner read once the poll settled the watch: its check that no newer load took over.
+  let isSaved = false
+  seen.duringOwnerRead = () => {
+    if (!seen.events.some(line => line.includes(' settled o/r#7'))) return undefined
+    seen.duringOwnerRead = undefined
+    isSaved = true
+    return $.tool.call({ tool: 'mcp__ci-watch__watch', pr: 8, repo: 'o/r' } as never)
+  }
+  for (let poll = 0; poll < 4; poll++) await clock.advance(POLL_MS)
+  expect(isSaved).toBe(true)
+  expect(seen.prompts.filter(p => p.includes('o/r#7'))).toHaveLength(1)
+})
