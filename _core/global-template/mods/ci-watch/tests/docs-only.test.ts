@@ -17,6 +17,9 @@ const docs = (files: CompareFile[], text = settings('')): Partial<Seen> => ({
   gateSettings: { [DEVELOP_SHA]: text },
 })
 
+// The same PR into a develop that holds none of the gate's files, as in a project with AI review off.
+const gateless = (files: CompareFile[]): Partial<Seen> => ({ ...docs(files), gateSettings: {} })
+
 type Row = { name: string; state: Partial<Seen>; command?: string; refused: boolean }
 const ROWS: Row[] = [
   { name: 'Markdown and an image, behind the base, open', state: docs(HANDOFF), refused: false },
@@ -35,6 +38,23 @@ const ROWS: Row[] = [
   {
     name: 'a base without gate settings is refused',
     state: { ...docs(HANDOFF), isGateSettingsMissing: true },
+    refused: true,
+  },
+  {
+    name: 'a base with only the gate workflow is refused',
+    state: { ...docs(HANDOFF), isGateScriptMissing: true, isGateSettingsMissing: true },
+    refused: true,
+  },
+  { name: 'docs into a base with no gate open', state: gateless(HANDOFF), refused: false },
+  {
+    name: 'docs into a base with no .github folder open',
+    state: { ...gateless(HANDOFF), isGithubFolderMissing: true },
+    refused: false,
+  },
+  { name: 'a CLAUDE.md into a base with no gate is refused', state: gateless(['CLAUDE.md']), refused: true },
+  {
+    name: 'a failed read of a base with no gate is refused',
+    state: { ...gateless(HANDOFF), isGateSettingsDown: true },
     refused: true,
   },
   {

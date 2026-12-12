@@ -90,10 +90,12 @@ export type Seen = {
   // far the head is behind, and the paths it lists. Unset, that compare fails.
   // A renamed file is its new path, then its old one.
   fileCompare?: { status: string; behindBy: number; files: CompareFile[] }
-  // The text of .github/review-gate.yml at each commit id, beside the gate's script (neither without an entry), whether
-  // the `.github` listing that finds the settings fails, and whether the script or the settings file is missing.
+  // The text of .github/review-gate.yml at each commit id, beside the gate's script and workflow (none of them without
+  // an entry), whether the `.github` listing that finds them fails, whether the commit has no `.github` folder, and
+  // whether the script or the settings file is missing.
   gateSettings?: Record<string, string>
   isGateSettingsDown?: boolean
+  isGithubFolderMissing?: boolean
   isGateScriptMissing?: boolean
   isGateSettingsMissing?: boolean
   /** The files each pick of patches by name asked for. */
@@ -480,10 +482,10 @@ function repoAnswer(seen: Seen, args: string) {
   const asked = /api repos\/([^/\s]+\/[^/\s]+) --jq \.full_name/.exec(args)?.[1]
   if (asked !== undefined) return ghAnswer(true, `${seen.renamedRepos?.[asked] ?? asked}\n`)
   if (args.includes(`repos/${UPSTREAM}/releases/tags/`)) return releaseAnswer(seen, args)
-  const isRead = /branches\?protected=true|rules\/branches\/|\/compare\/|\/git\/(?:commits|blobs)\/|\/branches\//
+  const isRead = /branches\?protected=true|rules\/branches\/|\/compare\/|\/git\/(?:commits|blobs|trees)\/|\/branches\//
     .test(args)
   const isHeadText = isHeadTextRead(args)
-  const isFileRead = /\/contents\/\.(?:bindwright[/?]|github(?:\/scripts)?\?|claude-plugin\/)/.test(args)
+  const isFileRead = /\/contents\/\.(?:bindwright[/?]|claude-plugin\/)/.test(args)
   if (!isRead && !isHeadText && !isFileRead) return undefined
   if (!isOwnRepo(args)) return ghAnswer(false, '')
   if (args.includes('branches?protected=true')) return protectedAnswer(seen)
@@ -491,7 +493,7 @@ function repoAnswer(seen: Seen, args: string) {
   if (/\/branches\/\S+\/protection /.test(args)) return classicAnswer(seen, args)
   if (args.includes('/compare/')) return compareAnswer(seen, args)
   if (args.includes('/git/commits/')) return treeAnswer(seen, args)
-  if (/\/contents\/\.github(?:\/scripts)?\?|\/git\/blobs\//.test(args)) return gateSettingsAnswer(seen, args)
+  if (/\/git\/(?:trees|blobs)\//.test(args)) return gateSettingsAnswer(seen, args)
   if (isHeadText) return headTextAnswer(seen, args)
   if (args.includes('/contents/.claude-plugin/marketplace.json?')) return marketplaceAnswer(seen, args)
   if (args.includes('/contents/.bindwright?')) return bindwrightFolderAnswer(seen, args)
@@ -590,21 +592,25 @@ function releaseAnswer(seen: Seen, args: string) {
   return ghAnswer(true, [header, ...rows].join('\n') + '\n')
 }
 
-// The gate's files at a commit, as their jq prints them: the `.github/scripts` listing's id for review_gate.py and the
-// `.github` listing's blob id for review-gate.yml (each empty without one), then that blob's text decoded. Any other
-// jq fails, as does the settings listing while `isGateSettingsDown`.
+// The gate's files at a commit, as their jq prints them: the root tree's `.github` tree id (the commit id reversed,
+// empty while `isGithubFolderMissing`), that tree's gate files as `path id` lines (all three beside each `gateSettings`
+// entry, less the ones marked missing), then the settings blob's text decoded. Any other jq fails, as does the
+// `.github` listing while `isGateSettingsDown`.
 function gateSettingsAnswer(seen: Seen, args: string) {
-  const scripts = /contents\/\.github\/scripts\?ref=([0-9a-f]{40})/.exec(args)?.[1]
-  if (scripts !== undefined) {
-    const isListing = args.includes('select(.name == "review_gate.py" and .type == "file") | .sha')
-    const has = seen.gateSettings?.[scripts] !== undefined && !seen.isGateScriptMissing
-    return ghAnswer(isListing, has ? `script${scripts}\n` : '')
+  const tree = /git\/trees\/([0-9a-f]{40})(\?recursive=1)? /.exec(args)
+  if (tree?.[2] === undefined && tree?.[1] !== undefined) {
+    const isListing = args.includes('select(.path == ".github" and .type == "tree") | .sha')
+    return ghAnswer(isListing, seen.isGithubFolderMissing ? '' : `${[...tree[1]].reverse().join('')}\n`)
   }
-  const listed = /contents\/\.github\?ref=([0-9a-f]{40})/.exec(args)?.[1]
-  if (listed !== undefined) {
-    const isListing = args.includes('select(.name == "review-gate.yml" and .type == "file") | .sha')
-    const has = seen.gateSettings?.[listed] !== undefined && !seen.isGateSettingsMissing
-    return ghAnswer(isListing && !seen.isGateSettingsDown, has ? `blob${listed}\n` : '')
+  if (tree?.[1] !== undefined) {
+    const commit = [...tree[1]].reverse().join('')
+    const isListing = args.includes('select(.path == "scripts/review_gate.py" or .path == "review-gate.yml"')
+    const files = seen.gateSettings?.[commit] === undefined ? [] : [
+      ...(seen.isGateScriptMissing ? [] : [`scripts/review_gate.py script${commit}`]),
+      ...(seen.isGateSettingsMissing ? [] : [`review-gate.yml blob${commit}`]),
+      `workflows/claude-code-review.yml workflow${commit}`,
+    ]
+    return ghAnswer(isListing && !seen.isGateSettingsDown, files.map(line => `${line}\n`).join(''))
   }
   const text = seen.gateSettings?.[/git\/blobs\/blob([0-9a-f]{40})/.exec(args)?.[1] ?? '']
   return ghAnswer(text !== undefined && args.includes('@base64d'), `${text}\n`)
