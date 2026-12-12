@@ -1,14 +1,20 @@
-import { expect, test } from 'claude-code/testing'
+import { type Engine, expect, test } from 'claude-code/testing'
 
 import { world } from './world'
 
 const POLL_MS = 30_000
-const OPEN = 'gh pr create --repo o/r --head feature/x --base develop --title t --body-file "C:/Users/me/.claude/jobs/j1/tmp/pr-update.md"'
-const QUIET_PUSH = 'cd C:/repo && git add -A && git commit -q -m "fix: x" && git log --oneline -1 && git push -q -u origin feature/x 2>&1 | tail -1; gh pr view 5 --repo o/r --json body --jq .body'
+const OPEN = [
+  'gh pr create --repo o/r --head feature/x --base develop --title t',
+  '--body-file "C:/Users/me/.claude/jobs/j1/tmp/pr-update.md"',
+].join(' ')
+const QUIET_PUSH = [
+  'cd C:/repo && git add -A && git commit -q -m "fix: x" && git log --oneline -1',
+  '&& git push -q -u origin feature/x 2>&1 | tail -1; gh pr view 5 --repo o/r --json body --jq .body',
+].join(' ')
 // The earlier PR's body, as the push's trailing `gh pr view` prints it: it links another PR on a line of its own.
 const EARLIER_BODY = 'Part of the update round.\nhttps://github.com/o/r/pull/3\n'
 
-async function research($: Parameters<Parameters<typeof test>[1]>[0]) {
+async function research($: Engine) {
   for (const query of ['one', 'two', 'three', 'four', 'five']) {
     await $.tool.call({ tool: 'WebSearch', query } as never)
   }
