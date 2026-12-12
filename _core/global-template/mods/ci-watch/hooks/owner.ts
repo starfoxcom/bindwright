@@ -10,7 +10,8 @@ import type { EngineInterface } from 'claude-code'
 // (it stops polling and its hooks pass through). A file, not a global, because instances do not share
 // one. An unreadable file retires none.
 const LOADED_AT = Date.now()
-const INSTANCE = `${LOADED_AT}-${Math.random().toString(36).slice(2)}`
+/** This load's name: when it loaded, then a random tag. */
+export const INSTANCE = `${LOADED_AT}-${Math.random().toString(36).slice(2)}`
 
 /** Who the owner file names for the session's current id, as seen by this instance. */
 export type Owner = 'this' | 'older' | 'newer' | 'none'
