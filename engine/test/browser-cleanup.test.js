@@ -68,17 +68,29 @@ test("the sweep removes only stale profiles", () => {
   }
 });
 
-test("the process list reads a profile path with accents as written", async () => {
-  // A Node process that runs until killed stands in for a browser: only its command line
-  // matters, and it outlives however long the process query takes.
-  const folder = join(tmpdir(), "José Müller", `layout-check-${Date.now()}-Ab3dE9`);
-  const code = "setInterval(() => {}, 1000)";
-  const sleeper = spawn(process.execPath, ["-e", code, "--", `--user-data-dir=${folder}`], { stdio: "ignore" });
-  try {
-    await new Promise((done) => setTimeout(done, 500));
-    const found = browserProcesses().filter((p) => usesProfile(p.commandLine, folder)).map((p) => p.pid);
-    assert.deepEqual(found, [sleeper.pid]);
-  } finally {
-    sleeper.kill();
-  }
-});
+// Each row lists the processes with the environment's COLUMNS set to its value, or left as it is.
+const LISTING_ROWS = [
+  ["the process list reads a profile path with accents as written", undefined],
+  ["an exported COLUMNS narrower than the command line does not cut it short", "40"],
+];
+
+for (const [name, columns] of LISTING_ROWS) {
+  test(name, async () => {
+    // A Node process that runs until killed stands in for a browser: only its command line
+    // matters, and it outlives however long the process query takes.
+    const folder = join(tmpdir(), "José Müller", `layout-check-${Date.now()}-Ab3dE9`);
+    const code = "setInterval(() => {}, 1000)";
+    const sleeper = spawn(process.execPath, ["-e", code, "--", `--user-data-dir=${folder}`], { stdio: "ignore" });
+    const saved = process.env.COLUMNS;
+    if (columns !== undefined) process.env.COLUMNS = columns;
+    try {
+      await new Promise((done) => setTimeout(done, 500));
+      const found = browserProcesses().filter((p) => usesProfile(p.commandLine, folder)).map((p) => p.pid);
+      assert.deepEqual(found, [sleeper.pid]);
+    } finally {
+      if (saved === undefined) delete process.env.COLUMNS;
+      else process.env.COLUMNS = saved;
+      sleeper.kill();
+    }
+  });
+}
