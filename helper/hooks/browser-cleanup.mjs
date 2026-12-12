@@ -64,7 +64,9 @@ export function browserProcesses(platform = process.platform) {
       "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
         + "Get-CimInstance Win32_Process -Filter \"CommandLine LIKE '%layout-check-%'\" | "
         + "ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }"]]
-    : ["ps", ["-axo", "pid=,args="]];
+    // One -o per column, since POSIX reads everything after a column's `=` as its header, and -ww
+    // so an exported COLUMNS does not cut the command line short.
+    : ["ps", ["-ax", "-ww", "-o", "pid=", "-o", "args="]];
   const listed = spawnSync(run[0], run[1], { encoding: "utf8", timeout: LIST_TIMEOUT_MS });
   if (listed.status !== 0 || !listed.stdout) return [];
   const pattern = platform === "win32" ? /^(\d+)\t(.*)$/ : /^\s*(\d+)\s+(.*)$/;
