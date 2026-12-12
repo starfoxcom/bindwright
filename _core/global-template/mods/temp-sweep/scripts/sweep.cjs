@@ -207,8 +207,8 @@ function pidAlive(pid) {
 
 // The sessions running now, from the records in sessionsDir, and the oldest start among them and the
 // listed Claude Code processes (epoch ms). A listed process with no record file counts too, since it may
-// hold a session no record names. isUnsure is set when the listing is undefined, a live record is unusable,
-// no live process has a record, or the directory cannot be read: then nothing may be judged closed.
+// hold a session no record names; an undefined listing adds nothing. isUnsure is set when a live record is
+// unusable, no live process has a record, or the directory cannot be read: then nothing may be judged closed.
 function readLive(sessionsDir, sessionId, processes) {
   const ids = new Set([sessionId])
   let oldestStart = Infinity
@@ -230,7 +230,7 @@ function readLive(sessionsDir, sessionId, processes) {
     ids.add(record.sessionId)
     oldestStart = Math.min(oldestStart, record.startedAt)
   }
-  const isUnsure = oldestStart === Infinity || processes === undefined
+  const isUnsure = oldestStart === Infinity
   for (const listed of processes ?? []) {
     if (!names.includes(`${listed.pid}.json`)) oldestStart = Math.min(oldestStart, listed.startedAt)
   }

@@ -12,6 +12,7 @@ const SWEEP = path.join(__dirname, '..', 'scripts', 'sweep.cjs')
 const { rootCandidates, cleanFolders, locate, sweepOnce, OutOfTime } = require(SWEEP)
 const PROCESSES = path.join(__dirname, '..', 'scripts', 'processes.cjs')
 const { parsePsProcesses, parseWindowsProcesses } = require(PROCESSES)
+const NO_PROCESSES = path.join(__dirname, 'no-processes.cjs')
 const DAY_MS = 24 * 60 * 60 * 1000
 const IDLE_DAYS = 3
 // The session the sweep runs for: its own folder is always live and never removed.
@@ -88,7 +89,8 @@ function msAgo(days) {
 
 function sweep(fx, mode, idleDays = IDLE_DAYS) {
   const env = { ...process.env, CLAUDE_CODE_TMPDIR: fx.base }
-  const args = [SWEEP, mode, OWN, fx.sessions, String(idleDays)]
+  // The script runs with no Claude Code process listed, whatever runs on the test machine.
+  const args = ['--require', NO_PROCESSES, SWEEP, mode, OWN, fx.sessions, String(idleDays)]
   return JSON.parse(execFileSync(process.execPath, args, { encoding: 'utf8', env }))
 }
 
@@ -492,6 +494,22 @@ const PS_ROWS = [
     [{ pid: 103, startedAt: utc('2026-12-12T10:04:29') }],
   ],
   [
+    'native claude under a path with a space, and a versioned binary',
+    [
+      '  108 Fri Dec 12 10:04:29 2026 /Users/a b/Library/Claude/claude --resume',
+      '  109 Fri Dec 12 10:04:29 2026 /home/user/.local/share/claude/versions/2.1.346 daemon',
+    ].join('\n'),
+    [
+      { pid: 108, startedAt: utc('2026-12-12T10:04:29') },
+      { pid: 109, startedAt: utc('2026-12-12T10:04:29') },
+    ],
+  ],
+  [
+    'an editor extension running its bundled copy',
+    '  110 Fri Dec 12 10:04:29 2026 /opt/code/code /home/user/.vscode/extensions/anthropic.claude-code-2.1.0/cli.js',
+    [{ pid: 110, startedAt: utc('2026-12-12T10:04:29') }],
+  ],
+  [
     'a space-padded day',
     '  104 Fri Dec  2 09:00:00 2026 claude',
     [{ pid: 104, startedAt: utc('2026-12-02T09:00:00') }],
@@ -537,6 +555,11 @@ const WINDOWS_ROWS = [
     JSON.stringify([{ ...NPM_NODE, Start: START }]),
     [{ pid: 202, startedAt: STARTED_AT }],
   ],
+  [
+    'one bare object, as an older PowerShell prints one row',
+    JSON.stringify({ ...CLAUDE_EXE, Start: START }),
+    [{ pid: 201, startedAt: STARTED_AT }],
+  ],
   ['other node.exe is skipped', JSON.stringify([{ ...OTHER_NODE, Start: START }]), []],
   ['empty output has no processes', '', []],
   ['invalid JSON makes the listing unreadable', '{not json', undefined],
@@ -561,7 +584,7 @@ const recordless = startedAt => [{ pid: RECORDLESS_PID, startedAt }]
 const LISTED_PROCESSES = [
   ['a recordless process started before the transcript keeps the folder', recordless(msAgo(6)), true],
   ['a recordless process started after the transcript does not keep it', recordless(msAgo(1)), false],
-  ['a listing that cannot be read deletes nothing', undefined, true],
+  ['a listing that cannot be read, judged from the records alone', undefined, false],
 ]
 
 for (const [name, processes, isKept] of LISTED_PROCESSES) {

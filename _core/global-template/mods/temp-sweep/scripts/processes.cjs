@@ -1,25 +1,28 @@
 // The running Claude Code processes, read from the OS, so a process that writes no session record is
 // still seen. Each entry is { pid, startedAt } with startedAt in epoch ms. undefined means the listing
-// failed or was not read in full, so the caller must treat the live sessions as unknown.
+// failed or was not read in full; the caller then judges from the session records alone.
 'use strict'
 
 const { spawnSync } = require('child_process')
 
 const TIMEOUT_MS = 20 * 1000
-// An npm install of Claude Code runs as node, so its command line names the package instead.
-const CLAUDE_PACKAGE = /@anthropic-ai[\\/]claude-code/
+const MAX_BUFFER = 64 * 1024 * 1024
+// Any command line that runs Claude Code: a `claude` executable on any path (one with spaces too), a
+// versioned native binary under `claude/versions/`, or a script under a `claude-code` folder (the npm
+// package, an editor extension's bundled copy). A wider match only keeps more folders.
+const CLAUDE_COMMAND = /(?:^|[\s\\/])claude(?:\.exe)?(?:\s|$)|[\\/]claude[\\/]versions[\\/]|claude-code/i
 const WINDOWS_ARGS = [
   '-NoProfile',
   '-NonInteractive',
   '-Command',
   [
-    '@(Get-CimInstance Win32_Process -Filter "Name=\'claude.exe\' OR Name=\'node.exe\'"',
-    '| Select-Object ProcessId, Name, CommandLine,',
+    "ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter \"Name='claude.exe'",
+    "OR CommandLine LIKE '%claude%'\" | Select-Object ProcessId, Name, CommandLine,",
     "@{n='Start';e={$_.CreationDate.ToUniversalTime().ToString('o')}})",
-    '| ConvertTo-Json -Compress',
   ].join(' '),
 ]
-const PS_ARGS = ['-A', '-o', 'pid=,lstart=,args=']
+// -ww: an exported COLUMNS must not cut the command line short.
+const PS_ARGS = ['-A', '-ww', '-o', 'pid=,lstart=,args=']
 // One ps line: pid, the start in lstart form (`Fri Dec  2 10:04:29 2026`), then the command line.
 const PS_LINE = /^\s*(\d+)\s+(.+?\d{4})\s*(.*)$/
 const LSTART = /^\w{3} (\w{3}) +(\d{1,2}) (\d{2}):(\d{2}):(\d{2}) (\d{4})$/
@@ -38,27 +41,27 @@ function listClaudeProcesses(platform = process.platform) {
 
 // The standard output of a listing command, or undefined when it cannot run, fails or times out.
 function runListing(file, args, env) {
-  const options = { encoding: 'utf8', timeout: TIMEOUT_MS, windowsHide: true, env }
+  const options = { encoding: 'utf8', timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER, windowsHide: true, env }
   const result = spawnSync(file, args, options)
   if (result.error || result.status !== 0) return undefined
   return result.stdout
 }
 
-// The Claude Code processes in the JSON the PowerShell script prints. Empty output is no process.
+// The Claude Code processes in the JSON the PowerShell script prints: an array, or one bare object
+// where an older PowerShell unrolls a single row. Empty output is no process.
 function parseWindowsProcesses(stdout) {
   const text = stdout.trim()
   if (text === '') return []
-  let rows
+  let parsed
   try {
-    rows = JSON.parse(text)
+    parsed = JSON.parse(text)
   } catch {
     return undefined
   }
-  if (!Array.isArray(rows)) return undefined
+  if (parsed === null || typeof parsed !== 'object') return undefined
   const found = []
-  for (const row of rows) {
-    const name = String(row?.Name).toLowerCase()
-    const isClaude = name === 'claude.exe' || CLAUDE_PACKAGE.test(String(row?.CommandLine))
+  for (const row of Array.isArray(parsed) ? parsed : [parsed]) {
+    const isClaude = String(row?.Name).toLowerCase() === 'claude.exe' || CLAUDE_COMMAND.test(String(row?.CommandLine))
     if (!isClaude) continue
     const startedAt = typeof row.Start === 'string' ? Date.parse(row.Start) : NaN
     if (!Number.isInteger(row.ProcessId) || !Number.isFinite(startedAt)) return undefined
@@ -67,7 +70,7 @@ function parseWindowsProcesses(stdout) {
   return found
 }
 
-// The Claude Code processes in the lines of `ps -A -o pid=,lstart=,args=`. A line of any other shape
+// The Claude Code processes in the lines of `ps -A -ww -o pid=,lstart=,args=`. A line of any other shape
 // makes the whole listing unreadable.
 function parsePsProcesses(stdout) {
   const found = []
@@ -75,18 +78,12 @@ function parsePsProcesses(stdout) {
     const match = PS_LINE.exec(line)
     if (!match) return undefined
     const [, pid, lstart, args] = match
-    if (!isClaudeCommand(args)) continue
+    if (!CLAUDE_COMMAND.test(args)) continue
     const startedAt = parseLstart(lstart)
     if (startedAt === undefined) return undefined
     found.push({ pid: Number(pid), startedAt })
   }
   return found
-}
-
-// Whether a command line runs Claude Code: its executable is claude, or it names the npm package.
-function isClaudeCommand(args) {
-  const executable = args.split(/\s+/)[0].split('/').pop()
-  return executable === 'claude' || CLAUDE_PACKAGE.test(args)
 }
 
 // The epoch ms of a ps lstart time printed in UTC, or undefined when it is not one or is out of range.
