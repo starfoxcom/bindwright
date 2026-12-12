@@ -10,6 +10,9 @@ const { execFileSync, spawnSync } = require('child_process')
 
 const SWEEP = path.join(__dirname, '..', 'scripts', 'sweep.cjs')
 const { rootCandidates, cleanFolders, locate, sweepOnce, OutOfTime } = require(SWEEP)
+const PROCESSES = path.join(__dirname, '..', 'scripts', 'processes.cjs')
+const { parsePsProcesses, parseWindowsProcesses } = require(PROCESSES)
+const NO_PROCESSES = path.join(__dirname, 'no-processes.cjs')
 const DAY_MS = 24 * 60 * 60 * 1000
 const IDLE_DAYS = 3
 // The session the sweep runs for: its own folder is always live and never removed.
@@ -86,7 +89,8 @@ function msAgo(days) {
 
 function sweep(fx, mode, idleDays = IDLE_DAYS) {
   const env = { ...process.env, CLAUDE_CODE_TMPDIR: fx.base }
-  const args = [SWEEP, mode, OWN, fx.sessions, String(idleDays)]
+  // The script runs with no Claude Code process listed, whatever runs on the test machine.
+  const args = ['--require', NO_PROCESSES, SWEEP, mode, OWN, fx.sessions, String(idleDays)]
   return JSON.parse(execFileSync(process.execPath, args, { encoding: 'utf8', env }))
 }
 
@@ -213,7 +217,7 @@ test('a process that starts after a folder was judged keeps it when the clean re
   writeSession(dir, 5)
   writeTranscript(fx, CLOSED, 5)
   liveRecord(fx, LIVE, process.pid, msAgo(6))
-  cleanFolders([{ dir, transcriptMtime: msAgo(5) }], fx.sessions, OWN, msAgo(IDLE_DAYS))
+  cleanFolders([{ dir, transcriptMtime: msAgo(5) }], fx.sessions, OWN, msAgo(IDLE_DAYS), [])
   assert.strictEqual(fs.existsSync(dir), true)
 })
 
@@ -222,14 +226,19 @@ test('a clean past its deadline stops before the next folder and keeps it', t =>
   const dir = path.join(fx.root, 'proj', CLOSED)
   writeSession(dir, 5)
   const closed = [{ dir, transcriptMtime: msAgo(5) }]
-  const result = cleanFolders(closed, fx.sessions, OWN, msAgo(IDLE_DAYS), Date.now() - 1)
+  const result = cleanFolders(closed, fx.sessions, OWN, msAgo(IDLE_DAYS), [], Date.now() - 1)
   assert.deepStrictEqual(result, { freedBytes: 0, leftBytes: 0 })
   assert.strictEqual(fs.existsSync(dir), true)
 })
 
 test('a measure past its time budget throws OutOfTime instead of reporting part of a walk', t => {
   const fx = fixture(t)
-  const host = { env: { CLAUDE_CODE_TMPDIR: fx.base }, tmpdir: os.tmpdir(), uid: process.getuid?.() }
+  const host = {
+    env: { CLAUDE_CODE_TMPDIR: fx.base },
+    tmpdir: os.tmpdir(),
+    uid: process.getuid?.(),
+    listProcesses: () => [],
+  }
   const longAgo = Date.now() - 300 * 1000
   assert.throws(() => sweepOnce('measure', OWN, fx.sessions, IDLE_DAYS, host, longAgo), OutOfTime)
 })
@@ -463,3 +472,183 @@ test('journal mode adds the session once and touches no temp, and a linked journ
   fs.symlinkSync(elsewhere, journal, 'file')
   assert.strictEqual(run().status, 1)
 })
+
+// The ps lstart column is printed in UTC, since the listing runs ps under TZ=UTC0.
+const utc = stamp => Date.parse(`${stamp}Z`)
+const STAMP = 'Fri Dec 12 10:04:29 2026'
+const AT = utc('2026-12-12T10:04:29')
+// The two ps listings for one process: its program name, and its command line.
+const named = (pid, program) => `  ${pid} ${STAMP} ${program}`
+const run = (pid, commandLine) => `  ${pid} ${commandLine}`
+
+const PS_ROWS = [
+  [
+    'native claude, by its path and by its bare name',
+    [named(101, '/home/user/.local/bin/claude'), '  102 Sat Dec 13 08:00:00 2026 claude'],
+    [run(101, '/home/user/.local/bin/claude --resume'), run(102, 'claude')],
+    [
+      { pid: 101, startedAt: AT },
+      { pid: 102, startedAt: utc('2026-12-13T08:00:00') },
+    ],
+  ],
+  [
+    'node running the npm package',
+    [named(103, 'node')],
+    [run(103, 'node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js')],
+    [{ pid: 103, startedAt: AT }],
+  ],
+  [
+    'a program path with a space, a versioned binary and a process titled with its version',
+    [named(108, '/Users/a b/.local/bin/claude'), named(109, '2.1.346'), named(110, 'claude.exe')],
+    [run(108, '/Users/a b/.local/bin/claude --resume'), run(109, '2.1.346'), run(110, 'claude')],
+    [
+      { pid: 108, startedAt: AT },
+      { pid: 109, startedAt: AT },
+      { pid: 110, startedAt: AT },
+    ],
+  ],
+  [
+    'a space-padded day',
+    ['  104 Fri Dec  2 09:00:00 2026 claude'],
+    [run(104, 'claude')],
+    [{ pid: 104, startedAt: utc('2026-12-02T09:00:00') }],
+  ],
+  [
+    'the Desktop app and programs that only name claude in their arguments are skipped',
+    [
+      named(111, '/Applications/Claude.app/Contents/MacOS/Claude'),
+      named(112, '/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper'),
+      named(113, 'tmux'),
+      named(114, '/usr/bin/vim'),
+      named(115, 'node'),
+      named(116, 'node'),
+    ],
+    [
+      run(111, '/Applications/Claude.app/Contents/MacOS/Claude /tmp/claude'),
+      run(112, '/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper'),
+      run(113, 'tmux new -s claude'),
+      run(114, '/usr/bin/vim /home/user/claude'),
+      run(115, 'node server.js'),
+      run(116, 'node /home/user/claude-code-demo/server.js'),
+    ],
+    [],
+  ],
+  [
+    'a matched line with a garbled date makes the listing unreadable',
+    ['  107 Fri Dec 12 10:0x:29 2026 claude'],
+    [run(107, 'claude')],
+    undefined,
+  ],
+  ['a command line of another shape makes the listing unreadable', [named(117, 'claude')], ['garbled'], undefined],
+  ['empty output has no processes', [], [], []],
+]
+
+for (const [name, names, commands, expected] of PS_ROWS) {
+  test(`ps listing: ${name}`, () => {
+    assert.deepStrictEqual(parsePsProcesses(names.join('\n'), commands.join('\n')), expected)
+  })
+}
+
+// The PowerShell rows: each row is the JSON the script prints for the processes it matched.
+const OWNER = 'HOST\\a'
+const CLAUDE_EXE = {
+  ProcessId: 201,
+  Name: 'claude.exe',
+  ExecutablePath: 'C:\\Users\\a\\.local\\bin\\claude.exe',
+  CommandLine: 'C:\\Users\\a\\.local\\bin\\claude.exe',
+  Owner: OWNER,
+}
+const NPM_NODE = {
+  ProcessId: 202,
+  Name: 'node.exe',
+  ExecutablePath: 'C:\\node.exe',
+  CommandLine: 'C:\\node.exe C:\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js',
+  Owner: OWNER,
+}
+const OTHER_NODE = { ...NPM_NODE, ProcessId: 203, CommandLine: 'node.exe server.js' }
+const DESKTOP_MSIX = 'C:\\Program Files\\WindowsApps\\Claude_1.7196.1.0_x64__pzs8sxrjxfjjc\\app\\Claude.exe'
+const DESKTOP_SQUIRREL = 'C:\\Users\\a\\AppData\\Local\\AnthropicClaude\\app-0.9.0\\claude.exe'
+const START = '2026-12-12T10:04:29.1234567Z'
+const STARTED_AT = Date.UTC(2026, 11, 12, 10, 4, 29, 123)
+const windowsRows = rows => JSON.stringify(rows.map(row => ({ ...row, Start: START })))
+
+const WINDOWS_ROWS = [
+  ['claude.exe, as a JSON array', windowsRows([CLAUDE_EXE]), [{ pid: 201, startedAt: STARTED_AT }]],
+  ['node.exe running the npm package is kept', windowsRows([NPM_NODE]), [{ pid: 202, startedAt: STARTED_AT }]],
+  [
+    'one bare object, as an older PowerShell prints one row',
+    JSON.stringify({ ...CLAUDE_EXE, Start: START }),
+    [{ pid: 201, startedAt: STARTED_AT }],
+  ],
+  [
+    'a versioned binary is kept, and one whose arguments name a Desktop folder too',
+    windowsRows([
+      { ...CLAUDE_EXE, ProcessId: 204, Name: '2.1.346' },
+      { ...CLAUDE_EXE, ProcessId: 205, CommandLine: `claude.exe --add-dir "${DESKTOP_SQUIRREL}"` },
+    ]),
+    [
+      { pid: 204, startedAt: STARTED_AT },
+      { pid: 205, startedAt: STARTED_AT },
+    ],
+  ],
+  ['other node.exe is skipped', windowsRows([OTHER_NODE]), []],
+  [
+    'the Desktop app, a claude.exe too, is skipped in both its install folders',
+    windowsRows([
+      { ...CLAUDE_EXE, ExecutablePath: DESKTOP_MSIX },
+      { ...CLAUDE_EXE, ExecutablePath: null, CommandLine: `"${DESKTOP_SQUIRREL}" --type=renderer` },
+    ]),
+    [],
+  ],
+  [
+    "another user's processes, or ones whose owner cannot be read, are skipped",
+    windowsRows([
+      { ...CLAUDE_EXE, Owner: 'HOST\\b' },
+      { ...NPM_NODE, Owner: null },
+    ]),
+    [],
+  ],
+  ['empty output has no processes', '', []],
+  ['invalid JSON makes the listing unreadable', '{not json', undefined],
+  ['claude.exe with no start time makes the listing unreadable', JSON.stringify([CLAUDE_EXE]), undefined],
+  [
+    'claude.exe with a start time that is not a date makes the listing unreadable',
+    JSON.stringify([{ ...CLAUDE_EXE, Start: 'not a date' }]),
+    undefined,
+  ],
+]
+
+for (const [name, stdout, expected] of WINDOWS_ROWS) {
+  test(`windows listing: ${name}`, () => {
+    assert.deepStrictEqual(parseWindowsProcesses(stdout, OWNER), expected)
+  })
+}
+
+// A pid that no record file names: the listing adds it, as it would a Claude Code process with no record.
+// Above every pid the fixtures write a record for, so it never equals one.
+const RECORDLESS_PID = Math.max(process.pid, DEAD_PID) + 1
+const recordless = startedAt => [{ pid: RECORDLESS_PID, startedAt }]
+
+const LISTED_PROCESSES = [
+  ['a recordless process started before the transcript keeps the folder', recordless(msAgo(6)), true],
+  ['a recordless process started after the transcript does not keep it', recordless(msAgo(1)), false],
+  ['a listing that cannot be read, judged from the records alone', undefined, false],
+]
+
+for (const [name, processes, isKept] of LISTED_PROCESSES) {
+  test(`a closed idle folder with ${name}`, t => {
+    const fx = fixture(t)
+    const dir = path.join(fx.root, 'proj', CLOSED)
+    writeSession(dir, 5)
+    writeTranscript(fx, CLOSED, 5)
+    const host = {
+      env: { CLAUDE_CODE_TMPDIR: fx.base },
+      tmpdir: os.tmpdir(),
+      uid: process.getuid?.(),
+      listProcesses: () => processes,
+    }
+    const result = sweepOnce('clean', OWN, fx.sessions, IDLE_DAYS, host, Date.now())
+    assert.strictEqual(result.freedBytes, isKept ? 0 : SESSION_BYTES)
+    assert.strictEqual(fs.existsSync(dir), isKept)
+  })
+}
