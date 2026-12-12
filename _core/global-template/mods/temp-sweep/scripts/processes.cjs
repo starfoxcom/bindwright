@@ -1,0 +1,103 @@
+// The running Claude Code processes, read from the OS, so a process that writes no session record is
+// still seen. Each entry is { pid, startedAt } with startedAt in epoch ms. undefined means the listing
+// failed or was not read in full, so the caller must treat the live sessions as unknown.
+'use strict'
+
+const { spawnSync } = require('child_process')
+
+const TIMEOUT_MS = 20 * 1000
+// An npm install of Claude Code runs as node, so its command line names the package instead.
+const CLAUDE_PACKAGE = /@anthropic-ai[\\/]claude-code/
+const WINDOWS_ARGS = [
+  '-NoProfile',
+  '-NonInteractive',
+  '-Command',
+  [
+    '@(Get-CimInstance Win32_Process -Filter "Name=\'claude.exe\' OR Name=\'node.exe\'"',
+    '| Select-Object ProcessId, Name, CommandLine,',
+    "@{n='Start';e={$_.CreationDate.ToUniversalTime().ToString('o')}})",
+    '| ConvertTo-Json -Compress',
+  ].join(' '),
+]
+const PS_ARGS = ['-A', '-o', 'pid=,lstart=,args=']
+// One ps line: pid, the start in lstart form (`Fri Dec  2 10:04:29 2026`), then the command line.
+const PS_LINE = /^\s*(\d+)\s+(.+?\d{4})\s*(.*)$/
+const LSTART = /^\w{3} (\w{3}) +(\d{1,2}) (\d{2}):(\d{2}):(\d{2}) (\d{4})$/
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+// The running Claude Code processes, or undefined when the listing fails, times out or is unparseable.
+function listClaudeProcesses(platform = process.platform) {
+  if (platform === 'win32') {
+    const stdout = runListing('powershell.exe', WINDOWS_ARGS, process.env)
+    return stdout === undefined ? undefined : parseWindowsProcesses(stdout)
+  }
+  const stdout = runListing('ps', PS_ARGS, { ...process.env, LC_ALL: 'C' })
+  return stdout === undefined ? undefined : parsePsProcesses(stdout)
+}
+
+// The standard output of a listing command, or undefined when it cannot run, fails or times out.
+function runListing(file, args, env) {
+  const options = { encoding: 'utf8', timeout: TIMEOUT_MS, windowsHide: true, env }
+  const result = spawnSync(file, args, options)
+  if (result.error || result.status !== 0) return undefined
+  return result.stdout
+}
+
+// The Claude Code processes in the JSON the PowerShell script prints. Empty output is no process.
+function parseWindowsProcesses(stdout) {
+  const text = stdout.trim()
+  if (text === '') return []
+  let rows
+  try {
+    rows = JSON.parse(text)
+  } catch {
+    return undefined
+  }
+  if (!Array.isArray(rows)) return undefined
+  const found = []
+  for (const row of rows) {
+    const name = String(row?.Name).toLowerCase()
+    const isClaude = name === 'claude.exe' || CLAUDE_PACKAGE.test(String(row?.CommandLine))
+    if (!isClaude) continue
+    const startedAt = typeof row.Start === 'string' ? Date.parse(row.Start) : NaN
+    if (!Number.isInteger(row.ProcessId) || !Number.isFinite(startedAt)) return undefined
+    found.push({ pid: row.ProcessId, startedAt })
+  }
+  return found
+}
+
+// The Claude Code processes in the lines of `ps -A -o pid=,lstart=,args=`. A line of any other shape
+// makes the whole listing unreadable.
+function parsePsProcesses(stdout) {
+  const found = []
+  for (const line of stdout.split(/\r?\n/).filter(text => text.trim() !== '')) {
+    const match = PS_LINE.exec(line)
+    if (!match) return undefined
+    const [, pid, lstart, args] = match
+    if (!isClaudeCommand(args)) continue
+    const startedAt = parseLstart(lstart)
+    if (startedAt === undefined) return undefined
+    found.push({ pid: Number(pid), startedAt })
+  }
+  return found
+}
+
+// Whether a command line runs Claude Code: its executable is claude, or it names the npm package.
+function isClaudeCommand(args) {
+  const executable = args.split(/\s+/)[0].split('/').pop()
+  return executable === 'claude' || CLAUDE_PACKAGE.test(args)
+}
+
+// The epoch ms of a ps lstart time in local time, or undefined when it is not one or is out of range.
+function parseLstart(text) {
+  const match = LSTART.exec(text)
+  if (!match) return undefined
+  const [, monthName, ...numbers] = match
+  const [day, hour, minute, second, year] = numbers.map(Number)
+  const month = MONTHS.indexOf(monthName)
+  const inRange = month >= 0 && day >= 1 && day <= 31 && hour <= 23 && minute <= 59 && second <= 60
+  if (!inRange) return undefined
+  return new Date(year, month, day, hour, minute, second).getTime()
+}
+
+module.exports = { listClaudeProcesses, parseWindowsProcesses, parsePsProcesses }

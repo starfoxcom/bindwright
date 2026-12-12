@@ -10,6 +10,8 @@ const { execFileSync, spawnSync } = require('child_process')
 
 const SWEEP = path.join(__dirname, '..', 'scripts', 'sweep.cjs')
 const { rootCandidates, cleanFolders, locate, sweepOnce, OutOfTime } = require(SWEEP)
+const PROCESSES = path.join(__dirname, '..', 'scripts', 'processes.cjs')
+const { parsePsProcesses, parseWindowsProcesses } = require(PROCESSES)
 const DAY_MS = 24 * 60 * 60 * 1000
 const IDLE_DAYS = 3
 // The session the sweep runs for: its own folder is always live and never removed.
@@ -213,7 +215,7 @@ test('a process that starts after a folder was judged keeps it when the clean re
   writeSession(dir, 5)
   writeTranscript(fx, CLOSED, 5)
   liveRecord(fx, LIVE, process.pid, msAgo(6))
-  cleanFolders([{ dir, transcriptMtime: msAgo(5) }], fx.sessions, OWN, msAgo(IDLE_DAYS))
+  cleanFolders([{ dir, transcriptMtime: msAgo(5) }], fx.sessions, OWN, msAgo(IDLE_DAYS), [])
   assert.strictEqual(fs.existsSync(dir), true)
 })
 
@@ -222,14 +224,19 @@ test('a clean past its deadline stops before the next folder and keeps it', t =>
   const dir = path.join(fx.root, 'proj', CLOSED)
   writeSession(dir, 5)
   const closed = [{ dir, transcriptMtime: msAgo(5) }]
-  const result = cleanFolders(closed, fx.sessions, OWN, msAgo(IDLE_DAYS), Date.now() - 1)
+  const result = cleanFolders(closed, fx.sessions, OWN, msAgo(IDLE_DAYS), [], Date.now() - 1)
   assert.deepStrictEqual(result, { freedBytes: 0, leftBytes: 0 })
   assert.strictEqual(fs.existsSync(dir), true)
 })
 
 test('a measure past its time budget throws OutOfTime instead of reporting part of a walk', t => {
   const fx = fixture(t)
-  const host = { env: { CLAUDE_CODE_TMPDIR: fx.base }, tmpdir: os.tmpdir(), uid: process.getuid?.() }
+  const host = {
+    env: { CLAUDE_CODE_TMPDIR: fx.base },
+    tmpdir: os.tmpdir(),
+    uid: process.getuid?.(),
+    listProcesses: () => [],
+  }
   const longAgo = Date.now() - 300 * 1000
   assert.throws(() => sweepOnce('measure', OWN, fx.sessions, IDLE_DAYS, host, longAgo), OutOfTime)
 })
@@ -463,3 +470,114 @@ test('journal mode adds the session once and touches no temp, and a linked journ
   fs.symlinkSync(elsewhere, journal, 'file')
   assert.strictEqual(run().status, 1)
 })
+
+// The ps lstart column is local time: a date-time with no offset is read as local time too.
+const local = stamp => new Date(stamp).getTime()
+
+const PS_ROWS = [
+  [
+    'native claude, by its path and by its bare name',
+    [
+      '  101 Fri Dec 12 10:04:29 2026 /home/user/.local/bin/claude --resume',
+      '  102 Sat Dec 13 08:00:00 2026 claude',
+    ].join('\n'),
+    [
+      { pid: 101, startedAt: local('2026-12-12T10:04:29') },
+      { pid: 102, startedAt: local('2026-12-13T08:00:00') },
+    ],
+  ],
+  [
+    'npm install run by node',
+    '  103 Fri Dec 12 10:04:29 2026 node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js',
+    [{ pid: 103, startedAt: local('2026-12-12T10:04:29') }],
+  ],
+  [
+    'a space-padded day',
+    '  104 Fri Dec  2 09:00:00 2026 claude',
+    [{ pid: 104, startedAt: local('2026-12-02T09:00:00') }],
+  ],
+  [
+    'unrelated processes are skipped',
+    ['  105 Fri Dec 12 10:04:29 2026 /usr/bin/bash', '  106 Fri Dec 12 10:04:29 2026 node server.js'].join('\n'),
+    [],
+  ],
+  [
+    'a matched line with a garbled date makes the listing unreadable',
+    '  107 Fri Dec 12 10:0x:29 2026 claude',
+    undefined,
+  ],
+  ['empty output has no processes', '', []],
+]
+
+for (const [name, stdout, expected] of PS_ROWS) {
+  test(`ps listing: ${name}`, () => {
+    assert.deepStrictEqual(parsePsProcesses(stdout), expected)
+  })
+}
+
+// The PowerShell rows: each row is the JSON the script prints for the processes it matched.
+const CLAUDE_EXE = { ProcessId: 201, Name: 'claude.exe', CommandLine: 'C:\\bin\\claude.exe' }
+const NPM_NODE = {
+  ProcessId: 202,
+  Name: 'node.exe',
+  CommandLine: 'C:\\node.exe C:\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js',
+}
+const OTHER_NODE = { ProcessId: 203, Name: 'node.exe', CommandLine: 'node.exe server.js' }
+const START = '2026-12-12T10:04:29.1234567Z'
+const STARTED_AT = Date.UTC(2026, 11, 12, 10, 4, 29, 123)
+
+const WINDOWS_ROWS = [
+  [
+    'claude.exe, as a JSON array',
+    JSON.stringify([{ ...CLAUDE_EXE, Start: START }]),
+    [{ pid: 201, startedAt: STARTED_AT }],
+  ],
+  [
+    'node.exe running the npm package is kept',
+    JSON.stringify([{ ...NPM_NODE, Start: START }]),
+    [{ pid: 202, startedAt: STARTED_AT }],
+  ],
+  ['other node.exe is skipped', JSON.stringify([{ ...OTHER_NODE, Start: START }]), []],
+  ['empty output has no processes', '', []],
+  ['invalid JSON makes the listing unreadable', '{not json', undefined],
+  ['claude.exe with no start time makes the listing unreadable', JSON.stringify([CLAUDE_EXE]), undefined],
+  [
+    'claude.exe with a start time that is not a date makes the listing unreadable',
+    JSON.stringify([{ ...CLAUDE_EXE, Start: 'not a date' }]),
+    undefined,
+  ],
+]
+
+for (const [name, stdout, expected] of WINDOWS_ROWS) {
+  test(`windows listing: ${name}`, () => {
+    assert.deepStrictEqual(parseWindowsProcesses(stdout), expected)
+  })
+}
+
+// A pid that no record file names: the listing adds it, as it would a Claude Code process with no record.
+const RECORDLESS_PID = 4321
+const recordless = startedAt => [{ pid: RECORDLESS_PID, startedAt }]
+
+const LISTED_PROCESSES = [
+  ['a recordless process started before the transcript keeps the folder', recordless(msAgo(6)), true],
+  ['a recordless process started after the transcript does not keep it', recordless(msAgo(1)), false],
+  ['a listing that cannot be read deletes nothing', undefined, true],
+]
+
+for (const [name, processes, isKept] of LISTED_PROCESSES) {
+  test(`a closed idle folder with ${name}`, t => {
+    const fx = fixture(t)
+    const dir = path.join(fx.root, 'proj', CLOSED)
+    writeSession(dir, 5)
+    writeTranscript(fx, CLOSED, 5)
+    const host = {
+      env: { CLAUDE_CODE_TMPDIR: fx.base },
+      tmpdir: os.tmpdir(),
+      uid: process.getuid?.(),
+      listProcesses: () => processes,
+    }
+    const result = sweepOnce('clean', OWN, fx.sessions, IDLE_DAYS, host, Date.now())
+    assert.strictEqual(result.freedBytes, isKept ? 0 : SESSION_BYTES)
+    assert.strictEqual(fs.existsSync(dir), isKept)
+  })
+}

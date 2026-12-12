@@ -11,6 +11,7 @@ const crypto = require('crypto')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
+const { listClaudeProcesses: listProcesses } = require('./processes.cjs')
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const SHORT_ID = /^[0-9]{12}$/
@@ -204,12 +205,11 @@ function pidAlive(pid) {
   }
 }
 
-// The sessions running now, from the records in sessionsDir, and the oldest start among their processes
-// (epoch ms). isUnsure is set when a record that belongs to a live process has no usable session id or
-// start time, when no live process has a record (the one running this sweep has none, so the records are
-// incomplete), or when the directory cannot be read: then no folder may be judged closed, so nothing is
-// deleted.
-function readLive(sessionsDir, sessionId) {
+// The sessions running now, from the records in sessionsDir, and the oldest start among them and the
+// listed Claude Code processes (epoch ms). A listed process with no record file counts too, since it may
+// hold a session no record names. isUnsure is set when the listing is undefined, a live record is unusable,
+// no live process has a record, or the directory cannot be read: then nothing may be judged closed.
+function readLive(sessionsDir, sessionId, processes) {
   const ids = new Set([sessionId])
   let oldestStart = Infinity
   let names
@@ -230,7 +230,11 @@ function readLive(sessionsDir, sessionId) {
     ids.add(record.sessionId)
     oldestStart = Math.min(oldestStart, record.startedAt)
   }
-  return { ids, names: liveNames(ids), oldestStart, isUnsure: oldestStart === Infinity }
+  const isUnsure = oldestStart === Infinity || processes === undefined
+  for (const listed of processes ?? []) {
+    if (!names.includes(`${listed.pid}.json`)) oldestStart = Math.min(oldestStart, listed.startedAt)
+  }
+  return { ids, names: liveNames(ids), oldestStart, isUnsure }
 }
 
 function liveNames(ids) {
@@ -314,13 +318,13 @@ function removeFolder(dir) {
 }
 
 // Walks and removes each closed folder in turn, while it is still closed and idle, so a run cut short
-// keeps what it freed. The live set is read again before each one, so a session resumed or a process
-// started meanwhile keeps its folder, and an unsure read stops the run, as does the deadline.
-function cleanFolders(closed, sessionsDir, sessionId, cutoff, deadline = Infinity) {
+// keeps what it freed. The records are read again before each one, so a session resumed or a process
+// started meanwhile keeps its folder; an unsure read or the deadline stops the run.
+function cleanFolders(closed, sessionsDir, sessionId, cutoff, processes, deadline = Infinity) {
   let freedBytes = 0
   let leftBytes = 0
   for (const folder of closed) {
-    const live = readLive(sessionsDir, sessionId)
+    const live = readLive(sessionsDir, sessionId, processes)
     if (live.isUnsure) return { freedBytes, leftBytes: 0 }
     if (isLive(folder, live) || !isBeforeLiveStart(folder, live)) continue
     let scan
@@ -340,14 +344,15 @@ function cleanFolders(closed, sessionsDir, sessionId, cutoff, deadline = Infinit
 const sum = folders => folders.reduce((total, folder) => total + folder.bytes, 0)
 
 // One measure or clean of the temp root that holds this session's folder. `host` holds the environment,
-// the OS temp folder and the user id the root names are built from.
+// the OS temp folder, the user id and `listProcesses`, the running Claude Code processes.
 // Throws OutOfTime when a walk passes the time budget.
 function sweepOnce(mode, sessionId, sessionsDir, idleDays, host, now) {
   const deadline = now + BUDGET_MS
   const journal = journalSessions(sessionsDir, sessionId)
   const found = locate(rootCandidates(host.env, host.tmpdir, host.uid), sessionId, host.uid)
   if (!found) return NOTHING
-  const live = readLive(sessionsDir, sessionId)
+  const processes = host.listProcesses()
+  const live = readLive(sessionsDir, sessionId, processes)
   const cutoff = now - idleDays * DAY_MS
   const own = { transcripts: transcriptIndex(sessionsDir), journal }
   const closed = live.isUnsure ? [] : closedFolders(found.folders, live, cutoff, own)
@@ -355,7 +360,7 @@ function sweepOnce(mode, sessionId, sessionsDir, idleDays, host, now) {
     const freeableBytes = sum(idleFolders(closed, cutoff, deadline))
     return { root: found.root, totalBytes: scanTree(found.root, deadline).bytes, freeableBytes, freedBytes: 0 }
   }
-  const { freedBytes, leftBytes } = cleanFolders(closed, sessionsDir, sessionId, cutoff, deadline)
+  const { freedBytes, leftBytes } = cleanFolders(closed, sessionsDir, sessionId, cutoff, processes, deadline)
   const totalBytes = scanTree(found.root, deadline).bytes
   return { root: found.root, totalBytes, freeableBytes: leftBytes, freedBytes }
 }
@@ -385,7 +390,7 @@ if (require.main === module) {
     process.exit(2)
   }
   const days = Number(idleDays)
-  const host = { env: process.env, tmpdir: os.tmpdir(), uid: process.getuid?.() }
+  const host = { env: process.env, tmpdir: os.tmpdir(), uid: process.getuid?.(), listProcesses }
   try {
     const result = sweepOnce(mode, sessionId, sessionsDir, days, host, Date.now())
     process.stdout.write(`${JSON.stringify(result)}\n`)
