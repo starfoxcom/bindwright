@@ -4,7 +4,7 @@ import type { Watch } from '../types'
 import { commandSteps, folderOf, mayBeOn, type WorkStep } from './branch'
 import { isCommitOrPush, isPreview, isPushOrPr, mergedNumber, targetFolder } from './command'
 import { laterPushRefusal, noteFirstRoundLookup, noteOpened, notePushed, openingRefusal } from './first-round'
-import { gh, prWorkOf } from './pr-view'
+import { gh, headOf, isClosed, prOfBranch, prWorkOf, PR_URL } from './pr-view'
 import { actionsIncident, STATUS_EVERY_MS, STATUS_SCRIPT, STUCK_MS } from './incident'
 import {
   hardStopRefusal, isHardStop, lookupTopic, redStreak, researchRefusal, roundsText, stepBackOf, withTopic,
@@ -27,7 +27,6 @@ export { MKDIR_SCRIPT } from './store'
 export { wakeText } from './wake'
 export { claimWake } from './wakes'
 
-const PR_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/
 // `gh pr create` prints the new PR's address on a line of its own; one inside a body it echoes does not count.
 const PR_URL_LINE = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\s*$/m
 
@@ -172,50 +171,6 @@ async function stopOne($: EngineInterface, key: string): Promise<void> {
   live.generation++
   await save($)
 }
-
-// The PR of the folder's branch, or PR `number`; `inRepo` (owner/name) looks in that repo instead.
-async function prOfBranch(
-  $: EngineInterface,
-  cwd?: string,
-  number?: string,
-  inRepo?: string,
-): Promise<{ repo: string; number: number; headSha: string; state?: string; branch?: string } | undefined> {
-  try {
-    const where = [...(number ? [number] : []), ...(inRepo ? ['--repo', inRepo] : [])]
-    const args = ['pr', 'view', ...where, '--json', 'number,url,headRefOid,state,headRefName']
-    const view = JSON.parse(await gh($, args, cwd)) as {
-      number: number
-      url: string
-      headRefOid: string
-      state?: string
-      headRefName?: string
-    }
-    const repo = PR_URL.exec(view.url)?.[1]
-    const found = { repo, number: view.number, headSha: view.headRefOid, state: view.state, branch: view.headRefName }
-    return repo ? { ...found, repo } : undefined
-  } catch {
-    return undefined
-  }
-}
-
-async function isClosed($: EngineInterface, repo: string, number: number): Promise<boolean> {
-  try {
-    const view = JSON.parse(await gh($, ['pr', 'view', String(number), '--repo', repo, '--json', 'state']))
-    return view.state === 'MERGED' || view.state === 'CLOSED'
-  } catch {
-    return false
-  }
-}
-
-async function headOf($: EngineInterface, repo: string, number: number): Promise<string> {
-  try {
-    const view = JSON.parse(await gh($, ['pr', 'view', String(number), '--repo', repo, '--json', 'headRefOid']))
-    return String(view.headRefOid ?? '')
-  } catch {
-    return ''
-  }
-}
-
 
 // The refusal for an edit, commit or push on a PR of this session with a step back latched, or
 // undefined. A closed PR owes nothing, and work on another branch goes on.

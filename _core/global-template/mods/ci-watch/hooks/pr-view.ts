@@ -52,3 +52,51 @@ export async function prRefsOf($: EngineInterface, w: Watch): Promise<PrRefs | u
   const headRepo = owner && name ? `${owner}/${name}` : undefined
   return branch === undefined ? undefined : { branch, headRepo, state, base, head }
 }
+
+/** A PR's address as GitHub prints it, with its repo (`owner/name`) and number. */
+export const PR_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/
+
+/** The PR of the folder's branch, or PR `number`; `inRepo` (owner/name) looks in that repo instead. */
+export async function prOfBranch(
+  $: EngineInterface,
+  cwd?: string,
+  number?: string,
+  inRepo?: string,
+): Promise<{ repo: string; number: number; headSha: string; state?: string; branch?: string } | undefined> {
+  try {
+    const where = [...(number ? [number] : []), ...(inRepo ? ['--repo', inRepo] : [])]
+    const args = ['pr', 'view', ...where, '--json', 'number,url,headRefOid,state,headRefName']
+    const view = JSON.parse(await gh($, args, cwd)) as {
+      number: number
+      url: string
+      headRefOid: string
+      state?: string
+      headRefName?: string
+    }
+    const repo = PR_URL.exec(view.url)?.[1]
+    const found = { repo, number: view.number, headSha: view.headRefOid, state: view.state, branch: view.headRefName }
+    return repo ? { ...found, repo } : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether GitHub shows the PR merged or closed; false when the read fails. */
+export async function isClosed($: EngineInterface, repo: string, number: number): Promise<boolean> {
+  try {
+    const view = JSON.parse(await gh($, ['pr', 'view', String(number), '--repo', repo, '--json', 'state']))
+    return view.state === 'MERGED' || view.state === 'CLOSED'
+  } catch {
+    return false
+  }
+}
+
+/** The PR's head commit, or '' when the read fails. */
+export async function headOf($: EngineInterface, repo: string, number: number): Promise<string> {
+  try {
+    const view = JSON.parse(await gh($, ['pr', 'view', String(number), '--repo', repo, '--json', 'headRefOid']))
+    return String(view.headRefOid ?? '')
+  } catch {
+    return ''
+  }
+}
