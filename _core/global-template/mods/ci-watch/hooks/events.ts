@@ -46,14 +46,20 @@ export function eventLine(at: number, event: WatchEvent, detail: string, pr?: Ev
 }
 
 // Lines are written one after another, never awaited by the hook that logs them: a hook never waits on the
-// log, and the order in the file is the order they happened.
+// log, and one load's lines reach the file in the order they happened.
 let writing: Promise<unknown> = Promise.resolve()
 
 /** Adds a line to the session's log. A write that fails loses only its own line. */
 export function logEvent($: EngineInterface, event: WatchEvent, detail: string, pr?: EventPr): void {
+  // Read when the step happens, not when its turn to be written comes: the stamp is the step's time, and the
+  // file is the session's at that moment, even after a /clear moved it to a new id.
+  const at = $.clock.now()
+  const path = statePath($)
+  // A failed read loses its line in the write below, never as an unhandled rejection before that.
+  Promise.all([at, path]).catch(() => undefined)
   const write = async () => {
-    const line = eventLine(await $.clock.now(), event, detail, pr)
-    const file = (await statePath($)).replace(/\.json$/, '.log')
+    const line = eventLine(await at, event, detail, pr)
+    const file = (await path).replace(/\.json$/, '.log')
     await $.process.run(['node', '-e', LOG_SCRIPT, file, line, String(LOG_MAX_BYTES)], { timeoutMs: 10_000 })
   }
   writing = writing.then(write).catch(() => undefined)

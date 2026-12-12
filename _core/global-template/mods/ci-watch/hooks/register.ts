@@ -65,7 +65,7 @@ const live = {
   isTurnRunning: false,
 }
 
-// Every session leaves a state file and an owner file behind. Once per load, those of other sessions
+// Every session leaves a state file, an owner file and an event log behind. Once per load, those of other sessions
 // not written for SWEEP_DAYS are removed, never the settings
 // (`node <plugin root>/scripts/sweep.cjs <folder> <this session's id> <days>`; test-helper/sweep.spec.cjs runs it).
 const SWEEP_DAYS = 2
