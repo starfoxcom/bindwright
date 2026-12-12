@@ -8,6 +8,12 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.14.1] — 2026-12-11
+
+### Fixed
+
+- **A hand-off PR in a project with AI review off no longer waits for research (ci-watch 1.15.1, #1892).** A PR of only Markdown, images and fonts opens without the five lookups when the review gate would pass it without a review, but the check read the gate's own settings to decide, so in a project with no review gate at all every session hand-off or docs fix had to do the lookups first. A base branch that holds none of the gate's files now counts the same files as passing, outside the paths a review always covers (`.claude/`, `CLAUDE.md`, `AGENTS.md` and the like), which still need the lookups. A base that holds only some of the gate's files, or that GitHub cannot read, still needs them.
+
 ## [v8.14.0] — 2026-12-11
 
 ### Added
