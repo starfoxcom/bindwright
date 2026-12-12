@@ -625,7 +625,8 @@ for (const [name, stdout, expected] of WINDOWS_ROWS) {
 }
 
 // A pid that no record file names: the listing adds it, as it would a Claude Code process with no record.
-const RECORDLESS_PID = 4321
+// Above every pid the fixtures write a record for, so it never equals one.
+const RECORDLESS_PID = Math.max(process.pid, DEAD_PID) + 1
 const recordless = startedAt => [{ pid: RECORDLESS_PID, startedAt }]
 
 const LISTED_PROCESSES = [
