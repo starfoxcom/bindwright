@@ -520,6 +520,18 @@ const PS_ROWS = [
     [],
   ],
   [
+    'the Desktop app and commands that only name claude are skipped',
+    [
+      '  111 Fri Dec 12 10:04:29 2026 /Applications/Claude.app/Contents/MacOS/Claude',
+      '  112 Fri Dec 12 10:04:29 2026 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app' +
+        '/Contents/MacOS/Claude Helper --type=gpu-process',
+      '  113 Fri Dec 12 10:04:29 2026 tmux new -s claude',
+      '  114 Fri Dec 12 10:04:29 2026 ssh claude',
+      '  115 Fri Dec 12 10:04:29 2026 node /home/user/claude-code-demo/server.js',
+    ].join('\n'),
+    [],
+  ],
+  [
     'a matched line with a garbled date makes the listing unreadable',
     '  107 Fri Dec 12 10:0x:29 2026 claude',
     undefined,
@@ -541,6 +553,8 @@ const NPM_NODE = {
   CommandLine: 'C:\\node.exe C:\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js',
 }
 const OTHER_NODE = { ProcessId: 203, Name: 'node.exe', CommandLine: 'node.exe server.js' }
+const DESKTOP_MSIX = 'C:\\Program Files\\WindowsApps\\Claude_1.7196.1.0_x64__pzs8sxrjxfjjc\\app\\Claude.exe'
+const DESKTOP_SQUIRREL = 'C:\\Users\\a\\AppData\\Local\\AnthropicClaude\\app-0.9.0\\claude.exe'
 const START = '2026-12-12T10:04:29.1234567Z'
 const STARTED_AT = Date.UTC(2026, 11, 12, 10, 4, 29, 123)
 
@@ -561,6 +575,14 @@ const WINDOWS_ROWS = [
     [{ pid: 201, startedAt: STARTED_AT }],
   ],
   ['other node.exe is skipped', JSON.stringify([{ ...OTHER_NODE, Start: START }]), []],
+  [
+    'the Desktop app, a claude.exe too, is skipped in both its install folders',
+    JSON.stringify([
+      { ...CLAUDE_EXE, Start: START, ExecutablePath: DESKTOP_MSIX },
+      { ...CLAUDE_EXE, Start: START, CommandLine: `"${DESKTOP_SQUIRREL}"` },
+    ]),
+    [],
+  ],
   ['empty output has no processes', '', []],
   ['invalid JSON makes the listing unreadable', '{not json', undefined],
   ['claude.exe with no start time makes the listing unreadable', JSON.stringify([CLAUDE_EXE]), undefined],

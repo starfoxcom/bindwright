@@ -7,17 +7,22 @@ const { spawnSync } = require('child_process')
 
 const TIMEOUT_MS = 20 * 1000
 const MAX_BUFFER = 64 * 1024 * 1024
-// Any command line that runs Claude Code: a `claude` executable on any path (one with spaces too), a
-// versioned native binary under `claude/versions/`, or a script under a `claude-code` folder (the npm
-// package, an editor extension's bundled copy). A wider match only keeps more folders.
-const CLAUDE_COMMAND = /(?:^|[\s\\/])claude(?:\.exe)?(?:\s|$)|[\\/]claude[\\/]versions[\\/]|claude-code/i
+// A ps command line whose executable is Claude Code's native binary: `claude`, or a version under
+// `claude/versions/`, given bare, by a path, or by an absolute path that holds spaces. Case-sensitive,
+// since the macOS Desktop app and its helpers run as `Claude` and `Claude Helper`.
+const CLAUDE_EXECUTABLE = /^(?:(?:\S*|\/.*?)\/)?(?:claude|claude\/versions\/[^\s/]+)(?:\s|$)/
+// A runtime running Claude Code's script: the npm package, or an editor extension's bundled copy.
+const PACKAGE_FOLDER = String.raw`(?:@anthropic-ai[\\/]claude-code|[\\/]anthropic\.claude-code-[^\\/\s"]*)`
+const CLAUDE_SCRIPT = new RegExp(String.raw`${PACKAGE_FOLDER}[\\/][^\s"]*\.m?js(?:["\s]|$)`)
+// The Windows Desktop app is a `claude.exe` too: its MSIX package folder or its older per-user install.
+const DESKTOP_APP = /\\WindowsApps\\Claude_|\\AnthropicClaude\\/i
 const WINDOWS_ARGS = [
   '-NoProfile',
   '-NonInteractive',
   '-Command',
   [
     "ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter \"Name='claude.exe'",
-    "OR CommandLine LIKE '%claude%'\" | Select-Object ProcessId, Name, CommandLine,",
+    "OR CommandLine LIKE '%claude-code%'\" | Select-Object ProcessId, Name, ExecutablePath, CommandLine,",
     "@{n='Start';e={$_.CreationDate.ToUniversalTime().ToString('o')}})",
   ].join(' '),
 ]
@@ -61,13 +66,20 @@ function parseWindowsProcesses(stdout) {
   if (parsed === null || typeof parsed !== 'object') return undefined
   const found = []
   for (const row of Array.isArray(parsed) ? parsed : [parsed]) {
-    const isClaude = String(row?.Name).toLowerCase() === 'claude.exe' || CLAUDE_COMMAND.test(String(row?.CommandLine))
-    if (!isClaude) continue
+    if (!isClaudeRow(row)) continue
     const startedAt = typeof row.Start === 'string' ? Date.parse(row.Start) : NaN
     if (!Number.isInteger(row.ProcessId) || !Number.isFinite(startedAt)) return undefined
     found.push({ pid: row.ProcessId, startedAt })
   }
   return found
+}
+
+// Whether a Win32_Process row runs Claude Code: a `claude.exe` that is not the Desktop app, or a runtime
+// running Claude Code's script.
+function isClaudeRow(row) {
+  const commandLine = String(row?.CommandLine ?? '')
+  if (String(row?.Name).toLowerCase() !== 'claude.exe') return CLAUDE_SCRIPT.test(commandLine)
+  return !DESKTOP_APP.test(`${row.ExecutablePath ?? ''} ${commandLine}`)
 }
 
 // The Claude Code processes in the lines of `ps -A -ww -o pid=,lstart=,args=`. A line of any other shape
@@ -78,7 +90,7 @@ function parsePsProcesses(stdout) {
     const match = PS_LINE.exec(line)
     if (!match) return undefined
     const [, pid, lstart, args] = match
-    if (!CLAUDE_COMMAND.test(args)) continue
+    if (!CLAUDE_EXECUTABLE.test(args) && !CLAUDE_SCRIPT.test(args)) continue
     const startedAt = parseLstart(lstart)
     if (startedAt === undefined) return undefined
     found.push({ pid: Number(pid), startedAt })
