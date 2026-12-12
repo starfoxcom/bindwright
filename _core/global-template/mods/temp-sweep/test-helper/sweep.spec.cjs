@@ -471,8 +471,8 @@ test('journal mode adds the session once and touches no temp, and a linked journ
   assert.strictEqual(run().status, 1)
 })
 
-// The ps lstart column is local time: a date-time with no offset is read as local time too.
-const local = stamp => new Date(stamp).getTime()
+// The ps lstart column is printed in UTC, since the listing runs ps under TZ=UTC0.
+const utc = stamp => Date.parse(`${stamp}Z`)
 
 const PS_ROWS = [
   [
@@ -482,19 +482,19 @@ const PS_ROWS = [
       '  102 Sat Dec 13 08:00:00 2026 claude',
     ].join('\n'),
     [
-      { pid: 101, startedAt: local('2026-12-12T10:04:29') },
-      { pid: 102, startedAt: local('2026-12-13T08:00:00') },
+      { pid: 101, startedAt: utc('2026-12-12T10:04:29') },
+      { pid: 102, startedAt: utc('2026-12-13T08:00:00') },
     ],
   ],
   [
     'npm install run by node',
     '  103 Fri Dec 12 10:04:29 2026 node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js',
-    [{ pid: 103, startedAt: local('2026-12-12T10:04:29') }],
+    [{ pid: 103, startedAt: utc('2026-12-12T10:04:29') }],
   ],
   [
     'a space-padded day',
     '  104 Fri Dec  2 09:00:00 2026 claude',
-    [{ pid: 104, startedAt: local('2026-12-02T09:00:00') }],
+    [{ pid: 104, startedAt: utc('2026-12-02T09:00:00') }],
   ],
   [
     'unrelated processes are skipped',

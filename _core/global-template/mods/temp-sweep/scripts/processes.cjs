@@ -31,7 +31,8 @@ function listClaudeProcesses(platform = process.platform) {
     const stdout = runListing('powershell.exe', WINDOWS_ARGS, process.env)
     return stdout === undefined ? undefined : parseWindowsProcesses(stdout)
   }
-  const stdout = runListing('ps', PS_ARGS, { ...process.env, LC_ALL: 'C' })
+  // UTC, so a start in the hour a clock turns back is not read twice.
+  const stdout = runListing('ps', PS_ARGS, { ...process.env, LC_ALL: 'C', TZ: 'UTC0' })
   return stdout === undefined ? undefined : parsePsProcesses(stdout)
 }
 
@@ -88,7 +89,7 @@ function isClaudeCommand(args) {
   return executable === 'claude' || CLAUDE_PACKAGE.test(args)
 }
 
-// The epoch ms of a ps lstart time in local time, or undefined when it is not one or is out of range.
+// The epoch ms of a ps lstart time printed in UTC, or undefined when it is not one or is out of range.
 function parseLstart(text) {
   const match = LSTART.exec(text)
   if (!match) return undefined
@@ -97,7 +98,7 @@ function parseLstart(text) {
   const month = MONTHS.indexOf(monthName)
   const inRange = month >= 0 && day >= 1 && day <= 31 && hour <= 23 && minute <= 59 && second <= 60
   if (!inRange) return undefined
-  return new Date(year, month, day, hour, minute, second).getTime()
+  return Date.UTC(year, month, day, hour, minute, second)
 }
 
 module.exports = { listClaudeProcesses, parseWindowsProcesses, parsePsProcesses }
