@@ -1,0 +1,3 @@
+### Added
+
+- **ci-watch keeps an event log of each watch and wake (ci-watch 1.15.0, #1888).** A PR that never woke its session left no trace of where its wake went missing, since the state file keeps only the current watches. Now each session's `mods-data/ci-watch/<session>.log` gets one line for each watch that starts, is kept or is dropped, each one that settles, each wake that is held, sent, carried on a tool result, refused or skipped, and each turn and load, with the reason and the load that wrote it. The file keeps its newer half past 256 KB and is swept with the session's other files two days after the session's last write.

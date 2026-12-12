@@ -1,6 +1,7 @@
 import type { On } from 'claude-code'
 import { mock } from 'claude-code/testing'
 
+import { LOG_SCRIPT } from '../hooks/events'
 import { STATUS_SCRIPT } from '../hooks/incident'
 import { MKDIR_SCRIPT, SWEEP_SCRIPT } from '../hooks/register'
 
@@ -42,6 +43,8 @@ export type Seen = {
   isChecksDown?: boolean
   /** Folder makes, file writes and reads of the rounds file, in order. */
   order: string[]
+  /** The event log's lines, in the order they were written. */
+  events: string[]
   /** Every write fails (a folder that cannot be made). */
   isWriteDown?: boolean
   /** What `gh pr view --json state` reports. */
@@ -272,6 +275,7 @@ export function world(on: On) {
     rows: [],
     isReadable: false,
     order: [],
+    events: [],
     prState: 'OPEN',
     commands: [],
     checksRead: 0,
@@ -310,6 +314,7 @@ export function world(on: On) {
   })
   on('process.run', async ($, e) => {
     const args = e.argv.join(' ')
+    if (e.argv[2] === LOG_SCRIPT) return { value: logAnswer(seen, e.argv) }
     if (e.argv[2] === MKDIR_SCRIPT) {
       seen.order.push(`mkdir ${e.argv[3]}`)
       await seen.duringMkdir?.()
@@ -399,6 +404,12 @@ export function world(on: On) {
   // The engine's own band beneath the plugins: empty.
   on('ui.render', () => ({ type: 'Box', children: [] }) as never)
   return { seen, clock }
+}
+
+// A line written to the event log (`node -e <script> <file> <line> <max bytes>`), kept in order.
+function logAnswer(seen: Seen, argv: readonly string[]) {
+  seen.events.push(argv[4] ?? '')
+  return { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
 }
 
 // File writes and stats, with the version a build from 2.1.334 keeps per file when `versions` is set.
