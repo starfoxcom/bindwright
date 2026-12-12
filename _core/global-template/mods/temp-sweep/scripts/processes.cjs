@@ -31,9 +31,10 @@ const WINDOWS_ARGS = [
     "@{n='Start';e={$_.CreationDate.ToUniversalTime().ToString('o')}})",
   ].join(' '),
 ]
-// The program name comes last, so a name with spaces (a macOS path) is read whole.
-const PS_NAMES = ['-ww', '-o', 'pid=,lstart=,comm=']
-const PS_COMMANDS = ['-ww', '-o', 'pid=,args=']
+// The program name comes last, so a name with spaces (a macOS path) is read whole. One -o per column,
+// since POSIX reads everything after a column's `=` as its header.
+const PS_NAMES = ['-ww', '-o', 'pid=', '-o', 'lstart=', '-o', 'comm=']
+const PS_COMMANDS = ['-ww', '-o', 'pid=', '-o', 'args=']
 // One line of the names listing: pid, the start in lstart form (`Fri Dec  2 10:04:29 2026`), the name.
 const PS_LINE = /^\s*(\d+)\s+(.+?\d{4})\s*(.*)$/
 const COMMAND_LINE = /^\s*(\d+)\s?(.*)$/
