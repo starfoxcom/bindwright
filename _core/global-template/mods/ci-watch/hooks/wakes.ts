@@ -1,12 +1,14 @@
 // Keeping each settled watch to one wake. Pure, no engine access.
 
 import type { Watch } from '../types'
+import { INSTANCE } from './owner'
 
-// True when the saved file already records this watch as settled: another instance woke the session, or
-// holds the wake pending, which the live instance sends.
+// True when the saved file already records this watch as settled by another load: that load woke the session,
+// or holds the wake pending, which the live load sends. This load's own record does not count: any save made
+// while the poll that settled the watch waited writes it, before the wake is marked.
 export function isRecorded(saved: readonly Watch[] | undefined, watch: Watch): boolean {
   const there = saved?.find(w => w.repo === watch.repo && w.number === watch.number && w.headSha === watch.headSha)
-  return there?.outcome !== undefined
+  return there?.outcome !== undefined && there.settledBy !== INSTANCE
 }
 
 // A last guard against a second wake from the same instance (two of its polls settling one watch). A

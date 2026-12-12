@@ -4,7 +4,7 @@ import type { Watch } from '../types'
 import { commandSteps, folderOf, mayBeOn, type WorkStep } from './branch'
 import { isCommitOrPush, isPreview, isPushOrPr, mergedNumber, targetFolder } from './command'
 import { laterPushRefusal, noteFirstRoundLookup, noteOpened, notePushed, openingRefusal } from './first-round'
-import { gh, prWorkOf } from './pr-view'
+import { gh, headOf, isClosed, prOfBranch, prWorkOf, PR_URL } from './pr-view'
 import { actionsIncident, STATUS_EVERY_MS, STATUS_SCRIPT, STUCK_MS } from './incident'
 import {
   hardStopRefusal, isHardStop, lookupTopic, redStreak, researchRefusal, roundsText, stepBackOf, withTopic,
@@ -15,11 +15,12 @@ import {
 } from './store'
 import { isSameRun, PENDING, reconcile, settle } from './settle'
 import { withReview } from './deep-start'
+import { logEvent } from './events'
 import { wakeText } from './wake'
 import { claimWake, isRecorded, wakeKey } from './wakes'
 import { keyOf, phoneText, registerView, STOP_PREFIX, summary } from './view'
 import { isJudgedPass, isNothingToWatch, readChecks, withMergeable, withWorkflows } from './checks'
-import { claim, followId, ownerAfterTakeover } from './owner'
+import { claim, followId, INSTANCE, ownerAfterTakeover } from './owner'
 import { HELP, HINT } from './help'
 import { checkRuns, noteRun, registerRuns, takeRunNotes } from './runs'
 export { HELP } from './help'
@@ -27,7 +28,6 @@ export { MKDIR_SCRIPT } from './store'
 export { wakeText } from './wake'
 export { claimWake } from './wakes'
 
-const PR_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/
 // `gh pr create` prints the new PR's address on a line of its own; one inside a body it echoes does not count.
 const PR_URL_LINE = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\s*$/m
 
@@ -65,7 +65,7 @@ const live = {
   isTurnRunning: false,
 }
 
-// Every session leaves a state file and an owner file behind. Once per load, those of other sessions
+// Every session leaves a state file, an owner file and an event log behind. Once per load, those of other sessions
 // not written for SWEEP_DAYS are removed, never the settings
 // (`node <plugin root>/scripts/sweep.cjs <folder> <this session's id> <days>`; test-helper/sweep.spec.cjs runs it).
 const SWEEP_DAYS = 2
@@ -156,6 +156,7 @@ async function load($: EngineInterface): Promise<void> {
   live.watches = saved?.watches ?? []
   live.isTurnRunning = Boolean(saved?.isTurnRunning)
   live.stateId = await $.session.id()
+  logEvent($, 'loaded', `${live.watches.length} watches, turn ${live.isTurnRunning ? 'running' : 'idle'}`)
   await publish($)
 }
 
@@ -163,59 +164,17 @@ async function load($: EngineInterface): Promise<void> {
 async function setTurnRunning($: EngineInterface, isRunning: boolean): Promise<void> {
   if (live.isTurnRunning === isRunning) return
   live.isTurnRunning = isRunning
+  logEvent($, 'turn', isRunning ? 'started' : 'ended')
   await save($)
 }
 
-// The band's stop button: forget one watch, as `/ci-watch stop` forgets them all.
-async function stopOne($: EngineInterface, key: string): Promise<void> {
-  live.watches = live.watches.filter(w => keyOf(w) !== key)
+// Forgets the watches `isStopped` picks: one for the band's stop button, all for `/ci-watch stop`.
+async function stopWatches($: EngineInterface, isStopped: (w: Watch) => boolean, why: string): Promise<void> {
+  for (const w of live.watches.filter(isStopped)) logEvent($, 'dropped', why, w)
+  live.watches = live.watches.filter(w => !isStopped(w))
   live.generation++
   await save($)
 }
-
-// The PR of the folder's branch, or PR `number`; `inRepo` (owner/name) looks in that repo instead.
-async function prOfBranch(
-  $: EngineInterface,
-  cwd?: string,
-  number?: string,
-  inRepo?: string,
-): Promise<{ repo: string; number: number; headSha: string; state?: string; branch?: string } | undefined> {
-  try {
-    const where = [...(number ? [number] : []), ...(inRepo ? ['--repo', inRepo] : [])]
-    const args = ['pr', 'view', ...where, '--json', 'number,url,headRefOid,state,headRefName']
-    const view = JSON.parse(await gh($, args, cwd)) as {
-      number: number
-      url: string
-      headRefOid: string
-      state?: string
-      headRefName?: string
-    }
-    const repo = PR_URL.exec(view.url)?.[1]
-    const found = { repo, number: view.number, headSha: view.headRefOid, state: view.state, branch: view.headRefName }
-    return repo ? { ...found, repo } : undefined
-  } catch {
-    return undefined
-  }
-}
-
-async function isClosed($: EngineInterface, repo: string, number: number): Promise<boolean> {
-  try {
-    const view = JSON.parse(await gh($, ['pr', 'view', String(number), '--repo', repo, '--json', 'state']))
-    return view.state === 'MERGED' || view.state === 'CLOSED'
-  } catch {
-    return false
-  }
-}
-
-async function headOf($: EngineInterface, repo: string, number: number): Promise<string> {
-  try {
-    const view = JSON.parse(await gh($, ['pr', 'view', String(number), '--repo', repo, '--json', 'headRefOid']))
-    return String(view.headRefOid ?? '')
-  } catch {
-    return ''
-  }
-}
-
 
 // The refusal for an edit, commit or push on a PR of this session with a step back latched, or
 // undefined. A closed PR owes nothing, and work on another branch goes on.
@@ -251,6 +210,7 @@ async function forgetMerged($: EngineInterface, merged: number): Promise<void> {
   const gone: Watch[] = []
   for (const w of candidates) if (await isClosed($, w.repo, w.number)) gone.push(w)
   if (gone.length === 0) return
+  for (const w of gone) logEvent($, 'dropped', 'merged or closed after gh pr merge', w)
   live.watches = live.watches.filter(w => !gone.some(g => isSameRun(g, w)))
   live.generation++
   await save($)
@@ -269,6 +229,7 @@ async function watchPushed($: EngineInterface, command: string, isPowerShell: bo
   const folder = targetFolder(command, (await $.env.get('OS')) === 'Windows_NT', isPowerShell)
   const pr = (await prOfBranch($, folder)) ?? (await prOfBranch($))
   if (pr && (pr.state === undefined || pr.state === 'OPEN')) await startWatch($, pr.repo, pr.number, pr.headSha)
+  else logEvent($, 'no watch', pr ? `the branch's PR is ${pr.state}` : `no PR for the branch in ${folder ?? 'cwd'}`, pr)
 }
 
 // `/ci-watch rounds [<pr>]`, the PR as a number in this folder's repo or as `owner/name#N` in any.
@@ -300,6 +261,7 @@ async function startWatch(
     const pushed = { ...same, pushedAt: startedAt, isSilent: undefined }
     live.watches = live.watches.map(w => (w === same ? pushed : w))
     live.generation++
+    logEvent($, 'watch kept', 'pushed again at the same head', pushed)
     await save($)
     return pushed
   }
@@ -312,6 +274,7 @@ async function startWatch(
   }
   live.watches = [...live.watches.filter(w => !(w.repo === repo && w.number === number)), fresh]
   live.generation++
+  logEvent($, 'watch started', isAsked ? 'asked with the watch tool' : 'after a push or gh pr create', fresh)
   await save($)
   return fresh
 }
@@ -382,6 +345,24 @@ async function noteIncidents($: EngineInterface, now: number): Promise<boolean> 
   return true
 }
 
+// The saved watches a poll starts from. A watch memory holds that the file lacks was dropped by another load's
+// save, and the log says so.
+function fromSaved($: EngineInterface, saved: Watch[]): Watch[] {
+  const isLost = (w: Watch) => !saved.some(s => s.repo === w.repo && s.number === w.number)
+  const why = 'not in the saved file: another load saved over it'
+  for (const w of live.watches.filter(isLost)) logEvent($, 'dropped', why, w)
+  return saved
+}
+
+// Which settled watches wake the session (`due`) and why each of the others does not.
+function logWakes($: EngineInterface, toWake: Watch[], due: Watch[], recorded: Watch[] | undefined): void {
+  const skipWhy = (w: Watch) =>
+    isRecorded(recorded, w) ? 'another load recorded it settled' : 'this load already woke for it'
+  for (const w of toWake.filter(w => !due.includes(w))) logEvent($, 'wake skipped', skipWhy(w), w)
+  const heldWhy = live.isTurnRunning ? 'a turn is running: a tool result or the next idle poll sends it' : 'sending'
+  for (const w of due) logEvent($, 'wake held', heldWhy, w)
+}
+
 async function poll($: EngineInterface): Promise<void> {
   // Start from the saved state: a hot reload can leave an earlier instance's timer running beside
   // this one, and reading the file keeps a watch the other already settled from waking twice. With
@@ -389,7 +370,7 @@ async function poll($: EngineInterface): Promise<void> {
   // stop landed during the read: the file it read is older than memory.
   const generation = live.generation
   const start = live.isUnsaved ? undefined : await readSaved($)
-  if (start && live.generation === generation) live.watches = start
+  if (start && live.generation === generation) live.watches = fromSaved($, start)
   const now = await $.clock.now()
   let changed = false
   const kept: Watch[] = []
@@ -398,6 +379,7 @@ async function poll($: EngineInterface): Promise<void> {
     let current = watched
     if (current.outcome) {
       const rechecked = await recheckSettled($, current, now)
+      if (!rechecked) logEvent($, 'dropped', 'merged or closed', current)
       if (rechecked !== current) changed = true
       if (rechecked?.outcome) kept.push(rechecked)
       if (!rechecked || rechecked.outcome) continue
@@ -433,12 +415,14 @@ async function poll($: EngineInterface): Promise<void> {
       : now - asked.startedAt > live.timeoutMs
         ? { ...asked, outcome: 'timeout' as const, settledAt: now }
         : asked
-    // Settled: its own wake says it all, so an incident note not sent yet is dropped.
-    const next = polled.outcome && polled.incidentPending ? { ...polled, incidentPending: undefined } : polled
+    // Settled: its own wake says it all, so an incident note not sent yet is dropped. The load that settled
+    // it is named, so its own save is never read as another load's wake.
+    const next = polled.outcome ? { ...polled, incidentPending: undefined, settledBy: INSTANCE } : polled
     kept.push(next)
     changed = true
     if (next.outcome) settled.push(next)
   }
+  for (const w of settled) logEvent($, 'settled', `${w.outcome}${w.isSilent ? ', on a head pushed by another' : ''}`, w)
   const polled = kept.map(w => ({ ...w, polledAt: now, pollMs: live.pollMs }))
   const stepBacks = await recordRounds($, settled)
   // A push, a stop or a merge while this poll waited on gh changed the list: lay the results over it.
@@ -455,13 +439,14 @@ async function poll($: EngineInterface): Promise<void> {
   const isIncidentNoted = await noteIncidents($, now)
   // A newer load took over while this poll waited on gh: it settles the watches on its own next poll,
   // so this instance neither saves nor wakes.
-  if (await isRetired($)) return
+  if (await isRetired($)) return logEvent($, 'retired', 'a newer load owns the session: no save, no wake')
   // The two instances poll on their own phases and spend seconds in gh, so the file is read again
   // right before waking: a settlement it already records was sent by the other instance. This
   // instance's record is written before its prompt goes out.
   const recorded = toWake.length > 0 ? await readSaved($) : undefined
   // Each wake is marked pending in the same save that records its outcome; sendHeld sends it.
   const due = toWake.filter(w => !isRecorded(recorded, w) && claimWake(w))
+  logWakes($, toWake, due, recorded)
   // Marked by watch and head too: a same-head push made during the reads above replaced the object.
   const isDue = (w: Watch) => due.some(d => isSameRun(d, w))
   // A red wake that asks for a step back latches it in the same save.
@@ -490,18 +475,24 @@ async function sendHeld($: EngineInterface): Promise<void> {
   live.generation++
   await save($)
   for (const watch of held) {
-    if (await isClosed($, watch.repo, watch.number)) continue
-    const head = await headOf($, watch.repo, watch.number)
-    if (head && head !== watch.headSha) continue
+    const isGone = await isClosed($, watch.repo, watch.number)
+    const head = isGone ? '' : await headOf($, watch.repo, watch.number)
+    if (isGone || (head && head !== watch.headSha)) {
+      logEvent($, 'wake skipped', isGone ? 'merged or closed' : 'its head moved on', watch)
+      continue
+    }
     const text = wakeText(watch, await $.clock.now(), await redRoundsOf($, watch))
     // A refused wake (a hook drops the prompt, or the call fails) is marked pending again for the next poll.
     void $.prompt
       .submit({ text })
       .then(
-        sent => sent.drop !== undefined,
-        () => true,
+        sent => (sent.drop !== undefined ? `a hook dropped it (${String(sent.drop)})` : undefined),
+        (error: unknown) => `the submit failed (${String(error)})`,
       )
-      .then(isRefused => (isRefused ? markPending($, watch) : undefined))
+      .then(refused => {
+        logEvent($, refused ? 'wake refused' : 'wake sent', refused ?? 'prompt submitted', watch)
+        return refused ? markPending($, watch) : undefined
+      })
       .catch(() => undefined)
   }
 }
@@ -517,7 +508,7 @@ const triesKey = (watch: Watch) => `${watch.outcome ? 'settled' : 'incident'}:${
 async function markPending($: EngineInterface, watch: Watch): Promise<void> {
   const count = (refusals.get(triesKey(watch)) ?? 0) + 1
   refusals.set(triesKey(watch), count)
-  if (count >= MAX_TRIES) return
+  if (count >= MAX_TRIES) return logEvent($, 'wake refused', `given up after ${MAX_TRIES} tries`, watch)
   const isSame = (w: Watch) => w.id === watch.id && w.headSha === watch.headSha
   // An incident's note is marked again only while the watch is still unsettled: once it settled, its own
   // wake goes out instead.
@@ -541,6 +532,7 @@ async function takeNotes($: EngineInterface): Promise<string[]> {
   if (!live.isTurnRunning || (await isRetired($))) return []
   const due = live.watches.filter(isHeld)
   if (due.length === 0) return takeRunNotes($)
+  for (const w of due) logEvent($, 'wake carried', 'on a tool result of the running turn', w)
   live.watches = live.watches.map(asSent)
   live.generation++
   await save($)
@@ -626,6 +618,19 @@ async function shellRefusal($: EngineInterface, agentId: unknown, command: strin
   return opening ?? (await laterPushRefusal($, agentId, command, isPowerShell, live.watches))
 }
 
+// Whether this load is retired, so its hooks pass through; a push or PR it leaves to the newer load is logged.
+async function passesOn($: EngineInterface, isWatched: boolean): Promise<boolean> {
+  if (!(await isRetired($))) return false
+  if (isWatched) logEvent($, 'no watch', 'this load is retired: the newer one watches what the command pushed')
+  return true
+}
+
+// A push or `gh pr create` that was refused or failed starts no watch, and the log says so.
+function unwatched<T>($: EngineInterface, isWatched: boolean, result: T): T {
+  if (isWatched) logEvent($, 'no watch', 'the command was refused or failed')
+  return result
+}
+
 // The settings come from the mod's own file over the loaded options, read again as it changes.
 export const register: Register = (on, options) => {
   registerView(on)
@@ -640,7 +645,7 @@ export const register: Register = (on, options) => {
     // As in tool.call: load the watches first, and leave the press to the live instance after a reload.
     await startPolling($)
     if (await isRetired($)) return next(e)
-    await stopOne($, e.element.slice(STOP_PREFIX.length))
+    await stopWatches($, w => keyOf(w) === e.element.slice(STOP_PREFIX.length), 'stopped on the row')
     return { element: e.element }
   })
 
@@ -709,7 +714,7 @@ export const register: Register = (on, options) => {
     const command = String((e as { command?: unknown }).command ?? '')
     const isPowerShell = (e as { tool?: unknown }).tool === 'PowerShell'
     await startPolling($)
-    if (await isRetired($)) return next(e)
+    if (await passesOn($, isPushOrPr(command, isPowerShell))) return next(e)
     const refusal = await shellRefusal($, e.agentId, command, isPowerShell)
     if (refusal) return { deny: refusal }
     const answered = await next(e)
@@ -718,7 +723,7 @@ export const register: Register = (on, options) => {
     const isPlain = 'deny' in answered || notes.length === 0
     const result = isPlain ? answered : { ...answered, context: [...(answered.context ?? []), ...notes] }
     notePushed(e.agentId, command, result.deny === undefined && !result.isError)
-    if (result.deny !== undefined || result.isError) return result
+    if (result.deny !== undefined || result.isError) return unwatched($, isPushOrPr(command, isPowerShell), result)
     noteOpened(e.agentId, command, isPowerShell, hasOpenedPr(command, isPowerShell, result.result))
     await noteRun($, e, result)
     // One command can merge a PR and push or open the next: forget the one, then watch the other.
@@ -760,9 +765,7 @@ export const register: Register = (on, options) => {
     await startPolling($)
     if (await isRetired($)) return next(e)
     if (verb === 'stop') {
-      live.watches = []
-      live.generation++
-      await save($)
+      await stopWatches($, () => true, '/ci-watch stop')
       return { text: 'Stopped watching every PR in this session.' }
     }
     // The row's own words, so the command and the row never disagree; the phone also gets each check.

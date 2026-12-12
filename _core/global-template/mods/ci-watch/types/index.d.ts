@@ -14,6 +14,8 @@ export type Watch = {
   pollMs?: number
   outcome?: 'passed' | 'failed' | 'timeout'
   settledAt?: number
+  /** The load that settled it, so a load tells its own saved record from another load's (see `isRecorded`). */
+  settledBy?: string
   /** Set when the watch starts; names its wake claim (see `claimWake`). */
   id?: string
   /** When this session last pushed to the PR or asked to watch it: a new head within the hour is its own. */
