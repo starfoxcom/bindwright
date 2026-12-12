@@ -475,111 +475,136 @@ test('journal mode adds the session once and touches no temp, and a linked journ
 
 // The ps lstart column is printed in UTC, since the listing runs ps under TZ=UTC0.
 const utc = stamp => Date.parse(`${stamp}Z`)
+const STAMP = 'Fri Dec 12 10:04:29 2026'
+const AT = utc('2026-12-12T10:04:29')
+// The two ps listings for one process: its program name, and its command line.
+const named = (pid, program) => `  ${pid} ${STAMP} ${program}`
+const run = (pid, commandLine) => `  ${pid} ${commandLine}`
 
 const PS_ROWS = [
   [
     'native claude, by its path and by its bare name',
+    [named(101, '/home/user/.local/bin/claude'), '  102 Sat Dec 13 08:00:00 2026 claude'],
+    [run(101, '/home/user/.local/bin/claude --resume'), run(102, 'claude')],
     [
-      '  101 Fri Dec 12 10:04:29 2026 /home/user/.local/bin/claude --resume',
-      '  102 Sat Dec 13 08:00:00 2026 claude',
-    ].join('\n'),
-    [
-      { pid: 101, startedAt: utc('2026-12-12T10:04:29') },
+      { pid: 101, startedAt: AT },
       { pid: 102, startedAt: utc('2026-12-13T08:00:00') },
     ],
   ],
   [
-    'npm install run by node',
-    '  103 Fri Dec 12 10:04:29 2026 node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js',
-    [{ pid: 103, startedAt: utc('2026-12-12T10:04:29') }],
+    'node running the npm package',
+    [named(103, 'node')],
+    [run(103, 'node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js')],
+    [{ pid: 103, startedAt: AT }],
   ],
   [
-    'native claude under a path with a space, and a versioned binary',
+    'a program path with a space, a versioned binary and a process titled with its version',
+    [named(108, '/Users/a b/.local/bin/claude'), named(109, '2.1.346'), named(110, 'claude.exe')],
+    [run(108, '/Users/a b/.local/bin/claude --resume'), run(109, '2.1.346'), run(110, 'claude')],
     [
-      '  108 Fri Dec 12 10:04:29 2026 /Users/a b/Library/Claude/claude --resume',
-      '  109 Fri Dec 12 10:04:29 2026 /home/user/.local/share/claude/versions/2.1.346 daemon',
-    ].join('\n'),
-    [
-      { pid: 108, startedAt: utc('2026-12-12T10:04:29') },
-      { pid: 109, startedAt: utc('2026-12-12T10:04:29') },
+      { pid: 108, startedAt: AT },
+      { pid: 109, startedAt: AT },
+      { pid: 110, startedAt: AT },
     ],
   ],
   [
-    'an editor extension running its bundled copy',
-    '  110 Fri Dec 12 10:04:29 2026 /opt/code/code /home/user/.vscode/extensions/anthropic.claude-code-2.1.0/cli.js',
-    [{ pid: 110, startedAt: utc('2026-12-12T10:04:29') }],
-  ],
-  [
     'a space-padded day',
-    '  104 Fri Dec  2 09:00:00 2026 claude',
+    ['  104 Fri Dec  2 09:00:00 2026 claude'],
+    [run(104, 'claude')],
     [{ pid: 104, startedAt: utc('2026-12-02T09:00:00') }],
   ],
   [
-    'unrelated processes are skipped',
-    ['  105 Fri Dec 12 10:04:29 2026 /usr/bin/bash', '  106 Fri Dec 12 10:04:29 2026 node server.js'].join('\n'),
-    [],
-  ],
-  [
-    'the Desktop app and commands that only name claude are skipped',
+    'the Desktop app and programs that only name claude in their arguments are skipped',
     [
-      '  111 Fri Dec 12 10:04:29 2026 /Applications/Claude.app/Contents/MacOS/Claude',
-      '  112 Fri Dec 12 10:04:29 2026 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app' +
-        '/Contents/MacOS/Claude Helper --type=gpu-process',
-      '  113 Fri Dec 12 10:04:29 2026 tmux new -s claude',
-      '  114 Fri Dec 12 10:04:29 2026 ssh claude',
-      '  115 Fri Dec 12 10:04:29 2026 node /home/user/claude-code-demo/server.js',
-    ].join('\n'),
+      named(111, '/Applications/Claude.app/Contents/MacOS/Claude'),
+      named(112, '/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper'),
+      named(113, 'tmux'),
+      named(114, '/usr/bin/vim'),
+      named(115, 'node'),
+      named(116, 'node'),
+    ],
+    [
+      run(111, '/Applications/Claude.app/Contents/MacOS/Claude /tmp/claude'),
+      run(112, '/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper'),
+      run(113, 'tmux new -s claude'),
+      run(114, '/usr/bin/vim /home/user/claude'),
+      run(115, 'node server.js'),
+      run(116, 'node /home/user/claude-code-demo/server.js'),
+    ],
     [],
   ],
   [
     'a matched line with a garbled date makes the listing unreadable',
-    '  107 Fri Dec 12 10:0x:29 2026 claude',
+    ['  107 Fri Dec 12 10:0x:29 2026 claude'],
+    [run(107, 'claude')],
     undefined,
   ],
-  ['empty output has no processes', '', []],
+  ['a command line of another shape makes the listing unreadable', [named(117, 'claude')], ['garbled'], undefined],
+  ['empty output has no processes', [], [], []],
 ]
 
-for (const [name, stdout, expected] of PS_ROWS) {
+for (const [name, names, commands, expected] of PS_ROWS) {
   test(`ps listing: ${name}`, () => {
-    assert.deepStrictEqual(parsePsProcesses(stdout), expected)
+    assert.deepStrictEqual(parsePsProcesses(names.join('\n'), commands.join('\n')), expected)
   })
 }
 
 // The PowerShell rows: each row is the JSON the script prints for the processes it matched.
-const CLAUDE_EXE = { ProcessId: 201, Name: 'claude.exe', CommandLine: 'C:\\bin\\claude.exe' }
+const OWNER = 'HOST\\a'
+const CLAUDE_EXE = {
+  ProcessId: 201,
+  Name: 'claude.exe',
+  ExecutablePath: 'C:\\Users\\a\\.local\\bin\\claude.exe',
+  CommandLine: 'C:\\Users\\a\\.local\\bin\\claude.exe',
+  Owner: OWNER,
+}
 const NPM_NODE = {
   ProcessId: 202,
   Name: 'node.exe',
+  ExecutablePath: 'C:\\node.exe',
   CommandLine: 'C:\\node.exe C:\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js',
+  Owner: OWNER,
 }
-const OTHER_NODE = { ProcessId: 203, Name: 'node.exe', CommandLine: 'node.exe server.js' }
+const OTHER_NODE = { ...NPM_NODE, ProcessId: 203, CommandLine: 'node.exe server.js' }
 const DESKTOP_MSIX = 'C:\\Program Files\\WindowsApps\\Claude_1.7196.1.0_x64__pzs8sxrjxfjjc\\app\\Claude.exe'
 const DESKTOP_SQUIRREL = 'C:\\Users\\a\\AppData\\Local\\AnthropicClaude\\app-0.9.0\\claude.exe'
 const START = '2026-12-12T10:04:29.1234567Z'
 const STARTED_AT = Date.UTC(2026, 11, 12, 10, 4, 29, 123)
+const windowsRows = rows => JSON.stringify(rows.map(row => ({ ...row, Start: START })))
 
 const WINDOWS_ROWS = [
-  [
-    'claude.exe, as a JSON array',
-    JSON.stringify([{ ...CLAUDE_EXE, Start: START }]),
-    [{ pid: 201, startedAt: STARTED_AT }],
-  ],
-  [
-    'node.exe running the npm package is kept',
-    JSON.stringify([{ ...NPM_NODE, Start: START }]),
-    [{ pid: 202, startedAt: STARTED_AT }],
-  ],
+  ['claude.exe, as a JSON array', windowsRows([CLAUDE_EXE]), [{ pid: 201, startedAt: STARTED_AT }]],
+  ['node.exe running the npm package is kept', windowsRows([NPM_NODE]), [{ pid: 202, startedAt: STARTED_AT }]],
   [
     'one bare object, as an older PowerShell prints one row',
     JSON.stringify({ ...CLAUDE_EXE, Start: START }),
     [{ pid: 201, startedAt: STARTED_AT }],
   ],
-  ['other node.exe is skipped', JSON.stringify([{ ...OTHER_NODE, Start: START }]), []],
+  [
+    'a versioned binary is kept, and one whose arguments name a Desktop folder too',
+    windowsRows([
+      { ...CLAUDE_EXE, ProcessId: 204, Name: '2.1.346' },
+      { ...CLAUDE_EXE, ProcessId: 205, CommandLine: `claude.exe --add-dir "${DESKTOP_SQUIRREL}"` },
+    ]),
+    [
+      { pid: 204, startedAt: STARTED_AT },
+      { pid: 205, startedAt: STARTED_AT },
+    ],
+  ],
+  ['other node.exe is skipped', windowsRows([OTHER_NODE]), []],
   [
     'the Desktop app, a claude.exe too, is skipped in both its install folders',
-    JSON.stringify([
-      { ...CLAUDE_EXE, Start: START, ExecutablePath: DESKTOP_MSIX },
-      { ...CLAUDE_EXE, Start: START, CommandLine: `"${DESKTOP_SQUIRREL}"` },
+    windowsRows([
+      { ...CLAUDE_EXE, ExecutablePath: DESKTOP_MSIX },
+      { ...CLAUDE_EXE, ExecutablePath: null, CommandLine: `"${DESKTOP_SQUIRREL}" --type=renderer` },
+    ]),
+    [],
+  ],
+  [
+    "another user's processes, or ones whose owner cannot be read, are skipped",
+    windowsRows([
+      { ...CLAUDE_EXE, Owner: 'HOST\\b' },
+      { ...NPM_NODE, Owner: null },
     ]),
     [],
   ],
@@ -595,7 +620,7 @@ const WINDOWS_ROWS = [
 
 for (const [name, stdout, expected] of WINDOWS_ROWS) {
   test(`windows listing: ${name}`, () => {
-    assert.deepStrictEqual(parseWindowsProcesses(stdout), expected)
+    assert.deepStrictEqual(parseWindowsProcesses(stdout, OWNER), expected)
   })
 }
 
