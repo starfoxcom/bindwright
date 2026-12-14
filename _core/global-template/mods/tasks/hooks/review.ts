@@ -84,6 +84,9 @@ const GIT_BASH_DRIVE = /^\/([a-zA-Z])(?:\/|$)/
 // drive-less (\x) and relative paths leave the folder unknown.
 const WINDOWS_QUALIFIED = /^[a-zA-Z]:[/\\]/
 const POSIX_QUALIFIED = /^\//
+// Kernel folders whose links each process resolves for itself (/proc/self/cwd), so the mod's read and the
+// shell's commit can reach different folders from the same text.
+const PROCESS_RELATIVE = /^\/(?:proc|dev|sys)(?:\/|$)/
 
 // The folder a pattern's first group captured (the pattern carries the `d` flag), read from the original
 // command at the same place as the masked step that starts at `offset`, as the program it reaches reads
@@ -97,9 +100,13 @@ function folderAt(
 ): string | null {
   const [start, end] = match.indices![1]!
   const path = command.slice(offset + start, offset + end).replace(/^["']|["']$/g, '')
-  if (!(isPowerShell ? POWERSHELL_PATH : POSIX_PATH).test(path) || SHELL_ONLY_PATH.test(path)) return null
-  const folder = isWindows && !isPowerShell ? path.replace(GIT_BASH_DRIVE, '$1:/') : path
-  return (isWindows ? WINDOWS_QUALIFIED : POSIX_QUALIFIED).test(folder) ? folder : null
+  // Off Windows a `\` is a separator to PowerShell but a name character to git, so only Windows takes it.
+  if (!(isPowerShell && isWindows ? POWERSHELL_PATH : POSIX_PATH).test(path) || SHELL_ONLY_PATH.test(path)) {
+    return null
+  }
+  if (!isWindows) return POSIX_QUALIFIED.test(path) && !PROCESS_RELATIVE.test(path) ? path : null
+  const folder = isPowerShell ? path : path.replace(GIT_BASH_DRIVE, '$1:/')
+  return WINDOWS_QUALIFIED.test(folder) ? folder : null
 }
 
 // The `&&` steps of a masked command, each trimmed, with where it starts in the command.

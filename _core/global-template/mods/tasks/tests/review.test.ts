@@ -233,6 +233,8 @@ test('commitFolder leaves the folder unknown for any shape it cannot follow, so 
     ['a relative cd after an absolute one', 'cd /x && cd ./sub && git commit -m m'],
     ['a relative -C after a cd', 'cd /x && git -C sub commit -m m'],
     ['a relative -C alone', 'git -C ./sub commit -m m'],
+    ['a -C each process reads as its own folder', 'cd /home/u/proj && git -C /proc/self/cwd commit -m m'],
+    ['a cd each process reads as its own folder', 'cd /x && cd /proc/self/cwd && git commit -m m'],
   ]
   for (const [name, command] of unknown) {
     expect([name, commitFolder(command!, false)]).toEqual([name, null])
@@ -251,6 +253,8 @@ test('commitFolder reads each folder step by the rules of the shell that runs it
     ['a drive-relative path in Git Bash', 'git -C C:sub commit -m m', true, false, null],
     ['a bare Git Bash drive, which is its root', 'cd /c && git commit -m m', true, false, 'c:/'],
     ['a drive path off Windows, which is relative', 'cd /a && cd C:/x && git commit -m m', false, false, null],
+    ['a PowerShell backslash off Windows', 'cd /a\\b && git commit -m m', false, true, null],
+    ['a PowerShell root path off Windows', 'cd /a/b && git commit -m m', false, true, '/a/b'],
     ['Push-Location in PowerShell', 'Push-Location C:/Scratch && git commit -m m', true, true, null],
     ['an upper-case CD in a POSIX shell', 'CD /x && git commit -m m', false, false, null],
     ['sl in a POSIX shell', 'sl /x && git commit -m m', false, false, null],
