@@ -29,7 +29,7 @@ function world(
   const files = new Map<string, string>()
   const key = (path: string) => path.replaceAll('\\', '/')
   const clock = mock.clock(on, { now: Date.UTC(2026, 10, 22, 9, 0, 0) })
-  mock.env(on, { USERPROFILE: 'C:/Users/me' })
+  mock.env(on, { USERPROFILE: 'C:/Users/me', OS: 'Windows_NT' })
   on('fs.read', ($, e) => {
     const text = files.get(key(e.path))
     if (text === undefined) throw new Error('ENOENT')
@@ -189,11 +189,10 @@ test('commitFolder reads the folder a commit runs in, from git -C or the cd step
     ['git commit -m m', undefined],
     ['git -C /x/scratch commit -m m', '/x/scratch'],
     ['cd /x/scratch && git commit -m m', '/x/scratch'],
-    ['cd /x && cd ./sub && git commit -m m', '/x/./sub'],
     ['git -C /x commit -m m && git push', '/x'],
     ['cd /x && cd /y && git commit -m m', '/y'],
     ['cd "/x/my repo" && git commit -m m', '/x/my repo'],
-    ['cd /x && git -C sub commit -m m', '/x/sub'],
+    ['cd /x && git -C /y commit -m m', '/y'],
     ['cd /x && git add . && git commit -m m', '/x'],
     ['git commit -m "use git -C /y commit"', undefined],
   ]
@@ -231,6 +230,9 @@ test('commitFolder leaves the folder unknown for any shape it cannot follow, so 
     ['a home folder the shell expands', 'git -C ~/x commit -m m'],
     ['a glob the shell expands', 'git -C /home/u/pro* commit -m m'],
     ['a bracket glob in a cd', 'cd /x/repo[s] && git commit -m m'],
+    ['a relative cd after an absolute one', 'cd /x && cd ./sub && git commit -m m'],
+    ['a relative -C after a cd', 'cd /x && git -C sub commit -m m'],
+    ['a relative -C alone', 'git -C ./sub commit -m m'],
   ]
   for (const [name, command] of unknown) {
     expect([name, commitFolder(command!, false)]).toEqual([name, null])
@@ -242,7 +244,13 @@ test('commitFolder reads each folder step by the rules of the shell that runs it
   const shells: [string, string, boolean, boolean, string | null][] = [
     ['a PowerShell alias in any case', 'SL C:/Scratch && git commit -m m', true, true, 'C:/Scratch'],
     ['a PowerShell path with backslashes', 'cd C:\\Scratch && git commit -m m', true, true, 'C:\\Scratch'],
-    ['a PowerShell /c/ path, left as written', 'cd /c/Scratch && git commit -m m', true, true, '/c/Scratch'],
+    ['a PowerShell /c/ path, which names no drive', 'cd /c/Scratch && git commit -m m', true, true, null],
+    ['a drive-less rooted path after a drive change', 'cd D:/proj && cd /sub && git commit -m m', true, true, null],
+    ['a drive-less rooted -C', 'cd D:/proj && git -C \\sub commit -m m', true, true, null],
+    ['a drive-relative path in PowerShell', 'cd C:/proj && cd C:sub && git commit -m m', true, true, null],
+    ['a drive-relative path in Git Bash', 'git -C C:sub commit -m m', true, false, null],
+    ['a bare Git Bash drive, which is its root', 'cd /c && git commit -m m', true, false, 'c:/'],
+    ['a drive path off Windows, which is relative', 'cd /a && cd C:/x && git commit -m m', false, false, null],
     ['Push-Location in PowerShell', 'Push-Location C:/Scratch && git commit -m m', true, true, null],
     ['an upper-case CD in a POSIX shell', 'CD /x && git commit -m m', false, false, null],
     ['sl in a POSIX shell', 'sl /x && git commit -m m', false, false, null],
