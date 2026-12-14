@@ -63,7 +63,10 @@ export function isPlainGitSequence(command: string, isPowerShell = false): boole
 // assignment, git's own repo options, an alias) leaves the folder unknown.
 const FOLDER_BREAKERS = /\|\||[;|\n(){}<>]|(?<!&)&(?!&)/
 const PATH = String.raw`("[^"]+"|'[^']+'|[^\s"']+)`
-const CD_STEP = String.raw`^(?:cd|chdir|Set-Location|sl)\s+(?:-Path\s+)?${PATH}$`
+// Each shell's own folder change: PowerShell takes `cd` and its aliases in any case; a POSIX shell takes
+// only `cd` as written, since any other name there may be a program that moves nothing.
+const POWERSHELL_CD_STEP = new RegExp(String.raw`^(?:cd|chdir|Set-Location|sl)\s+(?:-Path\s+)?${PATH}$`, 'di')
+const POSIX_CD_STEP = new RegExp(String.raw`^cd\s+${PATH}$`, 'd')
 // A `cd` whose path git's own folder change reads the same way: the shell drops `x/..` as text where
 // git follows a symlinked `x` first, and a bare relative path may go through `CDPATH`.
 const SHELL_ONLY_PATH = /(?:^|[/\\])\.\.(?:[/\\]|$)/
@@ -74,16 +77,22 @@ const AFTER_SUBCOMMANDS = new Set(['status', 'diff', 'log', 'show', 'push'])
 const COMMIT_STEP = new RegExp(String.raw`^git(?:\.exe)?(?:\s+-C\s+${PATH})?\s+commit(?![\w-])`, 'd')
 const ABSOLUTE = /^(?:[a-zA-Z]:|[/\\~])/
 
-// A folder as a process on this system reads it: on Windows a Git Bash path (/c/Users/...) becomes C:/Users/....
-function systemPath(path: string, isWindows: boolean): string {
-  return isWindows ? path.replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:') : path
-}
-
 // The path a pattern's first group captured (the pattern carries the `d` flag), read from the original
-// command at the same place as the masked step that starts at `offset`.
-function pathAt(command: string, match: RegExpExecArray, offset: number, isWindows: boolean): string {
+// command at the same place as the masked step that starts at `offset`, as the program it reaches reads
+// it. PowerShell passes a path on as written. A POSIX shell drops a `\` as an escape, so a path holding
+// one is null, and Git Bash hands a native program /c/Users/... as C:/Users/....
+function pathAt(
+  command: string,
+  match: RegExpExecArray,
+  offset: number,
+  isWindows: boolean,
+  isPowerShell: boolean,
+): string | null {
   const [start, end] = match.indices![1]!
-  return systemPath(command.slice(offset + start, offset + end).replace(/^["']|["']$/g, ''), isWindows)
+  const path = command.slice(offset + start, offset + end).replace(/^["']|["']$/g, '')
+  if (isPowerShell) return path
+  if (path.includes('\\')) return null
+  return isWindows ? path.replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:') : path
 }
 
 // An absolute step replaces the folder before it; a relative one extends it.
@@ -111,8 +120,7 @@ export function commitFolder(command: string, isWindows: boolean, isPowerShell =
   const commits = [...masked.matchAll(COMMITS)].length
   if (commits === 0) return undefined
   if (commits > 1 || RAW_BREAKERS.test(command) || FOLDER_BREAKERS.test(masked)) return null
-  // PowerShell reads its command names in any case; a POSIX shell reads them as written.
-  const cdStep = new RegExp(CD_STEP, isPowerShell ? 'di' : 'd')
+  const cdStep = isPowerShell ? POWERSHELL_CD_STEP : POSIX_CD_STEP
   const steps = andSteps(masked)
   const at = steps.findIndex(step => COMMIT_STEP.test(step.text))
   if (at < 0 || !steps.slice(at + 1).every(step => isGitStep(step.text, AFTER_SUBCOMMANDS))) return null
@@ -120,8 +128,8 @@ export function commitFolder(command: string, isWindows: boolean, isPowerShell =
   for (const step of steps.slice(0, at)) {
     const cd = cdStep.exec(step.text)
     if (cd) {
-      const path = pathAt(command, cd, step.at, isWindows)
-      if (SHELL_ONLY_PATH.test(path) || !RELATIVE_FROM_HERE.test(path)) return null
+      const path = pathAt(command, cd, step.at, isWindows, isPowerShell)
+      if (path === null || SHELL_ONLY_PATH.test(path) || !RELATIVE_FROM_HERE.test(path)) return null
       folder = joinFolder(folder, path)
     } else if (!STILL_COMMANDS.has(step.text.split(/\s/)[0]!) && !isGitStep(step.text, SETUP_SUBCOMMANDS)) {
       return null
@@ -129,7 +137,9 @@ export function commitFolder(command: string, isWindows: boolean, isPowerShell =
   }
   // A `-C` on the commit is relative to the folder the `cd` steps reached.
   const commit = COMMIT_STEP.exec(steps[at]!.text)!
-  return commit[1] ? joinFolder(folder, pathAt(command, commit, steps[at]!.at, isWindows)) : folder
+  if (!commit[1]) return folder
+  const path = pathAt(command, commit, steps[at]!.at, isWindows, isPowerShell)
+  return path === null ? null : joinFolder(folder, path)
 }
 
 // Whether a step is `git <subcommand>`, with no option before the subcommand, for one of `subcommands`.

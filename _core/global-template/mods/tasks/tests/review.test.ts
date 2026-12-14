@@ -231,11 +231,25 @@ test('commitFolder leaves the folder unknown for any shape it cannot follow, so 
   }
 })
 
-test('commitFolder reads PowerShell folder words in any case and Git Bash paths as Windows ones', () => {
-  expect(commitFolder('SL C:/Scratch && git commit -m m', true, true)).toBe('C:/Scratch')
-  expect(commitFolder('Push-Location C:/Scratch && git commit -m m', true, true)).toBe(null)
-  expect(commitFolder('CD /x && git commit -m m', false)).toBe(null)
-  expect(commitFolder('cd /c/Scratch && git commit -m m', true)).toBe('c:/Scratch')
+test('commitFolder reads each folder step by the rules of the shell that runs it', () => {
+  // [name, command, isWindows, isPowerShell, folder]
+  const shells: [string, string, boolean, boolean, string | null][] = [
+    ['a PowerShell alias in any case', 'SL C:/Scratch && git commit -m m', true, true, 'C:/Scratch'],
+    ['a PowerShell path with backslashes', 'cd C:\\Scratch && git commit -m m', true, true, 'C:\\Scratch'],
+    ['a PowerShell /c/ path, left as written', 'cd /c/Scratch && git commit -m m', true, true, '/c/Scratch'],
+    ['Push-Location in PowerShell', 'Push-Location C:/Scratch && git commit -m m', true, true, null],
+    ['an upper-case CD in a POSIX shell', 'CD /x && git commit -m m', false, false, null],
+    ['sl in a POSIX shell', 'sl /x && git commit -m m', false, false, null],
+    ['chdir in a POSIX shell', 'chdir /x && git commit -m m', false, false, null],
+    ['Set-Location in Git Bash', 'Set-Location /c/x && git commit -m m', true, false, null],
+    ['a Git Bash /c/ path', 'cd /c/Scratch && git commit -m m', true, false, 'c:/Scratch'],
+    ['a POSIX cd with a backslash', 'cd .\\sub && git commit -m m', true, false, null],
+    ['a POSIX -C with a backslash', 'git -C .\\sub commit -m m', true, false, null],
+    ['a quoted POSIX path with a backslash', 'cd "C:\\x" && git commit -m m', true, false, null],
+  ]
+  for (const [name, command, isWindows, isPowerShell, folder] of shells) {
+    expect([name, commitFolder(command, isWindows, isPowerShell)]).toEqual([name, folder])
+  }
 })
 
 test('a commit into another repo never waits, and a project commit still does', async ($, on) => {
