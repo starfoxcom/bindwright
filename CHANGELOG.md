@@ -8,6 +8,17 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.14.2] — 2026-12-14
+
+### Fixed
+
+- **The layout check finds the browsers it started on every `ps`, and under any terminal width (#1901).** On macOS and Linux it listed processes with both columns in one `-o`, which a `ps` that follows POSIX reads as a single column, and without `-ww`, so an exported `COLUMNS` cut each command line short; either way it could miss a browser it left running and its profile folder. Each column now has its own `-o`, and the command line is read in full.
+- **temp-sweep keeps the temp folder of a session held by a Claude Code process that writes no session record (temp-sweep 1.0.1, #1884).** It now lists this user's running Claude Code processes, read by each program's own name rather than its arguments: the native `claude` binary or a process titled with a bare version, and Node or Bun running the npm package or an editor extension's bundled copy, while the Desktop app's own processes are left out, and a process with no record counts toward the oldest start the way a recorded one does, so an outdated copy an editor extension bundles no longer leaves its session's folder unprotected once idle. Where the list cannot be read, such as under BusyBox's `ps`, the session records alone decide, as before.
+
+### Security
+
+- **The review workflows pin the review action at v1.0.296 (#1834).** That release updates the action's dependencies that had published security advisories, writes the configuration it restores from the base branch with that branch's `.gitattributes`, and keeps Claude's file tools out of Mix's home directory. Every input the workflows pass and every output they read is unchanged. Projects get the new pin at their next update.
+
 ## [v8.14.1] — 2026-12-11
 
 ### Fixed
