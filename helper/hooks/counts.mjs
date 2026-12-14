@@ -560,7 +560,9 @@ export async function send({
   if (Object.values(counts).every((count) => count === 0)) {
     return changeProject(stateFile, key, { since: batch.nextSince, ...cooldownFrom(current) });
   }
-  const body = { project: entry.id, kind: entry.kind, ...counts, from: batch.from, to: batch.to };
+  // The counter reads a send without `review` as CI-reviewed counts.
+  const review = rounds ? { review: "local" } : {};
+  const body = { project: entry.id, kind: entry.kind, ...counts, ...review, from: batch.from, to: batch.to };
   const outcome = await post(url, body).catch(() => null);
   const change = outcomeChange(outcome, { batch, current });
   return changeProject(stateFile, key, change);

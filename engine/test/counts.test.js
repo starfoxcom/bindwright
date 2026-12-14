@@ -437,9 +437,11 @@ test("local review: counts come from the logged rounds", () => inScene(async (s)
     url: SEND_URL,
     body: {
       project: ID, kind: "game", ...counted({ checked: 1, caught: 1, rounds: 1, deep: 1 }), dropped: 0, retired: 0,
-      from: noon(1).getTime(), to: noon(3).getTime(),
+      review: "local", from: noon(1).getTime(), to: noon(3).getTime(),
     },
   }]);
+  // The counter in this repo takes the local mark, key for key.
+  assert.deepEqual(checkSend(counter.posts[0].body).ok, true, checkSend(counter.posts[0].body).reason);
 }));
 
 test("local review: a merged PR whose head was never logged counts as merged, not checked", () => inScene(async (s) => {
@@ -450,7 +452,7 @@ test("local review: a merged PR whose head was never logged counts as merged, no
   await sendAt(s, noon(3), fakeGh([localPr()]), counter);
   assert.deepEqual(counter.posts[0].body, {
     project: ID, kind: "game", ...counted({}), dropped: 0, retired: 0,
-    from: noon(1).getTime(), to: noon(3).getTime(),
+    review: "local", from: noon(1).getTime(), to: noon(3).getTime(),
   });
 }));
 
@@ -478,7 +480,7 @@ for (const [name, merged, closed, counts, dropped] of beforeLocalReviewRows) {
     await sendAt(s, noon(3), gh, counter);
     assert.deepEqual(counter.posts[0].body, {
       project: ID, kind: "game", ...counts, dropped, retired: 0,
-      from: noon(1, 15).getTime(), to: noon(3).getTime(),
+      review: "local", from: noon(1, 15).getTime(), to: noon(3).getTime(),
     });
   }));
 }
@@ -492,7 +494,7 @@ test("local review: the first logged PR counts when GitHub's merge time is a few
     await sendAt(s, noon(3), fakeGh([localPr()]), counter);
     assert.deepEqual(counter.posts[0].body, {
       project: ID, kind: "game", ...counted({ checked: 1, deep: 1 }), dropped: 0, retired: 0,
-      from: noon(1).getTime(), to: noon(3).getTime(),
+      review: "local", from: noon(1).getTime(), to: noon(3).getTime(),
     });
   }));
 
@@ -507,7 +509,7 @@ test("local review: two PRs merged from one branch at one head each count only t
     await sendAt(s, noon(3), gh, counter);
     assert.deepEqual(counter.posts[0].body, {
       project: ID, kind: "game", ...counted({ merged: 2, checked: 2, caught: 1, deep: 2, rounds: 1 }),
-      dropped: 0, retired: 0, from: noon(1).getTime(), to: noon(3).getTime(),
+      dropped: 0, retired: 0, review: "local", from: noon(1).getTime(), to: noon(3).getTime(),
     });
   }));
 
@@ -526,7 +528,7 @@ test("local review: a later send on a reused branch leaves the earlier PR's roun
   assert.equal(counter.posts.length, 2);
   assert.deepEqual(counter.posts[1].body, {
     project: ID, kind: "game", ...counted({ checked: 1, deep: 1 }), dropped: 0, retired: 0,
-    from: noon(3).getTime(), to: noon(5).getTime(),
+    review: "local", from: noon(3).getTime(), to: noon(5).getTime(),
   });
 }));
 
