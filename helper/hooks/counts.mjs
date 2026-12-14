@@ -240,8 +240,8 @@ export function setShare(file, value) {
 }
 
 /**
- * Adds a repo with a new random id that counts its whole history, or sets the kind of
- * one added; `none` leaves it out.
+ * Adds a repo with a new random id that counts its whole history (from its first logged round
+ * when its project counts local review rounds), or sets the kind of one added; `none` leaves it out.
  */
 export function setProject(file, root, kind) {
   if (!root) return fail("project takes a repo root and a kind");
