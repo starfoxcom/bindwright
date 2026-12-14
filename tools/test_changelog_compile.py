@@ -106,6 +106,17 @@ ROWS = [
      "2026.12.1", "2026-12-08", 0,
      HEAD + UNRELEASED + "## [2026.12.1] - 2026-12-08\n\n### Added\n\n- New.\n",
      ["README.md"], False, ""),
+    ("build metadata left out of the heading", "", {"001.md": "### Added\n\n- New.\n"},
+     "1.4.0+build.5", "2026-12-08", 0,
+     HEAD + UNRELEASED + "## [1.4.0] - 2026-12-08\n\n### Added\n\n- New.\n",
+     ["README.md"], False, ""),
+    ("build metadata duplicate refused, nothing changed", "",
+     {"001.md": "### Added\n\n- New.\n"}, "1.4.0+build.6", "2026-12-08", 1, None,
+     ["001.md", "README.md"], False, "## [1.4.0] - 2026-12-07\n\n### Fixed\n\n- Old.\n"),
+    ("a --- rule with entries after it refused, nothing changed",
+     "### Added\n\n- Added.\n\n---\n\n### Fixed\n\n- Fixed.\n\n",
+     {"001.md": "### Changed\n\n- Changed.\n"}, "1.1.0", "2026-12-08", 1, None,
+     ["001.md", "README.md"], False, "## [1.0.0] - 2026-12-01\n\n### Fixed\n\n- Old.\n"),
 ]
 
 

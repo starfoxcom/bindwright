@@ -13,8 +13,11 @@ its first ### heading stays where it is.
 
 The new "## [...]" heading copies the style of the newest dated release section: a leading "v"
 on its version, and its separator word. With no dated release section, the version is written as
-given and the separator is "-". The [Unreleased] section ends at the next "## " line or at a "---"
-rule, and everything from there on stays below the new release section.
+given and the separator is "-". Build metadata (everything from a "+" on) stays out of the heading
+and out of the duplicate check, since version_check.py reads the heading without it. The
+[Unreleased] section ends at the next "## " line. A "---" rule that closes it, with only blank
+lines between the rule and that line, stays below the new release section with what follows. A
+"---" with entries after it is refused like any other line that is neither a heading nor a bullet.
 
 Every fragment and the changelog are checked before anything is written. A refused run (a bad
 fragment, nothing to compile, a version already in the changelog) changes no file and deletes no
@@ -112,9 +115,15 @@ def read_fragments(root):
             for name in names]
 
 
-def is_section_end(line):
-    """Whether `line` ends [Unreleased]: a "## " heading or a "---" rule."""
-    return line.startswith("## ") or line.rstrip() == RULE
+def split_closing_rule(body):
+    """Cuts a "---" rule that closes [Unreleased] (only blank lines after it) off the body, so the
+    rule stays below the new release section. Returns the body and the cut-off lines."""
+    tail = len(body)
+    while tail and not body[tail - 1].strip():
+        tail -= 1
+    if tail and body[tail - 1].rstrip() == RULE:
+        return body[:tail - 1], body[tail - 1:]
+    return body, []
 
 
 def load_changelog(root):
@@ -125,8 +134,10 @@ def load_changelog(root):
     start = next((i for i, line in enumerate(lines) if line.rstrip() == UNRELEASED), None)
     if start is None:
         raise CompileError("CHANGELOG.md has no %s section" % UNRELEASED)
-    end = next((i for i in range(start + 1, len(lines)) if is_section_end(lines[i])), len(lines))
-    return newline, lines[:start], lines[start + 1:end], lines[end:]
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")),
+               len(lines))
+    body, closing_rule = split_closing_rule(lines[start + 1:end])
+    return newline, lines[:start], body, closing_rule + lines[end:]
 
 
 def split_prose(body):
@@ -149,6 +160,11 @@ def merge(unreleased, fragments):
     return merged
 
 
+def without_build(version):
+    """The version before its build metadata, which starts at the first "+"."""
+    return version.split("+", 1)[0]
+
+
 def strip_v(version):
     """The version without the leading "v" that comes before a digit."""
     return LEADING_V.sub("", version)
@@ -162,17 +178,19 @@ def newest_release(lines):
 
 
 def release_tag(version, newest):
-    """The version as the new section writes it: in the newest release's style, or as given."""
+    """The heading's version: no build metadata, in the newest release's style when there is one."""
+    tag = without_build(version)
     if newest is None:
-        return version
-    tag = strip_v(version)
+        return tag
+    tag = strip_v(tag)
     return "v" + tag if LEADING_V.match(newest[0]) else tag
 
 
 def has_section(lines, version):
-    """Whether a "## [...]" heading in `lines` names this version, with or without a leading v."""
-    wanted = strip_v(version)
-    return any(match and strip_v(match.group(1)) == wanted
+    """Whether a "## [...]" heading in `lines` names this version, ignoring a leading v and any
+    build metadata on either side."""
+    wanted = strip_v(without_build(version))
+    return any(match and strip_v(without_build(match.group(1))) == wanted
                for match in (SECTION.match(line) for line in lines))
 
 
