@@ -15,6 +15,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { writeFileAtomic } from "./write-file.mjs";
+import { firstRoundAt, localRoundsFor, readRounds } from "./local-reviews.mjs";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
@@ -59,6 +60,8 @@ const GH_TIMEOUT_IN_MILLISECONDS = 10 * 60 * 1000;
 const GH_OUTPUT_LIMIT_IN_BYTES = 256 * 1024 * 1024;
 const POST_TIMEOUT_IN_MILLISECONDS = 2000;
 const DEEP_LABEL = "needs-deep-review";
+const PR_FIELDS = "number,labels,comments,body";
+const LOCAL_PR_FIELDS = `${PR_FIELDS},headRefName,headRefOid,mergedAt`;
 // A line anywhere in a PR's body that says it rebuilds one closed at the review rules' hard stop.
 const REBUILDS = /^Rebuilds #\d+\b/im;
 // The label a PR closed unmerged carries to say why, by the count it adds to: no fix was found,
@@ -156,6 +159,8 @@ function hasDeepLabel(pr) {
  * review rounds adds to `rounds`, it is caught with one and stalled with STALL_ROUNDS. A
  * checked PR whose body opens a line with `Rebuilds #N` is also rebuilt, and rebuiltCaught and
  * rebuiltStalled the same way. Each count is capped at MAX_PER_COUNT, and `rounds` at MAX_ROUNDS.
+ * `roundsFor(pr)` gives a PR's rounds, each a list of its verdicts, and `isDeep(pr)` says whether
+ * it had a deep review; by default they read the PR's comments and labels.
  *
  * ```js
  * countPrs([{ labels: [], comments: [{ author: { login: "claude" }, body: "🟢 LGTM" }] }]);
@@ -163,20 +168,20 @@ function hasDeepLabel(pr) {
  * //   rebuilt: 0, rebuiltCaught: 0, rebuiltStalled: 0 }
  * ```
  */
-export function countPrs(prs) {
+export function countPrs(prs, roundsFor = roundsOf, isDeep = hasDeepLabel) {
   const counts = {
     checked: 0, caught: 0, deep: 0, merged: prs.length, stalled: 0, rounds: 0,
     rebuilt: 0, rebuiltCaught: 0, rebuiltStalled: 0,
   };
   for (const pr of prs) {
-    const rounds = roundsOf(pr);
+    const rounds = roundsFor(pr);
     if (rounds.length === 0) continue;
     const redRounds = rounds.filter((verdicts) => verdicts.includes("red")).length;
     counts.checked += 1;
     if (redRounds > 0) counts.caught += 1;
     if (redRounds >= STALL_ROUNDS) counts.stalled += 1;
     counts.rounds += redRounds;
-    if (hasDeepLabel(pr)) counts.deep += 1;
+    if (isDeep(pr)) counts.deep += 1;
     if (!REBUILDS.test(pr.body ?? "")) continue;
     counts.rebuilt += 1;
     if (redRounds > 0) counts.rebuiltCaught += 1;
@@ -467,11 +472,39 @@ function outcomeChange(outcome, { batch, current }) {
   return { failedAt: current.getTime() };
 }
 
+// The local review rounds a repo counts, or null when its project does not count them.
+function localRoundsOf(key) {
+  const enabled = readJson(join(key, ".bindwright", "project.json"))?.advanced?.localReview === true;
+  return enabled ? readRounds(key) : null;
+}
+
+// The later of two ISO times.
+function laterOf(first, second) {
+  return Date.parse(first) >= Date.parse(second) ? first : second;
+}
+
+// The PRs merged from the first local round up to a window's start, whose merges end their
+// branches' rounds: `{ headRefName, mergedAt }` each, none when the window starts at that round.
+async function earlierMerges(rounds, from, cwd, ghJson) {
+  const first = Date.parse(firstRoundAt(rounds));
+  if (from <= first) return [];
+  const end = new Date(from - SECOND_IN_MILLISECONDS).toISOString();
+  return listPrs(`merged:${new Date(first).toISOString()}..${end}`, "headRefName,mergedAt", cwd, ghJson);
+}
+
+// Counts PRs by the local rounds of their branches. A PR with a local round had a deep reviewer.
+function countLocal(prs, rounds, earlierPrs) {
+  const roundsFor = localRoundsFor(prs, rounds, earlierPrs);
+  return countPrs(prs, roundsFor, (pr) => roundsFor(pr).length > 0);
+}
+
 /**
  * The send for one repo, once its cooldown has passed: the next batch of its merged PRs
  * (see `planWindow`), with the PRs closed unmerged in the same window (see `countDrops`).
  * It changes the state only through `changeProject`, after each outcome. `ghJson(args, cwd)`,
  * `post(url, body)` and `now()` are injectable so tests run without gh or the network.
+ * When the project has `advanced.localReview` on, its PRs are counted by the rounds the local
+ * review logged (see local-reviews.mjs) instead of their comments, from the first logged round.
  */
 export async function send({
   root,
@@ -486,19 +519,24 @@ export async function send({
   const entry = state.share ? state.projects[key] : undefined;
   const current = now();
   if (!entry?.kind || !isDue(entry, current)) return;
+  const rounds = localRoundsOf(key);
+  if (rounds?.length === 0) return changeProject(stateFile, key, cooldownFrom(current));
   // A gh that fails (signed out, missing, offline) is a failed send too, so session start can name it.
   const failed = () => changeProject(stateFile, key, { failedAt: current.getTime() });
   let batch;
   try {
-    batch = await planWindow({ since: entry.since, current, backfill: entry.backfill === true, ghJson, cwd: key });
+    const since = rounds ? laterOf(entry.since, firstRoundAt(rounds)) : entry.since;
+    batch = await planWindow({ since, current, backfill: entry.backfill === true, ghJson, cwd: key });
   } catch {
     return failed();
   }
   if (!batch) return;
-  const prs = await listPrs(batch.search, "number,labels,comments,body", key, ghJson).catch(() => null);
+  const fields = rounds ? LOCAL_PR_FIELDS : PR_FIELDS;
+  const prs = await listPrs(batch.search, fields, key, ghJson).catch(() => null);
   const drops = await countDrops(batch.search, key, ghJson).catch(() => null);
-  if (!prs || !drops) return failed();
-  const counts = { ...countPrs(prs), ...drops };
+  const earlier = rounds ? await earlierMerges(rounds, batch.from, key, ghJson).catch(() => null) : [];
+  if (!prs || !drops || !earlier) return failed();
+  const counts = { ...(rounds ? countLocal(prs, rounds, earlier) : countPrs(prs)), ...drops };
   if (Object.values(counts).every((count) => count === 0)) {
     return changeProject(stateFile, key, { since: batch.nextSince, ...cooldownFrom(current) });
   }

@@ -30,6 +30,7 @@ import {
   checkSend,
   STALL_ROUNDS as COUNTER_STALL_ROUNDS,
 } from "../../counter/src/rules.js";
+import { recordRound } from "../../helper/hooks/local-reviews.mjs";
 
 const hook = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "helper", "hooks", "counts.mjs");
 const SEND_URL = "http://127.0.0.1:8787/increment";
@@ -231,11 +232,19 @@ function fakeGh(prs) {
   return { ghJson, calls, prs };
 }
 
+const GH_FIELDS = ["number", "labels", "comments", "body", "headRefName", "headRefOid", "mergedAt"];
+
 // Answers a `gh pr list` call over `prs` as gh does: the `merged:` qualifier, newest created
 // first unless `sort:created-asc`, at most GH_LIMIT results, and only the --json fields asked for.
+// An argument list with no rule here is refused, so a new gh call fails the test it belongs to.
 function answerGh(prs, args) {
   const search = args[args.indexOf("--search") + 1];
   const fields = args[args.indexOf("--json") + 1].split(",");
+  const state = args[args.indexOf("--state") + 1];
+  const known = args[0] === "pr" && args[1] === "list" && ["merged", "closed"].includes(state);
+  if (!known || !fields.every((field) => GH_FIELDS.includes(field))) {
+    throw new Error(`fake gh has no rule for: ${args.join(" ")}`);
+  }
   const direction = search.includes("sort:created-asc") ? 1 : -1;
   const isClosedList = args.includes("closed");
   const label = /label:"([^"]+)"/.exec(search)?.[1];
@@ -388,6 +397,62 @@ test("a send carries the stalled PRs and the red rounds", () => inScene(async (s
   await sendAt(s, noon(3), fakeGh([pr([...reds(3), green])]), counter);
   assert.equal(counter.posts[0].body.stalled, 1);
   assert.equal(counter.posts[0].body.rounds, 3);
+}));
+
+// A repo that is a git repo, with the project set to count its local review rounds.
+function localReviewRepo(s) {
+  assert.equal(spawnSync("git", ["init", "-q", s.repo]).status, 0);
+  mkdirSync(join(s.repo, ".bindwright"));
+  writeFileSync(join(s.repo, ".bindwright", "project.json"), JSON.stringify({ advanced: { localReview: true } }));
+}
+
+const LOCAL_HEAD = "a".repeat(40);
+const LOCAL_BRANCH = "feature/local";
+// A merged PR on LOCAL_BRANCH, with no comments: its verdicts come from the local rounds.
+const localPr = ({ head = LOCAL_HEAD, mergedAt = noon(2, 10) } = {}) => ({
+  ...pr([], [], { mergedAt }),
+  headRefName: LOCAL_BRANCH,
+  headRefOid: head,
+});
+const logRound = (s, when, { head = LOCAL_HEAD, routine = "green", deep = "green" } = {}) =>
+  recordRound(s.repo, { branch: LOCAL_BRANCH, head, routine, deep, now: when });
+
+test("local review: a project with no logged rounds posts nothing and waits a cooldown", () => inScene(async (s) => {
+  localReviewRepo(s);
+  seedState(s);
+  const when = noon(3);
+  const counter = fakeCounter(OK);
+  await sendAt(s, when, fakeGh([localPr()]), counter);
+  assert.deepEqual(counter.posts, []);
+  assert.deepEqual(projectOf(s), projectEntry({ nextSendAt: after(when, DAY), lastSendDay: null }));
+}));
+
+test("local review: counts come from the logged rounds, from the first one", () => inScene(async (s) => {
+  localReviewRepo(s);
+  seedState(s);
+  logRound(s, noon(2, 9), { routine: "red", deep: "green" });
+  logRound(s, new Date(noon(2, 9).getTime() + 30 * MINUTE));
+  const counter = fakeCounter(OK);
+  await sendAt(s, noon(3), fakeGh([localPr()]), counter);
+  assert.deepEqual(counter.posts, [{
+    url: SEND_URL,
+    body: {
+      project: ID, kind: "game", ...counted({ checked: 1, caught: 1, rounds: 1, deep: 1 }), dropped: 0, retired: 0,
+      from: noon(2, 9).getTime(), to: noon(3).getTime(),
+    },
+  }]);
+}));
+
+test("local review: a merged PR whose head was never logged counts as merged, not checked", () => inScene(async (s) => {
+  localReviewRepo(s);
+  seedState(s);
+  logRound(s, noon(2, 9), { head: "b".repeat(40) });
+  const counter = fakeCounter(OK);
+  await sendAt(s, noon(3), fakeGh([localPr()]), counter);
+  assert.deepEqual(counter.posts[0].body, {
+    project: ID, kind: "game", ...counted({}), dropped: 0, retired: 0,
+    from: noon(2, 9).getTime(), to: noon(3).getTime(),
+  });
 }));
 
 const refusals = [
