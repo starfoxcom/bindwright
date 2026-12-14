@@ -2,7 +2,20 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 
+import { commitFolder } from '../hooks/review'
+
 type Answer = { deny?: string; context?: string[] }
+
+// The repos of the fake's world, by folder: a linked worktree shares its repo's common dir.
+const REPOS = new Map([
+  ['C:/Repos/x', 'C:/Repos/x/.git'],
+  ['C:/Repos/x-wt', 'C:/Repos/x/.git'],
+  ['C:/Scratch/repo', 'C:/Scratch/repo/.git'],
+])
+
+function gitRead(exitCode: number, stdout = '') {
+  return { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+}
 
 // Just enough engine for the task list to save and for shell and edit calls to answer. `offered` is the
 // session's tool list; `git.head` is the repo's HEAD, which every shell call moves as a commit does,
@@ -27,13 +40,18 @@ function world(
     return { value: undefined }
   })
   on('fs.list', () => ({ value: [] }) as never)
-  // The repo is the session's folder; git outside it finds none and exits 128, as `rev-parse --verify` does.
+  // The git reads the mod makes: HEAD in the session's folder, which git outside it finds none in (exit 128),
+  // and each folder's common dir. Any other git command is refused.
   on('process.run', ($, e) => {
     const { argv, init } = e as never as { argv: string[]; init?: { cwd?: string } }
-    const isHeadRead = argv.includes('rev-parse')
-    const exitCode = isHeadRead && init?.cwd !== 'C:/Repos/x' ? 128 : 0
-    const stdout = isHeadRead && exitCode === 0 ? `${git.head}\n` : ''
-    return { value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    if (argv.includes('--git-common-dir')) {
+      const dir = REPOS.get(argv[2] ?? '')
+      return { value: gitRead(dir === undefined ? 128 : 0, dir === undefined ? '' : `${dir}\n`) }
+    }
+    if (argv.includes('--verify')) {
+      return { value: gitRead(init?.cwd === 'C:/Repos/x' ? 0 : 128, `${git.head}\n`) }
+    }
+    return { value: gitRead(127) }
   })
   on('session.cwd', () => ({ value: 'C:/Repos/x' }))
   on('session.id', () => ({ value: 'sess-a' }))
@@ -161,6 +179,45 @@ test('only a git commit waits', async ($, on) => {
   for (const [command, isRefused] of powerShell) {
     const answer = await call($, { tool: 'PowerShell', command })
     expect([command, answer.deny !== undefined]).toEqual([command, isRefused])
+  }
+})
+
+test('commitFolder reads the folder a commit runs in, from git -C or the cd steps before it', () => {
+  const rows: [string, string | null | undefined][] = [
+    ['git -C /x/scratch commit -m a && git commit -m b', null],
+    ['git commit -m m', undefined],
+    ['git -C /x/scratch commit -m m', '/x/scratch'],
+    ['cd /x/scratch && git commit -m m', '/x/scratch'],
+    ['cd /x; cd sub && git commit -m m', '/x/sub'],
+    ['cd /x; cd /y && git commit -m m', '/y'],
+    ['cd "/x/my repo" && git commit -m m', '/x/my repo'],
+    ['cd /x && git -C sub commit -m m', '/x/sub'],
+    ['git commit -m "use git -C /y commit"', undefined],
+  ]
+  for (const [command, folder] of rows) {
+    expect([command, commitFolder(command, false)]).toEqual([command, folder])
+  }
+})
+
+test('a commit into another repo never waits, and a project commit still does', async ($, on) => {
+  world(on)
+  await started($)
+  const refusal = async (command: string) => (await call($, { tool: 'Bash', command })).deny
+  expect(await refusal('git -C C:/Scratch/repo commit -m m')).toBe(undefined)
+  expect(await refusal('git commit -m first')).toBe(undefined)
+  expect(await refusal('cd C:/Scratch/repo && git commit -m m')).toBe(undefined)
+  // An outside commit first cannot carry a project commit past the gate.
+  expect(await refusal('git -C C:/Scratch/repo commit -m a && git commit -m b')).toContain('before this commit')
+  expect(await refusal('git commit -m second')).toContain('before this commit')
+})
+
+test('a linked worktree of the project, or a folder with no repo, still waits', async ($, on) => {
+  world(on)
+  await started($)
+  await call($, { tool: 'Bash', command: 'git commit -m first' })
+  for (const command of ['git -C C:/Repos/x-wt commit -m a', 'git -C C:/Nowhere commit -m b']) {
+    const refused = (await call($, { tool: 'Bash', command })).deny ?? ''
+    expect([command, refused.includes('before this commit')]).toEqual([command, true])
   }
 })
 

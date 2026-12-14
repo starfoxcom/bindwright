@@ -56,6 +56,45 @@ export function isPlainGitSequence(command: string, isPowerShell = false): boole
   return steps.every(step => STEP_SUBCOMMANDS.has(GIT_STEP.exec(step)?.[1] ?? ''))
 }
 
+// `git -C <dir>` on a step, and the `cd` / `Set-Location` / `Push-Location` / `pushd` steps before a commit.
+// Mods cannot import each other, so these mirror ci-watch's `targetFolder`, on the commit pattern.
+const GIT_C = /\bgit\s+-C\s+("[^"]+"|'[^']+'|\S+)/
+const CD = /(?:^|[;&|\n]\s*)(?:cd|Set-Location|Push-Location|pushd)\s+(?:-Path\s+)?("[^"]+"|'[^']+'|[^\s;&|]+)/g
+const ABSOLUTE = /^(?:[a-zA-Z]:|[/\\~])/
+
+// A folder as a process on this system reads it: on Windows a Git Bash path (/c/Users/...) becomes C:/Users/....
+function systemPath(path: string, isWindows: boolean): string {
+  return isWindows ? path.replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:') : path
+}
+
+// The path a pattern's last group captured, read from the original command at the same place as the masked one.
+function pathAt(command: string, match: RegExpExecArray, offset: number, isWindows: boolean): string {
+  const at = offset + (match.index ?? 0) + match[0].length - match[1]!.length
+  return systemPath(command.slice(at, at + match[1]!.length).replace(/^["']|["']$/g, ''), isWindows)
+}
+
+// An absolute step replaces the folder before it; a relative one extends it.
+function joinFolder(folder: string | undefined, step: string): string {
+  return folder === undefined || ABSOLUTE.test(step) ? step : `${folder}/${step}`
+}
+
+/** The folder the one commit of a shell command runs in, from its `git -C` or the `cd` steps before it;
+ * undefined means the shell's own folder. null when the command holds several commits, which may land in
+ * different repos, so the gate covers them all. */
+export function commitFolder(command: string, isWindows: boolean, isPowerShell = false): string | null | undefined {
+  const masked = maskCommand(command, isPowerShell)
+  if ([...masked.matchAll(COMMITS)].length > 1) return null
+  const commit = COMMIT.exec(masked)
+  if (!commit) return undefined
+  let folder: string | undefined
+  for (const step of masked.slice(0, commit.index).matchAll(CD)) {
+    folder = joinFolder(folder, pathAt(command, step, 0, isWindows))
+  }
+  // A `-C` on the commit is relative to the folder the `cd` steps reached.
+  const gitC = GIT_C.exec(commit[0])
+  return gitC ? joinFolder(folder, pathAt(command, gitC, commit.index, isWindows)) : folder
+}
+
 /** A task call changed the list: the next commit may go, and the next edit is noted again. */
 export function noteListChanged(): void {
   state.isListChanged = true

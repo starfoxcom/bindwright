@@ -10,7 +10,7 @@ import {
 import { builtInName, hasListTool, registerOwnTools } from './owntools'
 import {
   commitRefusal, EDIT_TOOLS, editNote, isAmend, isCommit, noteCommitted, noteListChanged, resetReview,
-  isPlainGitSequence,
+  commitFolder, isPlainGitSequence,
 } from './review'
 import { givenDir, applyFile, register as settings, SETTINGS_PANE } from './settings'
 import { PANE, phoneText } from './view'
@@ -670,6 +670,17 @@ function commitKind(e: { tool: string }): 'new' | 'amend' | undefined {
   return isAmend(command, isPowerShell) ? 'amend' : 'new'
 }
 
+// The kind of commit the project's gate covers. A commit in another repo records nothing for the project,
+// so it is undefined there, as it is for a call that commits nothing.
+async function projectCommitKind($: EngineInterface, e: { tool: string }): Promise<'new' | 'amend' | undefined> {
+  const kind = commitKind(e)
+  if (kind === undefined) return undefined
+  const isWindows = (await $.env.get('OS')) === 'Windows_NT'
+  const folder = commitFolder(shellCommand(e), isWindows, e.tool === 'PowerShell')
+  if (folder === null) return kind
+  return (await isOutsideProject($, folder, isWindows)) ? undefined : kind
+}
+
 // Whether HEAD in the session's folder can show what a commit call did: the call is asked to run in the
 // foreground and is only plain git steps.
 function isHeadTelling(e: { tool: string }): boolean {
@@ -677,16 +688,32 @@ function isHeadTelling(e: { tool: string }): boolean {
   return isPlainGitSequence(shellCommand(e), e.tool === 'PowerShell')
 }
 
-// The commit HEAD names in the folder the session's shell is in, or undefined where git names none (no
-// repo, no commit yet, no git) or the read fails.
-async function headCommit($: EngineInterface): Promise<string | undefined> {
+// The trimmed stdout of a git read run in the session's folder, or undefined where git fails or the read does.
+async function gitOut($: EngineInterface, args: string[]): Promise<string | undefined> {
   try {
-    const argv = ['git', 'rev-parse', '--verify', '--quiet', 'HEAD']
-    const read = await $.process.run(argv, { cwd: await $.session.cwd(), timeoutMs: 10_000 })
+    const read = await $.process.run(['git', ...args], { cwd: await $.session.cwd(), timeoutMs: 10_000 })
     return read.exitCode === 0 ? read.stdout.trim() : undefined
   } catch {
     return undefined
   }
+}
+
+// The commit HEAD names in the folder the session's shell is in, or undefined where git names none (no
+// repo, no commit yet, no git) or the read fails.
+function headCommit($: EngineInterface): Promise<string | undefined> {
+  return gitOut($, ['rev-parse', '--verify', '--quiet', 'HEAD'])
+}
+
+// Whether a commit in this folder lands in another repo than the project's. A linked worktree shares its
+// repo's common dir, so it counts as the project; a failed read keeps the commit under the gate.
+async function isOutsideProject($: EngineInterface, folder: string | undefined, isWindows: boolean) {
+  const commonDir = (dir: string) =>
+    gitOut($, ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'])
+  const commit = await commonDir(folder ?? (await $.session.cwd()))
+  const project = await commonDir(await $.session.root())
+  if (commit === undefined || project === undefined) return false
+  const key = (path: string) => (isWindows ? path.replace(/^[a-zA-Z]:/, drive => drive.toLowerCase()) : path)
+  return key(commit.replaceAll('\\', '/')) !== key(project.replaceAll('\\', '/'))
 }
 
 // Whether the shell call's answer is its end, not a run the engine moved to the background.
@@ -722,7 +749,7 @@ function registerTools(on: On): void {
     if (TASK_TOOLS.has(tool)) {
       return (await answerTaskCall($, tool, e as unknown as TaskArgs, tool !== e.tool)) as never
     }
-    const commit = commitKind(e)
+    const commit = await projectCommitKind($, e)
     const refusal = commit ? await commitHold($, commit === 'amend') : undefined
     if (refusal) return { deny: refusal } as never
     const headBefore = commit === 'new' && isHeadTelling(e) ? await headCommit($) : undefined
