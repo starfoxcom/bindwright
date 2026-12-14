@@ -29,13 +29,23 @@ const isConsistent = (p) => OUTCOMES.every((key) => isCount(p[key]))
   && p.rebuilt - p.rebuiltCaught <= p.checked - p.caught
   && p.rebuiltCaught - p.rebuiltStalled <= p.caught - p.stalled && p.rebuiltStalled <= p.stalled;
 
+// The checked PRs counted from local review rounds: 0 from an older counter that does not send it.
+const localOf = (p) => (p.localChecked === undefined ? 0 : p.localChecked);
+const hasLocalCount = (p) => isCount(localOf(p)) && localOf(p) <= p.checked;
+// "local" when every checked PR came from local review rounds, "partly" when some did, else null.
+function reviewOf(p) {
+  if (localOf(p) === 0) return null;
+  return localOf(p) === p.checked ? "local" : "partly";
+}
+
 // The counter's answer, or null when it is not the shape the chart draws.
 function validated(total) {
   const fields = ["projects", "checked", "caught", "deep", "merged", "stalled", "rounds"];
   if (!total || !fields.every((field) => isCount(total[field])) || !Array.isArray(total.top)) return null;
   const top = total.top.filter((p) => KINDS.includes(p?.kind) && isCount(p.checked) && p.checked > 0
     && isCount(p.merged) && p.merged >= p.checked && isCount(p.caught) && p.caught <= p.checked
-    && isCount(p.stalled) && p.stalled <= p.caught).map(withOutcomes).filter(isConsistent);
+    && isCount(p.stalled) && p.stalled <= p.caught && hasLocalCount(p))
+    .map(withOutcomes).filter(isConsistent);
   return { ...total, top };
 }
 
@@ -50,7 +60,10 @@ function labelled(top) {
     const label = totals[project.kind] > 1 ? `${name} ${seen[project.kind]}` : name;
     const { merged, checked, caught, stalled } = project;
     const { rebuilt, rebuiltCaught, rebuiltStalled, dropped, retired } = project;
-    return { label, merged, checked, caught, stalled, rebuilt, rebuiltCaught, rebuiltStalled, dropped, retired };
+    return {
+      label, review: reviewOf(project), merged, checked, caught, stalled, rebuilt, rebuiltCaught,
+      rebuiltStalled, dropped, retired,
+    };
   });
 }
 
@@ -72,7 +85,7 @@ async function load() {
 /**
  * The shared totals and top rows, `{ projects, checked, caught, deep, merged, stalled, rounds,
  * rebuilt, rebuiltCaught, rebuiltStalled, dropped, retired, rows }`, or null. Each row is
- * `{ label, merged, checked, caught, stalled, rebuilt, rebuiltCaught, rebuiltStalled, dropped,
- * retired }`, for bars.js.
+ * `{ label, review, merged, checked, caught, stalled, rebuilt, rebuiltCaught, rebuiltStalled,
+ * dropped, retired }`, for bars.js; `review` is "local", "partly" or null (see `reviewOf`).
  */
 export const shared = load().catch(() => null);
