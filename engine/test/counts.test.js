@@ -232,7 +232,7 @@ function fakeGh(prs) {
   return { ghJson, calls, prs };
 }
 
-const GH_FIELDS = ["number", "labels", "comments", "body", "headRefName", "headRefOid", "mergedAt"];
+const GH_FIELDS = ["number", "labels", "comments", "body", "headRefOid", "mergedAt", "closedAt"];
 
 // Answers a `gh pr list` call over `prs` as gh does: the `merged:` qualifier, newest created
 // first unless `sort:created-asc`, at most GH_LIMIT results, and only the --json fields asked for.
@@ -408,10 +408,9 @@ function localReviewRepo(s) {
 
 const LOCAL_HEAD = "a".repeat(40);
 const LOCAL_BRANCH = "feature/local";
-// A merged PR on LOCAL_BRANCH, with no comments: its verdicts come from the local rounds.
+// A merged PR with no comments: its verdicts come from the local rounds.
 const localPr = ({ number = 1, head = LOCAL_HEAD, mergedAt = noon(2, 10) } = {}) => ({
   ...pr([], [], { number, mergedAt }),
-  headRefName: LOCAL_BRANCH,
   headRefOid: head,
 });
 const logRound = (s, when, { pr = 1, head = LOCAL_HEAD, routine = "green", deep = "green" } = {}) =>
@@ -455,19 +454,34 @@ test("local review: a merged PR whose head was never logged counts as merged, no
   });
 }));
 
-test("local review: a merged PR numbered below the first logged PR is left out of the counts", () =>
-  inScene(async (s) => {
+// The first round is logged for PR 40 at 15:00 on day 2; PR 40 merges at 16:00.
+const beforeLocalReviewRows = [
+  ["a PR with no round, merged in the day before the first round, is left out",
+    [localPr({ number: 41, mergedAt: noon(2, 9) })], [], counted({ checked: 1, deep: 1 }), 0],
+  ["a PR numbered below the first logged one, merged before its round, is left out",
+    [localPr({ number: 39, mergedAt: noon(2, 14) })], [], counted({ checked: 1, deep: 1 }), 0],
+  ["a PR with no round, merged after the first round, counts as merged, not checked",
+    [localPr({ number: 39, mergedAt: noon(2, 17) })], [], counted({ merged: 2, checked: 1, deep: 1 }), 0],
+  ["a PR dropped in the day before the first round is left out",
+    [], [closedPr([DROP_LABELS.dropped], { number: 42, closedAt: noon(2, 9) })], counted({ checked: 1, deep: 1 }), 0],
+  ["a PR dropped after the first round counts",
+    [], [closedPr([DROP_LABELS.dropped], { number: 42, closedAt: noon(2, 17) })], counted({ checked: 1, deep: 1 }), 1],
+];
+
+for (const [name, merged, closed, counts, dropped] of beforeLocalReviewRows) {
+  test(`local review: ${name}`, () => inScene(async (s) => {
     localReviewRepo(s);
     seedState(s);
-    logRound(s, noon(2, 9), { pr: 5 });
-    const gh = fakeGh([localPr({ number: 4, mergedAt: noon(2, 8) }), localPr({ number: 5 })]);
+    logRound(s, noon(2, 15), { pr: 40 });
+    const gh = fakeGh([localPr({ number: 40, mergedAt: noon(2, 16) }), ...merged, ...closed]);
     const counter = fakeCounter(OK);
     await sendAt(s, noon(3), gh, counter);
     assert.deepEqual(counter.posts[0].body, {
-      project: ID, kind: "game", ...counted({ checked: 1, deep: 1 }), dropped: 0, retired: 0,
-      from: noon(1).getTime(), to: noon(3).getTime(),
+      project: ID, kind: "game", ...counts, dropped, retired: 0,
+      from: noon(1, 15).getTime(), to: noon(3).getTime(),
     });
   }));
+}
 
 test("local review: the first logged PR counts when GitHub's merge time is a few seconds before its round", () =>
   inScene(async (s) => {
@@ -757,9 +771,10 @@ for (const [name, count, overLimit] of historyRows) {
 
 const localHistoryRows = [
   ["with no logged round there is no history to send", null, 1, false],
-  ["the history starts a day before the first logged round, so a PR merged before it counts",
-    new Date(noon(1).getTime() + 2 * MINUTE), 1, true],
-  ["PRs numbered below the first logged PR are left out", new Date(noon(1).getTime() + 2 * MINUTE), 2, false],
+  // The listing `send` batches by starts a day before the first round, so the question matches its batches.
+  ["the history is the listing a send batches by", new Date(noon(1).getTime() + 2 * MINUTE), 2, true],
+  ["merges over a day before the first round are not in the listing",
+    new Date(noon(2).getTime() + 2 * MINUTE), 1, false],
 ];
 
 for (const [name, firstRound, firstPr, overLimit] of localHistoryRows) {

@@ -91,10 +91,9 @@ export function readRounds(root) {
 /**
  * The rounds function countPrs takes: for a PR, its local review rounds in log order, each as
  * `[routine, deep]`. A PR's rounds are the rounds logged under its number, so two PRs merged from
- * one branch at one head commit each keep their own. `prs` is accepted for the caller's
- * convenience and is not read.
+ * one branch at one head commit each keep their own.
  */
-export function localRoundsFor(prs, rounds) {
+export function localRoundsFor(rounds) {
   const byNumber = new Map();
   for (const round of rounds) {
     const group = byNumber.get(round.pr) ?? [];

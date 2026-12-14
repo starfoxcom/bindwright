@@ -254,7 +254,7 @@ Only when sharing is on and `counts.mjs status` lists no entry for this repo roo
 
 Save it with `node "<helper>/hooks/counts.mjs" project <repo root> <kind>`, the kind written `game`, `business-app`, `developer-tool`, `mobile-app`, `website` or `other`, or `none` to leave it out, which is remembered so no later run asks again. The counts cover the project's past pull requests too, sent with the first daily send. A project with local review on (`advanced.localReview`) is the exception: its counts start at its first recorded review round, so its past pull requests are never sent.
 
-Then, for a kind other than `none`, run `node "<helper>/hooks/counts.mjs" history <repo root>`. Only when it prints `"overLimit": true` (more than 500 merged pull requests to count, the most one send carries; a project with local review counts only those since its first recorded round), ask:
+Then, for a kind other than `none`, run `node "<helper>/hooks/counts.mjs" history <repo root>`. Only when it prints `"overLimit": true` (more than 500 merged pull requests to count, the most one send carries; a project with local review lists those merged from a day before its first recorded round), ask:
 
 - **This project has more than 500 merged pull requests. Send the older ones too, in daily batches of up to 500?** "Yes" sends the oldest first, one batch a day, until it catches up. "No" sends only the newest 500 and never the older ones.
 

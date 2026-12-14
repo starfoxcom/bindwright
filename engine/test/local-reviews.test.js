@@ -104,10 +104,8 @@ for (const [name, junk] of JUNK_ROWS) {
 const round = (pr, head, minute, routine = "green", deep = "green", branch = BRANCH) => ({
   v: 1, at: minutes(minute), pr, branch, head, routine, deep,
 });
-// A merged PR as counts.mjs lists it: its number, branch, head commit and merge time.
-const merged = (number, head = HEAD) => ({
-  number, headRefName: BRANCH, headRefOid: head, mergedAt: minutes(20),
-});
+// A merged PR as counts.mjs lists it: its number, head commit and merge time.
+const merged = (number) => ({ number, headRefOid: HEAD, mergedAt: minutes(20) });
 
 // Each row: the PRs, the logged rounds, the PR to count (an index into prs) and its expected rounds.
 const ROUNDS_ROWS = [
@@ -164,7 +162,7 @@ const ROUNDS_ROWS = [
 
 for (const [name, prs, rounds, index, expected] of ROUNDS_ROWS) {
   test(`localRoundsFor: ${name}`, () => {
-    assert.deepEqual(localRoundsFor(prs, rounds)(prs[index]), expected);
+    assert.deepEqual(localRoundsFor(rounds)(prs[index]), expected);
   });
 }
 
