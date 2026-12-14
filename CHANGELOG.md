@@ -8,6 +8,18 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.15.0] — 2026-12-14
+
+### Added
+
+- **A project with no CI review counts its local review rounds in the review counts (#1903).** Its two local reviewers' verdicts on each head are logged inside the clone's `.git` folder, and the counts on a computer that shares them read that log, so its merged pull requests are no longer all counted as having skipped the review. Its counts start at the first logged round, so pull requests merged before it are not sent at all.
+
+### Fixed
+
+- **A local-only setup keeps the release check and FindWright's folder out of git too.** With `localOnly` on, `.github/scripts/version_check.py` (which only the assistant's version hook runs) and the `.findwright/` folder no longer show up in `git status` as files to commit.
+- **The size check finds a lizard you already installed with pipx or Homebrew.** When the `lizard` command on your PATH runs from a virtual environment (pipx, Homebrew's `lizard-analyzer`, or a venv of your own whose folder is on PATH), the size check loads lizard from there, and setup no longer installs a second copy.
+- **A commit into another repo no longer waits for the task list.** The tasks mod held every `git commit`, including one into a scratch repo outside the project, until the list changed. It now lets one through when the command names that repo by its full path, as `git -C <full path> commit` or `cd <full path> && git commit` do; a relative path, or any command it cannot follow, still waits. Commits in the project and in its linked worktrees still wait as before (tasks 1.13.1, #1908).
+
 ## [v8.14.2] — 2026-12-14
 
 ### Fixed
