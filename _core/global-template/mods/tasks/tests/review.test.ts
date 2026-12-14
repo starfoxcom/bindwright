@@ -194,7 +194,7 @@ test('commitFolder reads the folder a commit runs in, from git -C or the cd step
     ['cd /x && cd /y && git commit -m m', '/y'],
     ['cd "/x/my repo" && git commit -m m', '/x/my repo'],
     ['cd /x && git -C sub commit -m m', '/x/sub'],
-    ['mkdir /x && cd /x && git init -q && git add . && git commit -m m', '/x'],
+    ['cd /x && git add . && git commit -m m', '/x'],
     ['git commit -m "use git -C /y commit"', undefined],
   ]
   for (const [command, folder] of rows) {
@@ -225,6 +225,12 @@ test('commitFolder leaves the folder unknown for any shape it cannot follow, so 
     ['a commit by path after', 'git -C /x commit -m a && /usr/bin/git commit -m b'],
     ['an alias before', 'git ci -m b && git -C /x commit -m a'],
     ['a git step that commits before', 'git merge main && git -C /x commit -m a'],
+    ['a new repo the read cannot see yet', 'mkdir /x && cd /x && git init -q && git add . && git commit -m m'],
+    ['a submodule removed before the commit', 'git rm -f ./lib && mkdir ./lib && cd ./lib && git commit -m m'],
+    ['a diff written over a repo file', 'cd ./nested && git diff --output=.git/HEAD && git commit -m m'],
+    ['a home folder the shell expands', 'git -C ~/x commit -m m'],
+    ['a glob the shell expands', 'git -C /home/u/pro* commit -m m'],
+    ['a bracket glob in a cd', 'cd /x/repo[s] && git commit -m m'],
   ]
   for (const [name, command] of unknown) {
     expect([name, commitFolder(command!, false)]).toEqual([name, null])
@@ -246,6 +252,9 @@ test('commitFolder reads each folder step by the rules of the shell that runs it
     ['a POSIX cd with a backslash', 'cd .\\sub && git commit -m m', true, false, null],
     ['a POSIX -C with a backslash', 'git -C .\\sub commit -m m', true, false, null],
     ['a quoted POSIX path with a backslash', 'cd "C:\\x" && git commit -m m', true, false, null],
+    ['a Git Bash mount of its own', 'cd /tmp/x && git commit -m m', true, false, null],
+    ['a PowerShell wildcard in a cd', 'cd C:/repo[s]/x && git commit -m m', true, true, null],
+    ['a POSIX root path off Windows', 'cd /tmp/x && git commit -m m', false, false, '/tmp/x'],
   ]
   for (const [name, command, isWindows, isPowerShell, folder] of shells) {
     expect([name, commitFolder(command, isWindows, isPowerShell)]).toEqual([name, folder])

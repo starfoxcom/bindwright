@@ -57,10 +57,11 @@ export function isPlainGitSequence(command: string, isPowerShell = false): boole
 }
 
 // The one shape whose commit folder is certain: steps joined by `&&` only, so a failed step stops the rest;
-// before the commit, `cd` steps, commands that cannot move the shell and git setup steps that make no
-// commit; the commit a plain `git commit` with at most one `-C`; after it, git steps that make no commit.
-// Anything else (another join, grouping, redirection, a background `&`, `pushd` and its undo, an
-// assignment, git's own repo options, an alias) leaves the folder unknown.
+// before the commit, only `cd` steps and `git add`, which change no repo, so the folder's repo when the
+// commit runs is the one read before the command; the commit a plain `git commit` with at most one `-C`;
+// after it, git steps that make no commit. Anything else (another join, grouping, redirection, a
+// background `&`, `pushd` and its undo, an assignment, git's own repo options, an alias, a step that
+// writes files) leaves the folder unknown.
 const FOLDER_BREAKERS = /\|\||[;|\n(){}<>]|(?<!&)&(?!&)/
 const PATH = String.raw`("[^"]+"|'[^']+'|[^\s"']+)`
 // Each shell's own folder change: PowerShell takes `cd` and its aliases in any case; a POSIX shell takes
@@ -71,16 +72,21 @@ const POSIX_CD_STEP = new RegExp(String.raw`^cd\s+${PATH}$`, 'd')
 // git follows a symlinked `x` first, and a bare relative path may go through `CDPATH`.
 const SHELL_ONLY_PATH = /(?:^|[/\\])\.\.(?:[/\\]|$)/
 const RELATIVE_FROM_HERE = /^(?:[a-zA-Z]:|[/\\]|\.[/\\])/
-const STILL_COMMANDS = new Set(['mkdir', 'touch'])
-const SETUP_SUBCOMMANDS = new Set(['init', 'add', 'config', 'rm', 'mv', 'restore', 'status', 'diff', 'log', 'show'])
+const BEFORE_SUBCOMMANDS = new Set(['add'])
 const AFTER_SUBCOMMANDS = new Set(['status', 'diff', 'log', 'show', 'push'])
 const COMMIT_STEP = new RegExp(String.raw`^git(?:\.exe)?(?:\s+-C\s+${PATH})?\s+commit(?![\w-])`, 'd')
-const ABSOLUTE = /^(?:[a-zA-Z]:|[/\\~])/
+const ABSOLUTE = /^(?:[a-zA-Z]:|[/\\])/
+// A path no shell expands before git reads it: the portable filename characters, `/`, a space inside
+// quotes and a leading drive, so no `~`, glob or other expansion; PowerShell also takes `\` as a separator.
+const POSIX_PATH = /^(?:[a-zA-Z]:)?[\w./ -]+$/
+const POWERSHELL_PATH = /^(?:[a-zA-Z]:)?[\w./\\ -]+$/
+// Git Bash maps a root path to a drive (/c/...) or to a mount of its own (/tmp/...) a native git cannot see.
+const GIT_BASH_DRIVE = /^\/([a-zA-Z])(?=\/|$)/
 
 // The path a pattern's first group captured (the pattern carries the `d` flag), read from the original
 // command at the same place as the masked step that starts at `offset`, as the program it reaches reads
-// it. PowerShell passes a path on as written. A POSIX shell drops a `\` as an escape, so a path holding
-// one is null, and Git Bash hands a native program /c/Users/... as C:/Users/....
+// it, or null for a path a shell would change first. PowerShell passes a path on as written; Git Bash
+// hands a native program /c/Users/... as C:/Users/....
 function pathAt(
   command: string,
   match: RegExpExecArray,
@@ -90,9 +96,11 @@ function pathAt(
 ): string | null {
   const [start, end] = match.indices![1]!
   const path = command.slice(offset + start, offset + end).replace(/^["']|["']$/g, '')
-  if (isPowerShell) return path
-  if (path.includes('\\')) return null
-  return isWindows ? path.replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:') : path
+  if (isPowerShell) return POWERSHELL_PATH.test(path) ? path : null
+  if (!POSIX_PATH.test(path)) return null
+  if (!isWindows) return path
+  if (path.startsWith('/') && !GIT_BASH_DRIVE.test(path)) return null
+  return path.replace(GIT_BASH_DRIVE, '$1:')
 }
 
 // An absolute step replaces the folder before it; a relative one extends it.
@@ -131,7 +139,7 @@ export function commitFolder(command: string, isWindows: boolean, isPowerShell =
       const path = pathAt(command, cd, step.at, isWindows, isPowerShell)
       if (path === null || SHELL_ONLY_PATH.test(path) || !RELATIVE_FROM_HERE.test(path)) return null
       folder = joinFolder(folder, path)
-    } else if (!STILL_COMMANDS.has(step.text.split(/\s/)[0]!) && !isGitStep(step.text, SETUP_SUBCOMMANDS)) {
+    } else if (!isGitStep(step.text, BEFORE_SUBCOMMANDS)) {
       return null
     }
   }
