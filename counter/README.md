@@ -6,14 +6,14 @@ Live at `https://bindwright-counter.starfoxcom.workers.dev`.
 
 | Call | Takes | Returns |
 |---|---|---|
-| `POST /increment` | `{project, kind, checked, caught, deep, merged, stalled, rounds, from, to}` as JSON, plus any of `rebuilt`, `rebuiltCaught`, `rebuiltStalled`, `dropped` and `retired` (0 when left out): `from` and `to` are the window of merges the counts cover, in epoch milliseconds | `{"ok": true}`; 409 with `coveredTo` when the window starts before the end of one already counted; or an error with 400, 413 or 429 |
+| `POST /increment` | `{project, kind, checked, caught, deep, merged, stalled, rounds, from, to}` as JSON, plus `review`: `"local"` when the counts come from local review rounds, `"ci"` (the default) when it is left out, and any of `rebuilt`, `rebuiltCaught`, `rebuiltStalled`, `dropped` and `retired` (0 when left out): `from` and `to` are the window of merges the counts cover, in epoch milliseconds | `{"ok": true}`; 409 with `coveredTo` when the window starts before the end of one already counted; or an error with 400, 413 or 429 |
 | `GET /total` | nothing | the sums of each count, the project count, projects per country and the top 10 projects by `checked`, each as its kind and counts |
 
 `stalled` counts the PRs held back by 3 or more red review rounds, and `rounds` the red review rounds summed over all checked PRs. `rebuilt` counts the merged PRs that rebuilt one closed at the review rules' hard stop, `rebuiltCaught` those of them held back by a red round and `rebuiltStalled` those held back 3 or more times; `dropped` counts PRs closed unmerged because no fix was found, and `retired` those closed because they had no reason left to exist.
 
 ## What it keeps
 
-One row per project: a random 32-character id the plugin makes once per repo, the kind picked at opt-in (`src/rules.js` lists them), the country Cloudflare derives from the last send, the running counts (checked, caught, deep, merged, stalled, rounds, rebuilt, rebuiltCaught, rebuiltStalled, dropped and retired), the time of the last send and the end of the last counted window. No repo names, usernames, code or IP addresses. `GET /total` never returns project ids.
+One row per project: a random 32-character id the plugin makes once per repo, the kind picked at opt-in (`src/rules.js` lists them), the country Cloudflare derives from the last send, the running counts (checked, caught, deep, merged, stalled, rounds, rebuilt, rebuiltCaught, rebuiltStalled, dropped and retired), how many of the checked PRs came from local review rounds (localChecked, 0 for a CI send), the time of the last send and the end of the last counted window. No repo names, usernames, code or IP addresses. `GET /total` never returns project ids.
 
 ## Limits
 
@@ -40,10 +40,11 @@ npx wrangler@4.152.0 d1 execute bindwright-counter --remote --file schema.sql   
 npx wrangler@4.152.0 deploy
 ```
 
-A database made before a file in `migrations/` gets that file run once, before the deploy that needs it, since the new Worker writes the columns it adds:
+A database made before the files in `migrations/` gets each one it lacks run once, in order, before the deploy that needs it, since the new Worker writes the columns they add:
 
 ```
 npx wrangler@4.152.0 d1 execute bindwright-counter --remote --file migrations/0001_outcome_counts.sql
+npx wrangler@4.152.0 d1 execute bindwright-counter --remote --file migrations/0002_local_checked.sql
 ```
 
 Tests: `node --test engine/test/counter.test.js` from the repo root.

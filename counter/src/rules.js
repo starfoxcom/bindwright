@@ -56,7 +56,10 @@ const PROJECT_ID = /^[0-9a-f]{32}$/;
 /** The window a send covers: pull requests merged from `from` up to `to`, in epoch milliseconds. */
 export const WINDOW = Object.freeze(["from", "to"]);
 
-const ALLOWED_KEYS = new Set(["project", "kind", ...COUNT_FIELDS, ...WINDOW]);
+/** The reviews a send's counts can come from: CI reviews, or local review rounds. */
+export const REVIEWS = Object.freeze(["ci", "local"]);
+
+const ALLOWED_KEYS = new Set(["project", "kind", "review", ...COUNT_FIELDS, ...WINDOW]);
 
 /**
  * Checks a parsed send and returns either `{ ok: true, send }` with the
@@ -82,6 +85,8 @@ export function checkSend(body) {
   if (!isTime(body.from) || !isTime(body.to) || body.from > body.to) {
     return refuse("from and to must be times in milliseconds, from not after to");
   }
+  const review = body.review === undefined ? "ci" : body.review;
+  if (!REVIEWS.includes(review)) return refuse('review must be "ci" or "local"');
 
   const counts = {};
   for (const field of COUNT_FIELDS) {
@@ -97,8 +102,9 @@ export function checkSend(body) {
   if (contradiction !== null) return refuse(contradiction);
   const added = [...PR_COUNTS, "dropped", "retired"];
   if (added.every((field) => counts[field] === 0)) return refuse("nothing to add");
+  const localChecked = review === "local" ? counts.checked : 0;
   const { project, kind, from, to } = body;
-  return { ok: true, send: { project, kind, ...counts, from, to } };
+  return { ok: true, send: { project, kind, ...counts, localChecked, from, to } };
 }
 
 // The first reason two counts of one send contradict each other, or null when they agree.
