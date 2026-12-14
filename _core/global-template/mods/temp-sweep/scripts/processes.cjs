@@ -18,11 +18,14 @@ const PACKAGE_FOLDER = String.raw`(?:@anthropic-ai[\\/]claude-code|[\\/]anthropi
 const CLAUDE_SCRIPT = new RegExp(String.raw`${PACKAGE_FOLDER}[\\/][^\s"]*\.m?js(?:["\s]|$)`)
 // The Windows Desktop app is a `claude.exe` too: its MSIX package folder or its older per-user install.
 const DESKTOP_APP = /\\WindowsApps\\Claude_|\\AnthropicClaude\\/i
+// Windows PowerShell writes the console's code page unless told otherwise, which would garble an
+// owner name with accents and match no row.
 const WINDOWS_ARGS = [
   '-NoProfile',
   '-NonInteractive',
   '-Command',
   [
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8;',
     'ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter',
     "\"Name='claude.exe' OR Name LIKE '[0-9]%' OR CommandLine LIKE '%claude-code%'\" |",
     'Select-Object ProcessId, Name, ExecutablePath, CommandLine,',
