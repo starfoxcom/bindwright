@@ -45,6 +45,8 @@ function world(
   on('process.run', ($, e) => {
     const { argv, init } = e as never as { argv: string[]; init?: { cwd?: string } }
     if (argv.includes('--git-common-dir')) {
+      // A git older than 2.31 prints the option it does not know back, and a relative path, with exit 0.
+      if (argv[2] === 'C:/Old') return { value: gitRead(0, '--path-format=absolute\n.git\n') }
       const dir = REPOS.get(argv[2] ?? '')
       return { value: gitRead(dir === undefined ? 128 : 0, dir === undefined ? '' : `${dir}\n`) }
     }
@@ -184,19 +186,48 @@ test('only a git commit waits', async ($, on) => {
 
 test('commitFolder reads the folder a commit runs in, from git -C or the cd steps before it', () => {
   const rows: [string, string | null | undefined][] = [
-    ['git -C /x/scratch commit -m a && git commit -m b', null],
     ['git commit -m m', undefined],
     ['git -C /x/scratch commit -m m', '/x/scratch'],
     ['cd /x/scratch && git commit -m m', '/x/scratch'],
-    ['cd /x; cd sub && git commit -m m', '/x/sub'],
-    ['cd /x; cd /y && git commit -m m', '/y'],
+    ['cd /x && cd sub && git commit -m m', '/x/sub'],
+    ['cd /x && cd /y && git commit -m m', '/y'],
     ['cd "/x/my repo" && git commit -m m', '/x/my repo'],
     ['cd /x && git -C sub commit -m m', '/x/sub'],
+    ['mkdir /x && cd /x && git init -q && git add . && git commit -m m', '/x'],
     ['git commit -m "use git -C /y commit"', undefined],
   ]
   for (const [command, folder] of rows) {
     expect([command, commitFolder(command, false)]).toEqual([command, folder])
   }
+})
+
+test('commitFolder leaves the folder unknown for any shape it cannot follow, so the commit stays gated', () => {
+  const unknown = [
+    ['two commits', 'git -C /x/scratch commit -m a && git commit -m b'],
+    ['pushd and popd', 'pushd /x && git init && popd && git commit -m m'],
+    ['a subshell', '(true; cd /x; git init); git commit -m m'],
+    ['a cd that may not run', 'false && cd /x; git commit -m m'],
+    ['an or', 'true || cd /x && git commit -m m'],
+    ['a background step', 'cd /x & git commit -m m'],
+    ['a pipe', 'echo x | cd /x && git commit -m m'],
+    ['a semicolon', 'cd /x; git commit -m m'],
+    ['two -C options', 'git -C /x -C /y commit -m m'],
+    ['--git-dir', 'cd /x && git --git-dir=/y/.git --work-tree=/y commit -m m'],
+    ['a GIT_DIR assignment', 'GIT_DIR=/y/.git git -C /x commit -m m'],
+    ['an export first', 'export GIT_DIR=/y/.git && git -C /x commit -m m'],
+    ['a variable', 'cd $HOME/x && git commit -m m'],
+    ['a command that may move the shell', 'source go.sh && git commit -m m'],
+  ]
+  for (const [name, command] of unknown) {
+    expect([name, commitFolder(command!, false)]).toEqual([name, null])
+  }
+})
+
+test('commitFolder reads PowerShell folder words in any case and Git Bash paths as Windows ones', () => {
+  expect(commitFolder('SL C:/Scratch && git commit -m m', true, true)).toBe('C:/Scratch')
+  expect(commitFolder('Push-Location C:/Scratch && git commit -m m', true, true)).toBe(null)
+  expect(commitFolder('CD /x && git commit -m m', false)).toBe(null)
+  expect(commitFolder('cd /c/Scratch && git commit -m m', true)).toBe('c:/Scratch')
 })
 
 test('a commit into another repo never waits, and a project commit still does', async ($, on) => {
@@ -211,11 +242,12 @@ test('a commit into another repo never waits, and a project commit still does', 
   expect(await refusal('git commit -m second')).toContain('before this commit')
 })
 
-test('a linked worktree of the project, or a folder with no repo, still waits', async ($, on) => {
+test('a linked worktree of the project, a folder with no repo, or an old git\'s answer still waits', async ($, on) => {
   world(on)
   await started($)
   await call($, { tool: 'Bash', command: 'git commit -m first' })
-  for (const command of ['git -C C:/Repos/x-wt commit -m a', 'git -C C:/Nowhere commit -m b']) {
+  const commands = ['git -C C:/Repos/x-wt commit -m a', 'git -C C:/Nowhere commit -m b', 'git -C C:/Old commit -m c']
+  for (const command of commands) {
     const refused = (await call($, { tool: 'Bash', command })).deny ?? ''
     expect([command, refused.includes('before this commit')]).toEqual([command, true])
   }

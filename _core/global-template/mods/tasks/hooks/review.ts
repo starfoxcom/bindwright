@@ -56,10 +56,15 @@ export function isPlainGitSequence(command: string, isPowerShell = false): boole
   return steps.every(step => STEP_SUBCOMMANDS.has(GIT_STEP.exec(step)?.[1] ?? ''))
 }
 
-// `git -C <dir>` on a step, and the `cd` / `Set-Location` / `Push-Location` / `pushd` steps before a commit.
-// Mods cannot import each other, so these mirror ci-watch's `targetFolder`, on the commit pattern.
-const GIT_C = /\bgit\s+-C\s+("[^"]+"|'[^']+'|\S+)/
-const CD = /(?:^|[;&|\n]\s*)(?:cd|Set-Location|Push-Location|pushd)\s+(?:-Path\s+)?("[^"]+"|'[^']+'|[^\s;&|]+)/g
+// The one shape whose commit folder is certain: steps joined by `&&` only, so a failed step stops the rest,
+// each step before the commit a `cd` to one path or a command that cannot move the shell, and the commit
+// a plain `git commit` with at most one `-C`. Anything else (another join, grouping, redirection, a
+// background `&`, `pushd` and its undo, an assignment, git's own repo options) leaves the folder unknown.
+const FOLDER_BREAKERS = /\|\||[;|\n(){}<>]|(?<!&)&(?!&)/
+const PATH = String.raw`("[^"]+"|'[^']+'|[^\s"']+)`
+const CD_STEP = String.raw`^(?:cd|chdir|Set-Location|sl)\s+(?:-Path\s+)?${PATH}$`
+const STILL_COMMANDS = new Set(['git', 'git.exe', 'mkdir', 'touch'])
+const COMMIT_STEP = new RegExp(String.raw`^git(?:\.exe)?(?:\s+-C\s+${PATH})?\s+commit(?![\w-])`, 'd')
 const ABSOLUTE = /^(?:[a-zA-Z]:|[/\\~])/
 
 // A folder as a process on this system reads it: on Windows a Git Bash path (/c/Users/...) becomes C:/Users/....
@@ -67,10 +72,11 @@ function systemPath(path: string, isWindows: boolean): string {
   return isWindows ? path.replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:') : path
 }
 
-// The path a pattern's last group captured, read from the original command at the same place as the masked one.
+// The path a pattern's first group captured (the pattern carries the `d` flag), read from the original
+// command at the same place as the masked step that starts at `offset`.
 function pathAt(command: string, match: RegExpExecArray, offset: number, isWindows: boolean): string {
-  const at = offset + (match.index ?? 0) + match[0].length - match[1]!.length
-  return systemPath(command.slice(at, at + match[1]!.length).replace(/^["']|["']$/g, ''), isWindows)
+  const [start, end] = match.indices![1]!
+  return systemPath(command.slice(offset + start, offset + end).replace(/^["']|["']$/g, ''), isWindows)
 }
 
 // An absolute step replaces the folder before it; a relative one extends it.
@@ -78,21 +84,40 @@ function joinFolder(folder: string | undefined, step: string): string {
   return folder === undefined || ABSOLUTE.test(step) ? step : `${folder}/${step}`
 }
 
-/** The folder the one commit of a shell command runs in, from its `git -C` or the `cd` steps before it;
- * undefined means the shell's own folder. null when the command holds several commits, which may land in
- * different repos, so the gate covers them all. */
+// The `&&` steps of a masked command, each trimmed, with where it starts in the command.
+function andSteps(masked: string): { text: string; at: number }[] {
+  const steps: { text: string; at: number }[] = []
+  let at = 0
+  for (const part of masked.split('&&')) {
+    const lead = part.length - part.trimStart().length
+    steps.push({ text: part.trim(), at: at + lead })
+    at += part.length + 2
+  }
+  return steps
+}
+
+/** The folder the one commit of a shell command runs in, from the `cd` steps before it and its `-C`;
+ * undefined means the shell's own folder. null whenever that is not certain: several commits, which may
+ * land in different repos, or any shape but the one above, so the gate covers the commit. */
 export function commitFolder(command: string, isWindows: boolean, isPowerShell = false): string | null | undefined {
   const masked = maskCommand(command, isPowerShell)
-  if ([...masked.matchAll(COMMITS)].length > 1) return null
-  const commit = COMMIT.exec(masked)
-  if (!commit) return undefined
+  const commits = [...masked.matchAll(COMMITS)].length
+  if (commits === 0) return undefined
+  if (commits > 1 || RAW_BREAKERS.test(command) || FOLDER_BREAKERS.test(masked)) return null
+  // PowerShell reads its command names in any case; a POSIX shell reads them as written.
+  const cdStep = new RegExp(CD_STEP, isPowerShell ? 'di' : 'd')
   let folder: string | undefined
-  for (const step of masked.slice(0, commit.index).matchAll(CD)) {
-    folder = joinFolder(folder, pathAt(command, step, 0, isWindows))
+  for (const step of andSteps(masked)) {
+    const commit = COMMIT_STEP.exec(step.text)
+    if (commit) {
+      // A `-C` on the commit is relative to the folder the `cd` steps reached.
+      return commit[1] ? joinFolder(folder, pathAt(command, commit, step.at, isWindows)) : folder
+    }
+    const cd = cdStep.exec(step.text)
+    if (cd) folder = joinFolder(folder, pathAt(command, cd, step.at, isWindows))
+    else if (!STILL_COMMANDS.has(step.text.split(/\s/)[0]!.toLowerCase())) return null
   }
-  // A `-C` on the commit is relative to the folder the `cd` steps reached.
-  const gitC = GIT_C.exec(commit[0])
-  return gitC ? joinFolder(folder, pathAt(command, gitC, commit.index, isWindows)) : folder
+  return null
 }
 
 /** A task call changed the list: the next commit may go, and the next edit is noted again. */

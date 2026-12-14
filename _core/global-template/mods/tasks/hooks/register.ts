@@ -704,16 +704,21 @@ function headCommit($: EngineInterface): Promise<string | undefined> {
   return gitOut($, ['rev-parse', '--verify', '--quiet', 'HEAD'])
 }
 
-// Whether a commit in this folder lands in another repo than the project's. A linked worktree shares its
-// repo's common dir, so it counts as the project; a failed read keeps the commit under the gate.
+// One absolute path; a git older than 2.31 prints the option back and a relative path, and exits 0.
+const ABSOLUTE_PATH = /^(?:[a-zA-Z]:)?[/\\][^\n]*$/
+
+// Whether a commit in this folder lands in another repo than the project's: a linked worktree shares its
+// repo's common dir, a failed read keeps the commit under the gate, and Windows paths match in any case.
 async function isOutsideProject($: EngineInterface, folder: string | undefined, isWindows: boolean) {
-  const commonDir = (dir: string) =>
-    gitOut($, ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'])
+  const commonDir = async (dir: string) => {
+    const read = await gitOut($, ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'])
+    return read !== undefined && ABSOLUTE_PATH.test(read) ? read : undefined
+  }
   const commit = await commonDir(folder ?? (await $.session.cwd()))
   const project = await commonDir(await $.session.root())
   if (commit === undefined || project === undefined) return false
-  const key = (path: string) => (isWindows ? path.replace(/^[a-zA-Z]:/, drive => drive.toLowerCase()) : path)
-  return key(commit.replaceAll('\\', '/')) !== key(project.replaceAll('\\', '/'))
+  const key = (path: string) => (isWindows ? path.replaceAll('\\', '/').toLowerCase() : path)
+  return key(commit) !== key(project)
 }
 
 // Whether the shell call's answer is its end, not a run the engine moved to the background.
