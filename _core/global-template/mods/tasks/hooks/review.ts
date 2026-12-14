@@ -68,8 +68,9 @@ const PATH = String.raw`("[^"]+"|'[^']+'|[^\s"']+)`
 // only `cd` as written, since any other name there may be a program that moves nothing.
 const POWERSHELL_CD_STEP = new RegExp(String.raw`^(?:cd|chdir|Set-Location|sl)\s+(?:-Path\s+)?${PATH}$`, 'di')
 const POSIX_CD_STEP = new RegExp(String.raw`^cd\s+${PATH}$`, 'd')
-// The shell drops `x/..` as text where git follows a symlinked `x` first.
-const SHELL_ONLY_PATH = /(?:^|[/\\])\.\.(?:[/\\]|$)/
+// A path that is not one name per segment: the shell drops `x/..` as text where git follows a symlinked
+// `x` first, and a doubled separator or a `.` segment would hide a kernel folder from the prefix test.
+const UNNORMALIZED_PATH = /[/\\]{2}|(?:^|[/\\])\.\.?(?:[/\\]|$)/
 const BEFORE_SUBCOMMANDS = new Set(['add'])
 const AFTER_SUBCOMMANDS = new Set(['status', 'diff', 'log', 'show', 'push'])
 const COMMIT_STEP = new RegExp(String.raw`^git(?:\.exe)?(?:\s+-C\s+${PATH})?\s+commit(?![\w-])`, 'd')
@@ -85,7 +86,8 @@ const GIT_BASH_DRIVE = /^\/([a-zA-Z])(?:\/|$)/
 const WINDOWS_QUALIFIED = /^[a-zA-Z]:[/\\]/
 const POSIX_QUALIFIED = /^\//
 // Kernel folders whose links each process resolves for itself (/proc/self/cwd), so the mod's read and the
-// shell's commit can reach different folders from the same text.
+// shell's commit can reach different folders from the same text. A link made by an earlier call that leads
+// into one of them is past what a check of the command's text can see.
 const PROCESS_RELATIVE = /^\/(?:proc|dev|sys)(?:\/|$)/
 
 // The folder a pattern's first group captured (the pattern carries the `d` flag), read from the original
@@ -101,7 +103,7 @@ function folderAt(
   const [start, end] = match.indices![1]!
   const path = command.slice(offset + start, offset + end).replace(/^["']|["']$/g, '')
   // Off Windows a `\` is a separator to PowerShell but a name character to git, so only Windows takes it.
-  if (!(isPowerShell && isWindows ? POWERSHELL_PATH : POSIX_PATH).test(path) || SHELL_ONLY_PATH.test(path)) {
+  if (!(isPowerShell && isWindows ? POWERSHELL_PATH : POSIX_PATH).test(path) || UNNORMALIZED_PATH.test(path)) {
     return null
   }
   if (!isWindows) return POSIX_QUALIFIED.test(path) && !PROCESS_RELATIVE.test(path) ? path : null

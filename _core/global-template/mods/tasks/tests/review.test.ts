@@ -235,6 +235,9 @@ test('commitFolder leaves the folder unknown for any shape it cannot follow, so 
     ['a relative -C alone', 'git -C ./sub commit -m m'],
     ['a -C each process reads as its own folder', 'cd /home/u/proj && git -C /proc/self/cwd commit -m m'],
     ['a cd each process reads as its own folder', 'cd /x && cd /proc/self/cwd && git commit -m m'],
+    ['a per-process folder behind a doubled slash', 'cd /home/u/proj && git -C //proc/self/cwd commit -m m'],
+    ['a per-process folder behind a dot segment', 'cd /home/u/proj && git -C /./proc/self/cwd commit -m m'],
+    ['a descriptor folder behind a doubled slash', 'cd /x && cd //dev/fd/3 && git commit -m m'],
   ]
   for (const [name, command] of unknown) {
     expect([name, commitFolder(command!, false)]).toEqual([name, null])
