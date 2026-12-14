@@ -22,6 +22,8 @@ import {
 const SCHEMA = readFileSync(new URL("../../counter/schema.sql", import.meta.url), "utf8");
 const MIGRATION = readFileSync(
   new URL("../../counter/migrations/0001_outcome_counts.sql", import.meta.url), "utf8");
+const LOCAL_CHECKED_MIGRATION = readFileSync(
+  new URL("../../counter/migrations/0002_local_checked.sql", import.meta.url), "utf8");
 const NO_OUTCOMES = { rebuilt: 0, rebuiltCaught: 0, rebuiltStalled: 0, dropped: 0, retired: 0 };
 const PROJECT = "0123456789abcdef0123456789abcdef";
 const OTHER = "fedcba9876543210fedcba9876543210";
@@ -133,8 +135,17 @@ test("checkSend accepts a valid send and refuses each bad field", () => {
     ["more clean rebuilds than clean checked PRs", send({ rebuilt: 4 })],
     ["more held-back rebuilds than held-back PRs", send({ rebuilt: 2, rebuiltCaught: 2 })],
     ["a stalled rebuild with no stalled PR", send({ rebuilt: 1, rebuiltCaught: 1, rebuiltStalled: 1 })],
+    ["a review kind that is neither ci nor local", send({ review: "auto" })],
   ];
   for (const [name, body] of refused) assert.equal(checkSend(body).ok, false, name);
+  const localChecked = [
+    ["left out", {}, 0],
+    ["ci", { review: "ci" }, 0],
+    ["local", { review: "local" }, 4],
+  ];
+  for (const [name, fields, expected] of localChecked) {
+    assert.equal(checkSend(send(fields)).send.localChecked, expected, `review ${name}`);
+  }
   const atCap = send({
     checked: MAX_PER_SEND, caught: MAX_PER_SEND, merged: MAX_PER_SEND,
     stalled: MAX_PER_SEND, rounds: MAX_ROUNDS_PER_SEND,
@@ -146,7 +157,7 @@ test("a send adds to the totals, and /total reports kinds and counts only", asyn
   const { store } = newStore();
   assert.equal((await run(post(send()), { store })).status, 200);
   const stalling = send({
-    project: OTHER, kind: "website", checked: 9, caught: 2, stalled: 1, rounds: 8,
+    project: OTHER, kind: "website", checked: 9, caught: 2, stalled: 1, rounds: 8, review: "local",
   });
   assert.equal((await run(post(stalling), { store })).status, 200);
 
@@ -157,9 +168,12 @@ test("a send adds to the totals, and /total reports kinds and counts only", asyn
   assert.equal(total.body.checked, 13);
   assert.equal(total.body.stalled, 1);
   assert.equal(total.body.rounds, 10);
+  assert.equal(total.body.localChecked, 9, "the local send's checked PRs");
   assert.deepEqual(total.body.top[0], {
     kind: "website", checked: 9, caught: 2, deep: 1, merged: 3, stalled: 1, ...NO_OUTCOMES, rounds: 8,
+    localChecked: 9,
   });
+  assert.equal(total.body.top[1].localChecked, 0, "the CI send counts no local checks");
   assert.equal(JSON.stringify(total.body).includes(PROJECT), false, "project ids stay private");
 });
 
@@ -242,21 +256,40 @@ test("other routes and methods answer 404", async () => {
   assert.equal((await run(new Request("https://counter.test/"), { store })).status, 404);
 });
 
-// A database made before the outcome counts gains them from the migration, and its rows keep counting.
-test("the migration adds the outcome counts to an older database, which then adds them up", async () => {
-  const older = SCHEMA.replace(/^[ \t]+(rebuilt\w*|dropped|retired)[ \t]+INTEGER[^\n]*\n/gm, "");
-  const names = (db) => db.sqlite.prepare("SELECT name FROM pragma_table_info('projects')").all()
-    .map((row) => row.name).sort();
-  const { store, database } = newStore(older);
-  assert.equal(names(database).includes("rebuilt"), false, "the older table has no outcome columns");
+const columnsOf = (db) => db.sqlite.prepare("SELECT name FROM pragma_table_info('projects')").all()
+  .map((row) => row.name).sort();
+
+// A project row as a database from before the migrations has it.
+function insertOlderProject(database) {
   database.sqlite.prepare(
     `INSERT INTO projects (id, kind, country, checked, caught, deep, merged, stalled, rounds, last_send,
                            covered_to) VALUES (?, 'game', 'XX', 4, 1, 1, 3, 0, 2, ?, ?)`,
   ).run(PROJECT, NOON, NOON);
+}
+
+// A database made before the outcome counts gains them from the migration, and its rows keep counting.
+test("the migration adds the outcome counts to an older database, which then adds them up", async () => {
+  const older = SCHEMA.replace(/^[ \t]+(rebuilt\w*|dropped|retired)[ \t]+INTEGER[^\n]*\n/gm, "");
+  const { store, database } = newStore(older);
+  assert.equal(columnsOf(database).includes("rebuilt"), false, "the older table has no outcome columns");
+  insertOlderProject(database);
   database.sqlite.exec(MIGRATION);
-  assert.deepEqual(names(database), names(new SqliteD1()));
+  assert.deepEqual(columnsOf(database), columnsOf(new SqliteD1()));
   const next = send({ from: NOON, to: LATER, dropped: 2, rebuilt: 1 });
   assert.equal((await run(post(next), { store, time: LATER })).status, 200);
   const row = rowOf(database, PROJECT);
   assert.deepEqual([row.checked, row.dropped, row.rebuilt, row.retired], [8, 2, 1, 0]);
+});
+
+// A database made before local_checked gains it from its migration, and its rows keep counting local sends.
+test("the local_checked migration adds the column to an older database, which then counts local sends", async () => {
+  const older = SCHEMA.replace(/^[ \t]+local_checked[ \t]+INTEGER[^\n]*\n/m, "");
+  const { store, database } = newStore(older);
+  assert.equal(columnsOf(database).includes("local_checked"), false, "the older table has no local_checked");
+  insertOlderProject(database);
+  database.sqlite.exec(LOCAL_CHECKED_MIGRATION);
+  assert.deepEqual(columnsOf(database), columnsOf(new SqliteD1()));
+  const next = send({ from: NOON, to: LATER, review: "local" });
+  assert.equal((await run(post(next), { store, time: LATER })).status, 200);
+  assert.equal(rowOf(database, PROJECT).local_checked, 4);
 });
