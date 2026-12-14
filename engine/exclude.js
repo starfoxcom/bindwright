@@ -13,6 +13,8 @@ export const LOCAL_FOLDERS = [
   { path: ".bindwright/", always: true },
   // Kept out on every run: a clone may still hold the docs/lazy/README.md older setups wrote.
   { path: "docs/lazy/", always: true },
+  // FindWright's index folder: its own .gitignore keeps config.json in git, for a shared setup.
+  { path: ".findwright/", always: true },
   { path: ".github/size-check/" },
 ];
 // Files the sessions write when the work state lives in the repo, listed on every run.
@@ -21,6 +23,7 @@ export const ALWAYS_FILES = ["ROADMAP.md"];
 export const LOCAL_FILES = [
   "CLAUDE.md", "docs/ci-watching.md", "docs/comment-audit.md", "docs/docs-audit.md", "docs/test-audit.md",
   "docs/security-posture.md", ".github/scripts/size_check.py", ".github/workflows/size-check.yml",
+  ".github/scripts/version_check.py",
 ];
 
 const BEGIN = "# Bindwright: the assistant's files, kept on this computer";
