@@ -32,7 +32,9 @@ function problemWith({ branch, head, routine, deep }) {
   if (branch.length > MAX_BRANCH_LENGTH) return `branch is longer than ${MAX_BRANCH_LENGTH} characters`;
   if (BRANCH_FORBIDDEN.test(branch)) return "branch has a space or a control character";
   if (branch.startsWith("-")) return "branch starts with a dash";
-  if (!SHA.test(head)) return "head must be a 40-character lowercase commit id";
+  if (typeof head !== "string" || !SHA.test(head)) {
+    return "head must be a 40-character lowercase commit id";
+  }
   if (!VERDICTS.has(routine) || !VERDICTS.has(deep)) return "routine and deep must each be green or red";
   return null;
 }
@@ -82,6 +84,7 @@ export function readRounds(root) {
   return text.split("\n").map(parseRound).filter(Boolean);
 }
 
+// Each branch's rounds, oldest first by this computer's clock.
 function groupByBranch(rounds) {
   const byBranch = new Map();
   for (const round of rounds) {
@@ -89,28 +92,41 @@ function groupByBranch(rounds) {
     group.push(round);
     byBranch.set(round.branch, group);
   }
+  for (const group of byBranch.values()) group.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   return byBranch;
 }
 
-// The merge time of the latest PR in `prs` on pr's branch that merged before pr, or -Infinity.
-function previousMergeTime(prs, pr, mergedAt) {
-  let previous = -Infinity;
-  for (const other of prs) {
-    if (other.headRefName !== pr.headRefName) continue;
-    const time = Date.parse(other.mergedAt);
-    if (time < mergedAt && time > previous) previous = time;
+// The PRs in `merges` on pr's branch that GitHub merged before pr.
+function earlierOnBranch(merges, pr, mergedAt) {
+  return merges.filter((other) => other.headRefName === pr.headRefName
+    && Date.parse(other.mergedAt) < mergedAt);
+}
+
+// The index of the first of `branchRounds` before `end` that belongs to pr: after the last round on
+// an earlier PR's head commit, and after the merge of any earlier PR that has no round on its head,
+// the one bound left that compares GitHub's clock with this computer's.
+function firstRoundIndex(branchRounds, end, earlier) {
+  const earlierHeads = new Set(earlier.map((other) => other.headRefOid));
+  const roundHeads = new Set(branchRounds.map((round) => round.head));
+  const floor = earlier.filter((other) => !roundHeads.has(other.headRefOid))
+    .reduce((time, other) => Math.max(time, Date.parse(other.mergedAt)), -Infinity);
+  let start = 0;
+  for (let index = 0; index < end; index += 1) {
+    const round = branchRounds[index];
+    if (earlierHeads.has(round.head) || Date.parse(round.at) <= floor) start = index + 1;
   }
-  return previous;
+  return start;
 }
 
 /**
  * The rounds function countPrs takes: for a merged PR, its local review rounds, oldest first,
- * each as `[routine, deep]`. A round belongs to the PR when its branch is the PR's head branch,
- * it was recorded after the previous merge on that branch and no later than the PR's own merge,
- * so a reused branch name starts fresh. The PR has rounds only when one was on its head commit,
- * since the local review merges on two greens at that commit; otherwise it has none.
- * `earlierPrs` are PRs merged before the ones counted, `{ headRefName, mergedAt }`, so a branch
- * reused across two sends still starts fresh.
+ * each as `[routine, deep]`. The PR's rounds end at the last round on its head commit, since the
+ * local review merges on two greens at that commit, so a PR with no round there has none. They
+ * start after the previous PR on the same branch name: after its own head commit's rounds, so a
+ * reused branch name starts fresh. The head commit, not the merge time, marks the end, since
+ * GitHub's clock and this computer's need not agree. `earlierPrs` are PRs merged before the ones
+ * counted, `{ headRefName, headRefOid, mergedAt }`, so a branch reused across two sends still
+ * starts fresh.
  */
 export function localRoundsFor(prs, rounds, earlierPrs = []) {
   const byBranch = groupByBranch(rounds);
@@ -118,12 +134,11 @@ export function localRoundsFor(prs, rounds, earlierPrs = []) {
   return (pr) => {
     const mergedAt = Date.parse(pr.mergedAt);
     if (Number.isNaN(mergedAt)) return [];
-    const since = previousMergeTime(merges, pr, mergedAt);
-    const matching = (byBranch.get(pr.headRefName) ?? [])
-      .filter((round) => Date.parse(round.at) > since && Date.parse(round.at) <= mergedAt)
-      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-    if (!matching.some((round) => round.head === pr.headRefOid)) return [];
-    return matching.map((round) => [round.routine, round.deep]);
+    const branchRounds = byBranch.get(pr.headRefName) ?? [];
+    const end = branchRounds.findLastIndex((round) => round.head === pr.headRefOid);
+    if (end < 0) return [];
+    const start = firstRoundIndex(branchRounds, end, earlierOnBranch(merges, pr, mergedAt));
+    return branchRounds.slice(start, end + 1).map((round) => [round.routine, round.deep]);
   };
 }
 

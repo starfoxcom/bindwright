@@ -483,13 +483,15 @@ function laterOf(first, second) {
   return Date.parse(first) >= Date.parse(second) ? first : second;
 }
 
-// The PRs merged from the first local round up to a window's start, whose merges end their
-// branches' rounds: `{ headRefName, mergedAt }` each, none when the window starts at that round.
+// The PRs merged from the first local round up to a window's start, whose head commits end their
+// branches' rounds: `{ headRefName, headRefOid, mergedAt }` each, none when the window starts at
+// that round.
 async function earlierMerges(rounds, from, cwd, ghJson) {
   const first = Date.parse(firstRoundAt(rounds));
   if (from <= first) return [];
   const end = new Date(from - SECOND_IN_MILLISECONDS).toISOString();
-  return listPrs(`merged:${new Date(first).toISOString()}..${end}`, "headRefName,mergedAt", cwd, ghJson);
+  const fields = "headRefName,headRefOid,mergedAt";
+  return listPrs(`merged:${new Date(first).toISOString()}..${end}`, fields, cwd, ghJson);
 }
 
 // Counts PRs by the local rounds of their branches. A PR with a local round had a deep reviewer.

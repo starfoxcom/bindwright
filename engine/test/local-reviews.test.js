@@ -17,6 +17,7 @@ import {
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "helper", "hooks", "local-reviews.mjs");
 const HEAD = "0123456789abcdef0123456789abcdef01234567";
 const OLD_HEAD = "fedcba9876543210fedcba9876543210fedcba98";
+const NEW_HEAD = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const BRANCH = "feature/local-review";
 const NOW = new Date("2026-12-01T10:00:00.000Z");
 
@@ -75,6 +76,7 @@ const JUNK_ROWS = [
   ["a line that is not JSON", "{oops"],
   ["a version other than 1", JSON.stringify({ ...good, v: 2 })],
   ["a head that is not a commit id", JSON.stringify({ ...good, head: "xyz" })],
+  ["a head that is a list holding a commit id", JSON.stringify({ ...good, head: [HEAD] })],
   ["a verdict other than green or red", JSON.stringify({ ...good, deep: "amber" })],
   ["a time that is not a date", JSON.stringify({ ...good, at: "soon" })],
   ["a bare number", "5"],
@@ -113,10 +115,31 @@ const ROUNDS_ROWS = [
     [],
   ],
   [
-    "a round after the merge is ignored",
+    "a later round on another head is not the PR's",
     [merged(BRANCH, HEAD, 20)],
-    [round(BRANCH, HEAD, 10), round(BRANCH, HEAD, 30, "red", "red")],
+    [round(BRANCH, HEAD, 10), round(BRANCH, NEW_HEAD, 30, "red", "red")],
     0,
+    [["green", "green"]],
+  ],
+  [
+    "a clock ahead of GitHub's: the head round recorded after the merge time still counts",
+    [merged(BRANCH, HEAD, 20)],
+    [round(BRANCH, OLD_HEAD, 21, "red", "red"), round(BRANCH, HEAD, 22)],
+    0,
+    [["red", "red"], ["green", "green"]],
+  ],
+  [
+    "a merge in the same second as the head round, its time cut to whole seconds",
+    [{ number: 1, headRefName: BRANCH, headRefOid: HEAD, mergedAt: "2026-12-01T10:00:01Z" }],
+    [{ ...round(BRANCH, HEAD, 0), at: "2026-12-01T10:00:01.700Z" }],
+    0,
+    [["green", "green"]],
+  ],
+  [
+    "a clock ahead of GitHub's on a reused branch name: the earlier head's rounds stay its own",
+    [merged(BRANCH, OLD_HEAD, 20, 1), merged(BRANCH, HEAD, 40, 2)],
+    [round(BRANCH, OLD_HEAD, 25, "red", "red"), round(BRANCH, OLD_HEAD, 26), round(BRANCH, HEAD, 45)],
+    1,
     [["green", "green"]],
   ],
   [
@@ -158,7 +181,8 @@ for (const [name, prs, rounds, index, expected] of ROUNDS_ROWS) {
 test("localRoundsFor: a reused branch name starts after an earlier send's merge", () => {
   const later = merged(BRANCH, HEAD, 40, 2);
   const rounds = [round(BRANCH, OLD_HEAD, 10, "red", "red"), round(BRANCH, HEAD, 30)];
-  const earlier = [{ headRefName: BRANCH, mergedAt: merged(BRANCH, OLD_HEAD, 20, 1).mergedAt }];
+  const { headRefName, headRefOid, mergedAt } = merged(BRANCH, OLD_HEAD, 20, 1);
+  const earlier = [{ headRefName, headRefOid, mergedAt }];
   assert.deepEqual(localRoundsFor([later], rounds, earlier)(later), [["green", "green"]]);
 });
 
