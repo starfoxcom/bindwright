@@ -5,10 +5,13 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync } from "node:fs";
+import {
+  mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync, chmodSync, rmSync,
+  realpathSync,
+} from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
+import { join, dirname, delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
 import { python } from "./python.js";
 import "./quiet-git.js";
@@ -75,13 +78,30 @@ function makeRepo(files, rule = SMALL_RULE) {
   return { root, put, git: (...args) => spawnSync("git", args, { cwd: root }) };
 }
 
-function check(root, args = [], { stub = {}, lizard = true } = {}) {
+// Whether a folder holds a `lizard` command that leads into a venv, the only kind the script follows.
+function holdsVenvLizard(dir) {
+  return ["lizard", "lizard.exe"].some((name) => {
+    const command = join(dir, name);
+    return existsSync(command) && existsSync(join(dirname(dirname(realpathSync(command))), "pyvenv.cfg"));
+  });
+}
+
+// This machine's PATH without the folders whose `lizard` the script would follow, so a real
+// one is never found, with `first` put ahead of it. Every other folder stays, `git` among them.
+function pathWithout(first) {
+  const kept = (process.env.PATH ?? "").split(delimiter).filter((dir) => !holdsVenvLizard(dir));
+  return [...first, ...kept].join(delimiter);
+}
+
+function check(root, args = [], { stub = {}, lizard = true, path = [] } = {}) {
   // A home of the repo's own, so a real ~/.bindwright on this machine is never read.
   const home = join(root, "home");
   const env = {
     ...process.env, LIZARD_STUB: JSON.stringify(stub), PYTHONPATH: lizard ? join(root, "stub") : "",
-    HOME: home, USERPROFILE: home,
+    HOME: home, USERPROFILE: home, PATH: pathWithout(path),
   };
+  // Windows spells it Path, and a copy under that name would win over PATH.
+  delete env.Path;
   const r = spawnSync(python, ["-S", ".github/scripts/size_check.py", ...args], { cwd: root, env, encoding: "utf8" });
   return { code: r.status, out: r.stdout + r.stderr };
 }
@@ -240,6 +260,25 @@ test("lizard in the environment setup installs it in counts as installed", { ski
   assert.equal(r.code, 1, r.out);
   assert.doesNotMatch(r.out, /SIZE_CHECK_DEGRADED/);
   assert.match(r.out, /app\.py: function long = 9 \(hard limit 8\)/);
+});
+
+// As pipx or Homebrew install it: the command on PATH, lizard in that command's venv.
+test("lizard in the venv of a lizard command on PATH counts as installed", { skip }, () => {
+  const { root, put } = makeRepo({ "app.py": "x\n" });
+  const windows = process.platform === "win32";
+  const bin = join(root, "tools", "lizard-venv", windows ? "Scripts" : "bin");
+  put(`tools/lizard-venv/${windows ? "Scripts/lizard.exe" : "bin/lizard"}`, "");
+  if (!windows) chmodSync(join(bin, "lizard"), 0o755);
+  put("tools/lizard-venv/pyvenv.cfg", "home = /usr/bin\n");
+  const sitePackages = windows ? "Lib/site-packages" : "lib/python3.99/site-packages";
+  put(`tools/lizard-venv/${sitePackages}/lizard.py`, STUB);
+  const stub = { "app.py": [{ name: "long", length: 9 }] };
+  const r = check(root, [], { lizard: false, stub, path: [bin] });
+  assert.equal(r.code, 1, r.out);
+  assert.doesNotMatch(r.out, /SIZE_CHECK_DEGRADED/);
+  assert.match(r.out, /app\.py: function long = 9 \(hard limit 8\)/);
+  rmSync(join(root, "tools", "lizard-venv", "pyvenv.cfg"));
+  assert.match(check(root, [], { lizard: false, stub, path: [bin] }).out, /SIZE_CHECK_DEGRADED/);
 });
 
 test("a language lizard cannot read still gets its file rows, with a note", { skip }, () => {
