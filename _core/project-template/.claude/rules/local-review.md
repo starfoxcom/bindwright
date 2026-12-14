@@ -1,6 +1,6 @@
 # Local review
 
-No CI runs an AI review in this project, so the session reviews each change itself before it merges: two fresh reviewers, the bar and verdict rule the CI reviews use, and nothing about the review leaves this computer.
+No CI runs an AI review in this project, so the session reviews each change itself before it merges: two fresh reviewers, the bar and verdict rule the CI reviews use, and nothing about the review leaves this computer beyond the anonymous totals of the review counts, when this computer turned them on.
 
 ## When
 
@@ -28,6 +28,8 @@ A finding blocks only when this change causes it: a regression from the base bra
 
 Each reviewer ends with one line: `🟢 LGTM` only when the review is fully clean, with no caveats and no nits; otherwise `🔴 Blocking`, after its findings, each with the file and line. "LGTM with caveats" is 🔴. Style preferences are dropped, not listed. The routine reviewer's questions are not caveats: the deep review settles them.
 
+After both reviewers have given their verdicts on a head, record the round when `$HOME/.bindwright/helper/node_modules/bindwright/hooks/local-reviews.mjs` exists (Bindwright's Node helper, from a release that carries it; without it, skip this step): `node "$HOME/.bindwright/helper/node_modules/bindwright/hooks/local-reviews.mjs" record <repo root> --pr <number> --branch <branch> --head <head commit> --routine <green|red> --deep <green|red>`, where `<number>` is the pull request's, from `gh pr view --json number --jq .number`; a round run before the pull request opened is recorded right after it opens. When that number cannot be read, as when the GitHub CLI cannot sign in or the code lives on a host other than GitHub, skip this step: the review and the merge go on as without it, and the counts, which read only GitHub's pull requests, have nothing to match the round to. It appends one line to a file inside the clone's `.git` folder, which no push carries. Bindwright's review counts read that file when this computer shares them, so the pull request counts as reviewed here. Record every round, red ones included, against the head it reviewed.
+
 ## After a 🔴
 
 A round is green only when the change merges at that head; two 🟢 followed by another commit instead count red. Sort each finding against the bar before touching code. Fix what passes it, plus every other copy of the same mistake, with the smallest change and no new features, commit, and run both reviewers again on the new head. Before the first round and before the fix of every red round, look up at least five ways others solved the same problem, compare them and build on the simplest one that removes the whole class. The 10th red round in a row is the hard stop: drop the change and rebuild it from the base branch on a new branch, with that round's findings fixed in the rebuild; the new branch starts its own count.
@@ -36,6 +38,6 @@ A round is green only when the change merges at that head; two 🟢 followed by 
 
 Merge only when both reviewers gave 🟢 on the exact head commit, with the merge style `git.md` names and `--match-head-commit <sha>`, so the merge fails if the branch moved. When the GitHub CLI cannot sign in, the user merges on GitHub's page after checking that the pull request's last commit is still that one. Any new commit runs both reviewers again.
 
-## Nothing leaves this computer
+## What leaves this computer
 
-The verdicts stay in this chat. Never post them, or any sign of the review, to GitHub or any other site: no pull request comment or review, no label, no commit status or check, and no line about it in a pull request body or a commit message. A verdict on the pull request would show that an AI reviewed the code before anyone else read it.
+The verdicts stay in this chat. Never post them, or any sign of the review, to GitHub or any other site: no pull request comment or review, no label, no commit status or check, and no line about it in a pull request body or a commit message. A verdict on the pull request would show that an AI reviewed the code before anyone else read it. The one thing that leaves is the anonymous review counts, and only when this computer turned them on: totals per project, such as how many pull requests were checked and how many rounds were red, never the round log, a verdict, a commit or the repo's name.
