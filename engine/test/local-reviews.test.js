@@ -47,11 +47,17 @@ const RECORD_ROWS = [
   ["a branch with a control character", { branch: "a\tb" }, "space or a control"],
   ["a branch that starts with a dash", { branch: "-main" }, "starts with a dash"],
   ["a branch of 256 characters", { branch: "a".repeat(256) }, "longer than 255"],
+  ["a missing PR number", { pr: undefined }, "pr must be"],
+  ["a PR number given as text", { pr: "7" }, "pr must be"],
+  ["a PR number that is not a whole number", { pr: 1.5 }, "pr must be"],
+  ["a PR number of zero", { pr: 0 }, "pr must be"],
+  ["a PR number below zero", { pr: -1 }, "pr must be"],
+  ["a PR number past the safe integers", { pr: 2 ** 53 }, "pr must be"],
 ];
 
 for (const [name, change, error] of RECORD_ROWS) {
   test(`recordRound: ${name}`, () => inRepo(async (root) => {
-    const fields = { branch: BRANCH, head: HEAD, routine: "green", deep: "red", ...change };
+    const fields = { pr: 7, branch: BRANCH, head: HEAD, routine: "green", deep: "red", ...change };
     const result = recordRound(root, { ...fields, now: NOW });
     if (error === null) {
       assert.deepEqual(result, { v: 1, at: NOW.toISOString(), ...fields });
@@ -71,7 +77,7 @@ test("readRounds is [] when no round was ever recorded", () => inRepo((root) => 
   assert.deepEqual(readRounds(root), []);
 }));
 
-const good = { v: 1, at: minutes(1), branch: BRANCH, head: HEAD, routine: "green", deep: "green" };
+const good = { v: 1, at: minutes(1), pr: 7, branch: BRANCH, head: HEAD, routine: "green", deep: "green" };
 const JUNK_ROWS = [
   ["a line that is not JSON", "{oops"],
   ["a version other than 1", JSON.stringify({ ...good, v: 2 })],
@@ -79,6 +85,9 @@ const JUNK_ROWS = [
   ["a head that is a list holding a commit id", JSON.stringify({ ...good, head: [HEAD] })],
   ["a verdict other than green or red", JSON.stringify({ ...good, deep: "amber" })],
   ["a time that is not a date", JSON.stringify({ ...good, at: "soon" })],
+  ["a round with no PR number", JSON.stringify({ ...good, pr: undefined })],
+  ["a round whose PR number is text", JSON.stringify({ ...good, pr: "7" })],
+  ["a round whose PR number is not a whole number", JSON.stringify({ ...good, pr: 1.5 })],
   ["a bare number", "5"],
 ];
 
@@ -91,84 +100,65 @@ for (const [name, junk] of JUNK_ROWS) {
   }));
 }
 
-const round = (branch, head, minute, routine = "green", deep = "green") => ({
-  v: 1, at: minutes(minute), branch, head, routine, deep,
+// A logged round for PR `pr` on `head`, `minute` past 10:00 UTC on the test day.
+const round = (pr, head, minute, routine = "green", deep = "green", branch = BRANCH) => ({
+  v: 1, at: minutes(minute), pr, branch, head, routine, deep,
 });
-const merged = (branch, head, minute, number = 1) => ({
-  number, headRefName: branch, headRefOid: head, mergedAt: minutes(minute),
+// A merged PR as counts.mjs lists it: its number, branch, head commit and merge time.
+const merged = (number, head = HEAD) => ({
+  number, headRefName: BRANCH, headRefOid: head, mergedAt: minutes(20),
 });
 
 // Each row: the PRs, the logged rounds, the PR to count (an index into prs) and its expected rounds.
 const ROUNDS_ROWS = [
   [
-    "head matches: the branch's rounds, oldest first, each as [routine, deep]",
-    [merged(BRANCH, HEAD, 20)],
-    [round(BRANCH, HEAD, 12, "green", "red"), round("other", HEAD, 11), round(BRANCH, HEAD, 10, "red", "green")],
+    "a PR's own rounds, in log order, each as [routine, deep]",
+    [merged(1)],
+    [round(1, HEAD, 10, "red", "green"), round(2, HEAD, 11), round(1, HEAD, 12, "green", "red")],
     0,
     [["red", "green"], ["green", "red"]],
   ],
   [
-    "head not recorded: no rounds",
-    [merged(BRANCH, HEAD, 20)],
-    [round(BRANCH, OLD_HEAD, 10)],
-    0,
-    [],
-  ],
-  [
-    "a later round on another head is not the PR's",
-    [merged(BRANCH, HEAD, 20)],
-    [round(BRANCH, HEAD, 10), round(BRANCH, NEW_HEAD, 30, "red", "red")],
-    0,
-    [["green", "green"]],
-  ],
-  [
-    "a clock ahead of GitHub's: the head round recorded after the merge time still counts",
-    [merged(BRANCH, HEAD, 20)],
-    [round(BRANCH, OLD_HEAD, 21, "red", "red"), round(BRANCH, HEAD, 22)],
+    "rounds on an earlier head of the PR still count",
+    [merged(1)],
+    [round(1, OLD_HEAD, 10, "red", "red"), round(1, HEAD, 11)],
     0,
     [["red", "red"], ["green", "green"]],
   ],
   [
-    "a merge in the same second as the head round, its time cut to whole seconds",
-    [{ number: 1, headRefName: BRANCH, headRefOid: HEAD, mergedAt: "2026-12-01T10:00:01Z" }],
-    [{ ...round(BRANCH, HEAD, 0), at: "2026-12-01T10:00:01.700Z" }],
+    "two PRs at the same head commit: the first gets only its own rounds",
+    [merged(1), merged(2)],
+    [round(1, HEAD, 10, "red", "red"), round(2, HEAD, 11), round(1, HEAD, 12)],
     0,
-    [["green", "green"]],
+    [["red", "red"], ["green", "green"]],
   ],
   [
-    "a clock ahead of GitHub's on a reused branch name: the earlier head's rounds stay its own",
-    [merged(BRANCH, OLD_HEAD, 20, 1), merged(BRANCH, HEAD, 40, 2)],
-    [round(BRANCH, OLD_HEAD, 25, "red", "red"), round(BRANCH, OLD_HEAD, 26), round(BRANCH, HEAD, 45)],
+    "two PRs at the same head commit: the second gets only its own rounds",
+    [merged(1), merged(2)],
+    [round(1, HEAD, 10, "red", "red"), round(2, HEAD, 11), round(1, HEAD, 12)],
     1,
     [["green", "green"]],
   ],
   [
-    "a reused branch name starts after the earlier merge",
-    [merged(BRANCH, OLD_HEAD, 20, 1), merged(BRANCH, HEAD, 40, 2)],
-    [round(BRANCH, OLD_HEAD, 10, "red", "red"), round(BRANCH, HEAD, 30)],
-    1,
-    [["green", "green"]],
-  ],
-  [
-    "the earlier PR of a reused branch name keeps its own rounds",
-    [merged(BRANCH, OLD_HEAD, 20, 1), merged(BRANCH, HEAD, 40, 2)],
-    [round(BRANCH, OLD_HEAD, 10, "red", "red"), round(BRANCH, HEAD, 30)],
+    "a round for another PR number is ignored",
+    [merged(1)],
+    [round(2, HEAD, 10, "red", "red")],
     0,
-    [["red", "red"]],
+    [],
   ],
   [
-    "a reused branch name whose later PR has no round on its head: no rounds",
-    [merged(BRANCH, OLD_HEAD, 20, 1), merged(BRANCH, HEAD, 40, 2)],
-    [round(BRANCH, OLD_HEAD, 10), round(BRANCH, OLD_HEAD, 30)],
-    1,
+    "a PR with no rounds gets none",
+    [merged(3)],
+    [round(1, HEAD, 10), round(2, HEAD, 11)],
+    0,
     [],
   ],
   [
-    "a PR without a merge time: no rounds",
-    [{ number: 1, headRefName: BRANCH, headRefOid: HEAD, mergedAt: null }],
-    [round(BRANCH, HEAD, 10)],
+    "rounds are matched by PR number, not by branch name",
+    [merged(1)],
+    [round(1, HEAD, 10, "red", "green", "other/branch")],
     0,
-    [],
+    [["red", "green"]],
   ],
 ];
 
@@ -178,17 +168,9 @@ for (const [name, prs, rounds, index, expected] of ROUNDS_ROWS) {
   });
 }
 
-test("localRoundsFor: a reused branch name starts after an earlier send's merge", () => {
-  const later = merged(BRANCH, HEAD, 40, 2);
-  const rounds = [round(BRANCH, OLD_HEAD, 10, "red", "red"), round(BRANCH, HEAD, 30)];
-  const { headRefName, headRefOid, mergedAt } = merged(BRANCH, OLD_HEAD, 20, 1);
-  const earlier = [{ headRefName, headRefOid, mergedAt }];
-  assert.deepEqual(localRoundsFor([later], rounds, earlier)(later), [["green", "green"]]);
-});
-
 const FIRST_ROWS = [
   ["no rounds: null", [], null],
-  ["the earliest round's time", [round(BRANCH, HEAD, 30), round(BRANCH, HEAD, 10)], minutes(10)],
+  ["the earliest round's time", [round(1, HEAD, 30), round(1, HEAD, 10)], minutes(10)],
 ];
 
 for (const [name, rounds, expected] of FIRST_ROWS) {
@@ -203,18 +185,48 @@ function runCli(args) {
   return { status: result.status, output: JSON.parse(result.stdout) };
 }
 
+// The `record` arguments for a valid round, with `changes` replacing flags; a flag set to undefined is left out.
+const recordArgs = (root, changes = {}) => {
+  const flags = {
+    "--pr": "7", "--branch": BRANCH, "--head": HEAD, "--routine": "green", "--deep": "red", ...changes,
+  };
+  const pairs = Object.entries(flags).filter(([, value]) => value !== undefined);
+  return ["record", root, ...pairs.flat()];
+};
+
 const CLI_ROWS = [
   [
     "record prints the round and exits 0",
-    (root) => ["record", root, "--branch", BRANCH, "--head", HEAD, "--routine", "green", "--deep", "red"],
+    (root) => recordArgs(root),
     0,
-    (output) => assert.equal(output.branch, BRANCH),
+    (output) => {
+      assert.equal(output.pr, 7);
+      assert.equal(output.branch, BRANCH);
+    },
   ],
   [
     "a bad head prints an error and exits 1",
-    (root) => ["record", root, "--branch", BRANCH, "--head", "xyz", "--routine", "green", "--deep", "red"],
+    (root) => recordArgs(root, { "--head": "xyz" }),
     1,
     (output) => assert.match(output.error, /head must be/),
+  ],
+  [
+    "a missing --pr prints an error and exits 1",
+    (root) => recordArgs(root, { "--pr": undefined }),
+    1,
+    (output) => assert.match(output.error, /pr must be/),
+  ],
+  [
+    "a --pr that is not a whole number prints an error and exits 1",
+    (root) => recordArgs(root, { "--pr": "1.5" }),
+    1,
+    (output) => assert.match(output.error, /pr must be/),
+  ],
+  [
+    "a --pr that is a word prints an error and exits 1",
+    (root) => recordArgs(root, { "--pr": "abc" }),
+    1,
+    (output) => assert.match(output.error, /pr must be/),
   ],
   [
     "a command other than record prints usage and exits 1",
@@ -229,13 +241,15 @@ for (const [name, argsFor, status, check] of CLI_ROWS) {
     const result = runCli(argsFor(root));
     assert.equal(result.status, status);
     check(result.output);
+    if (status === 1) assert.deepEqual(readRounds(root), []);
   }));
 }
 
 test("CLI record writes the round that readRounds then returns", () => inRepo((root) => {
-  runCli(["record", root, "--branch", BRANCH, "--head", HEAD, "--routine", "red", "--deep", "green"]);
+  runCli(recordArgs(root, { "--routine": "red", "--deep": "green" }));
   appendFileSync(reviewLogFile(root), "not a round\n");
   const rounds = readRounds(root);
   assert.equal(rounds.length, 1);
+  assert.equal(rounds[0].pr, 7);
   assert.deepEqual([rounds[0].routine, rounds[0].deep], ["red", "green"]);
 }));

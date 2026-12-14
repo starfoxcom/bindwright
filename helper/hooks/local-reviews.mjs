@@ -1,5 +1,5 @@
 // Bindwright's local review rounds, for projects with no CI review. Each round the session
-// records (`record <root> --branch <b> --head <sha> --routine <green|red> --deep <green|red>`)
+// records (`record <root> --pr <number> --branch <b> --head <sha> --routine <green|red> --deep <green|red>`)
 // is one JSON line in `<git common dir>/bindwright/local-reviews.jsonl`, inside .git, so no
 // push carries it. counts.mjs reads the log when the project turns local review counts on.
 // Node 18+, no dependencies; a bad round writes nothing.
@@ -14,7 +14,10 @@ const SHA = /^[0-9a-f]{40}$/;
 const VERDICTS = new Set(["green", "red"]);
 const MAX_BRANCH_LENGTH = 255;
 const BRANCH_FORBIDDEN = /[\s\p{Cc}]/u;
-const USAGE = "usage: record <root> --branch <branch> --head <sha> --routine <green|red> --deep <green|red>";
+const USAGE = [
+  "usage: record <root> --pr <number> --branch <branch> --head <sha>",
+  "--routine <green|red> --deep <green|red>",
+].join(" ");
 
 /** The log file: `bindwright/local-reviews.jsonl` under the repo's git common directory. */
 export function reviewLogFile(root) {
@@ -27,7 +30,8 @@ export function reviewLogFile(root) {
 }
 
 // The first problem with a round's fields, or null when they are all valid.
-function problemWith({ branch, head, routine, deep }) {
+function problemWith({ pr, branch, head, routine, deep }) {
+  if (!Number.isSafeInteger(pr) || pr < 1) return "pr must be a positive whole number";
   if (typeof branch !== "string" || branch === "") return "branch must not be empty";
   if (branch.length > MAX_BRANCH_LENGTH) return `branch is longer than ${MAX_BRANCH_LENGTH} characters`;
   if (BRANCH_FORBIDDEN.test(branch)) return "branch has a space or a control character";
@@ -40,14 +44,14 @@ function problemWith({ branch, head, routine, deep }) {
 }
 
 /**
- * Appends one round, the verdicts of the routine and the deep reviewer on `head` of `branch`,
- * and returns the record `{ v, at, branch, head, routine, deep }`. `now` is the round's time.
- * Bad input returns `{ error }` and writes nothing.
+ * Appends one round of PR `pr`, the verdicts of the routine and the deep reviewer on `head` of
+ * `branch`, and returns the record `{ v, at, pr, branch, head, routine, deep }`. `now` is the
+ * round's time. Bad input returns `{ error }` and writes nothing.
  */
-export function recordRound(root, { branch, head, routine, deep, now = new Date() }) {
-  const problem = problemWith({ branch, head, routine, deep });
+export function recordRound(root, { pr, branch, head, routine, deep, now = new Date() }) {
+  const problem = problemWith({ pr, branch, head, routine, deep });
   if (problem) return { error: problem };
-  const record = { v: FORMAT_VERSION, at: now.toISOString(), branch, head, routine, deep };
+  const record = { v: FORMAT_VERSION, at: now.toISOString(), pr, branch, head, routine, deep };
   try {
     const file = reviewLogFile(root);
     mkdirSync(dirname(file), { recursive: true });
@@ -84,62 +88,20 @@ export function readRounds(root) {
   return text.split("\n").map(parseRound).filter(Boolean);
 }
 
-// Each branch's rounds, oldest first by this computer's clock.
-function groupByBranch(rounds) {
-  const byBranch = new Map();
-  for (const round of rounds) {
-    const group = byBranch.get(round.branch) ?? [];
-    group.push(round);
-    byBranch.set(round.branch, group);
-  }
-  for (const group of byBranch.values()) group.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  return byBranch;
-}
-
-// The PRs in `merges` on pr's branch that GitHub merged before pr.
-function earlierOnBranch(merges, pr, mergedAt) {
-  return merges.filter((other) => other.headRefName === pr.headRefName
-    && Date.parse(other.mergedAt) < mergedAt);
-}
-
-// The index of the first of `branchRounds` before `end` that belongs to pr: after the last round on
-// an earlier PR's head commit, and after the merge of any earlier PR that has no round on its head,
-// the one bound left that compares GitHub's clock with this computer's.
-function firstRoundIndex(branchRounds, end, earlier) {
-  const earlierHeads = new Set(earlier.map((other) => other.headRefOid));
-  const roundHeads = new Set(branchRounds.map((round) => round.head));
-  const floor = earlier.filter((other) => !roundHeads.has(other.headRefOid))
-    .reduce((time, other) => Math.max(time, Date.parse(other.mergedAt)), -Infinity);
-  let start = 0;
-  for (let index = 0; index < end; index += 1) {
-    const round = branchRounds[index];
-    if (earlierHeads.has(round.head) || Date.parse(round.at) <= floor) start = index + 1;
-  }
-  return start;
-}
-
 /**
- * The rounds function countPrs takes: for a merged PR, its local review rounds, oldest first,
- * each as `[routine, deep]`. The PR's rounds end at the last round on its head commit, since the
- * local review merges on two greens at that commit, so a PR with no round there has none. They
- * start after the previous PR on the same branch name: after its own head commit's rounds, so a
- * reused branch name starts fresh. The head commit, not the merge time, marks the end, since
- * GitHub's clock and this computer's need not agree. `earlierPrs` are PRs merged before the ones
- * counted, `{ headRefName, headRefOid, mergedAt }`, so a branch reused across two sends still
- * starts fresh.
+ * The rounds function countPrs takes: for a PR, its local review rounds in log order, each as
+ * `[routine, deep]`. A PR's rounds are the rounds logged under its number, so two PRs merged from
+ * one branch at one head commit each keep their own. `prs` is accepted for the caller's
+ * convenience and is not read.
  */
-export function localRoundsFor(prs, rounds, earlierPrs = []) {
-  const byBranch = groupByBranch(rounds);
-  const merges = [...earlierPrs, ...prs];
-  return (pr) => {
-    const mergedAt = Date.parse(pr.mergedAt);
-    if (Number.isNaN(mergedAt)) return [];
-    const branchRounds = byBranch.get(pr.headRefName) ?? [];
-    const end = branchRounds.findLastIndex((round) => round.head === pr.headRefOid);
-    if (end < 0) return [];
-    const start = firstRoundIndex(branchRounds, end, earlierOnBranch(merges, pr, mergedAt));
-    return branchRounds.slice(start, end + 1).map((round) => [round.routine, round.deep]);
-  };
+export function localRoundsFor(prs, rounds) {
+  const byNumber = new Map();
+  for (const round of rounds) {
+    const group = byNumber.get(round.pr) ?? [];
+    group.push([round.routine, round.deep]);
+    byNumber.set(round.pr, group);
+  }
+  return (pr) => byNumber.get(pr.number) ?? [];
 }
 
 /** The earliest round's time as an ISO string, or null when there are no rounds. */
@@ -158,10 +120,15 @@ function flagsOf(args) {
   return flags;
 }
 
+// A `--pr` value of digits only becomes a number; anything else stays text and is refused.
+function prNumberOf(text) {
+  return /^\d+$/.test(text ?? "") ? Number(text) : text;
+}
+
 function main([name, root, ...rest]) {
   if (name !== "record" || !root) return { error: USAGE };
-  const { branch, head, routine, deep } = flagsOf(rest);
-  return recordRound(root, { branch, head, routine, deep });
+  const { pr, branch, head, routine, deep } = flagsOf(rest);
+  return recordRound(root, { pr: prNumberOf(pr), branch, head, routine, deep });
 }
 
 // Run as a script or the CLI, not when a test imports it. The path is compared after following links.

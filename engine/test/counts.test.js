@@ -409,13 +409,13 @@ function localReviewRepo(s) {
 const LOCAL_HEAD = "a".repeat(40);
 const LOCAL_BRANCH = "feature/local";
 // A merged PR on LOCAL_BRANCH, with no comments: its verdicts come from the local rounds.
-const localPr = ({ head = LOCAL_HEAD, mergedAt = noon(2, 10) } = {}) => ({
-  ...pr([], [], { mergedAt }),
+const localPr = ({ number = 1, head = LOCAL_HEAD, mergedAt = noon(2, 10) } = {}) => ({
+  ...pr([], [], { number, mergedAt }),
   headRefName: LOCAL_BRANCH,
   headRefOid: head,
 });
-const logRound = (s, when, { head = LOCAL_HEAD, routine = "green", deep = "green" } = {}) =>
-  recordRound(s.repo, { branch: LOCAL_BRANCH, head, routine, deep, now: when });
+const logRound = (s, when, { pr = 1, head = LOCAL_HEAD, routine = "green", deep = "green" } = {}) =>
+  recordRound(s.repo, { pr, branch: LOCAL_BRANCH, head, routine, deep, now: when });
 
 test("local review: a project with no logged rounds posts nothing and waits a cooldown", () => inScene(async (s) => {
   localReviewRepo(s);
@@ -427,7 +427,7 @@ test("local review: a project with no logged rounds posts nothing and waits a co
   assert.deepEqual(projectOf(s), projectEntry({ nextSendAt: after(when, DAY), lastSendDay: null }));
 }));
 
-test("local review: counts come from the logged rounds, from the first one", () => inScene(async (s) => {
+test("local review: counts come from the logged rounds", () => inScene(async (s) => {
   localReviewRepo(s);
   seedState(s);
   logRound(s, noon(2, 9), { routine: "red", deep: "green" });
@@ -438,7 +438,7 @@ test("local review: counts come from the logged rounds, from the first one", () 
     url: SEND_URL,
     body: {
       project: ID, kind: "game", ...counted({ checked: 1, caught: 1, rounds: 1, deep: 1 }), dropped: 0, retired: 0,
-      from: noon(2, 9).getTime(), to: noon(3).getTime(),
+      from: noon(1).getTime(), to: noon(3).getTime(),
     },
   }]);
 }));
@@ -451,9 +451,51 @@ test("local review: a merged PR whose head was never logged counts as merged, no
   await sendAt(s, noon(3), fakeGh([localPr()]), counter);
   assert.deepEqual(counter.posts[0].body, {
     project: ID, kind: "game", ...counted({}), dropped: 0, retired: 0,
-    from: noon(2, 9).getTime(), to: noon(3).getTime(),
+    from: noon(1).getTime(), to: noon(3).getTime(),
   });
 }));
+
+test("local review: a merged PR numbered below the first logged PR is left out of the counts", () =>
+  inScene(async (s) => {
+    localReviewRepo(s);
+    seedState(s);
+    logRound(s, noon(2, 9), { pr: 5 });
+    const gh = fakeGh([localPr({ number: 4, mergedAt: noon(2, 8) }), localPr({ number: 5 })]);
+    const counter = fakeCounter(OK);
+    await sendAt(s, noon(3), gh, counter);
+    assert.deepEqual(counter.posts[0].body, {
+      project: ID, kind: "game", ...counted({ checked: 1, deep: 1 }), dropped: 0, retired: 0,
+      from: noon(1).getTime(), to: noon(3).getTime(),
+    });
+  }));
+
+test("local review: the first logged PR counts when GitHub's merge time is a few seconds before its round", () =>
+  inScene(async (s) => {
+    localReviewRepo(s);
+    seedState(s);
+    logRound(s, new Date(noon(2, 10).getTime() + 3 * SECOND));
+    const counter = fakeCounter(OK);
+    await sendAt(s, noon(3), fakeGh([localPr()]), counter);
+    assert.deepEqual(counter.posts[0].body, {
+      project: ID, kind: "game", ...counted({ checked: 1, deep: 1 }), dropped: 0, retired: 0,
+      from: noon(1).getTime(), to: noon(3).getTime(),
+    });
+  }));
+
+test("local review: two PRs merged from one branch at one head each count only their own rounds", () =>
+  inScene(async (s) => {
+    localReviewRepo(s);
+    seedState(s);
+    logRound(s, noon(2, 9), { pr: 1, routine: "red", deep: "green" });
+    logRound(s, noon(2, 10), { pr: 2 });
+    const gh = fakeGh([localPr({ number: 1 }), localPr({ number: 2, mergedAt: noon(2, 11) })]);
+    const counter = fakeCounter(OK);
+    await sendAt(s, noon(3), gh, counter);
+    assert.deepEqual(counter.posts[0].body, {
+      project: ID, kind: "game", ...counted({ merged: 2, checked: 2, caught: 1, deep: 2, rounds: 1 }),
+      dropped: 0, retired: 0, from: noon(1).getTime(), to: noon(3).getTime(),
+    });
+  }));
 
 test("local review: a later send on a reused branch leaves the earlier PR's rounds out", () => inScene(async (s) => {
   localReviewRepo(s);
@@ -464,7 +506,7 @@ test("local review: a later send on a reused branch leaves the earlier PR's roun
   const counter = fakeCounter(OK);
   await sendAt(s, noon(3), gh, counter);
   const laterHead = "c".repeat(40);
-  logRound(s, noon(4, 9), { head: laterHead });
+  logRound(s, noon(4, 9), { pr: 2, head: laterHead });
   gh.prs.push({ ...localPr({ head: laterHead, mergedAt: noon(4, 10) }), number: 2 });
   await sendAt(s, noon(5), gh, counter);
   assert.equal(counter.posts.length, 2);
@@ -473,23 +515,6 @@ test("local review: a later send on a reused branch leaves the earlier PR's roun
     from: noon(3).getTime(), to: noon(5).getTime(),
   });
 }));
-
-test("local review: a failed read of the earlier merges keeps since and records the failure", () =>
-  inScene(async (s) => {
-    localReviewRepo(s);
-    seedState(s, { projects: { [s.repo]: projectEntry({ since: noon(3).toISOString() }) } });
-    logRound(s, noon(2, 9));
-    const gh = fakeGh([localPr({ mergedAt: noon(3, 14) })]);
-    const ghJson = async (args, cwd) => {
-      if (/merged:\S+\.\./.test(args[args.indexOf("--search") + 1])) throw new Error("gh: offline");
-      return gh.ghJson(args, cwd);
-    };
-    const counter = fakeCounter(OK);
-    const when = noon(4);
-    await sendAt(s, when, { ...gh, ghJson }, counter);
-    assert.deepEqual(counter.posts, []);
-    assert.deepEqual(projectOf(s), projectEntry({ since: noon(3).toISOString(), failedAt: when.getTime() }));
-  }));
 
 const refusals = [
   ["a 429 for too many sends", { status: 429, error: "too many sends" }],
@@ -731,14 +756,16 @@ for (const [name, count, overLimit] of historyRows) {
 }
 
 const localHistoryRows = [
-  ["with no logged round there is no history to send", null, false],
-  ["the history starts at the first logged round", new Date(noon(1).getTime() + 2 * MINUTE), false],
+  ["with no logged round there is no history to send", null, 1, false],
+  ["the history starts a day before the first logged round, so a PR merged before it counts",
+    new Date(noon(1).getTime() + 2 * MINUTE), 1, true],
+  ["PRs numbered below the first logged PR are left out", new Date(noon(1).getTime() + 2 * MINUTE), 2, false],
 ];
 
-for (const [name, firstRound, overLimit] of localHistoryRows) {
+for (const [name, firstRound, firstPr, overLimit] of localHistoryRows) {
   test(`history, local review: ${name}`, () => inScene(async (s) => {
     localReviewRepo(s);
-    if (firstRound) logRound(s, firstRound);
+    if (firstRound) logRound(s, firstRound, { pr: firstPr });
     const gh = fakeGh(many(CAP + 1));
     const result = await historyOf({ root: s.repo, stateFile: s.stateFile, ghJson: gh.ghJson });
     assert.deepEqual(result, { overLimit });

@@ -1,9 +1,9 @@
 // Bindwright's opt-in review counts. `send <repo root>` counts the user's merged pull
 // requests, and those closed unmerged with a `dropped:` label, and posts the counts to the
 // counter, at most once every 24 hours per repo. A repo's count covers its whole history,
-// from GitHub's first day, or from its first logged round when its project counts local
-// review rounds. A history past one send's cap goes out one batch per cooldown:
-// oldest first when backfill is on,
+// from GitHub's first day, or, when its project counts local review rounds, from a day before
+// its first logged round, without the PRs numbered below its first logged PR. A history past
+// one send's cap goes out one batch per cooldown: oldest first when backfill is on,
 // otherwise only the newest batch is sent. The other commands
 // (`share on|off`, `project <root> <kind>`, `backfill <root> on|off`, `history <root>`,
 // `status`) keep the answer in <config>/bindwright/counts.json. Node 18+, no
@@ -54,6 +54,8 @@ const SECOND_IN_MILLISECONDS = 1000;
 const RETRY_GAP_IN_MILLISECONDS = 60 * 1000;
 // Above the counter's minimum gap between two sends (MIN_SEND_GAP_IN_MILLISECONDS, 20 hours).
 const SEND_COOLDOWN_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
+// Covers a local clock that runs ahead of GitHub's, so the first logged PR's merge is not cut off.
+const CLOCK_SLACK_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
 // A batch's PRs with all their comments can take three minutes on a busy repo; the send
 // runs detached at session start, so nobody waits on it.
 const GH_TIMEOUT_IN_MILLISECONDS = 10 * 60 * 1000;
@@ -62,6 +64,7 @@ const GH_OUTPUT_LIMIT_IN_BYTES = 256 * 1024 * 1024;
 const POST_TIMEOUT_IN_MILLISECONDS = 2000;
 const DEEP_LABEL = "needs-deep-review";
 const PR_FIELDS = "number,labels,comments,body";
+// PR_FIELDS already asks for `number`, which local review rounds are matched by.
 const LOCAL_PR_FIELDS = `${PR_FIELDS},headRefName,headRefOid,mergedAt`;
 // A line anywhere in a PR's body that says it rebuilds one closed at the review rules' hard stop.
 const REBUILDS = /^Rebuilds #\d+\b/im;
@@ -240,8 +243,9 @@ export function setShare(file, value) {
 }
 
 /**
- * Adds a repo with a new random id that counts its whole history (from its first logged round
- * when its project counts local review rounds), or sets the kind of one added; `none` leaves it out.
+ * Adds a repo with a new random id that counts its whole history (from a day before its first
+ * logged round when its project counts local review rounds), or sets the kind of one added;
+ * `none` leaves it out.
  */
 export function setProject(file, root, kind) {
   if (!root) return fail("project takes a repo root and a kind");
@@ -414,14 +418,16 @@ export async function planWindow({ since, current, backfill, ghJson = runGhJson,
 
 /**
  * Whether a repo's merged PRs since its start are more than one batch holds, so the
- * question whether to send the history in batches is worth asking.
+ * question whether to send the history in batches is worth asking. It counts the same PRs
+ * as `send` does for the repo.
  */
 export async function historyOf({ root, stateFile, ghJson = runGhJson }) {
   const key = repoKey(root);
   const rounds = localRoundsOf(key);
   if (rounds?.length === 0) return { overLimit: false };
   const since = windowStart(readState(stateFile).projects[key]?.since ?? HISTORY_START, rounds);
-  const prs = await listPrs(`merged:>=${since}`, "number", key, ghJson);
+  const listed = await listPrs(`merged:>=${since}`, "number", key, ghJson);
+  const prs = rounds ? fromLocalReview(listed, rounds) : listed;
   return { overLimit: prs.length > BATCH_CAP };
 }
 
@@ -481,27 +487,27 @@ function localRoundsOf(key) {
   return enabled ? readRounds(key) : null;
 }
 
-// Where a repo's next count starts: its saved start, or its first local round when that is later.
+// Where a repo's next count starts: its saved start, or a day before its first local round when
+// that is later.
 function windowStart(since, rounds) {
   if (!rounds) return since;
-  const first = firstRoundAt(rounds);
-  return Date.parse(since) >= Date.parse(first) ? since : first;
+  const slackStart = Date.parse(firstRoundAt(rounds)) - CLOCK_SLACK_IN_MILLISECONDS;
+  return Date.parse(since) >= slackStart ? since : new Date(slackStart).toISOString();
 }
 
-// The PRs merged from the first local round up to a window's start, whose head commits end their
-// branches' rounds: `{ headRefName, headRefOid, mergedAt }` each, none when the window starts at
-// that round.
-async function earlierMerges(rounds, from, cwd, ghJson) {
-  const first = Date.parse(firstRoundAt(rounds));
-  if (from <= first) return [];
-  const end = new Date(from - SECOND_IN_MILLISECONDS).toISOString();
-  const fields = "headRefName,headRefOid,mergedAt";
-  return listPrs(`merged:${new Date(first).toISOString()}..${end}`, fields, cwd, ghJson);
+// The PRs a local review project counts: those numbered at or above its first logged PR. Earlier
+// PRs merged before local review, so they have no rounds.
+function fromLocalReview(prs, rounds) {
+  const firstNumber = rounds.reduce((least, round) => Math.min(least, round.pr), Infinity);
+  return prs.filter((pr) => pr.number >= firstNumber);
 }
 
-// Counts PRs by the local rounds of their branches. A PR with a local round had a deep reviewer.
-function countLocal(prs, rounds, earlierPrs) {
-  const roundsFor = localRoundsFor(prs, rounds, earlierPrs);
+// Counts PRs by the local rounds logged under their numbers. A PR is checked when one of its rounds
+// is on its head commit; its red rounds and its deep review come from all of its rounds.
+function countLocal(prs, rounds) {
+  const logged = localRoundsFor(prs, rounds);
+  const onHead = new Set(rounds.map((round) => `${round.pr}@${round.head}`));
+  const roundsFor = (pr) => (onHead.has(`${pr.number}@${pr.headRefOid}`) ? logged(pr) : []);
   return countPrs(prs, roundsFor, (pr) => roundsFor(pr).length > 0);
 }
 
@@ -511,7 +517,8 @@ function countLocal(prs, rounds, earlierPrs) {
  * It changes the state only through `changeProject`, after each outcome. `ghJson(args, cwd)`,
  * `post(url, body)` and `now()` are injectable so tests run without gh or the network.
  * When the project has `advanced.localReview` on, its PRs are counted by the rounds the local
- * review logged (see local-reviews.mjs) instead of their comments, from the first logged round.
+ * review logged under their numbers (see local-reviews.mjs) instead of their comments, and the
+ * PRs numbered below its first logged PR are left out.
  */
 export async function send({
   root,
@@ -541,9 +548,8 @@ export async function send({
   const fields = rounds ? LOCAL_PR_FIELDS : PR_FIELDS;
   const prs = await listPrs(batch.search, fields, key, ghJson).catch(() => null);
   const drops = await countDrops(batch.search, key, ghJson).catch(() => null);
-  const earlier = rounds ? await earlierMerges(rounds, batch.from, key, ghJson).catch(() => null) : [];
-  if (!prs || !drops || !earlier) return failed();
-  const counts = { ...(rounds ? countLocal(prs, rounds, earlier) : countPrs(prs)), ...drops };
+  if (!prs || !drops) return failed();
+  const counts = { ...(rounds ? countLocal(fromLocalReview(prs, rounds), rounds) : countPrs(prs)), ...drops };
   if (Object.values(counts).every((count) => count === 0)) {
     return changeProject(stateFile, key, { since: batch.nextSince, ...cooldownFrom(current) });
   }
