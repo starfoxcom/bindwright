@@ -189,7 +189,8 @@ test('commitFolder reads the folder a commit runs in, from git -C or the cd step
     ['git commit -m m', undefined],
     ['git -C /x/scratch commit -m m', '/x/scratch'],
     ['cd /x/scratch && git commit -m m', '/x/scratch'],
-    ['cd /x && cd sub && git commit -m m', '/x/sub'],
+    ['cd /x && cd ./sub && git commit -m m', '/x/./sub'],
+    ['git -C /x commit -m m && git push', '/x'],
     ['cd /x && cd /y && git commit -m m', '/y'],
     ['cd "/x/my repo" && git commit -m m', '/x/my repo'],
     ['cd /x && git -C sub commit -m m', '/x/sub'],
@@ -217,6 +218,13 @@ test('commitFolder leaves the folder unknown for any shape it cannot follow, so 
     ['an export first', 'export GIT_DIR=/y/.git && git -C /x commit -m m'],
     ['a variable', 'cd $HOME/x && git commit -m m'],
     ['a command that may move the shell', 'source go.sh && git commit -m m'],
+    ['a parent step the shell reads as text', 'cd /x/link/.. && git commit -m m'],
+    ['a parent step after a cd', 'cd link && git add . && cd .. && git commit -m m'],
+    ['a bare relative cd, which CDPATH may redirect', 'cd sub && git commit -m m'],
+    ['a commit with repo options after', 'git -C /x commit -m a && git --git-dir .git --work-tree . commit -m b'],
+    ['a commit by path after', 'git -C /x commit -m a && /usr/bin/git commit -m b'],
+    ['an alias before', 'git ci -m b && git -C /x commit -m a'],
+    ['a git step that commits before', 'git merge main && git -C /x commit -m a'],
   ]
   for (const [name, command] of unknown) {
     expect([name, commitFolder(command!, false)]).toEqual([name, null])

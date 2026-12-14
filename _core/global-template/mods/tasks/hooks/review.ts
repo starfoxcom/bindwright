@@ -56,14 +56,21 @@ export function isPlainGitSequence(command: string, isPowerShell = false): boole
   return steps.every(step => STEP_SUBCOMMANDS.has(GIT_STEP.exec(step)?.[1] ?? ''))
 }
 
-// The one shape whose commit folder is certain: steps joined by `&&` only, so a failed step stops the rest,
-// each step before the commit a `cd` to one path or a command that cannot move the shell, and the commit
-// a plain `git commit` with at most one `-C`. Anything else (another join, grouping, redirection, a
-// background `&`, `pushd` and its undo, an assignment, git's own repo options) leaves the folder unknown.
+// The one shape whose commit folder is certain: steps joined by `&&` only, so a failed step stops the rest;
+// before the commit, `cd` steps, commands that cannot move the shell and git setup steps that make no
+// commit; the commit a plain `git commit` with at most one `-C`; after it, git steps that make no commit.
+// Anything else (another join, grouping, redirection, a background `&`, `pushd` and its undo, an
+// assignment, git's own repo options, an alias) leaves the folder unknown.
 const FOLDER_BREAKERS = /\|\||[;|\n(){}<>]|(?<!&)&(?!&)/
 const PATH = String.raw`("[^"]+"|'[^']+'|[^\s"']+)`
 const CD_STEP = String.raw`^(?:cd|chdir|Set-Location|sl)\s+(?:-Path\s+)?${PATH}$`
-const STILL_COMMANDS = new Set(['git', 'git.exe', 'mkdir', 'touch'])
+// A `cd` whose path git's own folder change reads the same way: the shell drops `x/..` as text where
+// git follows a symlinked `x` first, and a bare relative path may go through `CDPATH`.
+const SHELL_ONLY_PATH = /(?:^|[/\\])\.\.(?:[/\\]|$)/
+const RELATIVE_FROM_HERE = /^(?:[a-zA-Z]:|[/\\]|\.[/\\])/
+const STILL_COMMANDS = new Set(['mkdir', 'touch'])
+const SETUP_SUBCOMMANDS = new Set(['init', 'add', 'config', 'rm', 'mv', 'restore', 'status', 'diff', 'log', 'show'])
+const AFTER_SUBCOMMANDS = new Set(['status', 'diff', 'log', 'show', 'push'])
 const COMMIT_STEP = new RegExp(String.raw`^git(?:\.exe)?(?:\s+-C\s+${PATH})?\s+commit(?![\w-])`, 'd')
 const ABSOLUTE = /^(?:[a-zA-Z]:|[/\\~])/
 
@@ -106,18 +113,28 @@ export function commitFolder(command: string, isWindows: boolean, isPowerShell =
   if (commits > 1 || RAW_BREAKERS.test(command) || FOLDER_BREAKERS.test(masked)) return null
   // PowerShell reads its command names in any case; a POSIX shell reads them as written.
   const cdStep = new RegExp(CD_STEP, isPowerShell ? 'di' : 'd')
+  const steps = andSteps(masked)
+  const at = steps.findIndex(step => COMMIT_STEP.test(step.text))
+  if (at < 0 || !steps.slice(at + 1).every(step => isGitStep(step.text, AFTER_SUBCOMMANDS))) return null
   let folder: string | undefined
-  for (const step of andSteps(masked)) {
-    const commit = COMMIT_STEP.exec(step.text)
-    if (commit) {
-      // A `-C` on the commit is relative to the folder the `cd` steps reached.
-      return commit[1] ? joinFolder(folder, pathAt(command, commit, step.at, isWindows)) : folder
-    }
+  for (const step of steps.slice(0, at)) {
     const cd = cdStep.exec(step.text)
-    if (cd) folder = joinFolder(folder, pathAt(command, cd, step.at, isWindows))
-    else if (!STILL_COMMANDS.has(step.text.split(/\s/)[0]!.toLowerCase())) return null
+    if (cd) {
+      const path = pathAt(command, cd, step.at, isWindows)
+      if (SHELL_ONLY_PATH.test(path) || !RELATIVE_FROM_HERE.test(path)) return null
+      folder = joinFolder(folder, path)
+    } else if (!STILL_COMMANDS.has(step.text.split(/\s/)[0]!) && !isGitStep(step.text, SETUP_SUBCOMMANDS)) {
+      return null
+    }
   }
-  return null
+  // A `-C` on the commit is relative to the folder the `cd` steps reached.
+  const commit = COMMIT_STEP.exec(steps[at]!.text)!
+  return commit[1] ? joinFolder(folder, pathAt(command, commit, steps[at]!.at, isWindows)) : folder
+}
+
+// Whether a step is `git <subcommand>`, with no option before the subcommand, for one of `subcommands`.
+function isGitStep(step: string, subcommands: Set<string>): boolean {
+  return subcommands.has(GIT_STEP.exec(step)?.[1] ?? '')
 }
 
 /** A task call changed the list: the next commit may go, and the next edit is noted again. */
