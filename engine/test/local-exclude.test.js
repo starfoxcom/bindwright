@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -100,6 +100,23 @@ for (const [name, run] of ENGINES) {
       writeFileSync(excludeOf(repo), `${readFileSync(excludeOf(repo), "utf8")}*.tmp\n`);
       assert.equal(call(run, ["--local-exclude", repo, "--undo"]).status, 0);
       assert.equal(readFileSync(excludeOf(repo), "utf8"), "*.log\n*.tmp\n");
+    });
+  });
+
+  // The release check the version hook runs, and FindWright's folder, whose own .gitignore
+  // keeps its config in git for a shared setup.
+  test(`${name}: the release check and FindWright's folder stay out of git status`, { skip }, () => {
+    withFolder((repo) => {
+      const answers = { ...ANSWERS, advanced: { ...ANSWERS.advanced, versioning: "semver" } };
+      assert.equal(call(run, ["--local-exclude", repo], answers).status, 0);
+      assert.equal(call(run, ["--write", repo], answers).status, 0);
+      assert.ok(existsSync(join(repo, ".github", "scripts", "version_check.py")));
+      mkdirSync(join(repo, ".findwright"));
+      writeFileSync(join(repo, ".findwright", ".gitignore"), "*\n!.gitignore\n!config.json\n");
+      writeFileSync(join(repo, ".findwright", "config.json"), "{}\n");
+      const untracked = git(repo, ["status", "--porcelain", "--untracked-files=all"]);
+      assert.ok(!untracked.includes("version_check.py"), untracked);
+      assert.ok(!untracked.includes(".findwright/"), untracked);
     });
   });
 

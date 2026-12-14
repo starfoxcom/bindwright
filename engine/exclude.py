@@ -13,6 +13,8 @@ LOCAL_FOLDERS = [
     (".bindwright/", True),
     # Kept out on every run: a clone may still hold the docs/lazy/README.md older setups wrote.
     ("docs/lazy/", True),
+    # FindWright's index folder: its own .gitignore keeps config.json in git, for a shared setup.
+    (".findwright/", True),
     (".github/size-check/", False),
 ]
 # Files the sessions write when the work state lives in the repo, listed on every run.
@@ -21,6 +23,7 @@ ALWAYS_FILES = ["ROADMAP.md"]
 LOCAL_FILES = [
     "CLAUDE.md", "docs/ci-watching.md", "docs/comment-audit.md", "docs/docs-audit.md", "docs/test-audit.md",
     "docs/security-posture.md", ".github/scripts/size_check.py", ".github/workflows/size-check.yml",
+    ".github/scripts/version_check.py",
 ]
 
 BEGIN = "# Bindwright: the assistant's files, kept on this computer"
