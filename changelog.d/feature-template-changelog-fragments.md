@@ -1,0 +1,3 @@
+### Changed
+
+- **Each pull request writes its changelog entry in a file of its own.** Projects that version their releases now get a `changelog.d/` folder and a fold script, `.github/scripts/changelog_compile.py`, so two pull requests open at once no longer conflict in `CHANGELOG.md`. A release runs the script before it bumps the version: it folds every fragment, and any entry still under `[Unreleased]`, into the dated section, in the heading style the project's last release used. An update keeps `CHANGELOG.md` as it is. Projects whose assistant files stay on one computer, and projects that live only on this computer, keep adding entries under `[Unreleased]`.

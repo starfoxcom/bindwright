@@ -1,15 +1,20 @@
 """Folds the changelog fragments in changelog.d/ into a release section of CHANGELOG.md.
 
-    python tools/changelog_compile.py <version> <date> [--root DIR]
+    python .github/scripts/changelog_compile.py <version> <date> [--root DIR]
 
-Run it from the repo root, or pass --root. <version> is x.y.z, with or without a leading v, and
-<date> is YYYY-MM-DD. Every *.md file directly in changelog.d/ except README.md is a fragment:
-one or more "### <Heading>" lines, each followed by "- " bullets whose indented lines, and the
-blank lines between them, continue them; a bullet is copied exactly as written. The headings
-are Breaking, Added, Changed, Removed, Fixed and Security, and they come out in that order.
-Bullets already under [Unreleased] come first under their heading, then each
-fragment's bullets in file-name order. Prose in [Unreleased] above its first ### heading stays
-where it is.
+Run it from the repo root, or pass --root. <version> is the release version as the project
+writes it (1.4.0, v1.4.0, 2026.12.1), and <date> is YYYY-MM-DD. Every *.md file directly in
+changelog.d/ except README.md is a fragment: one or more "### <Heading>" lines, each followed by
+"- " bullets whose indented lines, and the blank lines between them, continue them; a bullet is
+copied exactly as written. The headings are Breaking, Added, Changed, Deprecated, Removed, Fixed
+and Security, and they come out in that order. Bullets already under [Unreleased] come first
+under their heading, then each fragment's bullets in file-name order. Prose in [Unreleased] above
+its first ### heading stays where it is.
+
+The new "## [...]" heading copies the style of the newest dated release section: a leading "v"
+on its version, and its separator word. With no dated release section, the version is written as
+given and the separator is "-". The [Unreleased] section ends at the next "## " line or at a "---"
+rule, and everything from there on stays below the new release section.
 
 Every fragment and the changelog are checked before anything is written. A refused run (a bad
 fragment, nothing to compile, a version already in the changelog) changes no file and deletes no
@@ -21,15 +26,19 @@ import os
 import re
 import sys
 
-HEADINGS = ("Breaking", "Added", "Changed", "Removed", "Fixed", "Security")
-VERSION = re.compile(r"v?\d+\.\d+\.\d+")
+HEADINGS = ("Breaking", "Added", "Changed", "Deprecated", "Removed", "Fixed", "Security")
+VERSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+-]*")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 HEADING = re.compile(r"### (\S.*)")
+SECTION = re.compile(r"## \[([^\]]+)\]")
+RELEASE = re.compile(r"## \[([^\]]+)\] (\S+) \d{4}-\d{2}-\d{2}")
+LEADING_V = re.compile(r"\Av(?=\d)")
 FRAGMENTS = "changelog.d"
 CHANGELOG = "CHANGELOG.md"
 README = "README.md"
 UNRELEASED = "## [Unreleased]"
-DASH = "—"
+RULE = "---"
+DEFAULT_SEPARATOR = "-"
 
 
 class CompileError(Exception):
@@ -103,6 +112,11 @@ def read_fragments(root):
             for name in names]
 
 
+def is_section_end(line):
+    """Whether `line` ends [Unreleased]: a "## " heading or a "---" rule."""
+    return line.startswith("## ") or line.rstrip() == RULE
+
+
 def load_changelog(root):
     """The line ending, then the lines before [Unreleased], inside it and after it."""
     text = read_text(os.path.join(root, CHANGELOG), CHANGELOG)
@@ -111,8 +125,7 @@ def load_changelog(root):
     start = next((i for i, line in enumerate(lines) if line.rstrip() == UNRELEASED), None)
     if start is None:
         raise CompileError("CHANGELOG.md has no %s section" % UNRELEASED)
-    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")),
-               len(lines))
+    end = next((i for i in range(start + 1, len(lines)) if is_section_end(lines[i])), len(lines))
     return newline, lines[:start], lines[start + 1:end], lines[end:]
 
 
@@ -136,9 +149,36 @@ def merge(unreleased, fragments):
     return merged
 
 
-def release_section(tag, date, merged):
+def strip_v(version):
+    """The version without the leading "v" that comes before a digit."""
+    return LEADING_V.sub("", version)
+
+
+def newest_release(lines):
+    """The (version, separator) of the first dated release heading in `lines`, or None."""
+    matches = (RELEASE.fullmatch(line.rstrip()) for line in lines)
+    found = next((match for match in matches if match), None)
+    return found.group(1, 2) if found else None
+
+
+def release_tag(version, newest):
+    """The version as the new section writes it: in the newest release's style, or as given."""
+    if newest is None:
+        return version
+    tag = strip_v(version)
+    return "v" + tag if LEADING_V.match(newest[0]) else tag
+
+
+def has_section(lines, version):
+    """Whether a "## [...]" heading in `lines` names this version, with or without a leading v."""
+    wanted = strip_v(version)
+    return any(match and strip_v(match.group(1)) == wanted
+               for match in (SECTION.match(line) for line in lines))
+
+
+def release_section(tag, separator, date, merged):
     """The new ## section: each heading that has bullets, in the fixed order."""
-    lines = ["## [%s] %s %s" % (tag, DASH, date)]
+    lines = ["## [%s] %s %s" % (tag, separator, date)]
     for heading in HEADINGS:
         if merged[heading]:
             lines += ["", "### " + heading, ""]
@@ -149,19 +189,21 @@ def release_section(tag, date, merged):
 
 def compile_release(root, version, date):
     """Writes the release section into CHANGELOG.md, deletes the fragments, and says what it did."""
-    tag = "v" + version.lstrip("v")
     newline, before, body, after = load_changelog(root)
     prose, unreleased = split_prose(body)
     fragments = read_fragments(root)
     merged = merge(parse_entries(unreleased, CHANGELOG), fragments)
     if not any(merged.values()):
         raise CompileError("nothing to compile: no bullets under a ### heading")
-    if any(line.startswith("## [%s]" % tag) for line in before + body + after):
-        raise CompileError("CHANGELOG.md already has a section for %s" % tag)
+    if has_section(before + body + after, version):
+        raise CompileError("CHANGELOG.md already has a section for %s" % version)
+    newest = newest_release(after)
+    tag = release_tag(version, newest)
+    separator = newest[1] if newest else DEFAULT_SEPARATOR
     lines = before + [UNRELEASED, ""]
     if prose:
         lines += prose + [""]
-    lines += release_section(tag, date, merged) + [""] + after
+    lines += release_section(tag, separator, date, merged) + [""] + after
     folder = os.path.join(root, FRAGMENTS)
     with open(os.path.join(root, CHANGELOG), "wb") as handle:
         handle.write("\n".join(lines).replace("\n", newline).encode("utf-8"))
@@ -174,7 +216,7 @@ def compile_release(root, version, date):
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description="Fold changelog fragments into CHANGELOG.md.")
-    parser.add_argument("version", help="the release version, e.g. v8.12.0")
+    parser.add_argument("version", help="the release version, e.g. 1.4.0, v1.4.0 or 2026.12.1")
     parser.add_argument("date", help="the release date, YYYY-MM-DD")
     parser.add_argument("--root", default=".", help="the repo root (default: the current folder)")
     return parser.parse_args(argv)
@@ -183,8 +225,8 @@ def parse_args(argv):
 def main(argv=None):
     args = parse_args(argv)
     if not VERSION.fullmatch(args.version) or not DATE.fullmatch(args.date):
-        print("changelog_compile: the version must look like v8.12.0 and the date like "
-              "2026-12-08", file=sys.stderr)
+        print("changelog_compile: the version must look like 1.4.0 or v1.4.0 and the date "
+              "like 2026-12-08", file=sys.stderr)
         return 2
     try:
         print(compile_release(args.root, args.version, args.date))

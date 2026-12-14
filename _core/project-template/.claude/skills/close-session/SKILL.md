@@ -67,7 +67,12 @@ Edit only the lines for items this session touched:
 <!-- TOGGLE:code_host_local:off START -->
 - An item whose work started gets the branch in brackets and moves to Now. Now holds at most five items; ask which one waits when a sixth would join.
 <!-- TOGGLE:code_host_local:off END -->
+<!-- TOGGLE:changelog_fragments START -->
+- A finished item is deleted here, and its changelog entry is added as a file under `changelog.d/` in the same commit.
+<!-- TOGGLE:changelog_fragments END -->
+<!-- TOGGLE:changelog_fragments:off START -->
 - A finished item is deleted here and added to `CHANGELOG.md` in the same commit.
+<!-- TOGGLE:changelog_fragments:off END -->
 - A new item takes the `Next id`, which then goes up by one. Ids are never reused.
 
 <!-- TOGGLE:tracker:file END -->
@@ -125,14 +130,14 @@ Stage the session's files by name, never `git add -A` or `git add .`. A file `gi
 | Branch goal not finished | Commit the work. No PR. |
 <!-- TOGGLE:tracker:file START -->
 <!-- TOGGLE:github_actions_paths_ignore_auto_merge START -->
-| Only the hand-off file, `ROADMAP.md` and `CHANGELOG.md` changed | Commit and open the PR; it takes the docs-only path in `token-efficiency.md`. |
+| Only the hand-off file, `ROADMAP.md` and the changelog changed | Commit and open the PR; it takes the docs-only path in `token-efficiency.md`. |
 <!-- TOGGLE:github_actions_paths_ignore_auto_merge END -->
 <!-- TOGGLE:github_actions_paths_ignore_auto_merge:off START -->
 <!-- TOGGLE:ci_checks START -->
-| Only the hand-off file, `ROADMAP.md` and `CHANGELOG.md` changed | Commit and open the PR, watch its checks per `token-efficiency.md`, and merge per `git.md` § Merging. |
+| Only the hand-off file, `ROADMAP.md` and the changelog changed | Commit and open the PR, watch its checks per `token-efficiency.md`, and merge per `git.md` § Merging. |
 <!-- TOGGLE:ci_checks END -->
 <!-- TOGGLE:ci_checks:off START -->
-| Only the hand-off file, `ROADMAP.md` and `CHANGELOG.md` changed | Commit, open the PR and merge it per `git.md` § Merging. |
+| Only the hand-off file, `ROADMAP.md` and the changelog changed | Commit, open the PR and merge it per `git.md` § Merging. |
 <!-- TOGGLE:ci_checks:off END -->
 <!-- TOGGLE:github_actions_paths_ignore_auto_merge:off END -->
 <!-- TOGGLE:tracker:file END -->

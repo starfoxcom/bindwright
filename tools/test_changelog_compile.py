@@ -1,27 +1,35 @@
-"""Tests for tools/changelog_compile.py, which folds changelog fragments into a release section."""
+"""Tests for the project template's .github/scripts/changelog_compile.py, which folds changelog
+fragments into a release section."""
 
 import contextlib
 import importlib.util
 import io
 import os
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _spec = importlib.util.spec_from_file_location(
-    "changelog_compile", os.path.join(ROOT, "tools", "changelog_compile.py"))
+    "changelog_compile",
+    os.path.join(ROOT, "_core", "project-template", ".github", "scripts", "changelog_compile.py"))
 compile_changelog = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(compile_changelog)
+# No __pycache__ beside the template script: the engine would list it as a template file.
+with mock.patch.object(sys, "dont_write_bytecode", True):
+    _spec.loader.exec_module(compile_changelog)
 
 FRAGMENTS = "changelog.d"
 HEAD = "# Changelog\n\nIntro.\n\n"
 UNRELEASED = "## [Unreleased]\n\n"
 OLD = "## [v8.11.0] — 2026-12-07\n\n### Fixed\n\n- Old.\n"
+PLAIN_OLD = "## [8.11.0] - 2026-12-07\n\n### Fixed\n\n- Old.\n"
 NEW = "## [v8.12.0] — 2026-12-08\n\n"
 README = "Not a fragment. It has no headings.\n"
 
 # Each row: name, [Unreleased] body, fragments (file name -> text), version, date, exit code,
-# CHANGELOG.md after the run (None: unchanged), fragment files left, and whether the file is CRLF.
+# CHANGELOG.md after the run (None: unchanged), fragment files left, whether the file is CRLF,
+# and optionally the text kept below [Unreleased] (OLD when the row has no tenth field).
 ROWS = [
     ("fragments only", "", {"001.md": "### Added\n\n- New one (#1).\n"}, "v8.12.0", "2026-12-08", 0,
      HEAD + UNRELEASED + NEW + "### Added\n\n- New one (#1).\n\n" + OLD, ["README.md"], False),
@@ -72,10 +80,32 @@ ROWS = [
     ("nothing to compile refused", "", {}, "v8.12.0", "2026-12-08", 1, None, ["README.md"], False),
     ("version already in the changelog refused", "", {"001.md": "### Added\n\n- New.\n"},
      "v8.11.0", "2026-12-08", 1, None, ["001.md", "README.md"], False),
-    ("bad version exits 2", "", {"001.md": "### Added\n\n- New.\n"}, "8.12", "2026-12-08", 2,
-     None, ["001.md", "README.md"], False),
+    ("bad version exits 2", "", {"001.md": "### Added\n\n- New.\n"}, "8.12.0 beta", "2026-12-08",
+     2, None, ["001.md", "README.md"], False),
     ("bad date exits 2", "", {"001.md": "### Added\n\n- New.\n"}, "v8.12.0", "2026-12-8", 2,
      None, ["001.md", "README.md"], False),
+    ("deprecated lands between changed and removed", "",
+     {"001.md": "### Removed\n\n- Gone.\n\n### Deprecated\n\n- Soon gone.\n"}, "v8.12.0",
+     "2026-12-08", 0,
+     HEAD + UNRELEASED + NEW + "### Deprecated\n\n- Soon gone.\n\n### Removed\n\n- Gone.\n\n" + OLD,
+     ["README.md"], False),
+    ("template shape: the --- rule and notes stay below the new section",
+     "### Added\n\n- Pending.\n\n---\n\n## How to maintain this file\n\n- Notes stay.\n",
+     {"001.md": "### Changed\n\n- Changed.\n"}, "1.0.0", "2026-12-08", 0,
+     HEAD + UNRELEASED + "## [1.0.0] - 2026-12-08\n\n### Added\n\n- Pending.\n\n### Changed\n\n"
+     "- Changed.\n\n---\n\n## How to maintain this file\n\n- Notes stay.\n",
+     ["README.md"], False, ""),
+    ("earlier release without v, version with v: written without v", "",
+     {"001.md": "### Added\n\n- New.\n"}, "v8.12.0", "2026-12-08", 0,
+     HEAD + UNRELEASED + "## [8.12.0] - 2026-12-08\n\n### Added\n\n- New.\n\n" + PLAIN_OLD,
+     ["README.md"], False, PLAIN_OLD),
+    ("existing 8.12.0 section refuses v8.12.0, nothing changed", "",
+     {"001.md": "### Added\n\n- New.\n"}, "v8.12.0", "2026-12-08", 1, None,
+     ["001.md", "README.md"], False, "## [8.12.0] - 2026-12-07\n\n### Fixed\n\n- Old.\n"),
+    ("calendar version with no earlier release", "", {"001.md": "### Added\n\n- New.\n"},
+     "2026.12.1", "2026-12-08", 0,
+     HEAD + UNRELEASED + "## [2026.12.1] - 2026-12-08\n\n### Added\n\n- New.\n",
+     ["README.md"], False, ""),
 ]
 
 
@@ -94,10 +124,10 @@ def read(path):
         return handle.read().decode("utf-8")
 
 
-def run_row(unreleased, fragments, version, date, crlf):
+def run_row(unreleased, fragments, version, date, crlf, tail):
     """Sets up a repo folder for one row, runs the compiler on it and returns what it left."""
     with tempfile.TemporaryDirectory() as root:
-        changelog = HEAD + UNRELEASED + unreleased + OLD
+        changelog = HEAD + UNRELEASED + unreleased + tail
         write(os.path.join(root, "CHANGELOG.md"), as_file(changelog, crlf))
         folder = os.path.join(root, FRAGMENTS)
         os.mkdir(folder)
@@ -111,10 +141,12 @@ def run_row(unreleased, fragments, version, date, crlf):
 
 class CompileChangelogTest(unittest.TestCase):
     def test_rows(self):
-        for name, unreleased, fragments, version, date, code, expected, leftover, crlf in ROWS:
+        for row in ROWS:
+            name, unreleased, fragments, version, date, code, expected, leftover, crlf = row[:9]
+            tail = row[9] if len(row) > 9 else OLD
             with self.subTest(name):
                 actual_code, changelog, files, original = run_row(unreleased, fragments, version,
-                                                                  date, crlf)
+                                                                  date, crlf, tail)
                 self.assertEqual(actual_code, code)
                 wanted = original if expected is None else as_file(expected, crlf)
                 self.assertEqual(changelog, wanted)
