@@ -1,6 +1,6 @@
 # Local review
 
-No CI runs an AI review in this project, so the session reviews each change itself before it merges: two fresh reviewers, the bar and verdict rule the CI reviews use, and nothing about the review leaves this computer beyond the anonymous totals of the review counts, when this computer turned them on.
+No CI runs an AI review in this project, so the session reviews each change itself before it merges: two fresh reviewers, the bar and verdict rule the CI reviews use, and nothing about the review leaves this computer beyond the anonymous totals of the review counts and the mark that they come from local review, when this computer turned them on.
 
 ## When
 
@@ -40,4 +40,4 @@ Merge only when both reviewers gave 🟢 on the exact head commit, with the merg
 
 ## What leaves this computer
 
-The verdicts stay in this chat. Never post them, or any sign of the review, to GitHub or any other site: no pull request comment or review, no label, no commit status or check, and no line about it in a pull request body or a commit message. A verdict on the pull request would show that an AI reviewed the code before anyone else read it. The one thing that leaves is the anonymous review counts, and only when this computer turned them on: totals per project, such as how many pull requests were checked and how many rounds were red, never the round log, a verdict, a commit or the repo's name.
+The verdicts stay in this chat. Never post them, or any sign of the review, to GitHub or any other site: no pull request comment or review, no label, no commit status or check, and no line about it in a pull request body or a commit message. A verdict on the pull request would show that an AI reviewed the code before anyone else read it. The one thing that leaves is the anonymous review counts, and only when this computer turned them on: totals per project, such as how many pull requests were checked and how many rounds were red, with a mark that says they come from local review rounds, never the round log, a verdict, a commit or the repo's name.

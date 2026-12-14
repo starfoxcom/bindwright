@@ -440,6 +440,8 @@ test("local review: counts come from the logged rounds", () => inScene(async (s)
       review: "local", from: noon(1).getTime(), to: noon(3).getTime(),
     },
   }]);
+  // The counter in this repo takes the local mark, key for key.
+  assert.deepEqual(checkSend(counter.posts[0].body).ok, true, checkSend(counter.posts[0].body).reason);
 }));
 
 test("local review: a merged PR whose head was never logged counts as merged, not checked", () => inScene(async (s) => {
