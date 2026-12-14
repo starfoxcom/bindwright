@@ -232,6 +232,30 @@ const CLI_ROWS = [
     1,
     (output) => assert.match(output.error, /^usage: record/),
   ],
+  [
+    "a flag given twice prints usage and exits 1",
+    (root) => [...recordArgs(root), "--deep", "green"],
+    1,
+    (output) => assert.match(output.error, /^usage: record/),
+  ],
+  [
+    "an unknown flag prints usage and exits 1",
+    (root) => [...recordArgs(root), "--foo", "bar"],
+    1,
+    (output) => assert.match(output.error, /^usage: record/),
+  ],
+  [
+    "a stray argument after the flags prints usage and exits 1",
+    (root) => [...recordArgs(root), "extra"],
+    1,
+    (output) => assert.match(output.error, /^usage: record/),
+  ],
+  [
+    "a flag name without its dashes prints usage and exits 1",
+    (root) => recordArgs(root, { "--pr": undefined, pr: "7" }),
+    1,
+    (output) => assert.match(output.error, /^usage: record/),
+  ],
 ];
 
 for (const [name, argsFor, status, check] of CLI_ROWS) {

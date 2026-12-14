@@ -110,11 +110,17 @@ export function firstRoundAt(rounds) {
   return new Date(earliest).toISOString();
 }
 
-// The `--name value` pairs after the command, keyed by name without the dashes.
+const FLAGS = new Set(["--pr", "--branch", "--head", "--routine", "--deep"]);
+
+// The `--name value` pairs after the command, keyed by name without the dashes, or null when an
+// argument is not one of FLAGS, a flag comes twice or the last one has no value.
 function flagsOf(args) {
+  if (args.length % 2 !== 0) return null;
   const flags = Object.create(null);
   for (let index = 0; index < args.length; index += 2) {
-    flags[args[index].replace(/^--/, "")] = args[index + 1];
+    const name = args[index].slice(2);
+    if (!FLAGS.has(args[index]) || name in flags) return null;
+    flags[name] = args[index + 1];
   }
   return flags;
 }
@@ -125,8 +131,9 @@ function prNumberOf(text) {
 }
 
 function main([name, root, ...rest]) {
-  if (name !== "record" || !root) return { error: USAGE };
-  const { pr, branch, head, routine, deep } = flagsOf(rest);
+  const flags = flagsOf(rest);
+  if (name !== "record" || !root || !flags) return { error: USAGE };
+  const { pr, branch, head, routine, deep } = flags;
   return recordRound(root, { pr: prNumberOf(pr), branch, head, routine, deep });
 }
 
