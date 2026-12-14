@@ -1,7 +1,8 @@
 // Bindwright's opt-in review counts. `send <repo root>` counts the user's merged pull
 // requests, and those closed unmerged with a `dropped:` label, and posts the counts to the
 // counter, at most once every 24 hours per repo. A repo's count covers its whole history,
-// from GitHub's first day. A history past one send's cap goes out one batch per cooldown:
+// from GitHub's first day, or from its first logged round when its project counts local
+// review rounds. A history past one send's cap goes out one batch per cooldown:
 // oldest first when backfill is on,
 // otherwise only the newest batch is sent. The other commands
 // (`share on|off`, `project <root> <kind>`, `backfill <root> on|off`, `history <root>`,
@@ -417,7 +418,9 @@ export async function planWindow({ since, current, backfill, ghJson = runGhJson,
  */
 export async function historyOf({ root, stateFile, ghJson = runGhJson }) {
   const key = repoKey(root);
-  const since = readState(stateFile).projects[key]?.since ?? HISTORY_START;
+  const rounds = localRoundsOf(key);
+  if (rounds?.length === 0) return { overLimit: false };
+  const since = windowStart(readState(stateFile).projects[key]?.since ?? HISTORY_START, rounds);
   const prs = await listPrs(`merged:>=${since}`, "number", key, ghJson);
   return { overLimit: prs.length > BATCH_CAP };
 }
@@ -478,9 +481,11 @@ function localRoundsOf(key) {
   return enabled ? readRounds(key) : null;
 }
 
-// The later of two ISO times.
-function laterOf(first, second) {
-  return Date.parse(first) >= Date.parse(second) ? first : second;
+// Where a repo's next count starts: its saved start, or its first local round when that is later.
+function windowStart(since, rounds) {
+  if (!rounds) return since;
+  const first = firstRoundAt(rounds);
+  return Date.parse(since) >= Date.parse(first) ? since : first;
 }
 
 // The PRs merged from the first local round up to a window's start, whose head commits end their
@@ -527,7 +532,7 @@ export async function send({
   const failed = () => changeProject(stateFile, key, { failedAt: current.getTime() });
   let batch;
   try {
-    const since = rounds ? laterOf(entry.since, firstRoundAt(rounds)) : entry.since;
+    const since = windowStart(entry.since, rounds);
     batch = await planWindow({ since, current, backfill: entry.backfill === true, ghJson, cwd: key });
   } catch {
     return failed();

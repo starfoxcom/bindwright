@@ -455,6 +455,42 @@ test("local review: a merged PR whose head was never logged counts as merged, no
   });
 }));
 
+test("local review: a later send on a reused branch leaves the earlier PR's rounds out", () => inScene(async (s) => {
+  localReviewRepo(s);
+  seedState(s);
+  logRound(s, noon(2, 9), { routine: "red", deep: "green" });
+  logRound(s, new Date(noon(2, 9).getTime() + 30 * MINUTE));
+  const gh = fakeGh([localPr()]);
+  const counter = fakeCounter(OK);
+  await sendAt(s, noon(3), gh, counter);
+  const laterHead = "c".repeat(40);
+  logRound(s, noon(4, 9), { head: laterHead });
+  gh.prs.push({ ...localPr({ head: laterHead, mergedAt: noon(4, 10) }), number: 2 });
+  await sendAt(s, noon(5), gh, counter);
+  assert.equal(counter.posts.length, 2);
+  assert.deepEqual(counter.posts[1].body, {
+    project: ID, kind: "game", ...counted({ checked: 1, deep: 1 }), dropped: 0, retired: 0,
+    from: noon(3).getTime(), to: noon(5).getTime(),
+  });
+}));
+
+test("local review: a failed read of the earlier merges keeps since and records the failure", () =>
+  inScene(async (s) => {
+    localReviewRepo(s);
+    seedState(s, { projects: { [s.repo]: projectEntry({ since: noon(3).toISOString() }) } });
+    logRound(s, noon(2, 9));
+    const gh = fakeGh([localPr({ mergedAt: noon(3, 14) })]);
+    const ghJson = async (args, cwd) => {
+      if (/merged:\S+\.\./.test(args[args.indexOf("--search") + 1])) throw new Error("gh: offline");
+      return gh.ghJson(args, cwd);
+    };
+    const counter = fakeCounter(OK);
+    const when = noon(4);
+    await sendAt(s, when, { ...gh, ghJson }, counter);
+    assert.deepEqual(counter.posts, []);
+    assert.deepEqual(projectOf(s), projectEntry({ since: noon(3).toISOString(), failedAt: when.getTime() }));
+  }));
+
 const refusals = [
   ["a 429 for too many sends", { status: 429, error: "too many sends" }],
   ["a 429 for too many new projects", { status: 429, error: "too many new projects today" }],
@@ -689,6 +725,21 @@ const historyRows = [
 for (const [name, count, overLimit] of historyRows) {
   test(`history: ${name}`, () => inScene(async (s) => {
     const gh = fakeGh(many(count));
+    const result = await historyOf({ root: s.repo, stateFile: s.stateFile, ghJson: gh.ghJson });
+    assert.deepEqual(result, { overLimit });
+  }));
+}
+
+const localHistoryRows = [
+  ["with no logged round there is no history to send", null, false],
+  ["the history starts at the first logged round", new Date(noon(1).getTime() + 2 * MINUTE), false],
+];
+
+for (const [name, firstRound, overLimit] of localHistoryRows) {
+  test(`history, local review: ${name}`, () => inScene(async (s) => {
+    localReviewRepo(s);
+    if (firstRound) logRound(s, firstRound);
+    const gh = fakeGh(many(CAP + 1));
     const result = await historyOf({ root: s.repo, stateFile: s.stateFile, ghJson: gh.ghJson });
     assert.deepEqual(result, { overLimit });
   }));
