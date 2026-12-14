@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync, chmodSync, rmSync,
+  realpathSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -77,11 +78,18 @@ function makeRepo(files, rule = SMALL_RULE) {
   return { root, put, git: (...args) => spawnSync("git", args, { cwd: root }) };
 }
 
-// This machine's PATH without the folders that hold a `lizard` command, so a real one is never
-// found, with `first` put ahead of it.
+// Whether a folder holds a `lizard` command that leads into a venv, the only kind the script follows.
+function holdsVenvLizard(dir) {
+  return ["lizard", "lizard.exe"].some((name) => {
+    const command = join(dir, name);
+    return existsSync(command) && existsSync(join(dirname(dirname(realpathSync(command))), "pyvenv.cfg"));
+  });
+}
+
+// This machine's PATH without the folders whose `lizard` the script would follow, so a real
+// one is never found, with `first` put ahead of it. Every other folder stays, `git` among them.
 function pathWithout(first) {
-  const kept = (process.env.PATH ?? "").split(delimiter)
-    .filter((dir) => !["lizard", "lizard.exe"].some((name) => existsSync(join(dir, name))));
+  const kept = (process.env.PATH ?? "").split(delimiter).filter((dir) => !holdsVenvLizard(dir));
   return [...first, ...kept].join(delimiter);
 }
 
