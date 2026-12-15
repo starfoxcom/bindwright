@@ -107,19 +107,25 @@ export async function takeRunNotes($: EngineInterface): Promise<string[]> {
   return (await takeDue($)).map(run => quietText(run, now))
 }
 
-// Between turns each due wake is its own prompt; a refused one is marked due again, up to MAX_TRIES sends.
+/**
+ * Submits one wake as its own prompt between turns. A prompt a hook drops, or one that fails, counts as refused,
+ * and `retry` saves the wake as due again with its new count, up to MAX_TRIES sends in all.
+ */
+export function submitWake($: EngineInterface, text: string, tries: number, retry: (tries: number) => Promise<void>) {
+  void $.prompt
+    .submit({ text })
+    .then(
+      sent => sent.drop !== undefined,
+      () => true,
+    )
+    .then(isRefused => (isRefused && tries < MAX_TRIES ? retry(tries) : undefined))
+    .catch(() => undefined)
+}
+
 async function sendRunWakes($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
   for (const run of await takeDue($)) {
-    const tries = (run.wakeTries ?? 0) + 1
-    void $.prompt
-      .submit({ text: quietText(run, now) })
-      .then(
-        sent => sent.drop !== undefined,
-        () => true,
-      )
-      .then(isRefused => (isRefused && tries < MAX_TRIES ? merge($, [{ ...run, wakeTries: tries }]) : undefined))
-      .catch(() => undefined)
+    submitWake($, quietText(run, now), (run.wakeTries ?? 0) + 1, tries => merge($, [{ ...run, wakeTries: tries }]))
   }
 }
 

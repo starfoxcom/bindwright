@@ -81,11 +81,51 @@ export type Run = {
   wakeTries?: number
 }
 
+/** A workflow run this session watches: by its id, or by the ref (branch or tag) its run is found on. */
+export type WorkflowWatch = {
+  repo: string
+  /** The run's id; unset while only the ref it runs on is known. */
+  id?: string
+  /** The branch or tag a run is looked up by until its id is known. */
+  ref?: string
+  /** When the watch started; the time limit and the ref lookup count from here. */
+  since: number
+  /** The workflow's name once GitHub reports it, else what the watch was started for. */
+  label: string
+  /** Set once the wake is decided, so the run wakes the session only once. */
+  isReported?: boolean
+  /** Its wake is due and not sent yet. Saved, so a reload or a restart sends it. */
+  isWakePending?: boolean
+  /** How many sends of its wake were refused. */
+  wakeTries?: number
+  /** The wake text, set with isReported. */
+  text?: string
+  /** A ref's run ids found so far, so a run already reported and gone from the list is not watched again. */
+  found?: string[]
+  /** A rerun: only an attempt after `previousAttempt` reports. */
+  isRerun?: boolean
+  /** A rerun's attempt that the rerun replaces, from the first read of the run. */
+  previousAttempt?: number
+  /** The status the last successful read gave, for the wake when gh cannot read the run at the time limit. */
+  lastStatus?: string
+  /** When the first read past the time limit failed; the grace for reading the run again counts from here. */
+  unreadSince?: number
+  /** When a poll last read the watch, and the poll interval then: other mods tell a stopped poller by these. */
+  polledAt?: number
+  pollMs?: number
+}
+
 /** The settings pane's own state: the last refusal per field. */
 export type SettingsView = { errors: Record<string, string>; saved?: Record<string, string> }
 
 declare module 'claude-code' {
   interface PluginState {
-    'ci-watch': { watches: Watch[]; expanded: string[]; settings: SettingsView | null; runs: Run[] }
+    'ci-watch': {
+      watches: Watch[]
+      expanded: string[]
+      settings: SettingsView | null
+      runs: Run[]
+      'workflow-runs': WorkflowWatch[]
+    }
   }
 }
