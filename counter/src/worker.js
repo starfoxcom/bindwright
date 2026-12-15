@@ -1,8 +1,8 @@
 // The opt-in review counter behind the Bindwright page.
 //
 //   POST /increment  {project, kind, checked, caught, deep, merged, stalled, rounds, from, to},
-//                    plus the outcome counts of rules.js OUTCOME_COUNTS, each 0 when left out
-//                    adds one send
+//                    plus review ("ci" or "local", "ci" when left out) and the outcome counts of
+//                    rules.js OUTCOME_COUNTS, each 0 when left out; adds one send
 //   GET  /total      the sums, projects per country and the top projects
 //
 // Sends come from the plugin of users who said yes at setup; the page reads

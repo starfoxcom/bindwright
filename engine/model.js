@@ -367,6 +367,9 @@ export function flagsFor(a) {
     attribution_guard: adv.attributionGuard,
     deny_list_strict: adv.denyProfile === "strict",
     version_check: adv.versioning !== "none",
+    // One changelog file per PR, folded at release: only where PRs can run side by side and the
+    // changelog is part of the shared repo.
+    changelog_fragments: adv.versioning !== "none" && adv.codeHost !== "local" && !adv.localOnly,
     code_size_check: adv.codeSizeCheck,
     public_roadmap: adv.tracker === "github" && adv.publicRoadmap !== null && adv.publicRoadmap !== undefined,
     tracker_board: adv.tracker === "github" && typeof adv.trackerProject === "string",

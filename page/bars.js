@@ -57,9 +57,17 @@ function breakdown(project) {
   return line;
 }
 
+// The project's label, with a line under it when its counts come from local review rounds.
+function projectName(project) {
+  const name = el("span", "project-name", project.label);
+  if (project.review) name.append(el("span", "project-review", t(`evidence.review.${project.review}`)));
+  return name;
+}
+
 /**
- * One project's row: `{ label, merged, checked, caught, stalled, rebuilt, rebuiltCaught,
- * rebuiltStalled, dropped, retired }` drawn against the `largest` size (`sizeOf`). The bar's
+ * One project's row: `{ label, review, merged, checked, caught, stalled, rebuilt, rebuiltCaught,
+ * rebuiltStalled, dropped, retired }` drawn against the `largest` size (`sizeOf`); `review` is
+ * "local", "partly" or null, and marks the label when set. The bar's
  * CSS grows it from the left once its list gets `counted`.
  */
 export function projectRow(project, index, largest) {
@@ -71,7 +79,7 @@ export function projectRow(project, index, largest) {
   const track = el("span", "project-track");
   track.append(bar);
   item.append(
-    el("span", "project-name", project.label),
+    projectName(project),
     track,
     el("span", "project-count", [
       t("evidence.mergedCount", { count: project.merged }),

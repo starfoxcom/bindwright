@@ -3,7 +3,7 @@
 
 import { FIELDS, dayOf } from "./rules.js";
 
-const NAMES = [...FIELDS, "rounds"];
+const NAMES = [...FIELDS, "rounds", "localChecked"];
 /** Each count's column: its name in a send, camelCase, written in snake_case. */
 const COLUMNS = NAMES.map((name) => name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`));
 const SUMS = COLUMNS.map((column, i) => `COALESCE(SUM(${column}), 0) AS ${NAMES[i]}`);

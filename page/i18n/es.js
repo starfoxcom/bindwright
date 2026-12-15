@@ -260,6 +260,8 @@ export default {
   "evidence.kind.mobile-app": "App móvil",
   "evidence.kind.website": "Sitio web",
   "evidence.kind.other": "Proyecto",
+  "evidence.review.local": "Revisión local",
+  "evidence.review.partly": "Revisión local en parte",
   "evidence.story1.was": "El tablero de tareas quedó público, con todas sus notas internas de ingeniería.",
   "evidence.story1.now": "Revisa la visibilidad del tablero en cada lectura y avisa si es público.",
   "evidence.story2.was": "Se subieron funciones de 273 líneas, porque la regla de tamaño nunca cargó.",

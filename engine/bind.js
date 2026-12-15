@@ -101,6 +101,8 @@ function included(path, a, flags) {
     ".claude/hooks/live-check.py": flags.guard_hooks_repo,
     ".claude/hooks/no-ai-attribution.py": flags.guard_hooks_repo && flags.attribution_guard,
     ".github/scripts/version_check.py": flags.version_check,
+    ".github/scripts/changelog_compile.py": flags.changelog_fragments,
+    "changelog.d/README.md": flags.changelog_fragments,
     ".claude/hooks/version-check.py": flags.guard_hooks_repo && flags.version_check,
     ".gitattributes": flags.guard_hooks_repo,
   };

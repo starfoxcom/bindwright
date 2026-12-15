@@ -124,4 +124,6 @@ export default {
   "evidence.kind.mobile-app": "Mobile app",
   "evidence.kind.website": "Website",
   "evidence.kind.other": "Project",
+  "evidence.review.local": "Local review",
+  "evidence.review.partly": "Partly local review",
 };

@@ -8,6 +8,14 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.16.0] — 2026-12-15
+
+### Changed
+
+- **The anonymous review counts say when they come from local review rounds.** A project with local review on now marks its sends as local, so the page can tell its counts apart from CI-reviewed ones. Nothing else in a send changes, and a project with CI reviews sends exactly what it did before.
+- **The page's project bars say which projects were reviewed locally.** A project whose review counts come from local review rounds, instead of CI reviews, shows "Local review" under its name, or "Partly local review" when only some of its checked pull requests did.
+- **Each pull request writes its changelog entry in a file of its own.** Projects that version their releases now get a `changelog.d/` folder and a fold script, `.github/scripts/changelog_compile.py`, so two pull requests open at once no longer conflict in `CHANGELOG.md`. A release runs the script before it bumps the version: it folds every fragment, and any entry still under `[Unreleased]`, into the dated section, in the heading style the project's last release used. An update keeps `CHANGELOG.md` as it is. Projects whose assistant files stay on one computer, and projects that live only on this computer, keep adding entries under `[Unreleased]`.
+
 ## [v8.15.0] — 2026-12-14
 
 ### Added
