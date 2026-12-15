@@ -1,8 +1,9 @@
 """The characters the Attribution check accepts in a commit message, PR title or PR body.
 
-One definition for the `No AI attribution` workflow (`.github/workflows/attribution.yml`) and this
-repo's own local guard (`.claude/hooks/attribution-chars.py`), so a text the check would refuse is
-refused before it is pushed. Not a template: no other project gets it.
+This repo's own local guard (`.claude/hooks/attribution-chars.py`) reads this file, so a text the
+check would refuse is refused before it is pushed. The `No AI attribution` workflow
+(`.github/workflows/attribution.yml`) still holds the same rule inline: the two stay identical
+until the workflow reads this file. Not a template: no other project gets it.
 """
 
 import html
@@ -22,18 +23,6 @@ ACCEPTED = [(0x20, 0x7E), (0xA0, 0xA5), (0xA7, 0xA9), (0xAB, 0xAC), (0xAE, 0xB4)
             (0x23F8, 0x23FA), (0x2500, 0x2572), (0x2574, 0x257F), (0x2934, 0x2935), (0x25A0, 0x25FF),
             (0x2600, 0x27BF), (0x2B05, 0x2B07), (0x2B1B, 0x2B1C), (0x2B50, 0x2B50), (0x2B55, 0x2B55),
             (0xFE0F, 0xFE0F), (0x1F300, 0x1F6FF), (0x1F780, 0x1FAFF)]
-
-# Read as the attribution patterns see them: the emoji joiner, presentation selector and keycap
-# mark draw nothing between letters, and each accepted symbol Unicode's look-alike table
-# (confusables.txt 17.0.0) files under ASCII reads as that ASCII.
-PLAIN = {0x200D: None, 0xFE0F: None, 0x20E3: None,
-         0x00A0: " ", 0x00B4: "'", 0x00B8: ",", 0x2009: " ", 0x2010: "-", 0x2011: "-",
-         0x2012: "-", 0x2013: "-", 0x2014: "-", 0x2015: "-", 0x2018: "'", 0x2019: "'",
-         0x201A: ",", 0x201B: "'", 0x201C: "''", 0x201D: "''", 0x201F: "''", 0x2024: ".",
-         0x2025: "..", 0x2026: "...", 0x202F: " ", 0x2032: "'", 0x2033: "''", 0x2034: "'''",
-         0x2035: "'", 0x2036: "''", 0x2037: "'''", 0x2039: "<", 0x203A: ">", 0x203C: "!!", 0x2049: "!?",
-         0x2041: "/", 0x2043: "-", 0x2044: "/", 0x2571: "/", 0x2768: "(", 0x2769: ")", 0x276E: "<",
-         0x276F: ">", 0x2772: "(", 0x2773: ")", 0x2774: "{", 0x2775: "}", 0x2795: "+", 0x2796: "-"}
 
 ENTITY = re.compile(r"&(#[0-9]{1,8}|#[xX][0-9A-Fa-f]{1,8}|[A-Za-z][A-Za-z0-9]*);")
 
