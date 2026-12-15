@@ -14,13 +14,13 @@ const CLOCK_SLACK_MS = 60_000
 // A ref with no run this long after its watch began belongs to a repo with no workflow for that event, or to a
 // lookup gh keeps refusing.
 const REF_WAIT_MS = 5 * 60_000
-// A run gh cannot read at the time limit is read this long more: a computer back from sleep polls before its
-// network is up.
+// A run gh cannot read past the time limit is read this long more, from the first read that failed: a computer
+// back from sleep polls before its network is up.
 const READ_GRACE_MS = 10 * 60_000
 const RUN_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)/
 const REPO = /^[\w.-]+\/[\w.-]+$/
 const DIGITS = /^\d+$/
-const RUN_FIELDS = 'status,conclusion,name,jobs,url,attempt'
+const RUN_FIELDS = 'status,conclusion,name,jobs,url,attempt,startedAt'
 const LIST_FIELDS = 'databaseId,createdAt,workflowName'
 // The job conclusions that name a job as failed.
 const FAILED_JOBS = new Set(['failure', 'timed_out', 'cancelled'])
@@ -33,6 +33,7 @@ type RunView = {
   name?: string
   url?: string
   attempt?: number
+  startedAt?: string
   jobs?: { name?: string; conclusion?: string }[]
 }
 type ListedRun = { databaseId: number; createdAt: string; workflowName?: string }
@@ -81,8 +82,15 @@ async function viewRun($: EngineInterface, repo: string, id: string): Promise<Ru
   return typeof view?.status === 'string' ? (view as RunView) : undefined
 }
 
-// The attempt a rerun replaces: gh shows the latest attempt, which is still the old one while it reads completed.
+// The attempt a rerun replaces, from a read right after it: gh shows the latest attempt, which reads completed only
+// while it is still the old one.
 const replacedAttempt = (run: RunView) => (run.attempt ?? 1) - (run.status === 'completed' ? 0 : 1)
+
+// The same from a later poll's read: by then a completed attempt may be the new one, which started after the watch.
+function replacedAttemptLater(run: RunView, since: number): number {
+  const isNew = run.status !== 'completed' || Date.parse(run.startedAt ?? '') >= since - CLOCK_SLACK_MS
+  return (run.attempt ?? 1) - (isNew ? 1 : 0)
+}
 
 const isPreviousAttempt = (watch: WorkflowWatch, run: RunView) =>
   watch.previousAttempt !== undefined && (run.attempt ?? 1) <= watch.previousAttempt
@@ -90,7 +98,8 @@ const isPreviousAttempt = (watch: WorkflowWatch, run: RunView) =>
 // The watch with what a read showed: the run's name and status, and for a rerun not read before, the attempt it
 // replaces.
 function withRead(watch: WorkflowWatch, run: RunView): WorkflowWatch {
-  const previousAttempt = watch.isRerun === true ? (watch.previousAttempt ?? replacedAttempt(run)) : undefined
+  const previousAttempt =
+    watch.isRerun === true ? (watch.previousAttempt ?? replacedAttemptLater(run, watch.since)) : undefined
   const read = { ...watch, label: run.name || watch.label, lastStatus: run.status }
   return previousAttempt === undefined ? read : { ...read, previousAttempt }
 }
@@ -108,7 +117,9 @@ async function readRun(
   const name = run?.name || watch.label
   const reported = (text: string) => [{ ...watch, label: name, isReported: true, isWakePending: true, text }]
   if (run === undefined) {
-    if (now - watch.since < timeoutMs + READ_GRACE_MS) return undefined
+    if (now - watch.since < timeoutMs) return undefined
+    if (watch.unreadSince === undefined) return [{ ...watch, unreadSince: now }]
+    if (now - watch.unreadSince < READ_GRACE_MS) return undefined
     return reported(unreadText(id, watch.repo, name, watch.lastStatus))
   }
   const read = withRead(watch, run)
@@ -185,7 +196,7 @@ function replaceIn(list: WorkflowWatch[], replaced: Map<string, WorkflowWatch[]>
 // A rerun's watch with the attempt it replaces, read before the new attempt can finish; unread, the first poll sets it.
 async function rerunWatch($: EngineInterface, watch: WorkflowWatch, id: string): Promise<WorkflowWatch> {
   const run = await viewRun($, watch.repo, id)
-  return run === undefined ? watch : withRead(watch, run)
+  return run === undefined ? watch : withRead({ ...watch, previousAttempt: replacedAttempt(run) }, run)
 }
 
 /** Watches a run by its id from now; `isRerun` for a run just started again. */

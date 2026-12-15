@@ -12,6 +12,8 @@ const CLOCK_START_MS = 1_000
 const RUN_URL = 'https://github.com/o/r/actions/runs/21'
 const SILENT = { result: { stdout: '', stderr: '', interrupted: false }, text: '' }
 const PRINTED_URL = { result: { stdout: `${RUN_URL}\n`, stderr: '', interrupted: false }, text: '' }
+const MANIFEST = JSON.stringify({ userConfig: { pollSeconds: { type: 'number' }, timeoutMinutes: { type: 'number' } } })
+const SETTINGS = 'C:/Users/me/.claude/mods-data/ci-watch/settings.json'
 
 type RunFields = NonNullable<Seen['runs']>[string]
 
@@ -188,6 +190,32 @@ test('a run gh stops reading across the time limit reports its result once a rea
   setRun(seen, '7', done('Release'))
   await clock.advance(POLL_MS)
   expect(wakesOf(seen)).toEqual([`[ci-watch] Run 7 (Release) in o/r: completed, success. ${RUN_URL}`])
+})
+
+test('a run first read long past the time limit, while gh fails, still reports its result', LONG, async ($, on) => {
+  // A poll interval past the limit and its grace stands for a computer asleep through both.
+  const { seen, clock } = world(on)
+  seen.isReadable = true
+  seen.manifest = MANIFEST
+  seen.files.set(SETTINGS, `{"pollSeconds":${(HOUR + 15 * MINUTE) / 1000}}`)
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__ci-watch__watch', run: 7, repo: 'o/r' } as never)
+  await clock.advance(HOUR + 15 * MINUTE)
+  expect(wakesOf(seen)).toEqual([])
+  setRun(seen, '7', done('Release'))
+  await clock.advance(HOUR + 15 * MINUTE)
+  expect(wakesOf(seen)).toEqual([`[ci-watch] Run 7 (Release) in o/r: completed, success. ${RUN_URL}`])
+})
+
+test('a rerun whose first read fails still reports a new attempt done before the next poll', async ($, on) => {
+  const { seen, clock } = await session($, on)
+  seen.toolAnswer = SILENT
+  await $.tool.call({ tool: 'Bash', command: 'gh run rerun 33 --repo o/r' } as never)
+  const url = 'https://github.com/o/r/actions/runs/33'
+  const afterRerun = new Date(CLOCK_START_MS + 5_000).toISOString()
+  setRun(seen, '33', { ...done('CI', url), attempt: 2, startedAt: afterRerun })
+  await clock.advance(POLL_MS)
+  expect(wakesOf(seen)).toEqual([`[ci-watch] Run 33 (CI) in o/r: completed, success. ${url}`])
 })
 
 test('a run gh stops reading wakes the session with what it last read, past the grace', LONG, async ($, on) => {

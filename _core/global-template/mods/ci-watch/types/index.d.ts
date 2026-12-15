@@ -108,6 +108,8 @@ export type WorkflowWatch = {
   previousAttempt?: number
   /** The status the last successful read gave, for the wake when gh cannot read the run at the time limit. */
   lastStatus?: string
+  /** When the first read past the time limit failed; the grace for reading the run again counts from here. */
+  unreadSince?: number
 }
 
 /** The settings pane's own state: the last refusal per field. */

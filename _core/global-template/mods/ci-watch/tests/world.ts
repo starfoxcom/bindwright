@@ -637,11 +637,11 @@ function gateSettingsAnswer(seen: Seen, args: string) {
   return ghAnswer(text !== undefined && args.includes('@base64d'), `${text}\n`)
 }
 
-// The answer of a gh call: its output, or a failure with nothing on stdout.
 // The test's hook for the gh call being answered: another actor moving while a poll waits on gh.
 const duringOf = (seen: Seen, args: string) =>
   args.includes('pr checks') ? seen.duringChecks : args.includes('run view') ? seen.duringRunView : undefined
 
+// The answer of a gh call: its output, or a failure with nothing on stdout.
 function ghAnswer(isOk: boolean, stdout: string) {
   const exitCode = isOk ? 0 : 1
   const stderr = isOk ? '' : 'HTTP 404'
@@ -662,7 +662,7 @@ function runAnswer(seen: Seen, args: string) {
   return ghAnswer(false, '')
 }
 
-// The answers for `gh run` calls, the checkout's own repo, and the repo calls the test set answers as before.
+// The answers for `gh run` calls and the checkout's own repo; any other repo call gets repoAnswer's.
 function repoOrRunAnswer(seen: Seen, args: string) {
   if (args.startsWith('gh repo view --json nameWithOwner')) {
     return ghAnswer(seen.checkoutRepo !== undefined, `${seen.checkoutRepo ?? ''}\n`)
