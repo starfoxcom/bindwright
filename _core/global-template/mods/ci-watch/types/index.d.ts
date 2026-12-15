@@ -102,8 +102,12 @@ export type WorkflowWatch = {
   text?: string
   /** A ref's run ids found so far, so a run already reported and gone from the list is not watched again. */
   found?: string[]
-  /** A rerun: a completion whose attempt started before the watch is the previous attempt's. */
+  /** A rerun: only an attempt after `previousAttempt` reports. */
   isRerun?: boolean
+  /** A rerun's attempt that the rerun replaces, from the first read of the run. */
+  previousAttempt?: number
+  /** The status the last successful read gave, for the wake when gh cannot read the run at the time limit. */
+  lastStatus?: string
 }
 
 /** The settings pane's own state: the last refusal per field. */

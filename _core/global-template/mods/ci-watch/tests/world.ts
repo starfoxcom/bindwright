@@ -207,10 +207,20 @@ export type Seen = {
   /** The runs `gh run view` reports, by id: the fields it prints. */
   runs?: Record<
     string,
-    { status: string; conclusion?: string; name?: string; url?: string; startedAt?: string; jobs?: object[] }
+    {
+      status: string
+      conclusion?: string
+      name?: string
+      url?: string
+      attempt?: number
+      startedAt?: string
+      jobs?: object[]
+    }
   >
   /** The repo `gh repo view` names for the checkout, as its git remotes give it; unset, the call fails. */
   checkoutRepo?: string
+  /** gh refuses every `gh run list`, as it does for a token that cannot read Actions. */
+  isRunListRefused?: boolean
   /** The runs `gh run list --branch` reports, by branch or tag. */
   runList?: Record<string, { databaseId: number; createdAt: string; workflowName: string }[]>
   /** Each file's size as `fs.stat` reports it; a file without an entry cannot be read. */
@@ -646,7 +656,7 @@ function runAnswer(seen: Seen, args: string) {
     return ghAnswer(run !== undefined, run === undefined ? '' : `${JSON.stringify(run)}\n`)
   }
   const branch = /--branch (\S+)/.exec(args)?.[1]
-  if (args.includes('run list') && branch !== undefined) {
+  if (args.includes('run list') && branch !== undefined && seen.isRunListRefused !== true) {
     return ghAnswer(true, `${JSON.stringify(seen.runList?.[branch] ?? [])}\n`)
   }
   return ghAnswer(false, '')

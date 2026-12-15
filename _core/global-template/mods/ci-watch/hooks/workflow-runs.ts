@@ -11,12 +11,16 @@ import { submitWake } from './runs'
 
 // A ref's run created up to this long before the watch began still belongs to it: the clocks of the two differ.
 const CLOCK_SLACK_MS = 60_000
-// A ref with no run this long after its watch began belongs to a repo with no workflow for that event.
+// A ref with no run this long after its watch began belongs to a repo with no workflow for that event, or to a
+// lookup gh keeps refusing.
 const REF_WAIT_MS = 5 * 60_000
+// A run gh cannot read at the time limit is read this long more: a computer back from sleep polls before its
+// network is up.
+const READ_GRACE_MS = 10 * 60_000
 const RUN_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)/
 const REPO = /^[\w.-]+\/[\w.-]+$/
 const DIGITS = /^\d+$/
-const RUN_FIELDS = 'status,conclusion,name,jobs,url,startedAt'
+const RUN_FIELDS = 'status,conclusion,name,jobs,url,attempt'
 const LIST_FIELDS = 'databaseId,createdAt,workflowName'
 // The job conclusions that name a job as failed.
 const FAILED_JOBS = new Set(['failure', 'timed_out', 'cancelled'])
@@ -28,7 +32,7 @@ type RunView = {
   conclusion?: string
   name?: string
   url?: string
-  startedAt?: string
+  attempt?: number
   jobs?: { name?: string; conclusion?: string }[]
 }
 type ListedRun = { databaseId: number; createdAt: string; workflowName?: string }
@@ -55,21 +59,44 @@ function completedText(id: string, repo: string, name: string, view: RunView): s
   return `${head}${named} Read \`gh run view ${id} --repo ${repo} --log-failed\` for the logs.`
 }
 
-function stuckText(id: string, repo: string, name: string, view: RunView | undefined): string {
-  if (view === undefined) {
+function stuckText(id: string, repo: string, name: string, run: RunView, isPrevious: boolean): string {
+  const state = isPrevious ? 'its new attempt had not started' : `still ${run.status}`
+  const head = `[ci-watch] Run ${id} (${name}) in ${repo}: ${state} after the time limit; look at why.`
+  return `${head} ${run.url ?? ''}`.trimEnd()
+}
+
+function unreadText(id: string, repo: string, name: string, lastStatus: string | undefined): string {
+  if (lastStatus === undefined) {
     return `[ci-watch] Run ${id} in ${repo}: gh could not read it until the time limit; check the id and the repo.`
   }
   return (
-    `[ci-watch] Run ${id} (${name}) in ${repo}: still ${view.status} after the time limit; look at why. ` +
-    (view.url ?? '')
-  ).trimEnd()
+    `[ci-watch] Run ${id} (${name}) in ${repo}: gh could not read it past the time limit; it last read as ` +
+    `${lastStatus}. Read \`gh run view ${id} --repo ${repo}\` for where it stands.`
+  )
 }
 
-// A rerun's previous attempt still reads as completed until GitHub starts the new one.
-const isPreviousAttempt = (watch: WorkflowWatch, run: RunView) =>
-  watch.isRerun === true && Date.parse(run.startedAt ?? '') < watch.since - CLOCK_SLACK_MS
+async function viewRun($: EngineInterface, repo: string, id: string): Promise<RunView | undefined> {
+  const text = await gh($, ['run', 'view', id, '--repo', repo, '--json', RUN_FIELDS]).catch(() => '')
+  const view = jsonOf(text) as Partial<RunView> | undefined
+  return typeof view?.status === 'string' ? (view as RunView) : undefined
+}
 
-// The new state of a run once it completes or passes the time limit, or undefined while it runs on.
+// The attempt a rerun replaces: gh shows the latest attempt, which is still the old one while it reads completed.
+const replacedAttempt = (run: RunView) => (run.attempt ?? 1) - (run.status === 'completed' ? 0 : 1)
+
+const isPreviousAttempt = (watch: WorkflowWatch, run: RunView) =>
+  watch.previousAttempt !== undefined && (run.attempt ?? 1) <= watch.previousAttempt
+
+// The watch with what a read showed: the run's name and status, and for a rerun not read before, the attempt it
+// replaces.
+function withRead(watch: WorkflowWatch, run: RunView): WorkflowWatch {
+  const previousAttempt = watch.isRerun === true ? (watch.previousAttempt ?? replacedAttempt(run)) : undefined
+  const read = { ...watch, label: run.name || watch.label, lastStatus: run.status }
+  return previousAttempt === undefined ? read : { ...read, previousAttempt }
+}
+
+// The new state of a run once it completes or passes the time limit, the watch with a new read while it runs on,
+// or undefined when nothing changed.
 async function readRun(
   $: EngineInterface,
   watch: WorkflowWatch,
@@ -77,17 +104,22 @@ async function readRun(
   now: number,
   timeoutMs: number,
 ): Promise<WorkflowWatch[] | undefined> {
-  const text = await gh($, ['run', 'view', id, '--repo', watch.repo, '--json', RUN_FIELDS]).catch(() => '')
-  const view = jsonOf(text) as Partial<RunView> | undefined
-  const run = typeof view?.status === 'string' ? (view as RunView) : undefined
+  const run = await viewRun($, watch.repo, id)
   const name = run?.name || watch.label
-  if (run?.status === 'completed' && !isPreviousAttempt(watch, run)) {
-    const wake = completedText(id, watch.repo, name, run)
-    return [{ ...watch, label: name, isReported: true, isWakePending: true, text: wake }]
+  const reported = (text: string) => [{ ...watch, label: name, isReported: true, isWakePending: true, text }]
+  if (run === undefined) {
+    if (now - watch.since < timeoutMs + READ_GRACE_MS) return undefined
+    return reported(unreadText(id, watch.repo, name, watch.lastStatus))
   }
-  if (now - watch.since < timeoutMs) return undefined
-  const wake = stuckText(id, watch.repo, name, run)
-  return [{ ...watch, label: name, isReported: true, isWakePending: true, text: wake }]
+  const read = withRead(watch, run)
+  const isPrevious = isPreviousAttempt(read, run)
+  if (run.status === 'completed' && !isPrevious) return reported(completedText(id, watch.repo, name, run))
+  if (now - watch.since >= timeoutMs) return reported(stuckText(id, watch.repo, name, run, isPrevious))
+  const isSame =
+    read.label === watch.label &&
+    read.lastStatus === watch.lastStatus &&
+    read.previousAttempt === watch.previousAttempt
+  return isSame ? undefined : [read]
 }
 
 // The runs a ref's lookup found since the watch began, each a watch of its own, beside the ref itself until its
@@ -99,7 +131,8 @@ async function resolveRef(
 ): Promise<WorkflowWatch[] | undefined> {
   const args = ['run', 'list', '--repo', watch.repo, '--branch', watch.ref ?? '', '--json', LIST_FIELDS]
   const listed = jsonOf(await gh($, [...args, '--limit', '20']).catch(() => ''))
-  if (!Array.isArray(listed)) return undefined
+  const isWaiting = now - watch.since < REF_WAIT_MS
+  if (!Array.isArray(listed)) return isWaiting ? undefined : []
   const before = new Set(watch.found ?? [])
   const fresh = (listed as ListedRun[]).filter(
     run => Date.parse(run.createdAt) >= watch.since - CLOCK_SLACK_MS && !before.has(String(run.databaseId)),
@@ -111,7 +144,7 @@ async function resolveRef(
     label: run.workflowName ?? `run ${run.databaseId}`,
   }))
   const ref = { ...watch, found: [...before, ...runs.map(run => run.id)] }
-  return [...runs, ...(now - watch.since < REF_WAIT_MS ? [ref] : [])]
+  return [...runs, ...(isWaiting ? [ref] : [])]
 }
 
 async function resolve(
@@ -149,10 +182,17 @@ function replaceIn(list: WorkflowWatch[], replaced: Map<string, WorkflowWatch[]>
   return list.flatMap(watch => (replaced.get(keyOf(watch)) ?? [watch]).filter(next => isNew(next, watch)))
 }
 
+// A rerun's watch with the attempt it replaces, read before the new attempt can finish; unread, the first poll sets it.
+async function rerunWatch($: EngineInterface, watch: WorkflowWatch, id: string): Promise<WorkflowWatch> {
+  const run = await viewRun($, watch.repo, id)
+  return run === undefined ? watch : withRead(watch, run)
+}
+
 /** Watches a run by its id from now; `isRerun` for a run just started again. */
 export async function watchRunId($: EngineInterface, repo: string, id: string, isRerun = false): Promise<void> {
   const since = await $.clock.now()
-  const watch: WorkflowWatch = { repo, id, since, label: `run ${id}`, ...(isRerun ? { isRerun } : {}) }
+  const plain: WorkflowWatch = { repo, id, since, label: `run ${id}` }
+  const watch = isRerun ? await rerunWatch($, { ...plain, isRerun }, id) : plain
   await update($, watches, list => [...list.filter(other => other.id !== id), watch])
 }
 
