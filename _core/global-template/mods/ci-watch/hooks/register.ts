@@ -23,6 +23,10 @@ import { isJudgedPass, isNothingToWatch, readChecks, withMergeable, withWorkflow
 import { claim, followId, INSTANCE, ownerAfterTakeover } from './owner'
 import { HELP, HINT } from './help'
 import { checkRuns, noteRun, registerRuns, takeRunNotes } from './runs'
+import {
+  beforeWorkflowStart, checkWorkflowRuns, restoreWorkflowWatches, stopWorkflowWatches, takeWorkflowNotes,
+  watchRunTool, workflowWatchLines,
+} from './workflow-runs'
 export { HELP } from './help'
 export { MKDIR_SCRIPT } from './store'
 export { wakeText } from './wake'
@@ -65,8 +69,8 @@ const live = {
   isTurnRunning: false,
 }
 
-// Every session leaves a state file, an owner file and an event log behind. Once per load, those of other sessions
-// not written for SWEEP_DAYS are removed, never the settings
+// Every session leaves a state file, a run watches file, an owner file and an event log behind. Once per load, those
+// of other sessions not written for SWEEP_DAYS are removed, never the settings
 // (`node <plugin root>/scripts/sweep.cjs <folder> <this session's id> <days>`; test-helper/sweep.spec.cjs runs it).
 const SWEEP_DAYS = 2
 export const SWEEP_SCRIPT = 'scripts/sweep.cjs'
@@ -81,7 +85,9 @@ async function sweep($: EngineInterface): Promise<void> {
 // At the entry check of every hook and poll: a resumed id's saved watches join memory (owner.ts).
 async function followSession($: EngineInterface): Promise<void> {
   try {
-    if (await followId($, await dataFolder($), live)) await publish($)
+    if (!(await followId($, await dataFolder($), live))) return
+    await restoreWorkflowWatches($)
+    await publish($)
   } catch {
     // The id or the folder cannot be read: memory stays as it is.
   }
@@ -156,6 +162,7 @@ async function load($: EngineInterface): Promise<void> {
   live.watches = saved?.watches ?? []
   live.isTurnRunning = Boolean(saved?.isTurnRunning)
   live.stateId = await $.session.id()
+  await restoreWorkflowWatches($, live.endedId)
   logEvent($, 'loaded', `${live.watches.length} watches, turn ${live.isTurnRunning ? 'running' : 'idle'}`)
   await publish($)
 }
@@ -531,14 +538,15 @@ async function takeNotes($: EngineInterface): Promise<string[]> {
   // A newer load may have taken over while the tool ran: the notes and the file are its own.
   if (!live.isTurnRunning || (await isRetired($))) return []
   const due = live.watches.filter(isHeld)
-  if (due.length === 0) return takeRunNotes($)
+  const runNotes = [...(await takeRunNotes($)), ...(await takeWorkflowNotes($))]
+  if (due.length === 0) return runNotes
   for (const w of due) logEvent($, 'wake carried', 'on a tool result of the running turn', w)
   live.watches = live.watches.map(asSent)
   live.generation++
   await save($)
   const now = await $.clock.now()
   const rounds = await readRounds($)
-  return [...due.map(w => wakeText(w, now, redStreak(rounds[`${w.repo}#${w.number}`]))), ...(await takeRunNotes($))]
+  return [...due.map(w => wakeText(w, now, redStreak(rounds[`${w.repo}#${w.number}`]))), ...runNotes]
 }
 
 // A hot reload or a /clear starts over without a session.start: the next hook claims, loads and polls.
@@ -593,7 +601,11 @@ function armPolling($: EngineInterface): void {
       tick.cancel()
       armPolling($)
     }
-    await Promise.allSettled([poll($), checkRuns($, live.isTurnRunning)])
+    await Promise.allSettled([
+      poll($),
+      checkRuns($, live.isTurnRunning),
+      checkWorkflowRuns($, () => live.isTurnRunning, live.timeoutMs, live.pollMs),
+    ])
   })
   live.tick = tick
 }
@@ -657,19 +669,18 @@ export const register: Register = (on, options) => {
     await $.tool.register({
       name: 'watch',
       description:
-        "Watch a pull request's CI checks locally (no usage while waiting); the session is woken once when they " +
-        'settle. ' +
-        'Pushes and `gh pr create` are watched automatically; use this for any other PR.',
+        "Watch a pull request's CI checks or a workflow run (`run`) locally, at no usage cost; the session is woken " +
+        'once they settle or the run completes. Pushes and `gh pr create` are watched automatically.',
       inputSchema: {
         type: 'object',
         properties: {
-          pr: { type: 'number', description: 'PR number.' },
-          repo: { type: 'string', description: "owner/name; defaults to the current branch's PR repo." },
+          pr: { type: 'number', description: 'PR number. Give this or `run`.' },
+          run: { type: 'number', description: 'Workflow run id. Give this or `pr`.' },
+          repo: { type: 'string', description: "owner/name; default: the PR's repo, or a run's checkout repo." },
         },
-        required: ['pr'],
       },
     })
-    await $.command.register({ name: 'ci-watch', description: 'The PRs this session watches', argumentHint: HINT })
+    await $.command.register({ name: 'ci-watch', description: 'PRs and runs watched here', argumentHint: HINT })
     // A new start runs no turn yet, whatever a session that ended mid-turn saved.
     await setTurnRunning($, false)
     return result
@@ -717,7 +728,7 @@ export const register: Register = (on, options) => {
     if (await passesOn($, isPushOrPr(command, isPowerShell))) return next(e)
     const refusal = await shellRefusal($, e.agentId, command, isPowerShell)
     if (refusal) return { deny: refusal }
-    const answered = await next(e)
+    const [startWorkflowWatch, answered] = [await beforeWorkflowStart($, e, command), await next(e)]
     // A finished watch rides on this result; a subagent's call or a refused one carries none.
     const notes = e.agentId !== undefined || 'deny' in answered ? [] : await takeNotes($)
     const isPlain = 'deny' in answered || notes.length === 0
@@ -726,6 +737,7 @@ export const register: Register = (on, options) => {
     if (result.deny !== undefined || result.isError) return unwatched($, isPushOrPr(command, isPowerShell), result)
     noteOpened(e.agentId, command, isPowerShell, hasOpenedPr(command, isPowerShell, result.result))
     await noteRun($, e, result)
+    await startWorkflowWatch(result.result)
     // One command can merge a PR and push or open the next: forget the one, then watch the other.
     const merged = mergedNumber(command, isPowerShell)
     if (merged !== undefined) await forgetMerged($, merged)
@@ -742,7 +754,8 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'mcp__ci-watch__watch' }, async ($, e, next) => {
     await startPolling($)
     if (await isRetired($)) return next(e)
-    const input = e as { pr?: unknown; repo?: unknown }
+    const input = e as { pr?: unknown; repo?: unknown; run?: unknown }
+    if (input.run !== undefined) return watchRunTool($, input)
     const number = Number(input.pr)
     const repo = typeof input.repo === 'string' && input.repo ? input.repo : (await prOfBranch($))?.repo
     if (!Number.isInteger(number) || !repo)
@@ -766,14 +779,16 @@ export const register: Register = (on, options) => {
     if (await isRetired($)) return next(e)
     if (verb === 'stop') {
       await stopWatches($, () => true, '/ci-watch stop')
-      return { text: 'Stopped watching every PR in this session.' }
+      await stopWorkflowWatches($)
+      return { text: 'Stopped watching every PR and workflow run in this session.' }
     }
     // The row's own words, so the command and the row never disagree; the phone also gets each check.
     const watches = (await roundsLookup($))(live.watches)
-    const none = watches.length === 0 ? ['No PR is being watched.'] : []
+    const runs = await workflowWatchLines($)
+    const none = watches.length + runs.length === 0 ? ['No PR or run is being watched.'] : []
     if (verb === 'phone')
-      return { text: [...none, ...watches.map(phoneText), '/ci-watch help for more'].join('\n') }
+      return { text: [...none, ...watches.map(phoneText), ...runs, '/ci-watch help for more'].join('\n') }
     if (none.length > 0) return { text: none[0] }
-    return { text: watches.map(w => `${summary(w).text} (${w.repo})`).join('\n') }
+    return { text: [...watches.map(w => `${summary(w).text} (${w.repo})`), ...runs].join('\n') }
   })
 }

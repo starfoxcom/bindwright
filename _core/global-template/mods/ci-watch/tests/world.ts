@@ -25,6 +25,8 @@ export type Seen = {
   isReadable: boolean
   /** Runs inside each `gh pr checks` call: another instance acting while this one waits on gh. */
   duringChecks?: () => unknown
+  /** Runs inside each `gh run view` call: a command that lands while a poll waits on gh. */
+  duringRunView?: () => unknown
   /** Runs inside a read of the state file, after the text was read. */
   duringStateRead?: () => unknown
   /** Runs inside each folder make, before it returns (the owner claim makes its folder first). */
@@ -202,6 +204,27 @@ export type Seen = {
   isCheckless?: boolean
   /** What a shell or Agent call answers instead of an empty result: a background start's record and text. */
   toolAnswer?: { result: object; text: string }
+  /** Runs while a shell or Agent call runs, before it answers: what changes while the command runs. */
+  duringTool?: () => void
+  /** The runs `gh run view` reports, by id: the fields it prints. */
+  runs?: Record<
+    string,
+    {
+      status: string
+      conclusion?: string
+      name?: string
+      url?: string
+      attempt?: number
+      startedAt?: string
+      jobs?: object[]
+    }
+  >
+  /** The repo `gh repo view` names for the checkout, as its git remotes give it; unset, the call fails. */
+  checkoutRepo?: string
+  /** gh refuses every `gh run list`, as it does for a token that cannot read Actions. */
+  isRunListRefused?: boolean
+  /** The runs `gh run list --branch` reports, by branch or tag. */
+  runList?: Record<string, { databaseId: number; createdAt: string; workflowName: string }[]>
   /** Each file's size as `fs.stat` reports it; a file without an entry cannot be read. */
   sizes: Map<string, number>
   /**
@@ -334,8 +357,8 @@ export function world(on: On) {
     }
     if (e.argv[0] === 'gh') seen.ghCalls.push(args)
     if (args.includes('pr checks')) seen.checksRead++
-    if (args.includes('pr checks')) await seen.duringChecks?.()
-    const repoRead = repoAnswer(seen, args)
+    await duringOf(seen, args)?.()
+    const repoRead = repoOrRunAnswer(seen, args)
     if (repoRead !== undefined) return { value: repoRead }
     if (args.includes('pr checks') && (seen.isChecksDown || seen.isCheckless)) {
       return {
@@ -375,6 +398,7 @@ export function world(on: On) {
   // `gh pr create` prints the new PR's URL on a line of its own. A dry run opens none: it echoes the PR
   // it would open, body included, and this body links an earlier PR on a line of its own.
   const answer = async (_: unknown, e: object) => {
+    seen.duringTool?.()
     if (seen.toolAnswer !== undefined) return seen.toolAnswer as never
     const command = (e as { command?: string }).command ?? ''
     const isCreate = command.includes('pr create')
@@ -616,11 +640,37 @@ function gateSettingsAnswer(seen: Seen, args: string) {
   return ghAnswer(text !== undefined && args.includes('@base64d'), `${text}\n`)
 }
 
+// The test's hook for the gh call being answered: another actor moving while a poll waits on gh.
+const duringOf = (seen: Seen, args: string) =>
+  args.includes('pr checks') ? seen.duringChecks : args.includes('run view') ? seen.duringRunView : undefined
+
 // The answer of a gh call: its output, or a failure with nothing on stdout.
 function ghAnswer(isOk: boolean, stdout: string) {
   const exitCode = isOk ? 0 : 1
   const stderr = isOk ? '' : 'HTTP 404'
   return { exitCode, stdout: isOk ? stdout : '', stderr, isStdoutTruncated: false, isStderrTruncated: false }
+}
+
+// `gh run view <id>` and `gh run list --branch <ref>` answer what the test set; any other run call is refused.
+function runAnswer(seen: Seen, args: string) {
+  const id = /run view (\d+)/.exec(args)?.[1]
+  if (id !== undefined) {
+    const run = seen.runs?.[id]
+    return ghAnswer(run !== undefined, run === undefined ? '' : `${JSON.stringify(run)}\n`)
+  }
+  const branch = /--branch (\S+)/.exec(args)?.[1]
+  if (args.includes('run list') && branch !== undefined && seen.isRunListRefused !== true) {
+    return ghAnswer(true, `${JSON.stringify(seen.runList?.[branch] ?? [])}\n`)
+  }
+  return ghAnswer(false, '')
+}
+
+// The answers for `gh run` calls and the checkout's own repo; any other repo call gets repoAnswer's.
+function repoOrRunAnswer(seen: Seen, args: string) {
+  if (args.startsWith('gh repo view --json nameWithOwner')) {
+    return ghAnswer(seen.checkoutRepo !== undefined, `${seen.checkoutRepo ?? ''}\n`)
+  }
+  return args.startsWith('gh run ') ? runAnswer(seen, args) : repoAnswer(seen, args)
 }
 
 // The tip GitHub reports for the branch in the path. A branch GitHub does not have fails.

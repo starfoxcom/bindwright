@@ -4,6 +4,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import {
   hasEngineWake,
+  ciWatchState,
   hasPendingWake,
   isPast,
   isPauseHolding,
@@ -50,13 +51,19 @@ test('workable: open tasks with no hold and nothing open before them, the one in
   expect(workable(mirrorOf([task('1', 'pending', { hold: 'x' })]))).toEqual([])
 })
 
-test('a CI watch still running, or settled and not yet sent, is a pending wake', () => {
+test('a CI watch still running, or settled and not yet sent, is a pending wake', async () => {
   expect(hasPendingWake(undefined)).toBe(false)
   expect(hasPendingWake('{ broken')).toBe(false)
   expect(hasPendingWake(JSON.stringify({ watches: [] }))).toBe(false)
   expect(hasPendingWake(JSON.stringify({ watches: [{ outcome: 'passed' }] }))).toBe(false)
   expect(hasPendingWake(JSON.stringify({ watches: [{}] }))).toBe(true)
   expect(hasPendingWake(JSON.stringify({ watches: [{ outcome: 'failed', wakePending: true }] }))).toBe(true)
+  const ciWatch = async (files: Record<string, string>) => ciWatchState(async name => files[name], 's1')
+  const runs = JSON.stringify({ workflowRuns: [{}] })
+  const noWatch = JSON.stringify({ watches: [] })
+  expect(hasPendingWake(await ciWatch({ 's1.json': noWatch, 's1.runs.json': runs }))).toBe(true)
+  expect(hasPendingWake(await ciWatch({ 's1.runs.json': runs }))).toBe(true)
+  expect(hasPendingWake(await ciWatch({ 's1.json': noWatch, 's1.runs.json': '{ broken' }))).toBe(false)
 })
 
 // A watch whose poller stopped never wakes the session, so it stops holding the prompt back.

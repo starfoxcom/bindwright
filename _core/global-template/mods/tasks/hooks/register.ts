@@ -3,9 +3,9 @@ import type { EngineInterface, Register } from 'claude-code'
 import { compactionFill, compactSession, isAutoCompactOff } from './compaction'
 import { publishCompactLine } from './compactline'
 import {
-  ASKED_FLOOR, compactedText, compactInstructions, compactLine, DEFAULT_COMPACT_AT_PERCENT, hasEngineWake,
-  hasPendingWake, hasScheduledWake, isPast, isPauseHolding, keepGoingText, MAX_IDLE_PROMPTS, mentionsCompaction,
-  silentWatches, workable,
+  ASKED_FLOOR, ciWatchState, compactedText, compactInstructions, compactLine, DEFAULT_COMPACT_AT_PERCENT,
+  hasEngineWake, hasPendingWake, hasScheduledWake, isPast, isPauseHolding, keepGoingText, MAX_IDLE_PROMPTS,
+  mentionsCompaction, silentWatches, workable,
 } from './keepgoing'
 import { builtInName, hasListTool, registerOwnTools } from './owntools'
 import {
@@ -436,7 +436,7 @@ function recheckLater($: EngineInterface): void {
 // computer may have slept or the session just resumed before ci-watch could poll again; it counts as gone
 // once the same silence outlasts a look and two poll intervals.
 async function isWatchComing($: EngineInterface): Promise<boolean> {
-  const state = await peerFile($, 'ci-watch', `${await $.session.id()}.json`)
+  const state = await ciWatchState(name => peerFile($, 'ci-watch', name), await $.session.id())
   const now = await $.clock.now()
   const isComing = hasPendingWake(state, now)
   const silent = isComing ? undefined : silentWatches(state, now)
