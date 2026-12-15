@@ -204,6 +204,8 @@ export type Seen = {
   isCheckless?: boolean
   /** What a shell or Agent call answers instead of an empty result: a background start's record and text. */
   toolAnswer?: { result: object; text: string }
+  /** Runs while a shell or Agent call runs, before it answers: what changes while the command runs. */
+  duringTool?: () => void
   /** The runs `gh run view` reports, by id: the fields it prints. */
   runs?: Record<
     string,
@@ -396,6 +398,7 @@ export function world(on: On) {
   // `gh pr create` prints the new PR's URL on a line of its own. A dry run opens none: it echoes the PR
   // it would open, body included, and this body links an earlier PR on a line of its own.
   const answer = async (_: unknown, e: object) => {
+    seen.duringTool?.()
     if (seen.toolAnswer !== undefined) return seen.toolAnswer as never
     const command = (e as { command?: string }).command ?? ''
     const isCreate = command.includes('pr create')

@@ -117,7 +117,7 @@ test('a dispatch that prints its run URL watches that run and wakes the session 
 test('a rerun watches the run it names, in the repo the command names', async ($, on) => {
   const { seen, clock } = await session($, on)
   seen.toolAnswer = SILENT
-  setRun(seen, '33', { status: 'queued', name: 'CI', attempt: 2 })
+  setRun(seen, '33', { status: 'completed', conclusion: 'failure', name: 'CI', attempt: 1, jobs: [] })
   await $.tool.call({ tool: 'Bash', command: 'gh run rerun 33 --repo o/r --failed' } as never)
   const url = 'https://github.com/o/r/actions/runs/33'
   setRun(seen, '33', { status: 'completed', conclusion: 'success', name: 'CI', url, attempt: 2, jobs: [] })
@@ -207,7 +207,34 @@ test('a run first read long past the time limit, while gh fails, still reports i
   expect(wakesOf(seen)).toEqual([`[ci-watch] Run 7 (Release) in o/r: completed, success. ${RUN_URL}`])
 })
 
-test('a rerun whose first read fails still reports a new attempt done before the next poll', async ($, on) => {
+test('a rerun whose new attempt is done before the command returns reports it', async ($, on) => {
+  const { seen, clock } = await session($, on)
+  seen.toolAnswer = SILENT
+  const url = 'https://github.com/o/r/actions/runs/33'
+  setRun(seen, '33', { ...done('CI', url), conclusion: 'failure', attempt: 1 })
+  seen.duringTool = () => setRun(seen, '33', { ...done('CI', url), conclusion: 'skipped', attempt: 2 })
+  await $.tool.call({ tool: 'Bash', command: 'gh run rerun 33 --repo o/r' } as never)
+  await clock.advance(POLL_MS)
+  expect(wakesOf(seen)).toEqual([
+    `[ci-watch] Run 33 (CI) in o/r: completed, skipped. ${url} ` +
+      'Read `gh run view 33 --repo o/r --log-failed` for the logs.',
+  ])
+})
+
+test('a watched run is in the state file other mods read, stamped when it was polled', async ($, on) => {
+  const { seen, clock } = await session($, on)
+  setRun(seen, '7', { status: 'in_progress', name: 'Release' })
+  await $.tool.call({ tool: 'mcp__ci-watch__watch', run: 7, repo: 'o/r' } as never)
+  const state = () => JSON.parse(seen.files.get('C:/Users/me/.claude/mods-data/ci-watch/s1.json') ?? '{}')
+  expect(state().workflowRuns).toHaveLength(1)
+  await clock.advance(POLL_MS)
+  expect(state().workflowRuns[0]).toMatchObject({ polledAt: clock.now(), pollMs: POLL_MS })
+  setRun(seen, '7', done('Release'))
+  await clock.advance(POLL_MS)
+  expect(state().workflowRuns).toEqual([])
+})
+
+test('a rerun gh cannot read around the command still reports a new attempt done by the poll', async ($, on) => {
   const { seen, clock } = await session($, on)
   seen.toolAnswer = SILENT
   await $.tool.call({ tool: 'Bash', command: 'gh run rerun 33 --repo o/r' } as never)

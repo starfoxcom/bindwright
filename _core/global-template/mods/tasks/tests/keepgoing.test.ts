@@ -57,6 +57,7 @@ test('a CI watch still running, or settled and not yet sent, is a pending wake',
   expect(hasPendingWake(JSON.stringify({ watches: [{ outcome: 'passed' }] }))).toBe(false)
   expect(hasPendingWake(JSON.stringify({ watches: [{}] }))).toBe(true)
   expect(hasPendingWake(JSON.stringify({ watches: [{ outcome: 'failed', wakePending: true }] }))).toBe(true)
+  expect(hasPendingWake(JSON.stringify({ watches: [], workflowRuns: [{}] }))).toBe(true)
 })
 
 // A watch whose poller stopped never wakes the session, so it stops holding the prompt back.

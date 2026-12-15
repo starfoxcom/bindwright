@@ -134,6 +134,12 @@ type WatchFields = {
   pollMs?: number
 }
 
+// Every watch in ci-watch's state file: its PR watches and its workflow-run watches, which carry the same fields.
+function watchesOf(ciWatchState: string): WatchFields[] {
+  const state = JSON.parse(ciWatchState) as { watches?: WatchFields[]; workflowRuns?: WatchFields[] }
+  return [...(state.watches ?? []), ...(state.workflowRuns ?? [])]
+}
+
 // A watch ci-watch is still polling. One whose poller stopped (a reload that left no timer, a retired
 // instance) never wakes the session, so it must not hold the keep-going prompt back.
 const isPolled = (watch: WatchFields, now: number) =>
@@ -161,7 +167,7 @@ const isPushedSinceSettled = (watch: WatchFields, now: number) =>
 export function hasPendingWake(ciWatchState: string | undefined, now = 0): boolean {
   if (!ciWatchState) return false
   try {
-    const watches = (JSON.parse(ciWatchState) as { watches?: WatchFields[] }).watches
+    const watches = watchesOf(ciWatchState)
     const isWaiting = (watch: WatchFields) => (!watch.outcome || watch.wakePending) && isPolled(watch, now)
     return (watches ?? []).some(watch => isWaiting(watch) || isPushedSinceSettled(watch, now))
   } catch {
@@ -179,7 +185,7 @@ export function silentWatches(
 ): { stamp: string; pollMs: number } | undefined {
   if (!ciWatchState) return undefined
   try {
-    const watches = (JSON.parse(ciWatchState) as { watches?: WatchFields[] }).watches ?? []
+    const watches = watchesOf(ciWatchState)
     const silent = watches.filter(watch => (!watch.outcome || watch.wakePending) && !isPolled(watch, now))
     if (silent.length === 0) return undefined
     const stamp = silent.map(watch => `${watch.polledAt ?? 'none'}@${watch.startedAt ?? 'none'}`).join(',')

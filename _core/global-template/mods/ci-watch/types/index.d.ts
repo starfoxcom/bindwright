@@ -110,6 +110,9 @@ export type WorkflowWatch = {
   lastStatus?: string
   /** When the first read past the time limit failed; the grace for reading the run again counts from here. */
   unreadSince?: number
+  /** When a poll last read the watch, and the poll interval then: other mods tell a stopped poller by these. */
+  polledAt?: number
+  pollMs?: number
 }
 
 /** The settings pane's own state: the last refusal per field. */

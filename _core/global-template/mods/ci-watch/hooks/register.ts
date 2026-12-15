@@ -24,12 +24,8 @@ import { claim, followId, INSTANCE, ownerAfterTakeover } from './owner'
 import { HELP, HINT } from './help'
 import { checkRuns, noteRun, registerRuns, takeRunNotes } from './runs'
 import {
-  checkWorkflowRuns,
-  noteWorkflowStart,
-  stopWorkflowWatches,
-  takeWorkflowNotes,
-  watchRunTool,
-  workflowWatchLines,
+  beforeWorkflowStart, checkWorkflowRuns, stopWorkflowWatches, takeWorkflowNotes,
+  watchRunTool, workflowRunsForPeers, workflowWatchLines,
 } from './workflow-runs'
 export { HELP } from './help'
 export { MKDIR_SCRIPT } from './store'
@@ -132,7 +128,8 @@ async function save($: EngineInterface): Promise<void> {
   try {
     const path = await statePath($)
     await ensureDir($, path.slice(0, path.lastIndexOf('/')))
-    await $.fs.write(path, JSON.stringify({ watches: live.watches, isTurnRunning: live.isTurnRunning }))
+    const workflowRuns = await workflowRunsForPeers($)
+    await $.fs.write(path, JSON.stringify({ watches: live.watches, isTurnRunning: live.isTurnRunning, workflowRuns }))
     live.isUnsaved = false
   } catch {
     // Memory stays the truth (the file may lack a new watch or still hold stopped ones), and the next
@@ -605,7 +602,8 @@ function armPolling($: EngineInterface): void {
     await Promise.allSettled([
       poll($),
       checkRuns($, live.isTurnRunning),
-      checkWorkflowRuns($, live.isTurnRunning, live.timeoutMs),
+      checkWorkflowRuns($, () => live.isTurnRunning, live.timeoutMs, live.pollMs)
+        .then(had => (had ? save($) : undefined)),
     ])
   })
   live.tick = tick
@@ -729,7 +727,7 @@ export const register: Register = (on, options) => {
     if (await passesOn($, isPushOrPr(command, isPowerShell))) return next(e)
     const refusal = await shellRefusal($, e.agentId, command, isPowerShell)
     if (refusal) return { deny: refusal }
-    const answered = await next(e)
+    const [startWorkflowWatch, answered] = [await beforeWorkflowStart($, e, command), await next(e)]
     // A finished watch rides on this result; a subagent's call or a refused one carries none.
     const notes = e.agentId !== undefined || 'deny' in answered ? [] : await takeNotes($)
     const isPlain = 'deny' in answered || notes.length === 0
@@ -738,7 +736,7 @@ export const register: Register = (on, options) => {
     if (result.deny !== undefined || result.isError) return unwatched($, isPushOrPr(command, isPowerShell), result)
     noteOpened(e.agentId, command, isPowerShell, hasOpenedPr(command, isPowerShell, result.result))
     await noteRun($, e, result)
-    await noteWorkflowStart($, e, command, result.result)
+    if (await startWorkflowWatch(result.result)) await save($)
     // One command can merge a PR and push or open the next: forget the one, then watch the other.
     const merged = mergedNumber(command, isPowerShell)
     if (merged !== undefined) await forgetMerged($, merged)
@@ -756,7 +754,7 @@ export const register: Register = (on, options) => {
     await startPolling($)
     if (await isRetired($)) return next(e)
     const input = e as { pr?: unknown; repo?: unknown; run?: unknown }
-    if (input.run !== undefined) return watchRunTool($, input)
+    if (input.run !== undefined) return watchRunTool($, input).then(async answer => (await save($), answer))
     const number = Number(input.pr)
     const repo = typeof input.repo === 'string' && input.repo ? input.repo : (await prOfBranch($))?.repo
     if (!Number.isInteger(number) || !repo)
@@ -780,7 +778,7 @@ export const register: Register = (on, options) => {
     if (await isRetired($)) return next(e)
     if (verb === 'stop') {
       await stopWatches($, () => true, '/ci-watch stop')
-      await stopWorkflowWatches($)
+      await stopWorkflowWatches($).then(() => save($))
       return { text: 'Stopped watching every PR and workflow run in this session.' }
     }
     // The row's own words, so the command and the row never disagree; the phone also gets each check.

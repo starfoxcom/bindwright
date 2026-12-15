@@ -50,6 +50,8 @@ const deleted = tasks([doneAt(TURN - 1), { ...doing, droppedAt: TURN - 5 }])
 const BREAK_CASES: { name: string; ciWatch: string; tasks: string; turnStartedAt?: number; isBreak: boolean }[] = [
   { name: 'neither mod installed', ciWatch: '', tasks: '', isBreak: true },
   { name: 'a PR in flight', ciWatch: watching, tasks: allDone, isBreak: false },
+  { name: 'a workflow run in flight', ciWatch: JSON.stringify({ watches: [], workflowRuns: [{ startedAt: TURN }] }),
+    tasks: allDone, isBreak: false },
   { name: 'a task in progress', ciWatch: noWatch, tasks: working, turnStartedAt: TURN, isBreak: false },
   { name: 'a task finished as the turn began', ciWatch: noWatch, tasks: justDone, turnStartedAt: TURN, isBreak: true },
   { name: 'a task finished in an earlier turn of the same saved list', ciWatch: noWatch, tasks: justDone,

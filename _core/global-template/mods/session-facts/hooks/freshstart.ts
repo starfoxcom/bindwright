@@ -62,8 +62,9 @@ type TaskRow = { status?: unknown; hold?: unknown; droppedAt?: unknown; doneAt?:
  * counts as nothing in flight.
  */
 export function isBreak(ciWatchText: string, tasksText: string, turnStartedAt?: number): boolean {
-  const watches = parsed(ciWatchText)?.watches
-  if (Array.isArray(watches) && watches.length > 0) return false
+  const state = parsed(ciWatchText)
+  const isWatching = (list: unknown) => Array.isArray(list) && list.length > 0
+  if (isWatching(state?.watches) || isWatching(state?.workflowRuns)) return false
   const list = parsed(tasksText)
   const tasks = Array.isArray(list?.tasks) ? (list.tasks as TaskRow[]) : []
   if (!tasks.some(task => task.status === 'in_progress' && !task.hold && !task.droppedAt)) return true

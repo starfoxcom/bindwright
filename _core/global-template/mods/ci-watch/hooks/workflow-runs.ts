@@ -27,6 +27,18 @@ const FAILED_JOBS = new Set(['failure', 'timed_out', 'cancelled'])
 
 const watches = atom({ plugin: 'ci-watch', key: 'workflow-runs' } as const, [])
 
+/**
+ * The run watches as ci-watch's state file carries them for other mods: each one open, and when it was polled.
+ * The caller saves that file after each change it makes here.
+ */
+export async function workflowRunsForPeers($: EngineInterface): Promise<object[]> {
+  return (await read($, watches)).map(watch => ({
+    startedAt: watch.since,
+    ...(watch.polledAt === undefined ? {} : { polledAt: watch.polledAt, pollMs: watch.pollMs }),
+    ...(watch.isWakePending ? { wakePending: true } : {}),
+  }))
+}
+
 type RunView = {
   status: string
   conclusion?: string
@@ -82,12 +94,9 @@ async function viewRun($: EngineInterface, repo: string, id: string): Promise<Ru
   return typeof view?.status === 'string' ? (view as RunView) : undefined
 }
 
-// The attempt a rerun replaces, from a read right after it: gh shows the latest attempt, which reads completed only
-// while it is still the old one.
-const replacedAttempt = (run: RunView) => (run.attempt ?? 1) - (run.status === 'completed' ? 0 : 1)
-
-// The same from a later poll's read: by then a completed attempt may be the new one, which started after the watch.
-function replacedAttemptLater(run: RunView, since: number): number {
+// The attempt a rerun replaces, from a read after the command when the read before it failed: a running attempt
+// is the new one, and so is a completed one that started after the watch.
+function replacedAttempt(run: RunView, since: number): number {
   const isNew = run.status !== 'completed' || Date.parse(run.startedAt ?? '') >= since - CLOCK_SLACK_MS
   return (run.attempt ?? 1) - (isNew ? 1 : 0)
 }
@@ -99,7 +108,7 @@ const isPreviousAttempt = (watch: WorkflowWatch, run: RunView) =>
 // replaces.
 function withRead(watch: WorkflowWatch, run: RunView): WorkflowWatch {
   const previousAttempt =
-    watch.isRerun === true ? (watch.previousAttempt ?? replacedAttemptLater(run, watch.since)) : undefined
+    watch.isRerun === true ? (watch.previousAttempt ?? replacedAttempt(run, watch.since)) : undefined
   const read = { ...watch, label: run.name || watch.label, lastStatus: run.status }
   return previousAttempt === undefined ? read : { ...read, previousAttempt }
 }
@@ -167,17 +176,28 @@ async function resolve(
   return watch.id === undefined ? resolveRef($, watch, now) : readRun($, watch, watch.id, now, timeoutMs)
 }
 
-/** Reads each watched run and resolves each ref; the poll of the instance that owns the session calls it. */
-export async function checkWorkflowRuns($: EngineInterface, isTurnRunning: boolean, timeoutMs: number): Promise<void> {
+/**
+ * Reads each watched run and resolves each ref; the poll of the instance that owns the session calls it. True
+ * when there was a watch, so the state file needs saving.
+ */
+export async function checkWorkflowRuns(
+  $: EngineInterface,
+  isTurnRunning: () => boolean,
+  timeoutMs: number,
+  pollMs: number,
+): Promise<boolean> {
   const now = await $.clock.now()
+  const listed = await read($, watches)
   const replaced = new Map<string, WorkflowWatch[]>()
-  for (const watch of await read($, watches)) {
+  for (const watch of listed) {
     if (watch.isReported) continue
     const next = await resolve($, watch, now, timeoutMs)
     if (next !== undefined) replaced.set(keyOf(watch), next)
   }
-  if (replaced.size > 0) await update($, watches, list => replaceIn(list, replaced))
-  if (!isTurnRunning) await sendWakes($)
+  const stamp = (watch: WorkflowWatch) => (watch.isReported ? watch : { ...watch, polledAt: now, pollMs })
+  if (listed.length > 0) await update($, watches, list => replaceIn(list, replaced).map(stamp))
+  if (!isTurnRunning()) await sendWakes($)
+  return listed.length > 0
 }
 
 // Each replacement in its entry's place, and a run already listed never added again: a ref finds its runs on
@@ -193,17 +213,26 @@ function replaceIn(list: WorkflowWatch[], replaced: Map<string, WorkflowWatch[]>
   return list.flatMap(watch => (replaced.get(keyOf(watch)) ?? [watch]).filter(next => isNew(next, watch)))
 }
 
-// A rerun's watch with the attempt it replaces, read before the new attempt can finish; unread, the first poll sets it.
-async function rerunWatch($: EngineInterface, watch: WorkflowWatch, id: string): Promise<WorkflowWatch> {
-  const run = await viewRun($, watch.repo, id)
-  return run === undefined ? watch : withRead({ ...watch, previousAttempt: replacedAttempt(run) }, run)
+// A rerun's watch with the attempt it replaces: the one read before the command ran, else one read now.
+async function rerunWatch($: EngineInterface, watch: WorkflowWatch, before?: number): Promise<WorkflowWatch> {
+  if (before !== undefined) return { ...watch, previousAttempt: before }
+  const run = await viewRun($, watch.repo, watch.id ?? '')
+  return run === undefined ? watch : withRead(watch, run)
 }
 
-/** Watches a run by its id from now; `isRerun` for a run just started again. */
-export async function watchRunId($: EngineInterface, repo: string, id: string, isRerun = false): Promise<void> {
+/**
+ * Watches a run by its id from now. A rerun reports only an attempt after the one it replaces: `before`, read
+ * before the command ran, when that read worked.
+ */
+export async function watchRunId(
+  $: EngineInterface,
+  repo: string,
+  id: string,
+  rerun?: { before?: number },
+): Promise<void> {
   const since = await $.clock.now()
   const plain: WorkflowWatch = { repo, id, since, label: `run ${id}` }
-  const watch = isRerun ? await rerunWatch($, { ...plain, isRerun }, id) : plain
+  const watch = rerun ? await rerunWatch($, { ...plain, isRerun: true }, rerun.before) : plain
   await update($, watches, list => [...list.filter(other => other.id !== id), watch])
 }
 
@@ -287,31 +316,61 @@ function releaseTag(words: string[]): string | undefined {
   return undefined
 }
 
-/** Watches the run a successful shell command dispatches, reruns or releases; a subagent's command watches nothing. */
-export async function noteWorkflowStart(
+// A main-session command's words when it is one plain `gh` step, with the folder it runs in.
+function ghWordsOf(call: { agentId?: string }, command: string): { words: string[]; folder?: string } | undefined {
+  const plain = call.agentId === undefined ? lonePlainWords(command) : undefined
+  const words = plain?.words.map(word => word.text) ?? []
+  return words[0] === 'gh' ? { words, folder: plain?.folder } : undefined
+}
+
+// The run and repo a `gh run rerun` names; `--job <id>` names a job, not the run, so its id is skipped.
+async function rerunOf($: EngineInterface, gh: { words: string[]; folder?: string }) {
+  const [, group, verb, ...rest] = gh.words
+  if (group !== 'run' || verb !== 'rerun') return undefined
+  const id = rest.find((word, i) => DIGITS.test(word) && rest[i - 1] !== '--job' && rest[i - 1] !== '-j')
+  const repo = id === undefined ? undefined : await repoOf($, rest, gh.folder)
+  return id !== undefined && repo !== undefined ? { id, repo } : undefined
+}
+
+/**
+ * Reads, before a shell command runs, what watching its run needs from before it: for a rerun, the attempt it
+ * replaces. The answer watches the run a successful command dispatches, reruns or releases, and says whether
+ * it started a watch; a subagent's command watches nothing.
+ */
+export async function beforeWorkflowStart(
   $: EngineInterface,
   call: { agentId?: string },
   command: string,
+): Promise<(output: unknown) => Promise<boolean>> {
+  const gh = ghWordsOf(call, command)
+  const rerun = gh && (await rerunOf($, gh))
+  if (rerun) {
+    const run = await viewRun($, rerun.repo, rerun.id)
+    const before = run === undefined ? undefined : (run.attempt ?? 1)
+    return () => watchRunId($, rerun.repo, rerun.id, { before }).then(() => true)
+  }
+  return output => (gh ? noteWorkflowStart($, gh, output) : Promise.resolve(false))
+}
+
+// Watches the run a dispatch prints, or the runs a release starts; true when it started a watch.
+async function noteWorkflowStart(
+  $: EngineInterface,
+  gh: { words: string[]; folder?: string },
   output: unknown,
-): Promise<void> {
-  if (call.agentId !== undefined) return
-  const plain = lonePlainWords(command)
-  const words = plain?.words.map(word => word.text) ?? []
-  if (words[0] !== 'gh') return
-  const [, group, verb, ...rest] = words
+): Promise<boolean> {
+  const [, group, verb, ...rest] = gh.words
   if (group === 'workflow' && verb === 'run') {
     const url = RUN_URL.exec(stdoutOf(output))
     if (url) await watchRunId($, url[1]!, url[2]!)
-  } else if (group === 'run' && verb === 'rerun') {
-    // `--job <id>` names a job, not the run, so only a run id given outside it is watched.
-    const id = rest.find((word, i) => DIGITS.test(word) && rest[i - 1] !== '--job' && rest[i - 1] !== '-j')
-    const repo = id === undefined ? undefined : await repoOf($, rest, plain?.folder)
-    if (id !== undefined && repo !== undefined) await watchRunId($, repo, id, true)
-  } else if (group === 'release' && verb === 'create') {
-    const tag = releaseTag(rest)
-    const repo = tag === undefined ? undefined : await repoOf($, rest, plain?.folder)
-    if (tag !== undefined && repo !== undefined) await watchRef($, repo, tag)
+    return url !== null
   }
+  if (group === 'release' && verb === 'create') {
+    const tag = releaseTag(rest)
+    const repo = tag === undefined ? undefined : await repoOf($, rest, gh.folder)
+    if (tag !== undefined && repo !== undefined) await watchRef($, repo, tag)
+    return tag !== undefined && repo !== undefined
+  }
+  return false
 }
 
 // The entries due, taken out of the list in one step so two callers at once never take the same one.
