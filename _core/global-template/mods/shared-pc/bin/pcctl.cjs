@@ -371,11 +371,12 @@ function jump(s, all, target) {
 const OPS = {
   status: (s, all, id) => view(s, all, id),
   // args: id label. A work seat in its linger, with others waiting, gives them their turn first, as a hold
-  // renewed does: the holder's new command joins the back of the line. A command still running keeps it.
+  // renewed does: the holder's new command joins the back of the line. A command still running keeps it,
+  // and so does a seat just granted from the line whose waiter has run nothing on it yet (`hasRun` unset).
   claim(s, all, id, args, t) {
     const label = args[1] || ''
     const isMine = Boolean(s.seat && s.seat.session === id)
-    if (isMine && s.seat.kind === 'work' && isSeatIdle(s.seat) && othersWait(s, id)) {
+    if (isMine && s.seat.kind === 'work' && s.seat.hasRun && isSeatIdle(s.seat) && othersWait(s, id)) {
       log({ op: 'seat-freed', session: id, reason: 'linger-yielded-to-line', heldMs: t - s.seat.since })
       s.seat = null
       s.line.push({ session: id, kind: 'work', label, since: t })
@@ -410,6 +411,7 @@ const OPS = {
     if (s.seat && s.seat.session === id && s.seat.kind === 'work') {
       s.seat.running = Math.max(0, s.seat.running - 1)
       s.seat.lastHeavyEnd = t
+      s.seat.hasRun = true
       if (args[1]) s.seat.tasks.push(args[1])
     }
     return view(s, all, id)

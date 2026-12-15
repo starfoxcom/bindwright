@@ -175,6 +175,17 @@ test('a command in the linger while another session waits gives it the seat firs
   assert.deepStrictEqual(s.line.map(e => e.session), ['a'])
 })
 
+test('a seat just granted from the line stays with its session before its waiter has run anything', () => {
+  const sb = sandbox()
+  for (const id of ['a', 'b', 'c']) sb.register(id)
+  sb.run('claim', 'b', 'build')
+  sb.run('claim', 'a', 'test')
+  sb.run('claim', 'c', 'test')
+  sb.run('release', 'b')
+  assert.ok(sb.run('claim', 'a', 'lint').granted)
+  assert.strictEqual(sb.state().seat.session, 'a')
+})
+
 test('a second command while the first still runs keeps the seat, even with others waiting', () => {
   const sb = sandbox()
   sb.register('a')
