@@ -134,6 +134,28 @@ type WatchFields = {
   pollMs?: number
 }
 
+/**
+ * ci-watch's state file of session `id` with its run watches' own file (`<id>.runs.json`) laid in, as one
+ * text for `hasPendingWake` and `silentWatches`. `read` gives a file of ci-watch's folder by name, undefined
+ * when it is not there. A run watches file that does not parse leaves the state as it is.
+ */
+export async function ciWatchState(
+  read: (name: string) => Promise<string | undefined>,
+  id: string,
+): Promise<string | undefined> {
+  return withRunWatches(await read(`${id}.json`), await read(`${id}.runs.json`))
+}
+
+function withRunWatches(ciWatchState: string | undefined, runWatches: string | undefined): string | undefined {
+  if (!runWatches) return ciWatchState
+  try {
+    const runs = (JSON.parse(runWatches) as { workflowRuns?: unknown }).workflowRuns
+    return JSON.stringify({ ...(JSON.parse(ciWatchState || '{}') as object), workflowRuns: runs })
+  } catch {
+    return ciWatchState
+  }
+}
+
 // Every watch in ci-watch's state file: its PR watches and its workflow-run watches, which carry the same fields.
 function watchesOf(ciWatchState: string): WatchFields[] {
   const state = JSON.parse(ciWatchState) as { watches?: WatchFields[]; workflowRuns?: WatchFields[] }

@@ -221,16 +221,33 @@ test('a rerun whose new attempt is done before the command returns reports it', 
   ])
 })
 
-test('a watched run is in the state file other mods read, stamped when it was polled', async ($, on) => {
+test('a watched run is in the run watches file other mods read, stamped when polled', async ($, on) => {
   const { seen, clock } = await session($, on)
   setRun(seen, '7', { status: 'in_progress', name: 'Release' })
   await $.tool.call({ tool: 'mcp__ci-watch__watch', run: 7, repo: 'o/r' } as never)
-  const state = () => JSON.parse(seen.files.get('C:/Users/me/.claude/mods-data/ci-watch/s1.json') ?? '{}')
+  const state = () => JSON.parse(seen.files.get('C:/Users/me/.claude/mods-data/ci-watch/s1.runs.json') ?? '{}')
   expect(state().workflowRuns).toHaveLength(1)
   await clock.advance(POLL_MS)
   expect(state().workflowRuns[0]).toMatchObject({ polledAt: clock.now(), pollMs: POLL_MS })
   setRun(seen, '7', done('Release'))
   await clock.advance(POLL_MS)
+  expect(state().workflowRuns).toEqual([])
+})
+
+test('a run done mid-turn whose wake rides a tool result leaves no run watch for other mods', async ($, on) => {
+  const { seen, clock } = world(on)
+  on('turn.start', ($, e) => ({ turnId: e.turnId }))
+  on('tool.call', { tool: 'Read' }, () => ({ result: {} as never }))
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  setRun(seen, '7', { status: 'in_progress', name: 'Release' })
+  await $.tool.call({ tool: 'mcp__ci-watch__watch', run: 7, repo: 'o/r' } as never)
+  await $.turn.start({ turnId: 't1', prompt: 'work' } as never)
+  setRun(seen, '7', done('Release'))
+  await clock.advance(POLL_MS)
+  const state = () => JSON.parse(seen.files.get('C:/Users/me/.claude/mods-data/ci-watch/s1.runs.json') ?? '{}')
+  expect(state().workflowRuns).toMatchObject([{ wakePending: true }])
+  const read = (await $.tool.call({ tool: 'Read', file_path: 'a' } as never)) as { context?: string[] }
+  expect(read.context?.some(text => text.startsWith('[ci-watch] Run 7 (Release)'))).toBe(true)
   expect(state().workflowRuns).toEqual([])
 })
 

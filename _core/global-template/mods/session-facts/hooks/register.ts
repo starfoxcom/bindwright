@@ -496,8 +496,15 @@ async function checkFreshStart($: EngineInterface, transcript: string): Promise<
   const due = dueLevels(growth, shown)
   // Each mod keeps its session files in its own folder beside this one.
   const modsData = dataDir.slice(0, dataDir.lastIndexOf('/'))
-  const other = (mod: string) => $.fs.read(`${modsData}/${mod}/${id}.json`).then(String, () => '')
-  const isAtBreak = due !== undefined && isBreak(await other('ci-watch'), await other('tasks'), turnStartedAt)
+  const other = (file: string) => $.fs.read(`${modsData}/${file}`).then(String, () => '')
+  const isAtBreak =
+    due !== undefined &&
+    isBreak(
+      await other(`ci-watch/${id}.json`),
+      await other(`ci-watch/${id}.runs.json`),
+      await other(`tasks/${id}.json`),
+      turnStartedAt,
+    )
   // A session that ended while the reader ran (a /clear) is not the one on screen: its card waits, still
   // due, for that session's next break.
   const isShowing = isAtBreak && endedSession !== id && (await $.session.id()) === id

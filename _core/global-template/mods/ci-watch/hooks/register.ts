@@ -25,7 +25,7 @@ import { HELP, HINT } from './help'
 import { checkRuns, noteRun, registerRuns, takeRunNotes } from './runs'
 import {
   beforeWorkflowStart, checkWorkflowRuns, stopWorkflowWatches, takeWorkflowNotes,
-  watchRunTool, workflowRunsForPeers, workflowWatchLines,
+  watchRunTool, workflowWatchLines,
 } from './workflow-runs'
 export { HELP } from './help'
 export { MKDIR_SCRIPT } from './store'
@@ -69,8 +69,8 @@ const live = {
   isTurnRunning: false,
 }
 
-// Every session leaves a state file, an owner file and an event log behind. Once per load, those of other sessions
-// not written for SWEEP_DAYS are removed, never the settings
+// Every session leaves a state file, a run watches file, an owner file and an event log behind. Once per load, those
+// of other sessions not written for SWEEP_DAYS are removed, never the settings
 // (`node <plugin root>/scripts/sweep.cjs <folder> <this session's id> <days>`; test-helper/sweep.spec.cjs runs it).
 const SWEEP_DAYS = 2
 export const SWEEP_SCRIPT = 'scripts/sweep.cjs'
@@ -128,8 +128,7 @@ async function save($: EngineInterface): Promise<void> {
   try {
     const path = await statePath($)
     await ensureDir($, path.slice(0, path.lastIndexOf('/')))
-    const workflowRuns = await workflowRunsForPeers($)
-    await $.fs.write(path, JSON.stringify({ watches: live.watches, isTurnRunning: live.isTurnRunning, workflowRuns }))
+    await $.fs.write(path, JSON.stringify({ watches: live.watches, isTurnRunning: live.isTurnRunning }))
     live.isUnsaved = false
   } catch {
     // Memory stays the truth (the file may lack a new watch or still hold stopped ones), and the next
@@ -602,8 +601,7 @@ function armPolling($: EngineInterface): void {
     await Promise.allSettled([
       poll($),
       checkRuns($, live.isTurnRunning),
-      checkWorkflowRuns($, () => live.isTurnRunning, live.timeoutMs, live.pollMs)
-        .then(had => (had ? save($) : undefined)),
+      checkWorkflowRuns($, () => live.isTurnRunning, live.timeoutMs, live.pollMs),
     ])
   })
   live.tick = tick
@@ -736,7 +734,7 @@ export const register: Register = (on, options) => {
     if (result.deny !== undefined || result.isError) return unwatched($, isPushOrPr(command, isPowerShell), result)
     noteOpened(e.agentId, command, isPowerShell, hasOpenedPr(command, isPowerShell, result.result))
     await noteRun($, e, result)
-    if (await startWorkflowWatch(result.result)) await save($)
+    await startWorkflowWatch(result.result)
     // One command can merge a PR and push or open the next: forget the one, then watch the other.
     const merged = mergedNumber(command, isPowerShell)
     if (merged !== undefined) await forgetMerged($, merged)
@@ -754,7 +752,7 @@ export const register: Register = (on, options) => {
     await startPolling($)
     if (await isRetired($)) return next(e)
     const input = e as { pr?: unknown; repo?: unknown; run?: unknown }
-    if (input.run !== undefined) return watchRunTool($, input).then(async answer => (await save($), answer))
+    if (input.run !== undefined) return watchRunTool($, input)
     const number = Number(input.pr)
     const repo = typeof input.repo === 'string' && input.repo ? input.repo : (await prOfBranch($))?.repo
     if (!Number.isInteger(number) || !repo)
@@ -778,7 +776,7 @@ export const register: Register = (on, options) => {
     if (await isRetired($)) return next(e)
     if (verb === 'stop') {
       await stopWatches($, () => true, '/ci-watch stop')
-      await stopWorkflowWatches($).then(() => save($))
+      await stopWorkflowWatches($)
       return { text: 'Stopped watching every PR and workflow run in this session.' }
     }
     // The row's own words, so the command and the row never disagree; the phone also gets each check.

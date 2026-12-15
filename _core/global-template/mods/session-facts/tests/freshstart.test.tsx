@@ -47,11 +47,22 @@ const allDone = tasks([doneAt(TURN - 1), { status: 'pending' }])
 const held = tasks([doneAt(TURN - 1), { ...doing, hold: 'waits on a review' }])
 const deleted = tasks([doneAt(TURN - 1), { ...doing, droppedAt: TURN - 5 }])
 
-const BREAK_CASES: { name: string; ciWatch: string; tasks: string; turnStartedAt?: number; isBreak: boolean }[] = [
+type BreakCase = {
+  name: string
+  ciWatch: string
+  runs?: string
+  tasks: string
+  turnStartedAt?: number
+  isBreak: boolean
+}
+
+const BREAK_CASES: BreakCase[] = [
   { name: 'neither mod installed', ciWatch: '', tasks: '', isBreak: true },
   { name: 'a PR in flight', ciWatch: watching, tasks: allDone, isBreak: false },
-  { name: 'a workflow run in flight', ciWatch: JSON.stringify({ watches: [], workflowRuns: [{ startedAt: TURN }] }),
+  { name: 'a workflow run in flight', ciWatch: noWatch, runs: JSON.stringify({ workflowRuns: [{ startedAt: TURN }] }),
     tasks: allDone, isBreak: false },
+  { name: 'every workflow run done', ciWatch: noWatch, runs: JSON.stringify({ workflowRuns: [] }), tasks: allDone,
+    isBreak: true },
   { name: 'a task in progress', ciWatch: noWatch, tasks: working, turnStartedAt: TURN, isBreak: false },
   { name: 'a task finished as the turn began', ciWatch: noWatch, tasks: justDone, turnStartedAt: TURN, isBreak: true },
   { name: 'a task finished in an earlier turn of the same saved list', ciWatch: noWatch, tasks: justDone,
@@ -65,7 +76,7 @@ const BREAK_CASES: { name: string; ciWatch: string; tasks: string; turnStartedAt
 
 for (const c of BREAK_CASES) {
   test(`isBreak: ${c.name}`, () => {
-    expect(isBreak(c.ciWatch, c.tasks, c.turnStartedAt)).toBe(c.isBreak)
+    expect(isBreak(c.ciWatch, c.runs ?? '', c.tasks, c.turnStartedAt)).toBe(c.isBreak)
   })
 }
 

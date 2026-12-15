@@ -8,6 +8,7 @@ import type { WorkflowWatch } from '../types'
 import { lonePlainWords } from './plain'
 import { gh } from './pr-view'
 import { submitWake } from './runs'
+import { ensureDir, statePath } from './store'
 
 // A ref's run created up to this long before the watch began still belongs to it: the clocks of the two differ.
 const CLOCK_SLACK_MS = 60_000
@@ -27,16 +28,24 @@ const FAILED_JOBS = new Set(['failure', 'timed_out', 'cancelled'])
 
 const watches = atom({ plugin: 'ci-watch', key: 'workflow-runs' } as const, [])
 
-/**
- * The run watches as ci-watch's state file carries them for other mods: each one open, and when it was polled.
- * The caller saves that file after each change it makes here.
- */
-export async function workflowRunsForPeers($: EngineInterface): Promise<object[]> {
-  return (await read($, watches)).map(watch => ({
-    startedAt: watch.since,
-    ...(watch.polledAt === undefined ? {} : { polledAt: watch.polledAt, pollMs: watch.pollMs }),
-    ...(watch.isWakePending ? { wakePending: true } : {}),
-  }))
+// Each watch as the run watches' file shows it to other mods: open, and when it was polled.
+const forPeers = (watch: WorkflowWatch) => ({
+  startedAt: watch.since,
+  ...(watch.polledAt === undefined ? {} : { polledAt: watch.polledAt, pollMs: watch.pollMs }),
+  ...(watch.isWakePending ? { wakePending: true } : {}),
+})
+
+// Changes the run watches, then rewrites their file beside the session's state file (`<session>.runs.json`).
+// This module is that file's one writer and every change goes through here, so other mods read every change.
+async function change($: EngineInterface, edit: (list: WorkflowWatch[]) => WorkflowWatch[]): Promise<void> {
+  await update($, watches, edit)
+  try {
+    const path = (await statePath($)).replace(/\.json$/, '.runs.json')
+    await ensureDir($, path.slice(0, path.lastIndexOf('/')))
+    await $.fs.write(path, JSON.stringify({ workflowRuns: (await read($, watches)).map(forPeers) }))
+  } catch {
+    // The atom stays the truth, and the next change writes the file again.
+  }
 }
 
 type RunView = {
@@ -177,15 +186,14 @@ async function resolve(
 }
 
 /**
- * Reads each watched run and resolves each ref; the poll of the instance that owns the session calls it. True
- * when there was a watch, so the state file needs saving.
+ * Reads each watched run and resolves each ref; the poll of the instance that owns the session calls it.
  */
 export async function checkWorkflowRuns(
   $: EngineInterface,
   isTurnRunning: () => boolean,
   timeoutMs: number,
   pollMs: number,
-): Promise<boolean> {
+): Promise<void> {
   const now = await $.clock.now()
   const listed = await read($, watches)
   const replaced = new Map<string, WorkflowWatch[]>()
@@ -195,9 +203,8 @@ export async function checkWorkflowRuns(
     if (next !== undefined) replaced.set(keyOf(watch), next)
   }
   const stamp = (watch: WorkflowWatch) => (watch.isReported ? watch : { ...watch, polledAt: now, pollMs })
-  if (listed.length > 0) await update($, watches, list => replaceIn(list, replaced).map(stamp))
+  if (listed.length > 0) await change($, list => replaceIn(list, replaced).map(stamp))
   if (!isTurnRunning()) await sendWakes($)
-  return listed.length > 0
 }
 
 // Each replacement in its entry's place, and a run already listed never added again: a ref finds its runs on
@@ -233,12 +240,12 @@ export async function watchRunId(
   const since = await $.clock.now()
   const plain: WorkflowWatch = { repo, id, since, label: `run ${id}` }
   const watch = rerun ? await rerunWatch($, { ...plain, isRerun: true }, rerun.before) : plain
-  await update($, watches, list => [...list.filter(other => other.id !== id), watch])
+  await change($, list => [...list.filter(other => other.id !== id), watch])
 }
 
 /** Stops every run and ref this session watches. */
 export async function stopWorkflowWatches($: EngineInterface): Promise<void> {
-  await update($, watches, () => [])
+  await change($, () => [])
 }
 
 /** One line per run or ref this session watches and has not reported yet. */
@@ -251,7 +258,7 @@ export async function workflowWatchLines($: EngineInterface): Promise<string[]> 
 
 async function watchRef($: EngineInterface, repo: string, ref: string): Promise<void> {
   const since = await $.clock.now()
-  await update($, watches, list => [...list, { repo, ref, since, label: ref }])
+  await change($, list => [...list, { repo, ref, since, label: ref }])
 }
 
 /** The `watch` tool's answer for a run: watched, or denied when no repo can be found for it. */
@@ -334,49 +341,45 @@ async function rerunOf($: EngineInterface, gh: { words: string[]; folder?: strin
 
 /**
  * Reads, before a shell command runs, what watching its run needs from before it: for a rerun, the attempt it
- * replaces. The answer watches the run a successful command dispatches, reruns or releases, and says whether
- * it started a watch; a subagent's command watches nothing.
+ * replaces. The answer watches the run a successful command dispatches, reruns or releases; a subagent's
+ * command watches nothing.
  */
 export async function beforeWorkflowStart(
   $: EngineInterface,
   call: { agentId?: string },
   command: string,
-): Promise<(output: unknown) => Promise<boolean>> {
+): Promise<(output: unknown) => Promise<void>> {
   const gh = ghWordsOf(call, command)
   const rerun = gh && (await rerunOf($, gh))
   if (rerun) {
     const run = await viewRun($, rerun.repo, rerun.id)
     const before = run === undefined ? undefined : (run.attempt ?? 1)
-    return () => watchRunId($, rerun.repo, rerun.id, { before }).then(() => true)
+    return () => watchRunId($, rerun.repo, rerun.id, { before })
   }
-  return output => (gh ? noteWorkflowStart($, gh, output) : Promise.resolve(false))
+  return output => (gh ? noteWorkflowStart($, gh, output) : Promise.resolve())
 }
 
-// Watches the run a dispatch prints, or the runs a release starts; true when it started a watch.
+// Watches the run a dispatch prints, or the runs a release starts.
 async function noteWorkflowStart(
   $: EngineInterface,
   gh: { words: string[]; folder?: string },
   output: unknown,
-): Promise<boolean> {
+): Promise<void> {
   const [, group, verb, ...rest] = gh.words
   if (group === 'workflow' && verb === 'run') {
     const url = RUN_URL.exec(stdoutOf(output))
     if (url) await watchRunId($, url[1]!, url[2]!)
-    return url !== null
-  }
-  if (group === 'release' && verb === 'create') {
+  } else if (group === 'release' && verb === 'create') {
     const tag = releaseTag(rest)
     const repo = tag === undefined ? undefined : await repoOf($, rest, gh.folder)
     if (tag !== undefined && repo !== undefined) await watchRef($, repo, tag)
-    return tag !== undefined && repo !== undefined
   }
-  return false
 }
 
 // The entries due, taken out of the list in one step so two callers at once never take the same one.
 async function takeDue($: EngineInterface): Promise<WorkflowWatch[]> {
   let due: WorkflowWatch[] = []
-  await update($, watches, list => {
+  await change($, list => {
     due = list.filter(watch => watch.isWakePending)
     return list.filter(watch => !watch.isWakePending)
   })
@@ -395,5 +398,5 @@ async function sendWakes($: EngineInterface): Promise<void> {
 }
 
 async function saveDue($: EngineInterface, watch: WorkflowWatch): Promise<void> {
-  await update($, watches, list => [...list.filter(other => keyOf(other) !== keyOf(watch)), watch])
+  await change($, list => [...list.filter(other => keyOf(other) !== keyOf(watch)), watch])
 }
