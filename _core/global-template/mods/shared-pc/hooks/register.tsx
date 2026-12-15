@@ -51,6 +51,8 @@ type Reply = {
   mine?: 'seat' | 'line' | 'none'
   position?: number
   note?: string
+  /** `claim` that has to wait: the command's own mark, passed back to `wait` and `abandon`. */
+  ticket?: string
   /** `drop` only: whether it freed this session's seat, and whether it took it out of the line. */
   freed?: boolean
   left?: boolean
@@ -558,14 +560,15 @@ async function gate($: Engine, command: string, run: () => Promise<any>, signal:
     const startedAt = await $.clock.now()
     const behind = await holderName($, claim)
     await refresh($)
-    const out = await waitInLine($, signal)
+    const ticket = claim.ticket ?? ''
+    const out = await waitInLine($, ticket, signal)
     let reply: Reply = {}
     try {
       reply = JSON.parse(out.trim().split('\n').pop() || '{}')
     } catch {}
     // An Esc can land after the waiter took the seat: giving up frees that seat too, not just the line.
     if (signal.aborted || !reply.granted) {
-      await change($, ['abandon', ctx.me])
+      await change($, ['abandon', ctx.me, ticket])
       return { deny: 'shared-pc: left the line for the PC before getting the seat. Nothing ran.' }
     }
     waited = `[shared-pc] waited ${duration((await $.clock.now()) - startedAt)} for the PC behind ${behind}.`
@@ -585,14 +588,14 @@ async function gate($: Engine, command: string, run: () => Promise<any>, signal:
 // an abort (Esc) cannot wait for its next piece: each pull races the signal, and an abort ends the
 // wait at once and closes the child, whatever the engine does with the stream. The caller then
 // gives up its place (`abandon`).
-async function waitInLine($: Engine, signal: AbortSignal): Promise<string> {
+async function waitInLine($: Engine, ticket: string, signal: AbortSignal): Promise<string> {
   let onAbort = () => {}
   const aborted = new Promise<'aborted'>(resolve => {
     onAbort = () => resolve('aborted')
     if (signal.aborted) resolve('aborted')
     else signal.addEventListener('abort', onAbort, { once: true })
   })
-  const child = $.process.spawn({ argv: ['node', ctx.pcctl, 'wait', ctx.me] })
+  const child = $.process.spawn({ argv: ['node', ctx.pcctl, 'wait', ctx.me, ticket] })
   let out = ''
   try {
     for (;;) {

@@ -4,6 +4,7 @@
 // spawns this helper to change it. Output: one line of JSON on stdout.
 'use strict'
 
+const crypto = require('crypto')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
@@ -287,6 +288,8 @@ function isBehind(s, id) {
 
 function grant(s, entry) {
   const t = now()
+  // The tickets of the session's commands that waited in line for this seat and have yet to start.
+  const unstarted = entry.tickets || []
   s.seat =
     entry.kind === 'hold'
       ? {
@@ -296,14 +299,14 @@ function grant(s, entry) {
           until: t + entry.minutes * 60_000,
           reason: entry.reason,
           label: entry.label,
+          unstarted,
         }
       : {
           session: entry.session,
           kind: 'work',
           since: t,
           running: 0,
-          // The session's commands that waited in line for this seat and have not polled for it yet.
-          pending: entry.waiting || 0,
+          unstarted,
           tasks: [],
           lastHeavyEnd: t,
           label: entry.label,
@@ -312,12 +315,12 @@ function grant(s, entry) {
   log({ op: 'seat-granted', session: entry.session, kind: s.seat.kind, waitedMs: entry.since ? t - entry.since : 0 })
 }
 
-// A session waits in one line entry, which counts its waiting work commands (`waiting`).
+// A session waits in one line entry, which holds a ticket for each of its waiting work commands.
 function enqueue(s, entry) {
   const at = s.line.findIndex(e => e.session === entry.session)
   if (at >= 0) {
-    const waiting = (s.line[at].waiting || 0) + (entry.waiting || 0)
-    s.line[at] = { ...s.line[at], ...entry, since: s.line[at].since, waiting }
+    const tickets = [...(s.line[at].tickets || []), ...(entry.tickets || [])]
+    s.line[at] = { ...s.line[at], ...entry, since: s.line[at].since, tickets }
     return
   }
   if (s.nextUp && s.nextUp.session === entry.session) {
@@ -357,9 +360,23 @@ function othersWait(s, id) {
 
 // Whether the seat runs nothing of its holder's: no command or background task left, and no command
 // granted the seat from the line that has yet to start, whatever its kind (a work seat turned into a hold
-// keeps its counts).
+// keeps its tickets).
 function isSeatIdle(seat) {
-  return !(seat.running > 0) && !(seat.tasks && seat.tasks.length > 0) && !(seat.pending > 0)
+  const hasTasks = Boolean(seat.tasks && seat.tasks.length > 0)
+  const hasUnstarted = Boolean(seat.unstarted && seat.unstarted.length > 0)
+  return !(seat.running > 0) && !hasTasks && !hasUnstarted
+}
+
+// A waiting command's own mark, so its start and its giving up each remove only it, at most once.
+function newTicket() {
+  return crypto.randomBytes(6).toString('hex')
+}
+
+// Takes `ticket` off the seat's commands yet to start, when the seat is `id`'s.
+function removeUnstarted(s, id, ticket) {
+  if (s.seat && s.seat.session === id && s.seat.unstarted) {
+    s.seat.unstarted = s.seat.unstarted.filter(x => x !== ticket)
+  }
 }
 
 // Whether `id` may take a free seat now: it holds the reservation, or nobody else does and it is first.
@@ -386,14 +403,16 @@ const OPS = {
   // args: id label. A work seat in its linger, with others waiting, gives them their turn first, as a hold
   // renewed does: the holder's new command joins the back of the line. A command still running keeps it,
   // and so does one granted the seat from the line that has yet to start (see isSeatIdle).
+  // A command that has to wait gets a ticket, which its `wait` and `abandon` pass back.
   claim(s, all, id, args, t) {
     const label = args[1] || ''
     const isMine = Boolean(s.seat && s.seat.session === id)
     if (isMine && s.seat.kind === 'work' && isSeatIdle(s.seat) && othersWait(s, id)) {
       log({ op: 'seat-freed', session: id, reason: 'linger-yielded-to-line', heldMs: t - s.seat.since })
       s.seat = null
-      s.line.push({ session: id, kind: 'work', label, since: t, waiting: 1 })
-      return { ...view(normalize(s, all), all, id), granted: false }
+      const ticket = newTicket()
+      s.line.push({ session: id, kind: 'work', label, since: t, tickets: [ticket] })
+      return { ...view(normalize(s, all), all, id), granted: false, ticket }
     }
     if (isMine) {
       if (s.seat.kind === 'work') {
@@ -408,16 +427,17 @@ const OPS = {
       s.seat.running = 1
       return { ...view(s, all, id), granted: true }
     }
-    enqueue(s, { session: id, kind: 'work', label, since: t, waiting: 1 })
+    const ticket = newTicket()
+    enqueue(s, { session: id, kind: 'work', label, since: t, tickets: [ticket] })
     log({ op: 'queued', session: id, label })
-    return { ...view(s, all, id), granted: false }
+    return { ...view(s, all, id), granted: false, ticket }
   },
-  // The waiter's step: the seat is ours once normalize handed it over. The waiter leaves `pending`
-  // whatever the seat's kind, since a hold taken before this poll keeps the count.
-  poll(s, all, id) {
+  // args: id ticket. The waiter's step: the seat is ours once normalize handed it over, and the
+  // command starts, whatever the seat's kind.
+  poll(s, all, id, args) {
     beat(id)
     const isMine = Boolean(s.seat && s.seat.session === id)
-    if (isMine) s.seat.pending = Math.max(0, (s.seat.pending || 0) - 1)
+    removeUnstarted(s, id, args[1])
     if (isMine && s.seat.kind === 'work') s.seat.running += 1
     return { ...view(s, all, id), granted: isMine }
   },
@@ -445,11 +465,13 @@ const OPS = {
     if (s.nextUp && s.nextUp.session === id) s.nextUp = null
     return view(s, all, id)
   },
-  // A wait given up (Esc, or the waiter out of line): it leaves the line, and a work seat it holds is
-  // freed. A wait only starts while the seat is someone else's, so a seat this session holds now was
-  // granted during the wait, for the command that will not run.
+  // args: id ticket. A wait given up (Esc, or the waiter out of line): it leaves the line, its
+  // command no longer waits to start, and a work seat it holds is freed. A wait only starts while
+  // the seat is someone else's, so a seat this session holds now was granted during the wait, for
+  // the command that will not run.
   abandon(s, all, id, args, t) {
     OPS.leave(s, all, id)
+    removeUnstarted(s, id, args[1])
     if (s.seat && s.seat.session === id && s.seat.kind === 'work') {
       log({ op: 'seat-freed', session: id, reason: 'abandoned', heldMs: t - s.seat.since })
       s.seat = null
