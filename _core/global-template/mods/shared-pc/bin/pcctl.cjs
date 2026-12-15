@@ -297,15 +297,27 @@ function grant(s, entry) {
           reason: entry.reason,
           label: entry.label,
         }
-      : { session: entry.session, kind: 'work', since: t, running: 0, tasks: [], lastHeavyEnd: t, label: entry.label }
+      : {
+          session: entry.session,
+          kind: 'work',
+          since: t,
+          running: 0,
+          // The session's commands that waited in line for this seat and have not polled for it yet.
+          pending: entry.waiting || 0,
+          tasks: [],
+          lastHeavyEnd: t,
+          label: entry.label,
+        }
   if (s.nextUp && s.nextUp.session === entry.session) s.nextUp = null
   log({ op: 'seat-granted', session: entry.session, kind: s.seat.kind, waitedMs: entry.since ? t - entry.since : 0 })
 }
 
+// A session waits in one line entry, which counts its waiting work commands (`waiting`).
 function enqueue(s, entry) {
   const at = s.line.findIndex(e => e.session === entry.session)
   if (at >= 0) {
-    s.line[at] = { ...s.line[at], ...entry, since: s.line[at].since }
+    const waiting = (s.line[at].waiting || 0) + (entry.waiting || 0)
+    s.line[at] = { ...s.line[at], ...entry, since: s.line[at].since, waiting }
     return
   }
   if (s.nextUp && s.nextUp.session === entry.session) {
@@ -343,10 +355,11 @@ function othersWait(s, id) {
   return s.line.some(e => e.session !== id) || Boolean(s.nextUp && s.nextUp.session !== id)
 }
 
-// Whether the seat runs nothing of its holder's: no command or background task left, whatever its kind
-// (a work seat turned into a hold keeps its counts).
+// Whether the seat runs nothing of its holder's: no command or background task left, and no command
+// granted the seat from the line that has yet to start, whatever its kind (a work seat turned into a hold
+// keeps its counts).
 function isSeatIdle(seat) {
-  return !(seat.running > 0) && !(seat.tasks && seat.tasks.length > 0)
+  return !(seat.running > 0) && !(seat.tasks && seat.tasks.length > 0) && !(seat.pending > 0)
 }
 
 // Whether `id` may take a free seat now: it holds the reservation, or nobody else does and it is first.
@@ -372,14 +385,14 @@ const OPS = {
   status: (s, all, id) => view(s, all, id),
   // args: id label. A work seat in its linger, with others waiting, gives them their turn first, as a hold
   // renewed does: the holder's new command joins the back of the line. A command still running keeps it,
-  // and so does a seat just granted from the line whose waiter has run nothing on it yet (`hasRun` unset).
+  // and so does one granted the seat from the line that has yet to start (see isSeatIdle).
   claim(s, all, id, args, t) {
     const label = args[1] || ''
     const isMine = Boolean(s.seat && s.seat.session === id)
-    if (isMine && s.seat.kind === 'work' && s.seat.hasRun && isSeatIdle(s.seat) && othersWait(s, id)) {
+    if (isMine && s.seat.kind === 'work' && isSeatIdle(s.seat) && othersWait(s, id)) {
       log({ op: 'seat-freed', session: id, reason: 'linger-yielded-to-line', heldMs: t - s.seat.since })
       s.seat = null
-      s.line.push({ session: id, kind: 'work', label, since: t })
+      s.line.push({ session: id, kind: 'work', label, since: t, waiting: 1 })
       return { ...view(normalize(s, all), all, id), granted: false }
     }
     if (isMine) {
@@ -395,7 +408,7 @@ const OPS = {
       s.seat.running = 1
       return { ...view(s, all, id), granted: true }
     }
-    enqueue(s, { session: id, kind: 'work', label, since: t })
+    enqueue(s, { session: id, kind: 'work', label, since: t, waiting: 1 })
     log({ op: 'queued', session: id, label })
     return { ...view(s, all, id), granted: false }
   },
@@ -403,7 +416,10 @@ const OPS = {
   poll(s, all, id) {
     beat(id)
     const isMine = Boolean(s.seat && s.seat.session === id)
-    if (isMine && s.seat.kind === 'work') s.seat.running += 1
+    if (isMine && s.seat.kind === 'work') {
+      s.seat.running += 1
+      s.seat.pending = Math.max(0, (s.seat.pending || 0) - 1)
+    }
     return { ...view(s, all, id), granted: isMine }
   },
   // args: id [backgroundTaskId]
@@ -411,7 +427,6 @@ const OPS = {
     if (s.seat && s.seat.session === id && s.seat.kind === 'work') {
       s.seat.running = Math.max(0, s.seat.running - 1)
       s.seat.lastHeavyEnd = t
-      s.seat.hasRun = true
       if (args[1]) s.seat.tasks.push(args[1])
     }
     return view(s, all, id)

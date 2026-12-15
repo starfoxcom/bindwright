@@ -186,6 +186,20 @@ test('a seat just granted from the line stays with its session before its waiter
   assert.strictEqual(sb.state().seat.session, 'a')
 })
 
+test('a seat granted to two waiting commands stays while the second has yet to start', () => {
+  const sb = sandbox()
+  for (const id of ['a', 'b', 'c']) sb.register(id)
+  sb.run('claim', 'b', 'build')
+  sb.run('claim', 'a', 'test 1')
+  sb.run('claim', 'a', 'test 2')
+  sb.run('claim', 'c', 'test')
+  sb.run('release', 'b')
+  assert.ok(sb.run('poll', 'a').granted)
+  sb.run('done', 'a')
+  assert.ok(sb.run('claim', 'a', 'lint').granted)
+  assert.strictEqual(sb.state().seat.session, 'a')
+})
+
 test('a second command while the first still runs keeps the seat, even with others waiting', () => {
   const sb = sandbox()
   sb.register('a')
