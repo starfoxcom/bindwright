@@ -51,6 +51,8 @@ type Reply = {
   mine?: 'seat' | 'line' | 'none'
   position?: number
   note?: string
+  /** `claim` that has to wait: the command's own mark, passed back to `wait` and `abandon`. */
+  ticket?: string
   /** `drop` only: whether it freed this session's seat, and whether it took it out of the line. */
   freed?: boolean
   left?: boolean
@@ -344,7 +346,10 @@ async function setUp($: Engine) {
   await $.tool.register({
     name: 'pc',
     description:
-      'Shared PC seat (one session at a time runs heavy work; heavy commands queue automatically). ' +
+      'Shared PC seat (one session at a time runs heavy work; heavy commands queue automatically, and a ' +
+      'heavy command started after the last one ended, while another session waits, goes to the back of the ' +
+      'line). A script run through a shell (`sh run.sh`, `bash bench.sh`) reads as light: end its command ' +
+      'with `# shared-pc: heavy` when it builds, tests or measures. ' +
       'hold: claim the PC for ONE test or command whose timing needs it alone (minutes 1-15), then release ' +
       'it; never hold for a whole batch. Holding again while another session waits sends this session to the ' +
       'back of the line, so run one test, release, and hold again for the next. ' +
@@ -545,7 +550,7 @@ async function gate($: Engine, command: string, run: () => Promise<any>, signal:
     }
   }
   const label = labelFor(command, ctx.light, ctx.heavy)
-  const claim = await pcctl($, ['claim', ctx.me, label])
+  const claim = await pcctl($, ['claim', ctx.me, label, '--tickets'])
   if (claim.error) {
     await notify($, 'Shared PC helper failed: this command runs without waiting its turn.', 'red')
     return run()
@@ -555,14 +560,15 @@ async function gate($: Engine, command: string, run: () => Promise<any>, signal:
     const startedAt = await $.clock.now()
     const behind = await holderName($, claim)
     await refresh($)
-    const out = await waitInLine($, signal)
+    const ticket = claim.ticket ?? ''
+    const out = await waitInLine($, ticket, signal)
     let reply: Reply = {}
     try {
       reply = JSON.parse(out.trim().split('\n').pop() || '{}')
     } catch {}
     // An Esc can land after the waiter took the seat: giving up frees that seat too, not just the line.
     if (signal.aborted || !reply.granted) {
-      await change($, ['abandon', ctx.me])
+      await change($, ['abandon', ctx.me, ticket])
       return { deny: 'shared-pc: left the line for the PC before getting the seat. Nothing ran.' }
     }
     waited = `[shared-pc] waited ${duration((await $.clock.now()) - startedAt)} for the PC behind ${behind}.`
@@ -582,14 +588,14 @@ async function gate($: Engine, command: string, run: () => Promise<any>, signal:
 // an abort (Esc) cannot wait for its next piece: each pull races the signal, and an abort ends the
 // wait at once and closes the child, whatever the engine does with the stream. The caller then
 // gives up its place (`abandon`).
-async function waitInLine($: Engine, signal: AbortSignal): Promise<string> {
+async function waitInLine($: Engine, ticket: string, signal: AbortSignal): Promise<string> {
   let onAbort = () => {}
   const aborted = new Promise<'aborted'>(resolve => {
     onAbort = () => resolve('aborted')
     if (signal.aborted) resolve('aborted')
     else signal.addEventListener('abort', onAbort, { once: true })
   })
-  const child = $.process.spawn({ argv: ['node', ctx.pcctl, 'wait', ctx.me] })
+  const child = $.process.spawn({ argv: ['node', ctx.pcctl, 'wait', ctx.me, ticket] })
   let out = ''
   try {
     for (;;) {
