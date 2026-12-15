@@ -431,6 +431,10 @@ export default {
     + "desde la anterior, como lo numera semver, con builds alpha, beta y rc, o calver. "
     + "none no agrega la revisión.",
   "settings.version-check.value": "La del repo, o una que le quede",
+  "settings.changelog.title": "Changelog",
+  "settings.changelog.text": "Mantiene un CHANGELOG.md, con los pasos que lo llenan en cada pull "
+    + "request y en cada versión. Con «No», el archivo y esos pasos quedan fuera.",
+  "settings.changelog.value": "Sí",
   "settings.architecture.title": "Regla de arquitectura",
   "settings.architecture.text": "Una estructura de carpetas a seguir: clean, ddd, ecs, feature-based, "
     + "hexagonal, layered o mvc.",

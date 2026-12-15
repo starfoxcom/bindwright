@@ -108,6 +108,8 @@ export function defaults({ team = false, client = false, isPrivate = client } = 
       // calver format (such as "YYYY.MM.MICRO"); null outside calver.
       versioning: "none",
       versionFormat: null,
+      // false: the project keeps no CHANGELOG.md, so the bind writes none and no changelog fragments.
+      changelog: true,
       // Files the writing rule checks. null keeps the rule's own list.
       shippedTextPaths: null,
       // Add-on: a CI check that fails on any new code-size breach.
@@ -223,7 +225,7 @@ export function validate(saved) {
   check(typeof a.team === "boolean" && typeof a.client === "boolean", "team and client must be true or false");
   check(typeof a.private === "boolean", "private must be true or false");
   const switches = ["aiReview", "deepEscalation", "uiRule", "confidentiality", "cleanRoom",
-    "plainWriting", "codeSizeCheck", "handoffFile", "githubApps", "localReview", "localOnly"];
+    "plainWriting", "codeSizeCheck", "handoffFile", "githubApps", "localReview", "localOnly", "changelog"];
   for (const key of switches) {
     check(typeof adv[key] === "boolean", `${key} must be true or false`);
   }
@@ -344,6 +346,10 @@ function checkVersioning(adv) {
 export function flagsFor(a) {
   const adv = a.advanced;
   const soloOwn = !a.team && !a.client;
+  // One changelog file per PR, folded at release: only where PRs can run side by side and the
+  // changelog is part of the shared repo.
+  const fragments = adv.changelog && adv.versioning !== "none" && adv.codeHost !== "local"
+    && !adv.localOnly;
   return {
     github_actions_routine_review: adv.aiReview,
     github_actions_deep_review: adv.aiReview,
@@ -367,9 +373,9 @@ export function flagsFor(a) {
     attribution_guard: adv.attributionGuard,
     deny_list_strict: adv.denyProfile === "strict",
     version_check: adv.versioning !== "none",
-    // One changelog file per PR, folded at release: only where PRs can run side by side and the
-    // changelog is part of the shared repo.
-    changelog_fragments: adv.versioning !== "none" && adv.codeHost !== "local" && !adv.localOnly,
+    changelog_fragments: fragments,
+    changelog: adv.changelog,
+    changelog_by_hand: adv.changelog && !fragments,
     code_size_check: adv.codeSizeCheck,
     public_roadmap: adv.tracker === "github" && adv.publicRoadmap !== null && adv.publicRoadmap !== undefined,
     tracker_board: adv.tracker === "github" && typeof adv.trackerProject === "string",
