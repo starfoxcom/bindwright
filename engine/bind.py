@@ -151,6 +151,7 @@ def _included(path, a, flags):
         ".github/scripts/version_check.py": flags["version_check"],
         ".github/scripts/changelog_compile.py": flags["changelog_fragments"],
         "changelog.d/README.md": flags["changelog_fragments"],
+        "CHANGELOG.md": adv["changelog"],
         ".claude/hooks/version-check.py": flags["guard_hooks_repo"] and flags["version_check"],
         ".gitattributes": flags["guard_hooks_repo"],
     }
