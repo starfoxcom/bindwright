@@ -202,6 +202,10 @@ export type Seen = {
   isCheckless?: boolean
   /** What a shell or Agent call answers instead of an empty result: a background start's record and text. */
   toolAnswer?: { result: object; text: string }
+  /** The runs `gh run view` reports, by id: the fields it prints. */
+  runs?: Record<string, { status: string; conclusion?: string; name?: string; url?: string; jobs?: object[] }>
+  /** The runs `gh run list --branch` reports, by branch or tag. */
+  runList?: Record<string, { databaseId: number; createdAt: string; workflowName: string }[]>
   /** Each file's size as `fs.stat` reports it; a file without an entry cannot be read. */
   sizes: Map<string, number>
   /**
@@ -335,7 +339,7 @@ export function world(on: On) {
     if (e.argv[0] === 'gh') seen.ghCalls.push(args)
     if (args.includes('pr checks')) seen.checksRead++
     if (args.includes('pr checks')) await seen.duringChecks?.()
-    const repoRead = repoAnswer(seen, args)
+    const repoRead = repoOrRunAnswer(seen, args)
     if (repoRead !== undefined) return { value: repoRead }
     if (args.includes('pr checks') && (seen.isChecksDown || seen.isCheckless)) {
       return {
@@ -621,6 +625,25 @@ function ghAnswer(isOk: boolean, stdout: string) {
   const exitCode = isOk ? 0 : 1
   const stderr = isOk ? '' : 'HTTP 404'
   return { exitCode, stdout: isOk ? stdout : '', stderr, isStdoutTruncated: false, isStderrTruncated: false }
+}
+
+// `gh run view <id>` and `gh run list --branch <ref>` answer what the test set; any other run call is refused.
+function runAnswer(seen: Seen, args: string) {
+  const id = /run view (\d+)/.exec(args)?.[1]
+  if (id !== undefined) {
+    const run = seen.runs?.[id]
+    return ghAnswer(run !== undefined, run === undefined ? '' : `${JSON.stringify(run)}\n`)
+  }
+  const branch = /--branch (\S+)/.exec(args)?.[1]
+  if (args.includes('run list') && branch !== undefined) {
+    return ghAnswer(true, `${JSON.stringify(seen.runList?.[branch] ?? [])}\n`)
+  }
+  return ghAnswer(false, '')
+}
+
+// The answers for `gh run` calls, and for the repo calls the test set answers as before.
+function repoOrRunAnswer(seen: Seen, args: string) {
+  return args.startsWith('gh run ') ? runAnswer(seen, args) : repoAnswer(seen, args)
 }
 
 // The tip GitHub reports for the branch in the path. A branch GitHub does not have fails.

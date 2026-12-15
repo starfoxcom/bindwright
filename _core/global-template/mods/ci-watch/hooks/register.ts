@@ -23,6 +23,7 @@ import { isJudgedPass, isNothingToWatch, readChecks, withMergeable, withWorkflow
 import { claim, followId, INSTANCE, ownerAfterTakeover } from './owner'
 import { HELP, HINT } from './help'
 import { checkRuns, noteRun, registerRuns, takeRunNotes } from './runs'
+import { checkWorkflowRuns, noteWorkflowStart, takeWorkflowNotes, watchRunTool } from './workflow-runs'
 export { HELP } from './help'
 export { MKDIR_SCRIPT } from './store'
 export { wakeText } from './wake'
@@ -531,14 +532,15 @@ async function takeNotes($: EngineInterface): Promise<string[]> {
   // A newer load may have taken over while the tool ran: the notes and the file are its own.
   if (!live.isTurnRunning || (await isRetired($))) return []
   const due = live.watches.filter(isHeld)
-  if (due.length === 0) return takeRunNotes($)
+  const runNotes = [...(await takeRunNotes($)), ...(await takeWorkflowNotes($))]
+  if (due.length === 0) return runNotes
   for (const w of due) logEvent($, 'wake carried', 'on a tool result of the running turn', w)
   live.watches = live.watches.map(asSent)
   live.generation++
   await save($)
   const now = await $.clock.now()
   const rounds = await readRounds($)
-  return [...due.map(w => wakeText(w, now, redStreak(rounds[`${w.repo}#${w.number}`]))), ...(await takeRunNotes($))]
+  return [...due.map(w => wakeText(w, now, redStreak(rounds[`${w.repo}#${w.number}`]))), ...runNotes]
 }
 
 // A hot reload or a /clear starts over without a session.start: the next hook claims, loads and polls.
@@ -593,7 +595,11 @@ function armPolling($: EngineInterface): void {
       tick.cancel()
       armPolling($)
     }
-    await Promise.allSettled([poll($), checkRuns($, live.isTurnRunning)])
+    await Promise.allSettled([
+      poll($),
+      checkRuns($, live.isTurnRunning),
+      checkWorkflowRuns($, live.isTurnRunning, live.timeoutMs),
+    ])
   })
   live.tick = tick
 }
@@ -657,16 +663,15 @@ export const register: Register = (on, options) => {
     await $.tool.register({
       name: 'watch',
       description:
-        "Watch a pull request's CI checks locally (no usage while waiting); the session is woken once when they " +
-        'settle. ' +
-        'Pushes and `gh pr create` are watched automatically; use this for any other PR.',
+        "Watch a pull request's CI checks or a workflow run (`run`) locally, at no usage cost; the session is woken " +
+        'once they settle or the run completes. Pushes and `gh pr create` are watched automatically.',
       inputSchema: {
         type: 'object',
         properties: {
-          pr: { type: 'number', description: 'PR number.' },
+          pr: { type: 'number', description: 'PR number. Give this or `run`.' },
+          run: { type: 'number', description: 'Workflow run id. Give this or `pr`.' },
           repo: { type: 'string', description: "owner/name; defaults to the current branch's PR repo." },
         },
-        required: ['pr'],
       },
     })
     await $.command.register({ name: 'ci-watch', description: 'The PRs this session watches', argumentHint: HINT })
@@ -726,6 +731,7 @@ export const register: Register = (on, options) => {
     if (result.deny !== undefined || result.isError) return unwatched($, isPushOrPr(command, isPowerShell), result)
     noteOpened(e.agentId, command, isPowerShell, hasOpenedPr(command, isPowerShell, result.result))
     await noteRun($, e, result)
+    await noteWorkflowStart($, e, command, result.result)
     // One command can merge a PR and push or open the next: forget the one, then watch the other.
     const merged = mergedNumber(command, isPowerShell)
     if (merged !== undefined) await forgetMerged($, merged)
@@ -742,7 +748,8 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'mcp__ci-watch__watch' }, async ($, e, next) => {
     await startPolling($)
     if (await isRetired($)) return next(e)
-    const input = e as { pr?: unknown; repo?: unknown }
+    const input = e as { pr?: unknown; repo?: unknown; run?: unknown }
+    if (input.run !== undefined) return watchRunTool($, input)
     const number = Number(input.pr)
     const repo = typeof input.repo === 'string' && input.repo ? input.repo : (await prOfBranch($))?.repo
     if (!Number.isInteger(number) || !repo)

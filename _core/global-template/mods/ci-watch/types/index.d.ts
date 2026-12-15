@@ -81,11 +81,38 @@ export type Run = {
   wakeTries?: number
 }
 
+/** A workflow run this session watches: by its id, or by the ref (branch or tag) its run is found on. */
+export type WorkflowWatch = {
+  repo: string
+  /** The run's id; unset while only the ref it runs on is known. */
+  id?: string
+  /** The branch or tag a run is looked up by until its id is known. */
+  ref?: string
+  /** When the watch started; the time limit and the ref lookup count from here. */
+  since: number
+  /** The workflow's name once GitHub reports it, else what the watch was started for. */
+  label: string
+  /** Set once the wake is decided, so the run wakes the session only once. */
+  isReported?: boolean
+  /** Its wake is due and not sent yet. Saved, so a reload sends it. */
+  isWakePending?: boolean
+  /** How many sends of its wake were refused. */
+  wakeTries?: number
+  /** The wake text, set with isReported. */
+  text?: string
+}
+
 /** The settings pane's own state: the last refusal per field. */
 export type SettingsView = { errors: Record<string, string>; saved?: Record<string, string> }
 
 declare module 'claude-code' {
   interface PluginState {
-    'ci-watch': { watches: Watch[]; expanded: string[]; settings: SettingsView | null; runs: Run[] }
+    'ci-watch': {
+      watches: Watch[]
+      expanded: string[]
+      settings: SettingsView | null
+      runs: Run[]
+      'workflow-runs': WorkflowWatch[]
+    }
   }
 }
