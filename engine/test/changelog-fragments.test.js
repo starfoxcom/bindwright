@@ -37,3 +37,15 @@ test("the changelog fragments ship only where pull requests share the changelog"
     assert.equal(notes.includes("Add entries under `[Unreleased]`"), !shipped, name);
   }
 });
+
+test("a project that keeps no changelog gets none, and no text points at one", async () => {
+  const answers = versioned(defaults(), { changelog: false, tracker: "file" });
+  const files = await bind(answers, { readFile, coreFiles, year: 2026 });
+  assert.equal(files.has(".bindwright/incoming/CHANGELOG.md"), false);
+  // A rule's `paths:` header only names files that load it, so the text below the header counts.
+  const body = (text) => text.replace(/^---\n[\s\S]*?\n---\n/, "");
+  const pointing = [...files].filter(([path, text]) => path.endsWith(".md")
+    && /changelog\.d|changelog_compile|added to `CHANGELOG\.md`/.test(body(text))).map(([path]) => path);
+  assert.deepEqual(pointing, []);
+  assert.match(files.get(".claude/skills/close-session/SKILL.md"), /A finished item is deleted here\.\n/);
+});

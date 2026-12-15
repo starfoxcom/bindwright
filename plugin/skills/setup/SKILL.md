@@ -199,7 +199,11 @@ First find the numbering the project already uses: its tags (`git tag --list`), 
 
   Save `"versioning"` as `"semver"`, `"calver"` (with `"versionFormat"`) or `"none"`.
 
-With either numbering, say in one line what it adds: `.github/scripts/version_check.py` and, with the guard hooks in the repo, a hook that runs it before `git tag <version>`, `gh release create <version>` and `gh pr create` from a `release/<version>` branch. It blocks a release smaller than its commits need: for semantic versions a `feat` commit needs a minor, a `fix` a patch, and a `!` or a `BREAKING CHANGE:` line a major, read from the commit format `git.md` asks for, measured from the last release without a pre-release tag, and a release's changelog section must match; for calendar versions only the format and that the version comes after the last one. Where the code lives on a shared host and the assistant's files are committed, it also adds a `changelog.d/` folder and `.github/scripts/changelog_compile.py`: each PR then writes its changelog entry in a file of its own there instead of under `[Unreleased]`, and a release folds the files into its dated section before the bump. The hook reads commands with the shell parser in Bindwright's helper, so the check needs the helper and Node 18 or later on every computer that commits to the repo: without them, each command that may make a release is blocked with what to install. Say so when asking.
+Then, whatever the numbering, look for a `CHANGELOG.md` at the repo root. When there is one, or the repo has no commits yet, ask nothing: setup keeps or writes it. When the repo has commits but no `CHANGELOG.md`, ask:
+
+- **Keep a changelog?** Yes (recommended for anything people install or update): setup writes `CHANGELOG.md` and the steps that fill it. No saves `"changelog": false`: no `CHANGELOG.md`, no `changelog.d/`, and no changelog step in the rules, the release flow or the session close.
+
+With either numbering, say in one line what it adds: `.github/scripts/version_check.py` and, with the guard hooks in the repo, a hook that runs it before `git tag <version>`, `gh release create <version>` and `gh pr create` from a `release/<version>` branch. It blocks a release smaller than its commits need: for semantic versions a `feat` commit needs a minor, a `fix` a patch, and a `!` or a `BREAKING CHANGE:` line a major, read from the commit format `git.md` asks for, measured from the last release without a pre-release tag, and a release's changelog section must match; for calendar versions only the format and that the version comes after the last one. Where the code lives on a shared host, the assistant's files are committed and the project keeps a changelog, it also adds a `changelog.d/` folder and `.github/scripts/changelog_compile.py`: each PR then writes its changelog entry in a file of its own there instead of under `[Unreleased]`, and a release folds the files into its dated section before the bump. The hook reads commands with the shell parser in Bindwright's helper, so the check needs the helper and Node 18 or later on every computer that commits to the repo: without them, each command that may make a release is blocked with what to install. Say so when asking.
 
 ### Where the work state lives
 
@@ -297,6 +301,7 @@ Build the answers. Only what differs from the defaults is needed; every other ch
     "prReviewers": null,
     "localReview": false,
     "localOnly": false,
+    "changelog": "<true, or false when the changelog question says no>",
     "tracker": "github",
     "trackerProject": "<owner>/<number> or null",
     "trackerRepo": "<owner>/<name> or null",

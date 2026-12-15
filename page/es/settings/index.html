@@ -268,6 +268,11 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
         <p data-t="settings.version-check.text">Antes de etiquetar una versión, compara su número con los commits desde la anterior, como lo numera semver, con builds alpha, beta y rc, o calver. none no agrega la revisión.</p>
         <span class="setting-value"><span class="setting-label" data-t="settings.default">Por defecto</span> <b data-t="settings.version-check.value">La del repo, o una que le quede</b></span>
       </li>
+      <li class="setting" id="s-changelog">
+        <h3 data-t="settings.changelog.title">Changelog</h3>
+        <p data-t="settings.changelog.text">Mantiene un CHANGELOG.md, con los pasos que lo llenan en cada pull request y en cada versión. No deja fuera el archivo y esos pasos.</p>
+        <span class="setting-value"><span class="setting-label" data-t="settings.default">Por defecto</span> <b data-t="settings.changelog.value">Sí</b></span>
+      </li>
       <li class="setting" id="s-pre-commit">
         <h3 data-t="settings.pre-commit.title">Hook de pre-commit</h3>
         <p data-t="settings.pre-commit.text"><a href="https://github.com/evilmartians/lefthook">lefthook</a> corre el lint, la revisión de tipos y la de tamaño antes de cada commit, y las pruebas antes de cada push. Muy recomendado donde no corre CI.</p>

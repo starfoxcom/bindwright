@@ -70,9 +70,12 @@ Edit only the lines for items this session touched:
 <!-- TOGGLE:changelog_fragments START -->
 - A finished item is deleted here, and its changelog entry is added as a file under `changelog.d/` in the same commit.
 <!-- TOGGLE:changelog_fragments END -->
-<!-- TOGGLE:changelog_fragments:off START -->
+<!-- TOGGLE:changelog_by_hand START -->
 - A finished item is deleted here and added to `CHANGELOG.md` in the same commit.
-<!-- TOGGLE:changelog_fragments:off END -->
+<!-- TOGGLE:changelog_by_hand END -->
+<!-- TOGGLE:changelog:off START -->
+- A finished item is deleted here.
+<!-- TOGGLE:changelog:off END -->
 - A new item takes the `Next id`, which then goes up by one. Ids are never reused.
 
 <!-- TOGGLE:tracker:file END -->
