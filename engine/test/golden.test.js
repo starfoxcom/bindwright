@@ -27,7 +27,7 @@ function oneAtATime() {
   };
   const switches = [
     "aiReview", "deepEscalation", "uiRule", "confidentiality", "cleanRoom", "plainWriting",
-    "devIsDefault", "attributionGuard", "codeSizeCheck", "handoffFile",
+    "devIsDefault", "attributionGuard", "codeSizeCheck", "handoffFile", "changelog",
   ];
   const cases = [];
   for (const team of [false, true]) {
