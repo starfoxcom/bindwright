@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { expect, test } from 'claude-code/testing'
-import { world, type Seen } from './world'
+import { LONG, world, type Seen } from './world'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -59,7 +59,7 @@ test('a watched run that completes with a failure names its failed jobs and the 
   ])
 })
 
-test('a run still running past the time limit wakes the session once', async ($, on) => {
+test('a run still running past the time limit wakes the session once', LONG, async ($, on) => {
   const { seen, clock } = await session($, on)
   setRun(seen, '7', { status: 'in_progress', name: 'Release' })
   await $.tool.call({ tool: 'mcp__ci-watch__watch', run: 7, repo: 'o/r' } as never)
@@ -152,4 +152,114 @@ test('a completed run wakes the session once, however many polls follow', async 
   await clock.advance(POLL_MS)
   await clock.advance(3 * POLL_MS)
   expect(wakesOf(seen)).toHaveLength(1)
+})
+
+const done = (name: string, url = RUN_URL): RunFields => ({
+  status: 'completed',
+  conclusion: 'success',
+  name,
+  url,
+  jobs: [],
+})
+const listed = (databaseId: number, workflowName: string, afterMs: number) => ({
+  databaseId,
+  createdAt: new Date(CLOCK_START_MS + afterMs).toISOString(),
+  workflowName,
+})
+
+const REPO_FORMS: [string, string][] = [
+  ['no repo flag, in a checkout of o/r', 'gh release create v1.0'],
+  ['--repo=o/r', 'gh release create --repo=o/r v1.0'],
+  ['-Ro/r', 'gh release create -Ro/r v1.0'],
+]
+for (const [name, command] of REPO_FORMS) {
+  test(`a release finds its repo from ${name}, with no PR on the branch`, async ($, on) => {
+    const { seen, clock } = await session($, on)
+    seen.toolAnswer = SILENT
+    seen.checkoutRepo = 'o/r'
+    await $.tool.call({ tool: 'Bash', command } as never)
+    seen.runList = { 'v1.0': [listed(9, 'Release', 5_000)] }
+    setRun(seen, '9', done('Release'))
+    await clock.advance(POLL_MS)
+    await clock.advance(POLL_MS)
+    expect(wakesOf(seen)).toEqual([`[ci-watch] Run 9 (Release) in o/r: completed, success. ${RUN_URL}`])
+  })
+}
+
+test('a run gh cannot read wakes the session once at the time limit, then is dropped', LONG, async ($, on) => {
+  const { seen, clock } = await session($, on)
+  await $.tool.call({ tool: 'mcp__ci-watch__watch', run: 404, repo: 'o/r' } as never)
+  await clock.advance(HOUR + POLL_MS)
+  await clock.advance(3 * POLL_MS)
+  expect(wakesOf(seen)).toEqual([
+    '[ci-watch] Run 404 in o/r: gh could not read it until the time limit; check the id and the repo.',
+  ])
+})
+
+test('a release whose second workflow starts a poll later watches both, each waking once', async ($, on) => {
+  const { seen, clock } = await session($, on)
+  seen.toolAnswer = SILENT
+  await $.tool.call({ tool: 'Bash', command: 'gh release create v1.0 --repo o/r' } as never)
+  seen.runList = { 'v1.0': [listed(9, 'Release', 5_000)] }
+  setRun(seen, '9', { status: 'in_progress', name: 'Release' })
+  await clock.advance(POLL_MS)
+  seen.runList = { 'v1.0': [listed(9, 'Release', 5_000), listed(10, 'Pages', 40_000)] }
+  setRun(seen, '10', { status: 'in_progress', name: 'Pages' })
+  await clock.advance(POLL_MS)
+  setRun(seen, '9', done('Release'))
+  setRun(seen, '10', done('Pages'))
+  await clock.advance(POLL_MS)
+  await clock.advance(3 * POLL_MS)
+  expect(wakesOf(seen).sort()).toEqual([
+    `[ci-watch] Run 10 (Pages) in o/r: completed, success. ${RUN_URL}`,
+    `[ci-watch] Run 9 (Release) in o/r: completed, success. ${RUN_URL}`,
+  ])
+})
+
+test('a run its release found and the model also watches by id wakes the session once', async ($, on) => {
+  const { seen, clock } = await session($, on)
+  seen.toolAnswer = SILENT
+  await $.tool.call({ tool: 'Bash', command: 'gh release create v1.0 --repo o/r' } as never)
+  seen.runList = { 'v1.0': [listed(9, 'Release', 5_000)] }
+  setRun(seen, '9', { status: 'in_progress', name: 'Release' })
+  await $.tool.call({ tool: 'mcp__ci-watch__watch', run: 9, repo: 'o/r' } as never)
+  await clock.advance(POLL_MS)
+  setRun(seen, '9', done('Release'))
+  await clock.advance(POLL_MS)
+  await clock.advance(3 * POLL_MS)
+  expect(wakesOf(seen)).toEqual([`[ci-watch] Run 9 (Release) in o/r: completed, success. ${RUN_URL}`])
+})
+
+test("a rerun waits past the previous attempt's result for the new attempt's", async ($, on) => {
+  const { seen, clock } = await session($, on)
+  seen.toolAnswer = SILENT
+  const url = 'https://github.com/o/r/actions/runs/33'
+  const before = new Date(CLOCK_START_MS - 2 * HOUR).toISOString()
+  setRun(seen, '33', { ...done('CI', url), conclusion: 'failure', startedAt: before })
+  await $.tool.call({ tool: 'Bash', command: 'gh run rerun 33 --repo o/r' } as never)
+  await clock.advance(POLL_MS)
+  expect(wakesOf(seen)).toEqual([])
+  setRun(seen, '33', { ...done('CI', url), startedAt: new Date(CLOCK_START_MS + 5_000).toISOString() })
+  await clock.advance(POLL_MS)
+  expect(wakesOf(seen)).toEqual([`[ci-watch] Run 33 (CI) in o/r: completed, success. ${url}`])
+})
+
+test('a rerun of one job names no run, so it watches nothing', async ($, on) => {
+  const { seen, clock } = await session($, on)
+  seen.toolAnswer = SILENT
+  await $.tool.call({ tool: 'Bash', command: 'gh run rerun --job 5555 --repo o/r' } as never)
+  await clock.advance(3 * POLL_MS)
+  expect(ranGh(seen, 'run view 5555')).toBe(false)
+})
+
+test('/ci-watch lists a watched run, and /ci-watch stop stops it', async ($, on) => {
+  const { seen, clock } = await session($, on)
+  setRun(seen, '7', { status: 'in_progress', name: 'Release' })
+  await $.tool.call({ tool: 'mcp__ci-watch__watch', run: 7, repo: 'o/r' } as never)
+  const listing = (await $.command.run({ command: 'ci-watch', args: '' } as never)) as { text?: string }
+  expect(listing.text).toContain('Run 7 (run 7) (o/r)')
+  await $.command.run({ command: 'ci-watch', args: 'stop' } as never)
+  setRun(seen, '7', done('Release'))
+  await clock.advance(3 * POLL_MS)
+  expect(wakesOf(seen)).toEqual([])
 })

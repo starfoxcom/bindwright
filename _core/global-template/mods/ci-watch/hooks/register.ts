@@ -23,7 +23,14 @@ import { isJudgedPass, isNothingToWatch, readChecks, withMergeable, withWorkflow
 import { claim, followId, INSTANCE, ownerAfterTakeover } from './owner'
 import { HELP, HINT } from './help'
 import { checkRuns, noteRun, registerRuns, takeRunNotes } from './runs'
-import { checkWorkflowRuns, noteWorkflowStart, takeWorkflowNotes, watchRunTool } from './workflow-runs'
+import {
+  checkWorkflowRuns,
+  noteWorkflowStart,
+  stopWorkflowWatches,
+  takeWorkflowNotes,
+  watchRunTool,
+  workflowWatchLines,
+} from './workflow-runs'
 export { HELP } from './help'
 export { MKDIR_SCRIPT } from './store'
 export { wakeText } from './wake'
@@ -773,14 +780,16 @@ export const register: Register = (on, options) => {
     if (await isRetired($)) return next(e)
     if (verb === 'stop') {
       await stopWatches($, () => true, '/ci-watch stop')
-      return { text: 'Stopped watching every PR in this session.' }
+      await stopWorkflowWatches($)
+      return { text: 'Stopped watching every PR and workflow run in this session.' }
     }
     // The row's own words, so the command and the row never disagree; the phone also gets each check.
     const watches = (await roundsLookup($))(live.watches)
-    const none = watches.length === 0 ? ['No PR is being watched.'] : []
+    const runs = await workflowWatchLines($)
+    const none = watches.length + runs.length === 0 ? ['No PR is being watched.'] : []
     if (verb === 'phone')
-      return { text: [...none, ...watches.map(phoneText), '/ci-watch help for more'].join('\n') }
+      return { text: [...none, ...watches.map(phoneText), ...runs, '/ci-watch help for more'].join('\n') }
     if (none.length > 0) return { text: none[0] }
-    return { text: watches.map(w => `${summary(w).text} (${w.repo})`).join('\n') }
+    return { text: [...watches.map(w => `${summary(w).text} (${w.repo})`), ...runs].join('\n') }
   })
 }

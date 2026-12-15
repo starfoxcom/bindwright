@@ -203,7 +203,12 @@ export type Seen = {
   /** What a shell or Agent call answers instead of an empty result: a background start's record and text. */
   toolAnswer?: { result: object; text: string }
   /** The runs `gh run view` reports, by id: the fields it prints. */
-  runs?: Record<string, { status: string; conclusion?: string; name?: string; url?: string; jobs?: object[] }>
+  runs?: Record<
+    string,
+    { status: string; conclusion?: string; name?: string; url?: string; startedAt?: string; jobs?: object[] }
+  >
+  /** The repo `gh repo view` names for the checkout, as its git remotes give it; unset, the call fails. */
+  checkoutRepo?: string
   /** The runs `gh run list --branch` reports, by branch or tag. */
   runList?: Record<string, { databaseId: number; createdAt: string; workflowName: string }[]>
   /** Each file's size as `fs.stat` reports it; a file without an entry cannot be read. */
@@ -641,8 +646,11 @@ function runAnswer(seen: Seen, args: string) {
   return ghAnswer(false, '')
 }
 
-// The answers for `gh run` calls, and for the repo calls the test set answers as before.
+// The answers for `gh run` calls, the checkout's own repo, and the repo calls the test set answers as before.
 function repoOrRunAnswer(seen: Seen, args: string) {
+  if (args.startsWith('gh repo view --json nameWithOwner')) {
+    return ghAnswer(seen.checkoutRepo !== undefined, `${seen.checkoutRepo ?? ''}\n`)
+  }
   return args.startsWith('gh run ') ? runAnswer(seen, args) : repoAnswer(seen, args)
 }
 

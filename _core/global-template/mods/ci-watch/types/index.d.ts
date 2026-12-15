@@ -100,6 +100,10 @@ export type WorkflowWatch = {
   wakeTries?: number
   /** The wake text, set with isReported. */
   text?: string
+  /** A ref's run ids found so far, so a run already reported and gone from the list is not watched again. */
+  found?: string[]
+  /** A rerun: a completion whose attempt started before the watch is the previous attempt's. */
+  isRerun?: boolean
 }
 
 /** The settings pane's own state: the last refusal per field. */
