@@ -344,7 +344,10 @@ async function setUp($: Engine) {
   await $.tool.register({
     name: 'pc',
     description:
-      'Shared PC seat (one session at a time runs heavy work; heavy commands queue automatically). ' +
+      'Shared PC seat (one session at a time runs heavy work; heavy commands queue automatically, and a ' +
+      'heavy command started after the last one ended, while another session waits, goes to the back of the ' +
+      'line). A script run through a shell (`sh run.sh`, `bash bench.sh`) reads as light: end its command ' +
+      'with `# shared-pc: heavy` when it builds, tests or measures. ' +
       'hold: claim the PC for ONE test or command whose timing needs it alone (minutes 1-15), then release ' +
       'it; never hold for a whole batch. Holding again while another session waits sends this session to the ' +
       'back of the line, so run one test, release, and hold again for the next. ' +

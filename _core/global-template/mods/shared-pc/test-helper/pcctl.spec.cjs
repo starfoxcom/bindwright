@@ -162,6 +162,29 @@ test('the seat lingers after a command, then passes on', async () => {
   assert.strictEqual(sb.run('status', 'b').mine, 'seat')
 })
 
+test('a command in the linger while another session waits gives it the seat first', () => {
+  const sb = sandbox()
+  sb.register('a')
+  sb.register('b')
+  sb.run('claim', 'a', 'bench 1')
+  sb.run('done', 'a')
+  sb.run('claim', 'b', 'test')
+  assert.strictEqual(sb.run('claim', 'a', 'bench 2').granted, false)
+  const s = sb.state()
+  assert.strictEqual(s.seat.session, 'b')
+  assert.deepStrictEqual(s.line.map(e => e.session), ['a'])
+})
+
+test('a second command while the first still runs keeps the seat, even with others waiting', () => {
+  const sb = sandbox()
+  sb.register('a')
+  sb.register('b')
+  sb.run('claim', 'a', 'build')
+  sb.run('claim', 'b', 'test')
+  assert.ok(sb.run('claim', 'a', 'lint').granted)
+  assert.strictEqual(sb.state().seat.session, 'a')
+})
+
 test('a background task keeps the seat until it is done', async () => {
   const sb = sandbox({ SHARED_PC_LINGER_MS: '100' })
   sb.register('a')
