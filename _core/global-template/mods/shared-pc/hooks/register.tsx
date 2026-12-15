@@ -550,7 +550,7 @@ async function gate($: Engine, command: string, run: () => Promise<any>, signal:
     }
   }
   const label = labelFor(command, ctx.light, ctx.heavy)
-  const claim = await pcctl($, ['claim', ctx.me, label])
+  const claim = await pcctl($, ['claim', ctx.me, label, '--tickets'])
   if (claim.error) {
     await notify($, 'Shared PC helper failed: this command runs without waiting its turn.', 'red')
     return run()

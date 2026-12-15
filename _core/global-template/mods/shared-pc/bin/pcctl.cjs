@@ -400,14 +400,18 @@ function jump(s, all, target) {
 // and the time; each returns what goes to stdout.
 const OPS = {
   status: (s, all, id) => view(s, all, id),
-  // args: id label. A work seat in its linger, with others waiting, gives them their turn first, as a hold
-  // renewed does: the holder's new command joins the back of the line. A command still running keeps it,
-  // and so does one granted the seat from the line that has yet to start (see isSeatIdle).
-  // A command that has to wait gets a ticket, which its `wait` and `abandon` pass back.
+  // args: id label [--tickets]. A caller that passes `--tickets` returns its ticket to `wait` and
+  // `abandon`: a command of its that has to wait gets one, and its work seat in the linger, with
+  // others waiting, gives them their turn first, as a renewed hold does: the new command joins the
+  // back of the line. A command still running keeps the seat, and so does one granted the seat from
+  // the line that has yet to start (see isSeatIdle). A hooks module loaded before tickets passes no
+  // flag, so it gets neither: a ticket it never returns would keep its seat from ever yielding.
   claim(s, all, id, args, t) {
     const label = args[1] || ''
+    const usesTickets = args[2] === '--tickets'
     const isMine = Boolean(s.seat && s.seat.session === id)
-    if (isMine && s.seat.kind === 'work' && isSeatIdle(s.seat) && othersWait(s, id)) {
+    const isLingering = isMine && s.seat.kind === 'work' && isSeatIdle(s.seat)
+    if (usesTickets && isLingering && othersWait(s, id)) {
       log({ op: 'seat-freed', session: id, reason: 'linger-yielded-to-line', heldMs: t - s.seat.since })
       s.seat = null
       const ticket = newTicket()
@@ -427,8 +431,8 @@ const OPS = {
       s.seat.running = 1
       return { ...view(s, all, id), granted: true }
     }
-    const ticket = newTicket()
-    enqueue(s, { session: id, kind: 'work', label, since: t, tickets: [ticket] })
+    const ticket = usesTickets ? newTicket() : undefined
+    enqueue(s, { session: id, kind: 'work', label, since: t, tickets: ticket ? [ticket] : [] })
     log({ op: 'queued', session: id, label })
     return { ...view(s, all, id), granted: false, ticket }
   },
