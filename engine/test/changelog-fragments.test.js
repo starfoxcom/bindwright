@@ -38,14 +38,29 @@ test("the changelog fragments ship only where pull requests share the changelog"
   }
 });
 
-test("a project that keeps no changelog gets none, and no text points at one", async () => {
-  const answers = versioned(defaults(), { changelog: false, tracker: "file" });
-  const files = await bind(answers, { readFile, coreFiles, year: 2026 });
-  assert.equal(files.has(".bindwright/incoming/CHANGELOG.md"), false);
-  // A rule's `paths:` header only names files that load it, so the text below the header counts.
-  const body = (text) => text.replace(/^---\n[\s\S]*?\n---\n/, "");
-  const pointing = [...files].filter(([path, text]) => path.endsWith(".md")
-    && /changelog\.d|changelog_compile|added to `CHANGELOG\.md`/.test(body(text))).map(([path]) => path);
-  assert.deepEqual(pointing, []);
-  assert.match(files.get(".claude/skills/close-session/SKILL.md"), /A finished item is deleted here\.\n/);
-});
+// Mentions that hold whether or not the project keeps a changelog: what loads a rule, kinds of text in general.
+const GENERIC = [
+  "It loads when a session reads a changelog or a file that carries the version",
+  "With a changelog, each change a user must act on",
+  "(UI strings, docs, README, changelog, release notes",
+  "Dated records (released changelog entries, dated notes)",
+  "Dated records stay as written: released changelog entries",
+];
+// A rule's `paths:` header only names files that load it, so the text below the header counts.
+const body = (text) => text.replace(/^---\n[\s\S]*?\n---\n/, "");
+
+for (const tracker of ["github", "file"]) {
+  test(`a project that keeps no changelog gets none, and no text points at one: ${tracker} tracker`, async () => {
+    const answers = versioned(defaults(), { changelog: false, tracker });
+    const files = await bind(answers, { readFile, coreFiles, year: 2026 });
+    assert.equal(files.has(".bindwright/incoming/CHANGELOG.md"), false);
+    const pointing = [...files].filter(([path]) => path.endsWith(".md")).flatMap(([path, text]) =>
+      body(text).split("\n")
+        .filter((line) => /changelog/i.test(GENERIC.reduce((rest, phrase) => rest.replace(phrase, ""), line)))
+        .map((line) => `${path}: ${line.slice(0, 80)}`));
+    assert.deepEqual(pointing, []);
+    if (tracker === "file") {
+      assert.match(files.get(".claude/skills/close-session/SKILL.md"), /A finished item is deleted here\.\n/);
+    }
+  });
+}

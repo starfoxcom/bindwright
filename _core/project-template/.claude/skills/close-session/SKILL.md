@@ -133,14 +133,29 @@ Stage the session's files by name, never `git add -A` or `git add .`. A file `gi
 | Branch goal not finished | Commit the work. No PR. |
 <!-- TOGGLE:tracker:file START -->
 <!-- TOGGLE:github_actions_paths_ignore_auto_merge START -->
+<!-- TOGGLE:changelog START -->
 | Only the hand-off file, `ROADMAP.md` and the changelog changed | Commit and open the PR; it takes the docs-only path in `token-efficiency.md`. |
+<!-- TOGGLE:changelog END -->
+<!-- TOGGLE:changelog:off START -->
+| Only the hand-off file, and `ROADMAP.md` changed | Commit and open the PR; it takes the docs-only path in `token-efficiency.md`. |
+<!-- TOGGLE:changelog:off END -->
 <!-- TOGGLE:github_actions_paths_ignore_auto_merge END -->
 <!-- TOGGLE:github_actions_paths_ignore_auto_merge:off START -->
 <!-- TOGGLE:ci_checks START -->
+<!-- TOGGLE:changelog START -->
 | Only the hand-off file, `ROADMAP.md` and the changelog changed | Commit and open the PR, watch its checks per `token-efficiency.md`, and merge per `git.md` § Merging. |
+<!-- TOGGLE:changelog END -->
+<!-- TOGGLE:changelog:off START -->
+| Only the hand-off file, and `ROADMAP.md` changed | Commit and open the PR, watch its checks per `token-efficiency.md`, and merge per `git.md` § Merging. |
+<!-- TOGGLE:changelog:off END -->
 <!-- TOGGLE:ci_checks END -->
 <!-- TOGGLE:ci_checks:off START -->
+<!-- TOGGLE:changelog START -->
 | Only the hand-off file, `ROADMAP.md` and the changelog changed | Commit, open the PR and merge it per `git.md` § Merging. |
+<!-- TOGGLE:changelog END -->
+<!-- TOGGLE:changelog:off START -->
+| Only the hand-off file, and `ROADMAP.md` changed | Commit, open the PR and merge it per `git.md` § Merging. |
+<!-- TOGGLE:changelog:off END -->
 <!-- TOGGLE:ci_checks:off END -->
 <!-- TOGGLE:github_actions_paths_ignore_auto_merge:off END -->
 <!-- TOGGLE:tracker:file END -->

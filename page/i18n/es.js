@@ -433,7 +433,7 @@ export default {
   "settings.version-check.value": "La del repo, o una que le quede",
   "settings.changelog.title": "Changelog",
   "settings.changelog.text": "Mantiene un CHANGELOG.md, con los pasos que lo llenan en cada pull "
-    + "request y en cada versión. No deja fuera el archivo y esos pasos.",
+    + "request y en cada versión. Con «No», el archivo y esos pasos quedan fuera.",
   "settings.changelog.value": "Sí",
   "settings.architecture.title": "Regla de arquitectura",
   "settings.architecture.text": "Una estructura de carpetas a seguir: clean, ddd, ecs, feature-based, "
