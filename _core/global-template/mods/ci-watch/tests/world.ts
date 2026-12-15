@@ -25,6 +25,8 @@ export type Seen = {
   isReadable: boolean
   /** Runs inside each `gh pr checks` call: another instance acting while this one waits on gh. */
   duringChecks?: () => unknown
+  /** Runs inside each `gh run view` call: a command that lands while a poll waits on gh. */
+  duringRunView?: () => unknown
   /** Runs inside a read of the state file, after the text was read. */
   duringStateRead?: () => unknown
   /** Runs inside each folder make, before it returns (the owner claim makes its folder first). */
@@ -343,7 +345,7 @@ export function world(on: On) {
     }
     if (e.argv[0] === 'gh') seen.ghCalls.push(args)
     if (args.includes('pr checks')) seen.checksRead++
-    if (args.includes('pr checks')) await seen.duringChecks?.()
+    await duringOf(seen, args)?.()
     const repoRead = repoOrRunAnswer(seen, args)
     if (repoRead !== undefined) return { value: repoRead }
     if (args.includes('pr checks') && (seen.isChecksDown || seen.isCheckless)) {
@@ -626,6 +628,10 @@ function gateSettingsAnswer(seen: Seen, args: string) {
 }
 
 // The answer of a gh call: its output, or a failure with nothing on stdout.
+// The test's hook for the gh call being answered: another actor moving while a poll waits on gh.
+const duringOf = (seen: Seen, args: string) =>
+  args.includes('pr checks') ? seen.duringChecks : args.includes('run view') ? seen.duringRunView : undefined
+
 function ghAnswer(isOk: boolean, stdout: string) {
   const exitCode = isOk ? 0 : 1
   const stderr = isOk ? '' : 'HTTP 404'

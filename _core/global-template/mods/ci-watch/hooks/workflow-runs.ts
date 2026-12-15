@@ -33,8 +33,10 @@ type RunView = {
 }
 type ListedRun = { databaseId: number; createdAt: string; workflowName?: string }
 
-// The entry a poll replaces: a run's id, or a ref's watch until its runs are found.
-const keyOf = (watch: WorkflowWatch) => watch.id ?? `ref ${watch.repo} ${watch.ref} ${watch.since}`
+// The entry a poll replaces, with its start: a watch started again for the same run is another entry, so a
+// result read from the earlier one is dropped instead of laid over it.
+const keyOf = (watch: WorkflowWatch) =>
+  watch.id === undefined ? `ref ${watch.repo} ${watch.ref} ${watch.since}` : `run ${watch.id} ${watch.since}`
 
 function jsonOf(text: string): unknown {
   try {
@@ -137,12 +139,11 @@ export async function checkWorkflowRuns($: EngineInterface, isTurnRunning: boole
 // Each replacement in its entry's place, and a run already listed never added again: a ref finds its runs on
 // every poll, and the model may watch one of them by its id too.
 function replaceIn(list: WorkflowWatch[], replaced: Map<string, WorkflowWatch[]>): WorkflowWatch[] {
-  const listed = new Set(list.map(keyOf))
+  const listed = new Set(list.flatMap(watch => (watch.id === undefined ? [] : [watch.id])))
   const isNew = (next: WorkflowWatch, watch: WorkflowWatch) => {
-    const key = keyOf(next)
-    if (key === keyOf(watch)) return true
-    if (listed.has(key)) return false
-    listed.add(key)
+    if (keyOf(next) === keyOf(watch) || next.id === undefined) return true
+    if (listed.has(next.id)) return false
+    listed.add(next.id)
     return true
   }
   return list.flatMap(watch => (replaced.get(keyOf(watch)) ?? [watch]).filter(next => isNew(next, watch)))
@@ -180,7 +181,7 @@ export async function watchRunTool(
 ): Promise<{ result: string } | { deny: string }> {
   const id = String(input.run)
   const repo = typeof input.repo === 'string' && input.repo ? input.repo : await repoHere($)
-  if (!DIGITS.test(id) || !repo) return { deny: 'ci-watch needs a run id, and a repo when the branch has no PR.' }
+  if (!DIGITS.test(id) || !repo) return { deny: 'ci-watch needs a run id, and a repo when the checkout names none.' }
   await watchRunId($, repo, id)
   return { result: `Watching run ${id} in ${repo}; you will be woken once it completes.` }
 }

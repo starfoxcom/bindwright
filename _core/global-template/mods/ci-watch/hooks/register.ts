@@ -677,11 +677,11 @@ export const register: Register = (on, options) => {
         properties: {
           pr: { type: 'number', description: 'PR number. Give this or `run`.' },
           run: { type: 'number', description: 'Workflow run id. Give this or `pr`.' },
-          repo: { type: 'string', description: "owner/name; defaults to the current branch's PR repo." },
+          repo: { type: 'string', description: "owner/name; default: the PR's repo, or a run's checkout repo." },
         },
       },
     })
-    await $.command.register({ name: 'ci-watch', description: 'The PRs this session watches', argumentHint: HINT })
+    await $.command.register({ name: 'ci-watch', description: 'PRs and runs watched here', argumentHint: HINT })
     // A new start runs no turn yet, whatever a session that ended mid-turn saved.
     await setTurnRunning($, false)
     return result
@@ -786,7 +786,7 @@ export const register: Register = (on, options) => {
     // The row's own words, so the command and the row never disagree; the phone also gets each check.
     const watches = (await roundsLookup($))(live.watches)
     const runs = await workflowWatchLines($)
-    const none = watches.length + runs.length === 0 ? ['No PR is being watched.'] : []
+    const none = watches.length + runs.length === 0 ? ['No PR or run is being watched.'] : []
     if (verb === 'phone')
       return { text: [...none, ...watches.map(phoneText), ...runs, '/ci-watch help for more'].join('\n') }
     if (none.length > 0) return { text: none[0] }

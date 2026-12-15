@@ -88,20 +88,6 @@ test('a release finds its run by the tag it was created with, and watches that r
   expect(wakesOf(seen)).toEqual([`[ci-watch] Run 9 (Release) in o/r: completed, success. ${RUN_URL}`])
 })
 
-test('a release reads its tag past the flags and flag values written before it', async ($, on) => {
-  const { seen, clock } = await session($, on)
-  seen.toolAnswer = SILENT
-  const command = 'gh release create --repo o/r --title "v0 notes" --draft=false v1.0'
-  await $.tool.call({ tool: 'Bash', command } as never)
-  seen.runList = {
-    'v1.0': [{ databaseId: 9, createdAt: new Date(CLOCK_START_MS + 5_000).toISOString(), workflowName: 'Release' }],
-  }
-  setRun(seen, '9', { status: 'completed', conclusion: 'success', name: 'Release', url: RUN_URL, jobs: [] })
-  await clock.advance(POLL_MS)
-  await clock.advance(POLL_MS)
-  expect(wakesOf(seen)).toEqual([`[ci-watch] Run 9 (Release) in o/r: completed, success. ${RUN_URL}`])
-})
-
 test('a release ref with no run after five minutes is dropped, and a later run is not watched', async ($, on) => {
   const { seen, clock } = await session($, on)
   seen.toolAnswer = SILENT
@@ -115,13 +101,15 @@ test('a release ref with no run after five minutes is dropped, and a later run i
   expect(wakesOf(seen)).toEqual([])
 })
 
-test('a dispatch that prints its run URL watches that run', async ($, on) => {
+test('a dispatch that prints its run URL watches that run and wakes the session once', async ($, on) => {
   const { seen, clock } = await session($, on)
   seen.toolAnswer = PRINTED_URL
   await $.tool.call({ tool: 'Bash', command: 'gh workflow run build.yml --repo o/r' } as never)
   setRun(seen, '21', { status: 'completed', conclusion: 'success', name: 'Build', url: RUN_URL, jobs: [] })
   await clock.advance(POLL_MS)
   expect(wakesOf(seen)).toEqual([`[ci-watch] Run 21 (Build) in o/r: completed, success. ${RUN_URL}`])
+  await clock.advance(3 * POLL_MS)
+  expect(wakesOf(seen)).toHaveLength(1)
 })
 
 test('a rerun watches the run it names, in the repo the command names', async ($, on) => {
@@ -144,16 +132,6 @@ test("a subagent's dispatch starts no watch", async ($, on) => {
   expect(wakesOf(seen)).toEqual([])
 })
 
-test('a completed run wakes the session once, however many polls follow', async ($, on) => {
-  const { seen, clock } = await session($, on)
-  seen.toolAnswer = PRINTED_URL
-  await $.tool.call({ tool: 'Bash', command: 'gh workflow run build.yml --repo o/r' } as never)
-  setRun(seen, '21', { status: 'completed', conclusion: 'success', name: 'Build', url: RUN_URL, jobs: [] })
-  await clock.advance(POLL_MS)
-  await clock.advance(3 * POLL_MS)
-  expect(wakesOf(seen)).toHaveLength(1)
-})
-
 const done = (name: string, url = RUN_URL): RunFields => ({
   status: 'completed',
   conclusion: 'success',
@@ -171,6 +149,7 @@ const REPO_FORMS: [string, string][] = [
   ['no repo flag, in a checkout of o/r', 'gh release create v1.0'],
   ['--repo=o/r', 'gh release create --repo=o/r v1.0'],
   ['-Ro/r', 'gh release create -Ro/r v1.0'],
+  ['flags and flag values before the tag', 'gh release create --repo o/r --title "v0 notes" --draft=false v1.0'],
 ]
 for (const [name, command] of REPO_FORMS) {
   test(`a release finds its repo from ${name}, with no PR on the branch`, async ($, on) => {
@@ -262,4 +241,22 @@ test('/ci-watch lists a watched run, and /ci-watch stop stops it', async ($, on)
   setRun(seen, '7', done('Release'))
   await clock.advance(3 * POLL_MS)
   expect(wakesOf(seen)).toEqual([])
+})
+
+test('a rerun started while a poll reads the run keeps its own watch, not the earlier read', async ($, on) => {
+  const { seen, clock } = await session($, on)
+  seen.toolAnswer = SILENT
+  const url = 'https://github.com/o/r/actions/runs/33'
+  const before = new Date(CLOCK_START_MS - 2 * HOUR).toISOString()
+  setRun(seen, '33', { ...done('CI', url), conclusion: 'failure', startedAt: before })
+  await $.tool.call({ tool: 'mcp__ci-watch__watch', run: 33, repo: 'o/r' } as never)
+  seen.duringRunView = async () => {
+    seen.duringRunView = undefined
+    await $.tool.call({ tool: 'Bash', command: 'gh run rerun 33 --repo o/r' } as never)
+  }
+  await clock.advance(POLL_MS)
+  expect(wakesOf(seen)).toEqual([])
+  setRun(seen, '33', { ...done('CI', url), startedAt: new Date(CLOCK_START_MS + 40_000).toISOString() })
+  await clock.advance(POLL_MS)
+  expect(wakesOf(seen)).toEqual([`[ci-watch] Run 33 (CI) in o/r: completed, success. ${url}`])
 })
