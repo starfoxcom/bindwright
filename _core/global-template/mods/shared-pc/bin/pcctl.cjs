@@ -412,14 +412,13 @@ const OPS = {
     log({ op: 'queued', session: id, label })
     return { ...view(s, all, id), granted: false }
   },
-  // The waiter's step: the seat is ours once normalize handed it over.
+  // The waiter's step: the seat is ours once normalize handed it over. The waiter leaves `pending`
+  // whatever the seat's kind, since a hold taken before this poll keeps the count.
   poll(s, all, id) {
     beat(id)
     const isMine = Boolean(s.seat && s.seat.session === id)
-    if (isMine && s.seat.kind === 'work') {
-      s.seat.running += 1
-      s.seat.pending = Math.max(0, (s.seat.pending || 0) - 1)
-    }
+    if (isMine) s.seat.pending = Math.max(0, (s.seat.pending || 0) - 1)
+    if (isMine && s.seat.kind === 'work') s.seat.running += 1
     return { ...view(s, all, id), granted: isMine }
   },
   // args: id [backgroundTaskId]

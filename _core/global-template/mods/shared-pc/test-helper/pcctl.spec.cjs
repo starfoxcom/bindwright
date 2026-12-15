@@ -309,6 +309,21 @@ test('holding again while another session waits gives it the seat first', () => 
   assert.deepStrictEqual(s.line.map(e => e.session), ['a'])
 })
 
+test('a hold taken before the granted waiter starts still yields when held again', () => {
+  const sb = sandbox()
+  for (const id of ['a', 'b', 'c']) sb.register(id)
+  sb.run('claim', 'b', 'build')
+  sb.run('claim', 'a', 'test')
+  sb.run('claim', 'c', 'test')
+  sb.run('release', 'b')
+  sb.run('hold', 'a', '1', 'flight 1')
+  assert.ok(sb.run('poll', 'a').granted)
+  sb.run('hold', 'a', '1', 'flight 2')
+  const s = sb.state()
+  assert.strictEqual(s.seat.session, 'c')
+  assert.deepStrictEqual(s.line.map(e => e.session), ['a'])
+})
+
 test('a hold while this session still runs heavy work keeps the seat, even with others waiting', () => {
   const sb = sandbox()
   sb.register('a')
