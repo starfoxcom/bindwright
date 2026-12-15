@@ -234,6 +234,51 @@ test('a watched run is in the run watches file other mods read, stamped when pol
   expect(state().workflowRuns).toEqual([])
 })
 
+const RUNS_FILE = (id: string) => `C:/Users/me/.claude/mods-data/ci-watch/${id}.runs.json`
+const savedRun = (id: string) =>
+  JSON.stringify({ workflowRuns: [{ startedAt: 1, watch: { repo: 'o/r', id, since: 1, label: 'Release' } }] })
+
+test('a run watch saved before a restart is polled again and wakes the session once', async ($, on) => {
+  const { seen, clock } = world(on)
+  seen.isReadable = true
+  seen.files.set(RUNS_FILE('s1'), savedRun('7'))
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  setRun(seen, '7', done('Release'))
+  await clock.advance(POLL_MS)
+  await clock.advance(POLL_MS)
+  expect(wakesOf(seen)).toEqual([`[ci-watch] Run 7 (Release) in o/r: completed, success. ${RUN_URL}`])
+  expect(JSON.parse(seen.files.get(RUNS_FILE('s1')) ?? '{}').workflowRuns).toEqual([])
+})
+
+test('a run watch carries on under the new id after a /clear, once', async ($, on) => {
+  const { seen, clock } = world(on)
+  on('turn.start', ($, e) => ({ turnId: e.turnId }))
+  seen.isReadable = true
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  setRun(seen, '7', { status: 'in_progress', name: 'Release' })
+  await $.tool.call({ tool: 'mcp__ci-watch__watch', run: 7, repo: 'o/r' } as never)
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } } as never)
+  seen.session = 's2'
+  await $.turn.start({ turnId: 't1', prompt: 'work' } as never)
+  setRun(seen, '7', done('Release'))
+  for (let poll = 0; poll < 3; poll++) await clock.advance(POLL_MS)
+  // The turn runs, so the wake waits for its next tool result or its end.
+  expect(JSON.parse(seen.files.get(RUNS_FILE('s2')) ?? '{}').workflowRuns).toMatchObject([{ wakePending: true }])
+})
+
+test('a session resumed under its old id takes over the run watches its earlier process saved', async ($, on) => {
+  const { seen, clock } = world(on)
+  seen.isReadable = true
+  seen.session = 'fresh'
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  seen.files.set(RUNS_FILE('s1'), savedRun('9'))
+  seen.session = 's1'
+  const url = 'https://github.com/o/r/actions/runs/9'
+  setRun(seen, '9', done('Release', url))
+  for (let poll = 0; poll < 2; poll++) await clock.advance(POLL_MS)
+  expect(wakesOf(seen)).toEqual([`[ci-watch] Run 9 (Release) in o/r: completed, success. ${url}`])
+})
+
 test('a run done mid-turn whose wake rides a tool result leaves no run watch for other mods', async ($, on) => {
   const { seen, clock } = world(on)
   on('turn.start', ($, e) => ({ turnId: e.turnId }))

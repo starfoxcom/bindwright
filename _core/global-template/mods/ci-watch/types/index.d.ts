@@ -94,7 +94,7 @@ export type WorkflowWatch = {
   label: string
   /** Set once the wake is decided, so the run wakes the session only once. */
   isReported?: boolean
-  /** Its wake is due and not sent yet. Saved, so a reload sends it. */
+  /** Its wake is due and not sent yet. Saved, so a reload or a restart sends it. */
   isWakePending?: boolean
   /** How many sends of its wake were refused. */
   wakeTries?: number

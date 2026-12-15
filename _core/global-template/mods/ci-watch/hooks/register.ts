@@ -24,7 +24,7 @@ import { claim, followId, INSTANCE, ownerAfterTakeover } from './owner'
 import { HELP, HINT } from './help'
 import { checkRuns, noteRun, registerRuns, takeRunNotes } from './runs'
 import {
-  beforeWorkflowStart, checkWorkflowRuns, stopWorkflowWatches, takeWorkflowNotes,
+  beforeWorkflowStart, checkWorkflowRuns, restoreWorkflowWatches, stopWorkflowWatches, takeWorkflowNotes,
   watchRunTool, workflowWatchLines,
 } from './workflow-runs'
 export { HELP } from './help'
@@ -85,7 +85,9 @@ async function sweep($: EngineInterface): Promise<void> {
 // At the entry check of every hook and poll: a resumed id's saved watches join memory (owner.ts).
 async function followSession($: EngineInterface): Promise<void> {
   try {
-    if (await followId($, await dataFolder($), live)) await publish($)
+    if (!(await followId($, await dataFolder($), live))) return
+    await restoreWorkflowWatches($)
+    await publish($)
   } catch {
     // The id or the folder cannot be read: memory stays as it is.
   }
@@ -160,6 +162,7 @@ async function load($: EngineInterface): Promise<void> {
   live.watches = saved?.watches ?? []
   live.isTurnRunning = Boolean(saved?.isTurnRunning)
   live.stateId = await $.session.id()
+  await restoreWorkflowWatches($, live.endedId)
   logEvent($, 'loaded', `${live.watches.length} watches, turn ${live.isTurnRunning ? 'running' : 'idle'}`)
   await publish($)
 }

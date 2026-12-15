@@ -35,17 +35,50 @@ const forPeers = (watch: WorkflowWatch) => ({
   ...(watch.isWakePending ? { wakePending: true } : {}),
 })
 
-// Changes the run watches, then rewrites their file beside the session's state file (`<session>.runs.json`).
-// This module is that file's one writer and every change goes through here, so other mods read every change.
+// The run watches' file of session `id`, beside its state file, or of the session now when `id` is unset.
+async function runsPath($: EngineInterface, id?: string): Promise<string> {
+  const path = (await statePath($)).replace(/\.json$/, '.runs.json')
+  return id === undefined ? path : path.replace(/[^/]+\.runs\.json$/, `${id}.runs.json`)
+}
+
+// Changes the run watches, then rewrites their file (`<session>.runs.json`): each watch whole, under the fields
+// other mods read. This module is that file's one writer and every change goes through here, so the file
+// always holds what memory holds, and a restart restores it.
 async function change($: EngineInterface, edit: (list: WorkflowWatch[]) => WorkflowWatch[]): Promise<void> {
   await update($, watches, edit)
   try {
-    const path = (await statePath($)).replace(/\.json$/, '.runs.json')
+    const path = await runsPath($)
     await ensureDir($, path.slice(0, path.lastIndexOf('/')))
-    await $.fs.write(path, JSON.stringify({ workflowRuns: (await read($, watches)).map(forPeers) }))
+    const entries = (await read($, watches)).map(watch => ({ ...forPeers(watch), watch }))
+    await $.fs.write(path, JSON.stringify({ workflowRuns: entries }))
   } catch {
     // The atom stays the truth, and the next change writes the file again.
   }
+}
+
+function savedWatches(text: string): WorkflowWatch[] | undefined {
+  const saved = jsonOf(text) as { workflowRuns?: { watch?: Partial<WorkflowWatch> }[] } | undefined
+  if (!Array.isArray(saved?.workflowRuns)) return undefined
+  return saved.workflowRuns
+    .map(entry => entry?.watch)
+    .filter((w): w is WorkflowWatch => typeof w?.repo === 'string' && typeof w.since === 'number')
+}
+
+/**
+ * Joins the run watches saved for this session to memory's, so a watch outlives a restart or a reload, and a
+ * resumed session keeps the ones its earlier process started. With no file for this session, the one of
+ * `standInId` (the session a /clear ended) stands in. A watch already in memory is kept as memory has it.
+ */
+export async function restoreWorkflowWatches($: EngineInterface, standInId?: string): Promise<void> {
+  const readAt = async (id?: string) => $.fs.read(await runsPath($, id)).then(String, () => undefined)
+  const own = await readAt()
+  const text = own ?? (standInId === undefined ? undefined : await readAt(standInId))
+  const saved = text === undefined ? undefined : savedWatches(text)
+  if (!saved || saved.length === 0) return
+  await change($, list => {
+    const known = new Set(list.map(keyOf))
+    return [...list, ...saved.filter(w => !known.has(keyOf(w)))]
+  })
 }
 
 type RunView = {
