@@ -162,8 +162,15 @@ async function landsRecord($: EngineInterface, repo: string, baseTip: string, he
 const isDocEdit = (file: ChangedFile) =>
   file.status === 'modified' && file.paths.every(path => /^[A-Za-z0-9._/-]+\.md$/i.test(path))
 
+// Whether a file is one of the bind's own answers or owned list, which setup and update alone write, changed in place
+// by an update's answer (such as keeping no changelog).
+const BIND_STATE = new Set(['.bindwright/project.json', '.bindwright/owned'])
+const isBindStateEdit = (file: ChangedFile) =>
+  file.status === 'modified' && file.paths.every(path => BIND_STATE.has(path))
+
 // The paths the PR changes that keep the research: each one neither the head's record nor the base's names, except a
-// Markdown doc edited in place and a file whose only change swaps a pin its workflow files swap.
+// Markdown doc edited in place, the bind's answers or owned list edited in place, and a file whose only change swaps
+// a pin its workflow files swap.
 async function keptPaths(
   $: EngineInterface,
   repo: string,
@@ -172,7 +179,8 @@ async function keptPaths(
   recorded: ReadonlySet<string>,
 ): Promise<string[]> {
   const isRecorded = (path: string) => path === RECORD || recorded.has(path)
-  const isOutside = (file: ChangedFile) => !file.paths.every(isRecorded) && !isDocEdit(file)
+  const isOutside = (file: ChangedFile) =>
+    !file.paths.every(isRecorded) && !isDocEdit(file) && !isBindStateEdit(file)
   const mayBeSwap = (file: ChangedFile) => isOutside(file) && file.status === 'modified' && !file.paths.includes(PIN)
   const isWorkflow = isRecordedWorkflow(recorded)
   const isPinSource = (file: ChangedFile) => file.status === 'modified' && file.paths.every(isWorkflow)

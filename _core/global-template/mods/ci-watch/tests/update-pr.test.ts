@@ -107,6 +107,17 @@ const UPDATE_ROWS: UpdateRow[] = [
     names: 'docs/notes.txt',
   },
   {
+    name: 'the bind answers and owned list the update changed beside it open',
+    state: withFiles(['.bindwright/project.json', '.bindwright/owned']),
+    refused: false,
+  },
+  {
+    name: 'a new file under .bindwright is refused, and the refusal names it',
+    state: withFiles([{ path: '.bindwright/notes.json', status: 'added' }]),
+    refused: true,
+    names: '.bindwright/notes.json',
+  },
+  {
     name: 'Markdown docs edited in place beside the update open',
     state: withFiles(['docs/ci.md', 'CLAUDE.md']),
     refused: false,
