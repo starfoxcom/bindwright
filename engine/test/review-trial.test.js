@@ -325,20 +325,47 @@ test("a full run makes exactly the agent calls its dry run counts", async () => 
 });
 
 // Margins over today's arm (WEAK here, index 1): GOOD beats it on every state in every round, and
-// GOOD at another effort ties GOOD everywhere. SIX holds six states, the fewest that can decide.
-const SIX = [1, 2, 3].flatMap((n) => TASKS.map((t) => ({ ...t, id: `${t.id}-${n}`, sha: `${t.sha}${n}` })));
+// GOOD at another effort ties GOOD everywhere. Six states are the fewest that can decide.
+const statesOf = (count) => Array.from({ length: count }, (_, n) => {
+  const t = TASKS[n % 2];
+  return { ...t, id: `${t.id}-${n}`, sha: `${t.sha}${n}` };
+});
+const SIX = statesOf(6);
 const TIED = [ARMS[0], { model: GOOD, effort: "low" }];
+
+// TIED arms, today's at index 1: the candidate gives the wrong verdict on the first `lost` states
+// and today's arm on the rest, so the candidate loses `lost` states and wins every other one.
+function splitAgent(lost) {
+  const stub = stubAgent();
+  return async (prompt, options) => {
+    const out = await stub.agent(prompt, options);
+    if (options.label.startsWith("judge-")) return out;
+    const n = Number(options.label.split("-").pop());
+    const isWrong = options.effort === "high" ? n < lost : n >= lost;
+    return isWrong ? { ...out, verdict: out.verdict === "LGTM" ? "Blocking" : "LGTM" } : out;
+  };
+}
+
+function deadSecondJudge() {
+  const stub = stubAgent();
+  return async (prompt, options) => (options.label.startsWith("judge-2") ? null : stub.agent(prompt, options));
+}
+
 const marginRows = [
-  ["a win on six states in every round clears the sign test", ARMS, 1, SIX, "full", 1, "ahead of today"],
-  ["a loss on six states in every round clears it too", ARMS, 0, SIX, "full", -1, "behind today"],
-  ["a sweep of two states could be chance", ARMS, 1, TASKS, "full", 1, "too small to decide"],
-  ["one round measures no noise", ARMS, 1, SIX, "light", 1, "too small to decide"],
-  ["two arms that tie everywhere are within noise", TIED, 1, SIX, "full", 0, "within noise"],
+  ["a win on six states in every round clears the sign test", ARMS, 1, SIX, "full", null, 1, "ahead of today"],
+  ["a loss on six states in every round clears it too", ARMS, 0, SIX, "full", null, -1, "behind today"],
+  ["a sweep of five states could be chance", ARMS, 1, statesOf(5), "full", null, 1, "too small to decide"],
+  ["one round measures no noise", ARMS, 1, SIX, "light", null, 1, "too small to decide"],
+  ["two arms that tie everywhere are within noise", TIED, 1, SIX, "full", null, 0, "within noise"],
+  ["an 8-to-1 split clears the sign test", TIED, 1, statesOf(9), "full", splitAgent, 7 / 9, "ahead of today"],
+  ["a 7-to-1 split is within noise", TIED, 1, statesOf(8), "full", splitAgent, 6 / 8, "within noise"],
+  ["a dead second judge decides no state", ARMS, 1, SIX, "full", deadSecondJudge, 0, "within noise"],
 ];
 
-for (const [name, arms, baseline, tasks, preset, margin, verdict] of marginRows) {
+for (const [name, arms, baseline, tasks, preset, makeAgent, margin, verdict] of marginRows) {
   test(`margin over today: ${name}`, async () => {
-    const result = await run({ plan: "max", arms, tasks, preset, baseline });
+    const agent = makeAgent ? makeAgent(1) : stubAgent().agent;
+    const result = await run({ plan: "max", arms, tasks, preset, baseline }, agent);
     assert.equal(result.margins_over_today.length, 1);
     assert.equal(result.margins_over_today[0].margin, margin);
     assert.equal(result.margins_over_today[0].verdict, verdict);
@@ -383,12 +410,12 @@ const brokenRows = [
     "no review caught any of its 2 known findings"],
 ];
 
+const ODD = {
+  id: "odd-state", sha: "dirty-3", base: "base-3", prompt: "Pull request #3", truth: "🔴 Blocking\n- defect",
+};
+
 for (const [name, override, total, reason] of brokenRows) {
   test(`a state is left out of the ranking for the user to check when ${name}`, async () => {
-    const third = {
-      id: "odd-state", sha: "dirty-3", base: "base-3", prompt: "Pull request #3",
-      truth: "🔴 Blocking\n- defect",
-    };
     const stub = stubAgent();
     const agent = async (prompt, options) => {
       const out = await stub.agent(prompt, options);
@@ -396,12 +423,24 @@ for (const [name, override, total, reason] of brokenRows) {
       const per_review = out.per_review.map((p) => ({ ...p, ...override }));
       return { ...out, known_findings_total: total, per_review };
     };
-    const result = await run({ plan: "max", arms: ARMS, tasks: [...TASKS, third] }, agent);
+    const result = await run({ plan: "max", arms: ARMS, tasks: [...TASKS, ODD] }, agent);
     assert.deepEqual(result.cases_to_check, [{ task: "odd-state", reason }]);
     assert.deepEqual(result.per_state.map((state) => state.task), ["dirty-state", "clean-state"]);
     assert.equal(result.format.states_ranked, 2);
   });
 }
+
+test("one judge alone never sets a state aside when the other died", async () => {
+  const stub = stubAgent();
+  const agent = async (prompt, options) => {
+    if (options.label === "judge-2-odd-state") return null;
+    const out = await stub.agent(prompt, options);
+    if (options.label !== "judge-1-odd-state") return out;
+    return { ...out, per_review: out.per_review.map((p) => ({ ...p, verdict_matches_truth: false })) };
+  };
+  const result = await run({ plan: "max", arms: ARMS, tasks: [...TASKS, ODD], preset: "full" }, agent);
+  assert.deepEqual(result.cases_to_check, []);
+});
 
 test("one judge counting known findings on a clean state keeps that state ranked", async () => {
   const stub = stubAgent();

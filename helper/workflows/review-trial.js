@@ -459,11 +459,17 @@ function roundWinner(judgeOut, ids, r, armCount) {
   return scored[0].i
 }
 
+// A task's judges when every seat returned, otherwise null: each verdict rests on the whole panel
+// the run asked for, never on the judges that happened to answer.
+function fullPanelOf(judgedTask) {
+  return judgedTask.length > 0 && judgedTask.every(Boolean) ? judgedTask : null
+}
+
 // A round is won only when every judge returned and all pick the same arm. The state is won by
 // the arm with a majority of the rounds.
 function stateOf(config, judgedTask, ids) {
   const wins = config.arms.map(() => 0)
-  const everyJudge = judgedTask.length > 0 && judgedTask.every(Boolean)
+  const everyJudge = fullPanelOf(judgedTask) !== null
   const rounds = Array.from({ length: config.rounds }, (_, r) => {
     const picks = judgedTask.filter(Boolean).map((j) => roundWinner(j, ids, r, config.arms.length))
     const agreed = everyJudge && picks.every((p) => p !== null && p === picks[0])
@@ -511,10 +517,11 @@ function armTotals(config, i, reviewIds, judged, kept) {
 
 // Tasks every arm reviewed but no review ever got right, or whose known findings (as a judge
 // counts them) no review caught: usually a flawed case or truth, not weak arms, so the user checks
-// them and the ranking leaves them out. A task some arm has no scored review of is not judged so.
+// them and the ranking leaves them out. A task some arm or judge has no score for is not judged so.
 function brokenTasksOf(config, reviewIds, judged) {
   return config.tasks.flatMap((task, k) => {
-    const panels = judged[k].filter(Boolean)
+    const panels = fullPanelOf(judged[k])
+    if (!panels) return []
     const scored = panels.flatMap((j) => reviewIds[k].map((e) => ({ i: e.i, s: scoreOf(j, e) })))
       .filter((x) => x.s)
     if (new Set(scored.map((x) => x.i)).size < config.arms.length) return []
@@ -529,14 +536,14 @@ function brokenTasksOf(config, reviewIds, judged) {
   })
 }
 
-// +1 when every judge that returned ranks arm c's review of task k, round r above arm b's on
-// quality, -1 when every one ranks it below, 0 on a split, a tie or a missing review. Tool calls
+// +1 when every judge ranks arm c's review of task k, round r above arm b's on quality, -1 when
+// every one ranks it below, 0 on a split, a tie, a missing review or a judge that died. Tool calls
 // decide nothing here: cost is reported apart, and a cheaper review of equal quality is no win.
 function pairOutcome(judgedTask, ids, r, c, b) {
   const mine = ids.find((e) => e.i === c && e.r === r)
   const theirs = ids.find((e) => e.i === b && e.r === r)
-  const panels = judgedTask.filter(Boolean)
-  if (!mine || !theirs || panels.length === 0) return 0
+  const panels = fullPanelOf(judgedTask)
+  if (!mine || !theirs || !panels) return 0
   const signs = panels.map((j) => {
     const [a, z] = [scoreOf(j, mine), scoreOf(j, theirs)]
     return a && z ? Math.sign(-firstDifference(QUALITY, a, z)) : 0
