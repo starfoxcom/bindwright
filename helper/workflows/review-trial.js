@@ -520,12 +520,13 @@ function armTotals(config, i, reviewIds, judged, kept) {
 // them and the ranking leaves them out. A task some arm or judge has no score for is not judged so.
 function brokenTasksOf(config, reviewIds, judged) {
   return config.tasks.flatMap((task, k) => {
+    // Every judge must score every review, the way a jury needs every vote: a judge that answered
+    // without scoring them all leaves the case unjudged, never to the judges that did.
     const panels = fullPanelOf(judged[k])
-    if (!panels) return []
-    const scored = panels.flatMap((j) => reviewIds[k].map((e) => ({ i: e.i, s: scoreOf(j, e) })))
-      .filter((x) => x.s)
-    if (new Set(scored.map((x) => x.i)).size < config.arms.length) return []
-    const scores = scored.map((x) => x.s)
+    const ids = reviewIds[k]
+    if (!panels || new Set(ids.map((e) => e.i)).size < config.arms.length) return []
+    const scores = panels.flatMap((j) => ids.map((e) => scoreOf(j, e)))
+    if (scores.includes(null)) return []
     // Every judge must count known findings, so one judge's miscount keeps a sound clean case.
     const known = Math.min(...panels.map((j) => j.known_findings_total || 0))
     const isRight = scores.some((s) => s.correct)

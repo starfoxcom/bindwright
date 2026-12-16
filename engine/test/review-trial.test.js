@@ -436,17 +436,25 @@ for (const [name, override, total, reason] of brokenRows) {
   });
 }
 
-test("one judge alone never sets a state aside when the other died", async () => {
-  const stub = stubAgent();
-  const agent = async (prompt, options) => {
-    if (options.label === "judge-2-odd-state") return null;
-    const out = await stub.agent(prompt, options);
-    if (options.label !== "judge-1-odd-state") return out;
-    return { ...out, per_review: out.per_review.map((p) => ({ ...p, verdict_matches_truth: false })) };
-  };
-  const result = await run({ plan: "max", arms: ARMS, tasks: [...TASKS, ODD], preset: "full" }, agent);
-  assert.deepEqual(result.cases_to_check, []);
-});
+// The second judge of the odd state, in ways that leave the first judge's scores on their own.
+const lonePanelRows = [
+  ["died", () => null],
+  ["answered without scoring a review", (out) => ({ ...out, per_review: [] })],
+];
+
+for (const [name, secondJudge] of lonePanelRows) {
+  test(`one judge alone never sets a state aside when the other ${name}`, async () => {
+    const stub = stubAgent();
+    const agent = async (prompt, options) => {
+      const out = await stub.agent(prompt, options);
+      if (options.label === "judge-2-odd-state") return secondJudge(out);
+      if (options.label !== "judge-1-odd-state") return out;
+      return { ...out, per_review: out.per_review.map((p) => ({ ...p, verdict_matches_truth: false })) };
+    };
+    const result = await run({ plan: "max", arms: ARMS, tasks: [...TASKS, ODD], preset: "full" }, agent);
+    assert.deepEqual(result.cases_to_check, []);
+  });
+}
 
 test("one judge counting known findings on a clean state keeps that state ranked", async () => {
   const stub = stubAgent();
