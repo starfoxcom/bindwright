@@ -8,6 +8,23 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.17.0] — 2026-12-16
+
+### Added
+
+- **ci-watch watches a workflow run as well as a pull request (#1845).** A release build, a `gh workflow run` dispatch or a `gh run rerun` now wakes the session once when the run finishes, with its conclusion and the jobs that failed, or once when it is still running past the watch's time limit, so no session falls back to polling a run in the shell. `gh release create`, a dispatch that prints its run's link and `gh run rerun` start the watch by themselves, and the `watch` tool takes a run id for any other run (ci-watch 1.16.0). The tasks mod's keep-going prompt and session-facts' fresh-start suggestion now count a watched run as a wake on its way, as they do a watched PR (tasks 1.13.2, session-facts 1.8.1).
+- **A project can keep no changelog.** Setup asks "Keep a changelog?" when a repo with commits has no `CHANGELOG.md`, and a no saves `"changelog": false`: the bind then writes no `CHANGELOG.md`, no `changelog.d/` folder and no fold script, and no rule, release step or session-close step points at a changelog. An update of a project that owns a missing `CHANGELOG.md` offers the same answer before it runs (#1928).
+- **`/bindwright:review-trial` can test a draft review guide.** Name a draft of `.github/review-guide.md`, such as one with a new checklist item, and the trial runs today's review model and effort twice on the same past pull requests: once by today's guide and once by the draft. The report says whether the draft caught more known findings or only added false blocks, so a checklist change is measured before it merges.
+- **The runners row names the project each runner set serves (runners mod 1.4.0).** A row now reads `runners on (my-game)`, so a session of an unrelated project can tell what the runners are for. One entry can serve several repos: give `repo` a list in `runners.json`, or `/runners add ci Runner.Listener me/my-game,me/tools`, and the row names each and counts online, busy and queued runners and the next scheduled run across all of them.
+
+### Changed
+
+- **The review trial says "within noise" instead of naming a winner by chance.** `/bindwright:review-trial` now gives each candidate's margin over today's setting, and calls it ahead or behind only when an exact sign test over the pull requests puts it below 5% over at least two rounds; a one-round trial, or one with fewer than six pull requests that both arms finished in every round under every judge, says it is too small to decide. One judge also re-scores some reviews, and the report says how often its verdict changed. A pull request every candidate failed is listed for you to check and left out of the ranking, since that usually means the case or its recorded outcome is wrong.
+
+### Fixed
+
+- **A session running heavy commands back to back no longer keeps the shared PC from the line.** The seat still stays a minute after a heavy command ends for the same session's next one, but when another session waits, that next command goes to the back of the line and the waiting session gets the seat, as a renewed hold already does. A session running when the mod updates gets this once its hooks reload, and works as before until then. The `pc` tool's description also says that a script run through a shell reads as light unless its command ends with `# shared-pc: heavy` (shared-pc 1.2.1, #1931).
+
 ## [v8.16.0] — 2026-12-15
 
 ### Changed

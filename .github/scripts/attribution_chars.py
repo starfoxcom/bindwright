@@ -2,8 +2,9 @@
 
 This repo's own local guard (`.claude/hooks/attribution-chars.py`) reads this file, so a text the
 check would refuse is refused before it is pushed. The `No AI attribution` workflow
-(`.github/workflows/attribution.yml`) still holds the same rule inline: the two stay identical
-until the workflow reads this file. Not a template: no other project gets it.
+(`.github/workflows/attribution.yml`) loads this file from `develop`, not from the pull request's
+branch, so a change here governs the check once it merges. Not a template: no other project
+gets it.
 """
 
 import html
