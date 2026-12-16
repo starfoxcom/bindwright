@@ -456,6 +456,17 @@ for (const [name, secondJudge] of lonePanelRows) {
   });
 }
 
+test("a state whose review never ran is never set aside, though every judge scores the rest", async () => {
+  const dying = dyingAgent("arm-1-r2-odd-state");
+  const agent = async (prompt, options) => {
+    const out = await dying(prompt, options);
+    if (!out || !options.label.startsWith("judge-") || !options.label.endsWith("odd-state")) return out;
+    return { ...out, per_review: out.per_review.map((p) => ({ ...p, verdict_matches_truth: false })) };
+  };
+  const result = await run({ plan: "max", arms: ARMS, tasks: [...TASKS, ODD], preset: "full" }, agent);
+  assert.deepEqual(result.cases_to_check, []);
+});
+
 test("one judge counting known findings on a clean state keeps that state ranked", async () => {
   const stub = stubAgent();
   const agent = async (prompt, options) => {
