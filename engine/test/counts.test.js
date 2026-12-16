@@ -706,17 +706,24 @@ test("the CLI reads a label from a file as written, backticks and $ included", (
   assert.deepEqual(JSON.parse(saved.stdout), { project: s.repo, kind: "embedded", label: words });
 }));
 
+// Each row is valid but for its one fault: `labelFile` names a real label file, so only the
+// fault the row names can refuse it, and the error says which refusal fired.
 const projectArgRows = [
-  ["a label passed as loose words", ["research", "reverse", "engineering"]],
-  ["--label-file with no path", ["research", "--label-file"]],
-  ["--label-file with a word after the path", ["research", "--label-file", "label.txt", "extra"]],
-  ["--label-file naming a missing file", ["research", "--label-file", "no-such-label.txt"]],
+  ["a label passed as loose words", () => ["research", "reverse", "engineering"], /^usage:/],
+  ["--label-file with no path", () => ["research", "--label-file"], /^usage:/],
+  ["--label-file with a word after the path", (labelFile) => ["research", "--label-file", labelFile, "extra"],
+    /^usage:/],
+  ["--label-file naming a missing file", (labelFile) => ["research", "--label-file", `${labelFile}.missing`],
+    /cannot read the label file/],
 ];
 
-for (const [name, args] of projectArgRows) {
+for (const [name, argsFor, error] of projectArgRows) {
   test(`the CLI refuses ${name} with exit 1 and saves nothing`, () => inScene(async (s) => {
-    const result = cli(s.configDir, "project", s.repo, ...args);
+    const labelFile = join(s.configDir, "label.txt");
+    writeFileSync(labelFile, "a research tool\n");
+    const result = cli(s.configDir, "project", s.repo, ...argsFor(labelFile));
     assert.equal(result.status, 1);
+    assert.match(JSON.parse(result.stdout).error, error);
     assert.equal(statusOf(s.stateFile).projects.length, 0);
   }));
 }
