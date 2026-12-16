@@ -8,7 +8,7 @@ import type { EngineInterface, Register } from 'claude-code'
 // git working tree is clean as the turn ends: a commit step, for a run whose work already
 // landed through merged pull requests. `orFile`, a regex on a file name, also counts it as
 // done when a file in the project's root folder with a matching name was modified since the
-// run started, whatever tool or command wrote it: a hand-off renamed from the last one.
+// run started and a tool call of the run named it: a hand-off renamed from the last one.
 // When the turn that ran the skill ends with steps unseen, the session gets ONE follow-up
 // turn naming them, to do them or say why they do not apply. Skills with no contract are
 // left alone.
@@ -27,6 +27,8 @@ type Run = {
   tree?: Tree
   /** When the run started, in `$.clock.now()`'s milliseconds, as file modification times count. */
   startedAt: number
+  /** The run's successful tool inputs as JSON, kept only while a step has an `orFile`. */
+  inputs: string[]
 }
 
 // The skills of the Skill tool calls in flight, the main session's and its subagents' kept apart.
@@ -140,10 +142,13 @@ async function settleByFile($: EngineInterface, run: Run): Promise<void> {
   } catch {
     return
   }
+  // Git stamps the time on every file a checkout or merge writes, so a fresh file counts only
+  // when one of the run's own tool calls named it.
+  const named = names.filter(name => run.inputs.some(input => input.includes(name)))
   for (const index of waiting) {
     try {
       const pattern = new RegExp(run.steps[index]?.orFile ?? '', 'i')
-      if (names.some(name => pattern.test(name))) run.seen.add(index)
+      if (named.some(name => pattern.test(name))) run.seen.add(index)
     } catch {
       // A broken pattern never blocks; the step simply never shows as seen.
     }
@@ -156,7 +161,7 @@ async function startRun($: EngineInterface, skill: string): Promise<void> {
     live.run = undefined
     return
   }
-  live.run = { skill, steps, seen: new Set(), isFollowedUp: false, startedAt: await $.clock.now() }
+  live.run = { skill, steps, seen: new Set(), isFollowedUp: false, startedAt: await $.clock.now(), inputs: [] }
 }
 
 export const register: Register = on => {
@@ -184,7 +189,9 @@ export const register: Register = on => {
     if (e.agentId || 'deny' in result || result.isError) return result
     if (live.run) {
       const { tool, tool_use_id, consent, agentId, ...input } = e as unknown as Record<string, unknown>
-      markSeen(live.run, String(tool), JSON.stringify(input))
+      const text = JSON.stringify(input)
+      markSeen(live.run, String(tool), text)
+      if (live.run.steps.some(step => step.orFile)) live.run.inputs.push(text)
     }
     return result
   })

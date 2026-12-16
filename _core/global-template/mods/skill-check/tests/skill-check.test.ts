@@ -244,6 +244,11 @@ const HAND_OFF_ROWS: { name: string; files: World['files']; isFollowedUp: boolea
     isFollowedUp: true,
   },
   {
+    name: 'a hand-off a checkout wrote, never named by the run',
+    files: [{ name: 'HANDOFF_3.md', mtimeMs: STARTED_AT + 5 }],
+    isFollowedUp: true,
+  },
+  {
     name: 'another file modified during the run',
     files: [{ name: 'notes.md', mtimeMs: STARTED_AT + 5 }],
     isFollowedUp: true,
