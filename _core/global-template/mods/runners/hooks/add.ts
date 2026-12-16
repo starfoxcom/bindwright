@@ -4,11 +4,12 @@ import type { Runner } from './rules'
 // no engine access: register.tsx reads and writes the file.
 
 export const ADD_USAGE = [
-  'Usage: /runners add <name> <program>[,<program>...] [owner/repo]',
+  'Usage: /runners add <name> <program>[,<program>...] [owner/repo[,owner/repo...]]',
   '  name     what the row calls it, one word',
   '  program  the process names that all run while the runners are up, comma-separated',
-  "  repo     optional: the GitHub repo whose runners, queued runs and schedules are shown (needs gh)",
-  'Example: /runners add ci Runner.Listener me/my-game',
+  '  repo     optional: the GitHub repos the set serves, comma-separated; the row names each and shows',
+  '           their runners, queued runs and schedules (needs gh)',
+  'Example: /runners add ci Runner.Listener me/my-game,me/tools',
 ].join('\n')
 
 const REPO = /^[\w.-]+\/[\w.-]+$/
@@ -19,8 +20,13 @@ export function parseAdd(words: string[]): Runner | { error: string } {
   if (!label || !programs || rest.length > 0) return { error: ADD_USAGE }
   const processes = programs.split(',').map(p => p.trim()).filter(Boolean)
   if (processes.length === 0) return { error: ADD_USAGE }
-  if (repo !== undefined && !REPO.test(repo)) return { error: `"${repo}" is not an owner/repo name.\n${ADD_USAGE}` }
-  return repo === undefined ? { label, processes } : { label, processes, repo }
+  if (repo === undefined) return { label, processes }
+  const repos = repo.split(',').map(r => r.trim()).filter(Boolean)
+  const bad = repos.find(r => !REPO.test(r))
+  if (bad !== undefined || repos.length === 0) {
+    return { error: `"${bad ?? repo}" is not an owner/repo name.\n${ADD_USAGE}` }
+  }
+  return { label, processes, repo: repos.length === 1 ? repos[0] : repos }
 }
 
 /** The list file's new text with the runner added, or why the file is left as it is. `fileText` undefined:

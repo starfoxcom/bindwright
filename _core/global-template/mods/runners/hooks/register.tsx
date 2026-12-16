@@ -79,6 +79,20 @@ function isRunner(entry: unknown): entry is Runner {
   )
 }
 
+/** Every repo an entry serves: its `repo`, one name or a list. */
+export function reposOf(runner: Pick<Runner, 'repo'>): string[] {
+  const repo: unknown = runner.repo
+  if (typeof repo === 'string') return repo ? [repo] : []
+  if (!Array.isArray(repo)) return []
+  return repo.filter((name): name is string => typeof name === 'string' && name !== '')
+}
+
+/** A repo's name without its owner, as the row shows it. */
+const projectOf = (repo: string): string => repo.slice(repo.indexOf('/') + 1)
+
+export const sumOf = (values: (number | undefined)[]): number | undefined =>
+  values.some(v => v !== undefined) ? values.reduce<number>((a, v) => a + (v ?? 0), 0) : undefined
+
 async function run($: Engine, argv: string[]): Promise<string | null> {
   const r = await $.process.run(argv, { timeoutMs: 30_000 }).catch(() => null)
   return r && r.exitCode === 0 ? r.stdout : null
@@ -199,11 +213,16 @@ async function saveRecord($: Engine, key: string, record: DiskRecord): Promise<v
 async function readRunner($: Engine, runner: Runner, now: number): Promise<RunnerView> {
   const row: RunnerView = { label: runner.label, isOn: await isUp($, runner) }
   Object.assign(row, await readDisk($, runner, row.isOn, now))
-  if (!runner.repo) return row
-  const counts = await online($, runner.repo)
-  if (counts) Object.assign(row, counts)
-  row.queued = (await queued($, runner.repo)) ?? undefined
-  row.nextRun = soonestRun(await workflowTexts($, runner.repo, now), now) ?? undefined
+  const repos = reposOf(runner)
+  if (repos.length === 0) return row
+  row.projects = repos.map(projectOf)
+  // Each repo's read on its own; one that fails adds nothing to the sums.
+  const counts = await Promise.all(repos.map(repo => online($, repo)))
+  row.online = sumOf(counts.map(c => c?.online))
+  row.busy = sumOf(counts.map(c => c?.busy))
+  row.queued = sumOf(await Promise.all(repos.map(async repo => (await queued($, repo)) ?? undefined)))
+  const texts = (await Promise.all(repos.map(repo => workflowTexts($, repo, now)))).flat()
+  row.nextRun = soonestRun(texts, now) ?? undefined
   return row
 }
 
@@ -312,7 +331,8 @@ async function addRunner($: Engine, words: string[]): Promise<string> {
   live.runners = [...live.runners, runner]
   if (live.isArmed) void check($).catch(() => undefined)
   else await arm($)
-  const repo = runner.repo ? `, repo ${runner.repo}` : ''
+  const repos = reposOf(runner)
+  const repo = repos.length ? `, ${repos.length > 1 ? 'repos' : 'repo'} ${repos.join(', ')}` : ''
   return (
     `Added "${runner.label}" (${runner.processes.join(', ')}${repo}) to ${path}. ` +
     'For Start and Stop buttons, add "start" and "stop" commands to its entry there (see hooks/rules.ts).'
@@ -342,8 +362,11 @@ async function pressStart($: Engine, index: number): Promise<void> {
 // since must still get the question.
 async function pressStop($: Engine, index: number): Promise<void> {
   const row = (await read($, view))?.rows[index]
-  const repo = live.runners[index]?.repo
-  const busy = row && !row.isConfirming && repo ? ((await online($, repo))?.busy ?? row.busy) : row?.busy
+  const repos = live.runners[index] ? reposOf(live.runners[index]) : []
+  const fresh = row && !row.isConfirming && repos.length > 0
+    ? sumOf((await Promise.all(repos.map(repo => online($, repo)))).map(c => c?.busy))
+    : undefined
+  const busy = fresh ?? row?.busy
   if (row && (busy ?? 0) > 0 && !row.isConfirming) return setRow($, index, { busy, isConfirming: true })
   for (const argv of live.runners[index]?.stop ?? []) await run($, argv)
   await setRow($, index, { isConfirming: false, startedAt: undefined })
@@ -357,7 +380,8 @@ export function pressResult(isStartFailed: boolean, now: number): Pick<RunnerVie
 }
 
 export function rowText(row: RunnerView, now: number, zoneTime: (ms: number) => string): string {
-  const parts = [`${row.label} ${row.isOn ? 'on' : 'off'}`]
+  const projects = row.projects?.length ? ` (${row.projects.join(', ')})` : ''
+  const parts = [`${row.label} ${row.isOn ? 'on' : 'off'}${projects}`]
   // A row already on has started, whatever its last press reported.
   const isFailed = row.isStartFailed === true && !row.isOn
   const isStarting = row.startedAt !== undefined && now - row.startedAt < START_GRACE_MS && !isFailed
@@ -456,7 +480,7 @@ const ARGUMENT_HINT = '[help | add | settings | set | phone]'
 const HELP = [
   '/runners: the local CI runners in a row above the prompt, with Start and Stop.',
   "  /runners           each runner's state",
-  '  /runners add       list a runner set: /runners add <name> <program>[,<program>...] [owner/repo]',
+  '  /runners add       list a runner set: /runners add <name> <program>[,<program>...] [owner/repo[,owner/repo...]]',
   '  /runners settings  open the settings pane',
   '  /runners set       change a setting: set <name> <value>; alone, list them',
   '  /runners phone     the same as text, for phone chats',
@@ -476,7 +500,8 @@ async function runCommand($: Engine, args: string): Promise<string> {
   if (live.runners.length === 0)
     return (
       'No runners listed yet. The row shows your local CI runners (on or off, online and busy, queued and ' +
-      'scheduled runs) once you list one: /runners add <name> <program>[,<program>...] [owner/repo], for ' +
+      'scheduled runs) once you list one: /runners add <name> <program>[,<program>...] ' +
+      '[owner/repo[,owner/repo...]], for ' +
       'example /runners add ci Runner.Listener me/my-game. Start and Stop commands go in ' +
       '~/.claude/mods-data/runners/runners.json; hooks/rules.ts shows every field.'
     )

@@ -4,8 +4,9 @@
 //   label      what the band calls it
 //   processes  process names that all run while the runners are up (tasklist on Windows, pgrep -f
 //              elsewhere); "on" means every one of them is running
-//   repo       'owner/name' whose runners, queued runs and scheduled workflows are shown (needs `gh`);
-//              optional. Schedules are read from the repo's default branch, the one cron runs.
+//   repo       'owner/name', or a list of them, whose runners, queued runs and scheduled workflows
+//              are shown, summed across the list (needs `gh`); optional. The row names each repo.
+//              Schedules are read from each repo's default branch, the one cron runs.
 //   start      the command (argv) the Start button runs; optional, no button without it. It must
 //              launch the runners and return (a script that starts them in the background, as
 //              below): the button waits for it, up to 30 s, and a command still running then is cut off
@@ -29,7 +30,7 @@
 export type Runner = {
   label: string
   processes: string[]
-  repo?: string
+  repo?: string | string[]
   start?: string[]
   stop?: string[][]
   wsl?: { distro: string; disk: string }

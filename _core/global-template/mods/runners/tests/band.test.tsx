@@ -20,7 +20,9 @@ import {
   USED_READ_MS,
   WEEK_MS,
 } from '../hooks/disk'
-import { clockTime, isListed, mergeReading, pgrepPattern, pressResult, rowText } from '../hooks/register'
+import {
+  clockTime, isListed, mergeReading, pgrepPattern, pressResult, reposOf, rowText, sumOf,
+} from '../hooks/register'
 import type { RunnerView } from '../types'
 
 // The shipped rules.ts is empty, so the drawn row is tested through the machine's list file, which
@@ -35,6 +37,28 @@ test('the row names state, online and busy runners, queued runs and the schedule
   expect(rowText(ON, NOW, hhmm)).toBe('runners on · 4 online · 1 busy · 2 queued · next 18:00 (scheduled)')
   expect(rowText({ label: 'runners', isOn: false, online: 0 }, NOW, hhmm)).toBe('runners off · 0 online')
   expect(rowText({ label: 'local', isOn: true }, NOW, hhmm)).toBe('local on')
+})
+
+test('the row names the projects its runner set serves', () => {
+  expect(rowText({ ...ON, projects: ['my-game'] }, NOW, hhmm)).toBe(
+    'runners on (my-game) · 4 online · 1 busy · 2 queued · next 18:00 (scheduled)',
+  )
+  const several: RunnerView = { label: 'ci', isOn: false, projects: ['my-game', 'tools'] }
+  expect(rowText(several, NOW, hhmm)).toBe('ci off (my-game, tools)')
+  expect(rowText({ label: 'local', isOn: true, projects: [] }, NOW, hhmm)).toBe('local on')
+})
+
+test('an entry serves its one repo, every repo of its list, or none', () => {
+  expect(reposOf({ repo: 'me/my-game' })).toEqual(['me/my-game'])
+  expect(reposOf({ repo: ['me/my-game', 'me/tools'] })).toEqual(['me/my-game', 'me/tools'])
+  expect(reposOf({})).toEqual([])
+  expect(reposOf({ repo: ['me/a', 5, ''] as unknown as string[] })).toEqual(['me/a'])
+})
+
+test('counts sum across repos, and a repo whose read failed adds nothing', () => {
+  expect(sumOf([2, 3])).toBe(5)
+  expect(sumOf([2, undefined])).toBe(2)
+  expect(sumOf([undefined, undefined])).toBeUndefined()
 })
 
 test('the row ends with the disk size and the data inside it, once both are read', () => {
