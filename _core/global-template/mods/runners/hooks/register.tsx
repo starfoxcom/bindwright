@@ -79,19 +79,22 @@ function isRunner(entry: unknown): entry is Runner {
   )
 }
 
-/** Every repo an entry serves: its `repo`, one name or a list. */
+/** Every repo an entry serves: its `repo`, one name or a list, each once. GitHub reads repo names
+ * case-insensitively, so `me/X` and `me/x` are one repo; the first spelling is kept. */
 export function reposOf(runner: Pick<Runner, 'repo'>): string[] {
   const repo: unknown = runner.repo
-  if (typeof repo === 'string') return repo ? [repo] : []
-  if (!Array.isArray(repo)) return []
-  return repo.filter((name): name is string => typeof name === 'string' && name !== '')
+  const names = (Array.isArray(repo) ? repo : [repo])
+    .filter((name): name is string => typeof name === 'string' && name !== '')
+  return names.filter((name, i) => names.findIndex(n => n.toLowerCase() === name.toLowerCase()) === i)
 }
 
 /** A repo's name without its owner, as the row shows it. */
 const projectOf = (repo: string): string => repo.slice(repo.indexOf('/') + 1)
 
+/** A count across repos, unknown when any repo's read failed: a partial sum would read as the whole,
+ * and Stop's busy question trusts it. */
 export const sumOf = (values: (number | undefined)[]): number | undefined =>
-  values.some(v => v !== undefined) ? values.reduce<number>((a, v) => a + (v ?? 0), 0) : undefined
+  values.includes(undefined) ? undefined : values.reduce<number>((a, v) => a + (v ?? 0), 0)
 
 async function run($: Engine, argv: string[]): Promise<string | null> {
   const r = await $.process.run(argv, { timeoutMs: 30_000 }).catch(() => null)
@@ -216,7 +219,6 @@ async function readRunner($: Engine, runner: Runner, now: number): Promise<Runne
   const repos = reposOf(runner)
   if (repos.length === 0) return row
   row.projects = repos.map(projectOf)
-  // Each repo's read on its own; one that fails adds nothing to the sums.
   const counts = await Promise.all(repos.map(repo => online($, repo)))
   row.online = sumOf(counts.map(c => c?.online))
   row.busy = sumOf(counts.map(c => c?.busy))
