@@ -91,17 +91,16 @@ export function reposOf(runner: Pick<Runner, 'repo'>): string[] {
 /** A repo's name without its owner, as the row shows it. */
 const projectOf = (repo: string): string => repo.slice(repo.indexOf('/') + 1)
 
-/** A count across repos, unknown when any repo's read failed: a partial sum would read as the whole,
- * and Stop's busy question trusts it. */
+/** A count across repos (undefined: that repo's read failed), unknown when any read failed: a partial sum
+ * would read as the whole. */
 export const sumOf = (values: (number | undefined)[]): number | undefined =>
   values.includes(undefined) ? undefined : values.reduce<number>((a, v) => a + (v ?? 0), 0)
 
-/** Whether Stop asks first, from each repo's busy count read at the press (undefined: its read failed) and
- * the last reading's. One repo that answered with a busy runner is enough; the last reading decides only
- * when the rest answered none and some read failed, or nothing was read at the press. */
-export function isBusyAtPress(fresh: (number | undefined)[], last: number | undefined): boolean {
-  if (fresh.some(busy => (busy ?? 0) > 0)) return true
-  return fresh.length > 0 && !fresh.includes(undefined) ? false : (last ?? 0) > 0
+/** Busy runners across repos, which Stop's question goes by. With a read failed, the busy runners the other
+ * repos reported are still at least the true count, so they stand; only none reported leaves it unknown. */
+export function busyOf(values: (number | undefined)[]): number | undefined {
+  const known = values.reduce<number>((a, v) => a + (v ?? 0), 0)
+  return known > 0 || !values.includes(undefined) ? known : undefined
 }
 
 async function run($: Engine, argv: string[]): Promise<string | null> {
@@ -229,7 +228,7 @@ async function readRunner($: Engine, runner: Runner, now: number): Promise<Runne
   row.projects = repos.map(projectOf)
   const counts = await Promise.all(repos.map(repo => online($, repo)))
   row.online = sumOf(counts.map(c => c?.online))
-  row.busy = sumOf(counts.map(c => c?.busy))
+  row.busy = busyOf(counts.map(c => c?.busy))
   row.queued = sumOf(await Promise.all(repos.map(async repo => (await queued($, repo)) ?? undefined)))
   const texts = (await Promise.all(repos.map(repo => workflowTexts($, repo, now)))).flat()
   row.nextRun = soonestRun(texts, now) ?? undefined
@@ -373,14 +372,11 @@ async function pressStart($: Engine, index: number): Promise<void> {
 async function pressStop($: Engine, index: number): Promise<void> {
   const row = (await read($, view))?.rows[index]
   const repos = live.runners[index] ? reposOf(live.runners[index]) : []
-  const fresh = row && !row.isConfirming
-    ? (await Promise.all(repos.map(repo => online($, repo)))).map(c => c?.busy)
-    : []
-  // The row shows the fresh count only when every repo answered; a partial one stays off it.
-  const busy = fresh.length > 0 ? sumOf(fresh) : undefined
-  if (row && !row.isConfirming && isBusyAtPress(fresh, row.busy)) {
-    return setRow($, index, busy === undefined ? { isConfirming: true } : { busy, isConfirming: true })
-  }
+  const fresh = row && !row.isConfirming && repos.length > 0
+    ? busyOf((await Promise.all(repos.map(repo => online($, repo)))).map(c => c?.busy))
+    : undefined
+  const busy = fresh ?? row?.busy
+  if (row && (busy ?? 0) > 0 && !row.isConfirming) return setRow($, index, { busy, isConfirming: true })
   for (const argv of live.runners[index]?.stop ?? []) await run($, argv)
   await setRow($, index, { isConfirming: false, startedAt: undefined })
   await check($).catch(() => undefined)

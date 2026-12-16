@@ -21,7 +21,7 @@ import {
   WEEK_MS,
 } from '../hooks/disk'
 import {
-  clockTime, isBusyAtPress, isListed, mergeReading, pgrepPattern, pressResult, reposOf, rowText, sumOf,
+  busyOf, clockTime, isListed, mergeReading, pgrepPattern, pressResult, reposOf, rowText, sumOf,
 } from '../hooks/register'
 import type { RunnerView } from '../types'
 
@@ -65,17 +65,15 @@ test('counts sum across repos, and are unknown when any repo failed to read', ()
   expect(sumOf([undefined, undefined])).toBeUndefined()
 })
 
-test('Stop asks first when any repo that answered is busy, else by the last reading if a read failed', () => {
-  const cases: [name: string, fresh: (number | undefined)[], last: number | undefined, isAsked: boolean][] = [
-    ['every repo answered idle, whatever the last reading', [0, 0], 2, false],
-    ['one repo answered busy', [0, 1], 0, true],
-    ['one answered busy while another failed', [undefined, 1], 0, true],
-    ['the rest answered idle and one failed: the last reading was busy', [undefined, 0], 1, true],
-    ['the rest answered idle and one failed: the last reading was idle', [undefined, 0], 0, false],
-    ['every read failed and no reading is known', [undefined], undefined, false],
-    ['nothing read at the press: the last reading decides', [], 1, true],
+test('busy runners across repos keep the known busy ones when a read failed, and are unknown only if none', () => {
+  const cases: [name: string, busy: (number | undefined)[], shown: number | undefined][] = [
+    ['every repo answered', [1, 2], 3],
+    ['every repo answered idle', [0, 0], 0],
+    ['one answered busy while another failed', [undefined, 2], 2],
+    ['the rest answered idle and one failed', [undefined, 0], undefined],
+    ['every read failed', [undefined, undefined], undefined],
   ]
-  for (const [name, fresh, last, isAsked] of cases) expect([name, isBusyAtPress(fresh, last)]).toEqual([name, isAsked])
+  for (const [name, busy, shown] of cases) expect([name, busyOf(busy)]).toEqual([name, shown])
 })
 
 test('the row ends with the disk size and the data inside it, once both are read', () => {
@@ -443,18 +441,20 @@ test('a Start whose command fails says so on the row until the runners come up',
 })
 
 // The busy figures each repo's runners read gives, before and from the Stop press on; null: the read fails.
-const PARTIAL_READS: [name: string, before: [a: string, b: string], after: [a: null, b: string]][] = [
+type Reads = [a: string | null, b: string | null]
+const PARTIAL_READS: [name: string, before: Reads, after: Reads][] = [
   ['the repo that cannot be read was the busy one', ['1 1', '1 0'], [null, '1 0']],
   ['a repo that answers at the press reports a job started since', ['1 0', '1 0'], [null, '1 1']],
+  ['the busy repo fails at the press after a reading another repo failed', [null, '1 1'], [null, null]],
 ]
 
 for (const [name, before, after] of PARTIAL_READS) {
   test(`Stop asks about a busy runner while one repo of its set cannot be read: ${name}`, async ($, on) => {
     const twoRepos = [{ ...LISTED[0], repo: ['me/a', 'me/b'] }]
-    let busy: (string | null)[] = before
+    let busy: Reads = before
     const gh: Gh = argv => {
-      if (argv[2] === 'repos/me/a/actions/runners') return busy[0] ?? null
-      if (argv[2] === 'repos/me/b/actions/runners') return busy[1] ?? null
+      if (argv[2] === 'repos/me/a/actions/runners') return busy[0]
+      if (argv[2] === 'repos/me/b/actions/runners') return busy[1]
       return argv[2]?.includes('status=queued') ? '0\n' : ''
     }
     const { runs, clock } = machine(on, () => true, { [LIST_FILE]: JSON.stringify(twoRepos) }, () => 0, gh)
@@ -470,7 +470,7 @@ for (const [name, before, after] of PARTIAL_READS) {
     await ui.redraw()
     expect(stops()).toBe(0)
     expect(await stopLabel()).toBe('Stop anyway (a job is running)')
-    // A check while me/a still fails keeps the question standing.
+    // A check that still cannot read every repo keeps the question standing.
     await clock.advance(60_000)
     await ui.redraw()
     expect(await stopLabel()).toBe('Stop anyway (a job is running)')
