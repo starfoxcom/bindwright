@@ -96,6 +96,14 @@ const projectOf = (repo: string): string => repo.slice(repo.indexOf('/') + 1)
 export const sumOf = (values: (number | undefined)[]): number | undefined =>
   values.includes(undefined) ? undefined : values.reduce<number>((a, v) => a + (v ?? 0), 0)
 
+/** Whether Stop asks first, from each repo's busy count read at the press (undefined: its read failed) and
+ * the last reading's. One repo that answered with a busy runner is enough; the last reading decides only
+ * when the rest answered none and some read failed, or nothing was read at the press. */
+export function isBusyAtPress(fresh: (number | undefined)[], last: number | undefined): boolean {
+  if (fresh.some(busy => (busy ?? 0) > 0)) return true
+  return fresh.length > 0 && !fresh.includes(undefined) ? false : (last ?? 0) > 0
+}
+
 async function run($: Engine, argv: string[]): Promise<string | null> {
   const r = await $.process.run(argv, { timeoutMs: 30_000 }).catch(() => null)
   return r && r.exitCode === 0 ? r.stdout : null
@@ -365,11 +373,14 @@ async function pressStart($: Engine, index: number): Promise<void> {
 async function pressStop($: Engine, index: number): Promise<void> {
   const row = (await read($, view))?.rows[index]
   const repos = live.runners[index] ? reposOf(live.runners[index]) : []
-  const fresh = row && !row.isConfirming && repos.length > 0
-    ? sumOf((await Promise.all(repos.map(repo => online($, repo)))).map(c => c?.busy))
-    : undefined
-  const busy = fresh ?? row?.busy
-  if (row && (busy ?? 0) > 0 && !row.isConfirming) return setRow($, index, { busy, isConfirming: true })
+  const fresh = row && !row.isConfirming
+    ? (await Promise.all(repos.map(repo => online($, repo)))).map(c => c?.busy)
+    : []
+  // The row shows the fresh count only when every repo answered; a partial one stays off it.
+  const busy = fresh.length > 0 ? sumOf(fresh) : undefined
+  if (row && !row.isConfirming && isBusyAtPress(fresh, row.busy)) {
+    return setRow($, index, busy === undefined ? { isConfirming: true } : { busy, isConfirming: true })
+  }
   for (const argv of live.runners[index]?.stop ?? []) await run($, argv)
   await setRow($, index, { isConfirming: false, startedAt: undefined })
   await check($).catch(() => undefined)
