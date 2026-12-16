@@ -1,3 +1,0 @@
-### Changed
-
-- **The review trial says "within noise" instead of naming a winner by chance.** `/bindwright:review-trial` now gives each candidate's margin over today's setting, and calls it ahead or behind only when an exact sign test over the pull requests puts it below 5% over at least two rounds; a one-round trial, or one with fewer than six pull requests that both arms finished in every round under every judge, says it is too small to decide. One judge also re-scores some reviews, and the report says how often its verdict changed. A pull request every candidate failed is listed for you to check and left out of the ranking, since that usually means the case or its recorded outcome is wrong.

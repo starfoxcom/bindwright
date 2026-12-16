@@ -517,14 +517,15 @@ function armTotals(config, i, reviewIds, judged, kept) {
 
 // Tasks every arm reviewed but no review ever got right, or whose known findings (as a judge
 // counts them) no review caught: usually a flawed case or truth, not weak arms, so the user checks
-// them and the ranking leaves them out. A task some arm or judge has no score for is not judged so.
+// them and the ranking leaves them out. A task missing any review, or any judge's score of one, is
+// not judged so: the review that never ran could have been the right one.
 function brokenTasksOf(config, reviewIds, judged) {
   return config.tasks.flatMap((task, k) => {
     // Every judge must score every review, the way a jury needs every vote: a judge that answered
     // without scoring them all leaves the case unjudged, never to the judges that did.
     const panels = fullPanelOf(judged[k])
     const ids = reviewIds[k]
-    if (!panels || new Set(ids.map((e) => e.i)).size < config.arms.length) return []
+    if (!panels || ids.length < config.arms.length * config.rounds) return []
     const scores = panels.flatMap((j) => ids.map((e) => scoreOf(j, e)))
     if (scores.includes(null)) return []
     // Every judge must count known findings, so one judge's miscount keeps a sound clean case.
