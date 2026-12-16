@@ -7,8 +7,8 @@
 const fs = require('fs')
 const path = require('path')
 
-// A session's own files, named by its id: its watch state, its owner stamp and its event log.
-const SESSION_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(json|owner|log)$/i
+// A session's own files, named by its id: its watch state, its run watches, its owner stamp and its event log.
+const SESSION_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(json|runs\.json|owner|log)$/i
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /** Whether the sweep removes a file once it is old: another session's own file. */

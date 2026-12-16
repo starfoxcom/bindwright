@@ -35,7 +35,12 @@ Each PR puts its changelog entry in a file of its own under `changelog.d/` (its 
 <!-- TOGGLE:changelog_fragments END -->
 <!-- TOGGLE:version_check START -->
 
+<!-- TOGGLE:changelog START -->
 `.github/scripts/version_check.py <version>` reads the commits since the last release and refuses a version smaller than they need, or a changelog section that does not match it. Run it before each `git tag <version>`, `gh release create <version>` and `gh pr create` from a `release/<version>` branch; where the guard hooks live in the repo, a hook runs it on those commands by itself. Pick the version and the sections it names; never tag around it.
+<!-- TOGGLE:changelog END -->
+<!-- TOGGLE:changelog:off START -->
+`.github/scripts/version_check.py <version>` reads the commits since the last release and refuses a version smaller than they need. Run it before each `git tag <version>`, `gh release create <version>` and `gh pr create` from a `release/<version>` branch; where the guard hooks live in the repo, a hook runs it on those commands by itself. Pick the version it names; never tag around it.
+<!-- TOGGLE:changelog:off END -->
 <!-- TOGGLE:version_check END -->
 <!-- TOGGLE:code_host_local:off START -->
 <!-- TOGGLE:branching_model_gitflow START -->

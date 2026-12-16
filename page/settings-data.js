@@ -245,6 +245,15 @@ export const PROJECT = [
     engine: [{ flags: {}, key: "advanced.versioning", value: "none" }],
   },
   {
+    id: "changelog",
+    title: "Changelog",
+    text: "Keeps a CHANGELOG.md, with the steps that fill it at each pull request and release. "
+      + "No leaves the file and those steps out.",
+    value: "Yes",
+    keys: ["advanced.changelog"],
+    engine: [{ flags: {}, key: "advanced.changelog", value: true }],
+  },
+  {
     id: "pre-commit",
     title: "Pre-commit hook",
     text: "lefthook runs the lint, the type check and the size check before each commit, "

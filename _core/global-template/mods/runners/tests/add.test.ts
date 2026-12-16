@@ -7,6 +7,10 @@ import { ADD_USAGE, parseAdd, withRunner } from '../hooks/add'
 test('the words after add name the runner, its programs and an optional repo', () => {
   expect(parseAdd(['ci', 'Runner.Listener'])).toEqual({ label: 'ci', processes: ['Runner.Listener'] })
   expect(parseAdd(['ci', 'a,b,', 'me/my-game'])).toEqual({ label: 'ci', processes: ['a', 'b'], repo: 'me/my-game' })
+  expect(parseAdd(['ci', 'a', 'me/my-game,me/tools'])).toEqual(
+    { label: 'ci', processes: ['a'], repo: ['me/my-game', 'me/tools'] },
+  )
+  expect(parseAdd(['ci', 'a', 'me/my-game,oops'])).toEqual({ error: `"oops" is not an owner/repo name.\n${ADD_USAGE}` })
   for (const words of [[], ['ci'], ['ci', ','], ['ci', 'a', 'me/x', 'extra']])
     expect([words, parseAdd(words)]).toEqual([words, { error: ADD_USAGE }])
   const notRepo = { error: `"not-a-repo" is not an owner/repo name.\n${ADD_USAGE}` }

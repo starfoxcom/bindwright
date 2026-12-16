@@ -964,7 +964,7 @@ test('/ci-watch answers in the row words, and phone adds each check and the link
   await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
   const ask = async (args: string) =>
     ((await $.command.run({ command: 'ci-watch', args } as never)) as { text: string }).text.split('\n')
-  expect(await ask('phone')).toEqual(['No PR is being watched.', '/ci-watch help for more'])
+  expect(await ask('phone')).toEqual(['No PR or run is being watched.', '/ci-watch help for more'])
   await $.tool.call({ tool: 'Bash', command: 'git push origin feature/x' } as never)
   seen.rows = [
     { name: 'review', bucket: 'pass' },
@@ -986,7 +986,7 @@ test('a bare /ci-watch typed over Remote Control answers with the phone text', a
   await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
   const bridge = { command: 'ci-watch', args: '', origin: { kind: 'bridge' } }
   const answer = (await $.command.run(bridge as never)) as { text: string }
-  expect(answer.text.split('\n')).toEqual(['No PR is being watched.', '/ci-watch help for more'])
+  expect(answer.text.split('\n')).toEqual(['No PR or run is being watched.', '/ci-watch help for more'])
 })
 
 const stop = ($: Engine) => $.command.run({ command: 'ci-watch', args: 'stop' } as never)

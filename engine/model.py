@@ -163,6 +163,8 @@ def defaults(team=False, client=False, private=None):
             # calver format (such as "YYYY.MM.MICRO"); None outside calver.
             "versioning": "none",
             "versionFormat": None,
+            # False: the project keeps no CHANGELOG.md, so the bind writes none and no changelog fragments.
+            "changelog": True,
             # Files the writing rule checks. None keeps the rule's own list.
             "shippedTextPaths": None,
             # Add-on: a CI check that fails on any new code-size breach.
@@ -246,7 +248,8 @@ def validate(saved):
     _check(_is_bool(get(a, "team")) and _is_bool(get(a, "client")), "team and client must be true or false")
     _check(_is_bool(get(a, "private")), "private must be true or false")
     switches = ["aiReview", "deepEscalation", "uiRule", "confidentiality", "cleanRoom",
-                "plainWriting", "codeSizeCheck", "handoffFile", "githubApps", "localReview", "localOnly"]
+                "plainWriting", "codeSizeCheck", "handoffFile", "githubApps", "localReview", "localOnly",
+                "changelog"]
     for key in switches:
         _check(_is_bool(get(adv, key)), key + " must be true or false")
     name = get(project, "name")
@@ -438,6 +441,10 @@ def _check_versioning(adv):
 def flags_for(a):
     adv = a["advanced"]
     solo_own = not a["team"] and not a["client"]
+    # One changelog file per PR, folded at release: only where PRs can run side by side and the
+    # changelog is part of the shared repo.
+    fragments = (adv["changelog"] and adv["versioning"] != "none" and adv["codeHost"] != "local"
+                 and not adv["localOnly"])
     return {
         "github_actions_routine_review": adv["aiReview"],
         "github_actions_deep_review": adv["aiReview"],
@@ -461,10 +468,9 @@ def flags_for(a):
         "attribution_guard": adv["attributionGuard"],
         "deny_list_strict": adv["denyProfile"] == "strict",
         "version_check": adv["versioning"] != "none",
-        # One changelog file per PR, folded at release: only where PRs can run side by side and
-        # the changelog is part of the shared repo.
-        "changelog_fragments": (adv["versioning"] != "none" and adv["codeHost"] != "local"
-                                and not adv["localOnly"]),
+        "changelog_fragments": fragments,
+        "changelog": adv["changelog"],
+        "changelog_by_hand": adv["changelog"] and not fragments,
         "code_size_check": adv["codeSizeCheck"],
         "public_roadmap": adv["tracker"] == "github" and adv.get("publicRoadmap") is not None,
         "tracker_board": adv["tracker"] == "github" and isinstance(adv.get("trackerProject"), str),
