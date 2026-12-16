@@ -89,7 +89,7 @@ Two sizes:
 | Size | Pull requests | Rounds | Judges | Use it for |
 |---|---|---|---|---|
 | Light (default) | 4 | 1 | 1 | A first look, within a plan's normal week |
-| Full | 5 or more | best of three | 2 | The method behind these pins, before changing a setting on a narrow win |
+| Full | 6 or more | best of three | 2 | The method behind these pins, before changing a setting on a narrow win |
 
 Before anything runs, a dry run shows how many reviews and judge runs the trial will start. Each review costs about as much usage as one CI review of that pull request on that model. Nothing starts without your yes, nothing is posted to GitHub, and the review settings change only on a yes at the end, in a pull request of their own.
 

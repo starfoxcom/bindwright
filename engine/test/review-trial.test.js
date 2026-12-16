@@ -345,6 +345,17 @@ for (const [name, arms, baseline, tasks, preset, margin, verdict] of marginRows)
   });
 }
 
+test("a margin counts quality only, so fewer tool calls alone win nothing", async () => {
+  const stub = stubAgent();
+  const agent = async (prompt, options) => {
+    const out = await stub.agent(prompt, options);
+    return options.effort === "high" && !options.label.startsWith("judge-") ? { ...out, tool_calls: 1 } : out;
+  };
+  const result = await run({ plan: "max", arms: TIED, tasks: SIX, preset: "full", baseline: 1 }, agent);
+  const { margin, verdict } = result.margins_over_today[0];
+  assert.deepEqual({ margin, verdict }, { margin: 0, verdict: "within noise" });
+});
+
 test("a baseline outside the arms is refused, and without one the report gives no margins", async () => {
   await assert.rejects(run({ ...base, baseline: 2 }), /args\.baseline/);
   const result = await run({ plan: "max", arms: ARMS, tasks: TASKS });

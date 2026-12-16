@@ -418,15 +418,15 @@ function firstDifference(compares, a, b) {
 }
 
 // For one review: a missed real defect (LGTM on a dirty state) is the worst, then the verdict,
-// known findings caught, a false block, false positives, and tool calls as cost.
-const RANKING = [
+// known findings caught, a false block and false positives. The ranking adds tool calls as cost.
+const QUALITY = [
   (a, b) => a.missed - b.missed,
   (a, b) => b.correct - a.correct,
   (a, b) => b.known - a.known,
   (a, b) => a.false_block - b.false_block,
   (a, b) => a.false_positives - b.false_positives,
-  (a, b) => a.tool_calls - b.tool_calls,
 ]
+const RANKING = [...QUALITY, (a, b) => a.tool_calls - b.tool_calls]
 
 // The score of one review under one judge, or null when that judge did not score it.
 function scoreOf(judgeOut, entry) {
@@ -529,8 +529,9 @@ function brokenTasksOf(config, reviewIds, judged) {
   })
 }
 
-// +1 when every judge that returned ranks arm c's review of task k, round r above arm b's, -1
-// when every one ranks it below, 0 on a split, a tie or a missing review.
+// +1 when every judge that returned ranks arm c's review of task k, round r above arm b's on
+// quality, -1 when every one ranks it below, 0 on a split, a tie or a missing review. Tool calls
+// decide nothing here: cost is reported apart, and a cheaper review of equal quality is no win.
 function pairOutcome(judgedTask, ids, r, c, b) {
   const mine = ids.find((e) => e.i === c && e.r === r)
   const theirs = ids.find((e) => e.i === b && e.r === r)
@@ -538,7 +539,7 @@ function pairOutcome(judgedTask, ids, r, c, b) {
   if (!mine || !theirs || panels.length === 0) return 0
   const signs = panels.map((j) => {
     const [a, z] = [scoreOf(j, mine), scoreOf(j, theirs)]
-    return a && z ? Math.sign(-firstDifference(RANKING, a, z)) : 0
+    return a && z ? Math.sign(-firstDifference(QUALITY, a, z)) : 0
   })
   return signs.every((s) => s === signs[0]) ? signs[0] : 0
 }
@@ -562,15 +563,16 @@ function signTestOf(perTask) {
 
 // One round measures no noise between repeats, and below MIN_DECIDABLE_TASKS no split, not even a
 // clean sweep, clears the test.
-function verdictOf(config, rankedTasks, margin, p) {
+function verdictOf(config, rankedTasks, won, lost, p) {
   if (config.rounds < 2 || rankedTasks < MIN_DECIDABLE_TASKS) return 'too small to decide'
   if (p >= 0.05) return 'within noise'
-  return margin > 0 ? 'ahead of today' : 'behind today'
+  return won > lost ? 'ahead of today' : 'behind today'
 }
 
-// Each candidate's margin over today's arm, from -1 to 1: per task, the mean of its round
-// outcomes against today's (a paired difference); the margin is their mean over the tasks. It
-// counts only when the exact sign test over the tasks puts it below 5%.
+// Each candidate's margin over today's arm, from -1 to 1: a task leans to the arm that won more
+// of its rounds, and the margin is the tasks it leaned ahead on less those it leaned behind on,
+// over the ranked tasks. It is built from the same counts as the sign test, so the two always
+// point the same way; it counts only when that test puts it below 5%.
 function marginsOf(config, kept, reviewIds, judged) {
   const b = config.baseline
   if (b === null) return null
@@ -578,13 +580,12 @@ function marginsOf(config, kept, reviewIds, judged) {
   return config.arms.flatMap((_, c) => {
     if (c === b) return []
     const cells = kept.map((k) => rounds.map((r) => pairOutcome(judged[k], reviewIds[k], r, c, b)))
-    const perTask = cells.map(meanOf)
-    const margin = kept.length > 0 ? meanOf(perTask) : 0
-    const { won, lost, p } = signTestOf(perTask)
+    const { won, lost, p } = signTestOf(cells.map(meanOf))
+    const margin = kept.length > 0 ? (won - lost) / kept.length : 0
     const perRound = rounds.map((r) => (kept.length > 0 ? meanOf(cells.map((row) => row[r])) : 0))
     return [{
       arm: labelOf(c), margin, tasks_won: won, tasks_lost: lost, p_value: p, per_round: perRound,
-      verdict: verdictOf(config, kept.length, margin, p),
+      verdict: verdictOf(config, kept.length, won, lost, p),
     }]
   })
 }
