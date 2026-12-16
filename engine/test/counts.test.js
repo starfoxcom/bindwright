@@ -697,6 +697,30 @@ test("the CLI refuses an unknown kind with exit 1", () => inScene(async (s) => {
   assert.match(JSON.parse(result.stdout).error, /kind/);
 }));
 
+test("the CLI reads a label from a file as written, backticks and $ included", () => inScene(async (s) => {
+  const words = "a `make` wrapper for $HOME firmware";
+  const labelFile = join(s.configDir, "label.txt");
+  writeFileSync(labelFile, `${words}\n`);
+  const saved = cli(s.configDir, "project", s.repo, "embedded", "--label-file", labelFile);
+  assert.equal(saved.status, 0);
+  assert.deepEqual(JSON.parse(saved.stdout), { project: s.repo, kind: "embedded", label: words });
+}));
+
+const projectArgRows = [
+  ["a label passed as loose words", ["research", "reverse", "engineering"]],
+  ["--label-file with no path", ["research", "--label-file"]],
+  ["--label-file with a word after the path", ["research", "--label-file", "label.txt", "extra"]],
+  ["--label-file naming a missing file", ["research", "--label-file", "no-such-label.txt"]],
+];
+
+for (const [name, args] of projectArgRows) {
+  test(`the CLI refuses ${name} with exit 1 and saves nothing`, () => inScene(async (s) => {
+    const result = cli(s.configDir, "project", s.repo, ...args);
+    assert.equal(result.status, 1);
+    assert.equal(statusOf(s.stateFile).projects.length, 0);
+  }));
+}
+
 test("the CLI switches sharing on and off, and status never prints an id", () => inScene(async (s) => {
   assert.deepEqual(JSON.parse(cli(s.configDir, "share", "on").stdout), { share: true });
   assert.deepEqual(JSON.parse(cli(s.configDir, "share", "off").stdout), { share: false });

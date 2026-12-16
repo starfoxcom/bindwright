@@ -6,8 +6,8 @@
 // after that round. A history past
 // one send's cap goes out one batch per cooldown: oldest first when backfill is on,
 // otherwise only the newest batch is sent. The other commands
-// (`share on|off`, `project <root> <kind> [label]`, `backfill <root> on|off`, `history <root>`,
-// `status`) keep the answer in <config>/bindwright/counts.json. Node 18+, no
+// (`share on|off`, `project <root> <kind> [--label-file <path>]`, `backfill <root> on|off`,
+// `history <root>`, `status`) keep the answer in <config>/bindwright/counts.json. Node 18+, no
 // dependencies; failures change nothing.
 
 import { execFile } from "node:child_process";
@@ -92,7 +92,7 @@ const VERDICT_LINE = /^[\s*_#>]*(?:Verdict[\s*_]*:?[\s*_]*)?(🟢|🔴)[\s*_]*(L
 const ALREADY_SENT = /already sent/;
 const PROJECT_ID = /^[0-9a-f]{32}$/;
 const USAGE = [
-  "usage: share on|off | project <root> <kind> [label] | backfill <root> on|off",
+  "usage: share on|off | project <root> <kind> [--label-file <path>] | backfill <root> on|off",
   "| history <root> | status | send <root>",
 ].join(" ");
 
@@ -595,9 +595,23 @@ export async function send({
   return changeProject(stateFile, key, change);
 }
 
+// `project <root> <kind> [--label-file <path>]`. The label is read from a file so no shell
+// expands the person's words; any other argument is refused rather than dropped.
+function projectCommand(file, [root, kind, flag, path, ...rest]) {
+  if (flag === undefined) return setProject(file, root, kind);
+  if (flag !== "--label-file" || path === undefined || rest.length > 0) return fail(USAGE);
+  let label;
+  try {
+    label = readFileSync(path, "utf8");
+  } catch {
+    return fail(`cannot read the label file ${path}`);
+  }
+  return setProject(file, root, kind, label);
+}
+
 function command([name, ...args], file) {
   if (name === "share") return setShare(file, args[0]);
-  if (name === "project") return setProject(file, args[0], args[1], args[2] ?? null);
+  if (name === "project") return projectCommand(file, args);
   if (name === "backfill") return setBackfill(file, args[0], args[1]);
   if (name === "history") {
     return historyOf({ root: args[0], stateFile: file }).catch((error) => fail(error.message));
