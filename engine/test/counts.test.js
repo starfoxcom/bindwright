@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import {
   HISTORY_START,
   KINDS,
+  MAX_LABEL_LENGTH,
   MAX_ROUNDS,
   STALL_ROUNDS,
   countPrs,
@@ -317,7 +318,7 @@ test("a repo left out of the counts sends nothing and stays listed", () => inSce
   await sendAt(s, noon(3), gh, counter);
   assert.deepEqual(gh.calls, []);
   assert.deepEqual(counter.posts, []);
-  assert.deepEqual(statusOf(s.stateFile).projects, [{ root: s.repo, kind: null, nextSendAt: null }]);
+  assert.deepEqual(statusOf(s.stateFile).projects, [{ root: s.repo, kind: null, label: null, nextSendAt: null }]);
 }));
 
 // Each row: the entry as saved, the time of one trigger, the posts the counter then gets,
@@ -642,6 +643,36 @@ test("adding a repo again keeps its id and start, and sets the kind", () => inSc
   assert.equal(second.kind, "website");
 }));
 
+test("a label stays on this computer: status lists it, a send leaves it out, a kind alone clears it", () =>
+  inScene(async (s) => {
+    seedState(s);
+    const words = "reverse engineering of a game's renderer";
+    assert.deepEqual(setProject(s.stateFile, s.repo, "research", `  ${words} `),
+      { project: s.repo, kind: "research", label: words });
+    assert.equal(statusOf(s.stateFile).projects[0].label, words);
+    const counter = fakeCounter(OK);
+    await sendAt(s, noon(3), fakeGh([GREEN_PR]), counter);
+    assert.equal(counter.posts[0].body.kind, "research");
+    assert.equal(JSON.stringify(counter.posts).includes(words), false);
+    setProject(s.stateFile, s.repo, "mod");
+    assert.equal(statusOf(s.stateFile).projects[0].label, null);
+  }));
+
+const labelRows = [
+  ["an empty label", "   ", true],
+  ["a label one character too long", "x".repeat(MAX_LABEL_LENGTH + 1), true],
+  ["a label on two lines", "first line\nsecond", true],
+  ["a label at the longest allowed length", "x".repeat(MAX_LABEL_LENGTH), false],
+];
+
+for (const [name, label, refused] of labelRows) {
+  test(`label: ${name} is ${refused ? "refused and saves nothing" : "saved"}`, () => inScene(async (s) => {
+    const result = setProject(s.stateFile, s.repo, "other", label);
+    assert.equal("error" in result, refused);
+    assert.equal(statusOf(s.stateFile).projects.length, refused ? 0 : 1);
+  }));
+}
+
 test("a damaged state file reads as sharing off with no projects, and not asked", () => inScene(async (s) => {
   writeFileSync(s.stateFile, "{ not json");
   assert.deepEqual(statusOf(s.stateFile), { asked: false, share: false, projects: [] });
@@ -678,7 +709,7 @@ test("the CLI switches sharing on and off, and status never prints an id", () =>
   assert.deepEqual(JSON.parse(status.stdout), {
     asked: true,
     share: false,
-    projects: [{ root: s.repo, kind: "game", nextSendAt: null }],
+    projects: [{ root: s.repo, kind: "game", label: null, nextSendAt: null }],
   });
 }));
 

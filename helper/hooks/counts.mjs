@@ -6,7 +6,7 @@
 // after that round. A history past
 // one send's cap goes out one batch per cooldown: oldest first when backfill is on,
 // otherwise only the newest batch is sent. The other commands
-// (`share on|off`, `project <root> <kind>`, `backfill <root> on|off`, `history <root>`,
+// (`share on|off`, `project <root> <kind> [label]`, `backfill <root> on|off`, `history <root>`,
 // `status`) keep the answer in <config>/bindwright/counts.json. Node 18+, no
 // dependencies; failures change nothing.
 
@@ -28,11 +28,19 @@ export const KINDS = Object.freeze([
   "developer-tool",
   "mobile-app",
   "website",
+  "mod",
+  "desktop-app",
+  "data-ml",
+  "embedded",
+  "research",
   "other",
 ]);
 
 /** The kind answer that leaves a repo out of the counts; it is remembered, so nobody asks again. */
 export const LEFT_OUT = "none";
+
+/** The longest description a person may type for their project, kept on this computer only. */
+export const MAX_LABEL_LENGTH = 80;
 
 /** Where a repo's history starts: no PR on GitHub is older, so it starts before every one. */
 export const HISTORY_START = "2008-01-01T00:00:00.000Z";
@@ -84,7 +92,7 @@ const VERDICT_LINE = /^[\s*_#>]*(?:Verdict[\s*_]*:?[\s*_]*)?(🟢|🔴)[\s*_]*(L
 const ALREADY_SENT = /already sent/;
 const PROJECT_ID = /^[0-9a-f]{32}$/;
 const USAGE = [
-  "usage: share on|off | project <root> <kind> | backfill <root> on|off",
+  "usage: share on|off | project <root> <kind> [label] | backfill <root> on|off",
   "| history <root> | status | send <root>",
 ].join(" ");
 
@@ -245,16 +253,32 @@ export function setShare(file, value) {
   return { share: state.share };
 }
 
+// The trimmed label, or an error when it is empty, too long or holds control characters.
+function checkLabel(label) {
+  const trimmed = label.trim();
+  if (trimmed === "" || trimmed.length > MAX_LABEL_LENGTH || /\p{Cc}/u.test(trimmed)) {
+    return fail(`the label must be 1 to ${MAX_LABEL_LENGTH} characters on one line`);
+  }
+  return { label: trimmed };
+}
+
 /**
  * Adds a repo with a new random id that counts its whole history (from its first logged round
  * when its project counts local review rounds), or sets the kind of one added;
- * `none` leaves it out.
+ * `none` leaves it out. `label`, the person's own words for the project, stays in the state
+ * file and is never sent; setting a kind without one clears it.
+ *
+ * ```js
+ * setProject(stateFile, root, "research", "reverse engineering of a game's renderer");
+ * ```
  */
-export function setProject(file, root, kind) {
+export function setProject(file, root, kind, label = null) {
   if (!root) return fail("project takes a repo root and a kind");
   if (kind !== LEFT_OUT && !KINDS.includes(kind)) {
     return fail(`kind must be one of: ${[...KINDS, LEFT_OUT].join(", ")}`);
   }
+  const checked = label === null ? { label: null } : checkLabel(label);
+  if ("error" in checked) return checked;
   const state = readState(file);
   const key = repoKey(root);
   const entry = state.projects[key] ?? {
@@ -265,9 +289,11 @@ export function setProject(file, root, kind) {
     failedAt: null,
   };
   entry.kind = kind === LEFT_OUT ? null : kind;
+  if (checked.label === null) delete entry.label;
+  else entry.label = checked.label;
   state.projects[key] = entry;
   writeState(file, state);
-  return { project: key, kind };
+  return checked.label === null ? { project: key, kind } : { project: key, kind, label: checked.label };
 }
 
 /**
@@ -285,7 +311,7 @@ export function setBackfill(file, root, value) {
   return { project: key, backfill: entry.backfill };
 }
 
-/** Whether the question was answered, the share switch, and each repo's kind and last send. */
+/** Whether the question was answered, the share switch, and each repo's kind, label and last send. */
 export function statusOf(file) {
   const parsed = readJson(file);
   const state = readState(file);
@@ -295,6 +321,7 @@ export function statusOf(file) {
     projects: Object.entries(state.projects).map(([root, entry]) => ({
       root,
       kind: entry.kind,
+      label: entry.label ?? null,
       nextSendAt: entry.nextSendAt ?? null,
     })),
   };
@@ -570,7 +597,7 @@ export async function send({
 
 function command([name, ...args], file) {
   if (name === "share") return setShare(file, args[0]);
-  if (name === "project") return setProject(file, args[0], args[1]);
+  if (name === "project") return setProject(file, args[0], args[1], args[2] ?? null);
   if (name === "backfill") return setBackfill(file, args[0], args[1]);
   if (name === "history") {
     return historyOf({ root: args[0], stateFile: file }).catch((error) => fail(error.message));
