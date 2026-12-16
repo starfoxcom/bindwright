@@ -50,6 +50,8 @@ const SCORE_KEYS = ['missed', 'correct', 'known', 'false_block', 'false_positive
 const INT = { type: 'integer' }
 // A judge re-scores this many tasks it already scored, so the report says how often it changes.
 const RECHECK_TASKS = 2
+// The fewest ranked tasks at which a clean sweep clears the sign test: 2 / 2^6 < 0.05 <= 2 / 2^5.
+const MIN_DECIDABLE_TASKS = 6
 
 const REVIEW_SCHEMA = {
   type: 'object', additionalProperties: false,
@@ -517,7 +519,8 @@ function brokenTasksOf(config, reviewIds, judged) {
       .filter((x) => x.s)
     if (new Set(scored.map((x) => x.i)).size < config.arms.length) return []
     const scores = scored.map((x) => x.s)
-    const known = Math.max(0, ...panels.map((j) => j.known_findings_total || 0))
+    // Every judge must count known findings, so one judge's miscount keeps a sound clean case.
+    const known = Math.min(...panels.map((j) => j.known_findings_total || 0))
     const isRight = scores.some((s) => s.correct)
     if (isRight && (known === 0 || scores.some((s) => s.known))) return []
     const reason = isRight ? `no review caught any of its ${known} known findings`
@@ -540,16 +543,34 @@ function pairOutcome(judgedTask, ids, r, c, b) {
   return signs.every((s) => s === signs[0]) ? signs[0] : 0
 }
 
-function verdictOf(config, margin, error) {
-  if (config.rounds < 2 || error === null) return 'too small to decide'
-  if (margin === 0 || Math.abs(margin) <= 2 * error) return 'within noise'
+function choose(n, x) {
+  let count = 1
+  for (let j = 1; j <= x; ++j) count = count * (n - j + 1) / j
+  return count
+}
+
+// The two-sided exact sign test over the tasks: each counts for the arm it leans to, a tie drops
+// out, and the p-value is the chance of a split this lopsided between two equal arms.
+function signTestOf(perTask) {
+  const won = perTask.filter((d) => d > 0).length
+  const lost = perTask.filter((d) => d < 0).length
+  const n = won + lost
+  let tail = 0
+  for (let x = 0; x <= Math.min(won, lost); ++x) tail += choose(n, x)
+  return { won, lost, p: n === 0 ? 1 : Math.min(1, (2 * tail) / 2 ** n) }
+}
+
+// One round measures no noise between repeats, and below MIN_DECIDABLE_TASKS no split, not even a
+// clean sweep, clears the test.
+function verdictOf(config, rankedTasks, margin, p) {
+  if (config.rounds < 2 || rankedTasks < MIN_DECIDABLE_TASKS) return 'too small to decide'
+  if (p >= 0.05) return 'within noise'
   return margin > 0 ? 'ahead of today' : 'behind today'
 }
 
 // Each candidate's margin over today's arm, from -1 to 1: per task, the mean of its round
-// outcomes against today's (a paired difference); the margin is their mean over the tasks, with
-// its standard error over the tasks. It counts only when it clears twice that error, over at
-// least two rounds, since one round measures no noise between repeats.
+// outcomes against today's (a paired difference); the margin is their mean over the tasks. It
+// counts only when the exact sign test over the tasks puts it below 5%.
 function marginsOf(config, kept, reviewIds, judged) {
   const b = config.baseline
   if (b === null) return null
@@ -559,12 +580,11 @@ function marginsOf(config, kept, reviewIds, judged) {
     const cells = kept.map((k) => rounds.map((r) => pairOutcome(judged[k], reviewIds[k], r, c, b)))
     const perTask = cells.map(meanOf)
     const margin = kept.length > 0 ? meanOf(perTask) : 0
-    const spread = perTask.reduce((a, d) => a + (d - margin) ** 2, 0)
-    const error = kept.length > 1 ? Math.sqrt(spread / (kept.length - 1) / kept.length) : null
+    const { won, lost, p } = signTestOf(perTask)
     const perRound = rounds.map((r) => (kept.length > 0 ? meanOf(cells.map((row) => row[r])) : 0))
     return [{
-      arm: labelOf(c), margin, standard_error: error, per_round: perRound,
-      verdict: verdictOf(config, margin, error),
+      arm: labelOf(c), margin, tasks_won: won, tasks_lost: lost, p_value: p, per_round: perRound,
+      verdict: verdictOf(config, kept.length, margin, p),
     }]
   })
 }

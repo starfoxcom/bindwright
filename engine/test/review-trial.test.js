@@ -324,20 +324,21 @@ test("a full run makes exactly the agent calls its dry run counts", async () => 
   assert.equal(result.per_state[0].rounds.length, 3);
 });
 
-// Margins over today's arm (WEAK here, index 1): GOOD beats it on both states in every round, and
-// GOOD at another effort ties GOOD everywhere.
+// Margins over today's arm (WEAK here, index 1): GOOD beats it on every state in every round, and
+// GOOD at another effort ties GOOD everywhere. SIX holds six states, the fewest that can decide.
+const SIX = [1, 2, 3].flatMap((n) => TASKS.map((t) => ({ ...t, id: `${t.id}-${n}`, sha: `${t.sha}${n}` })));
+const TIED = [ARMS[0], { model: GOOD, effort: "low" }];
 const marginRows = [
-  ["a win in every round of every state clears the noise", ARMS, 1, "full", 1, "ahead of today"],
-  ["a loss in every round of every state clears it too", ARMS, 0, "full", -1, "behind today"],
-  ["one round measures no noise, so a light trial cannot decide", ARMS, 1, "light", 1,
-    "too small to decide"],
-  ["two arms that tie everywhere are within noise",
-    [ARMS[0], { model: GOOD, effort: "low" }], 1, "full", 0, "within noise"],
+  ["a win on six states in every round clears the sign test", ARMS, 1, SIX, "full", 1, "ahead of today"],
+  ["a loss on six states in every round clears it too", ARMS, 0, SIX, "full", -1, "behind today"],
+  ["a sweep of two states could be chance", ARMS, 1, TASKS, "full", 1, "too small to decide"],
+  ["one round measures no noise", ARMS, 1, SIX, "light", 1, "too small to decide"],
+  ["two arms that tie everywhere are within noise", TIED, 1, SIX, "full", 0, "within noise"],
 ];
 
-for (const [name, arms, baseline, preset, margin, verdict] of marginRows) {
+for (const [name, arms, baseline, tasks, preset, margin, verdict] of marginRows) {
   test(`margin over today: ${name}`, async () => {
-    const result = await run({ plan: "max", arms, tasks: TASKS, preset, baseline });
+    const result = await run({ plan: "max", arms, tasks, preset, baseline });
     assert.equal(result.margins_over_today.length, 1);
     assert.equal(result.margins_over_today[0].margin, margin);
     assert.equal(result.margins_over_today[0].verdict, verdict);
@@ -390,3 +391,14 @@ for (const [name, override, total, reason] of brokenRows) {
     assert.equal(result.format.states_ranked, 2);
   });
 }
+
+test("one judge counting known findings on a clean state keeps that state ranked", async () => {
+  const stub = stubAgent();
+  const agent = async (prompt, options) => {
+    const out = await stub.agent(prompt, options);
+    const isMiscount = options.label === "judge-1-clean-state";
+    return isMiscount ? { ...out, known_findings_total: 1 } : out;
+  };
+  const result = await run({ plan: "max", arms: ARMS, tasks: TASKS, preset: "full" }, agent);
+  assert.deepEqual(result.cases_to_check, []);
+});
