@@ -5,7 +5,10 @@ import { t } from "./i18n/index.js";
 
 const COUNTER = "https://bindwright-counter.starfoxcom.workers.dev/total";
 const TIMEOUT_MS = 3000;
-const KINDS = ["game", "business-app", "developer-tool", "mobile-app", "website", "other"];
+const KINDS = [
+  "game", "business-app", "developer-tool", "mobile-app", "website",
+  "mod", "desktop-app", "data-ml", "embedded", "research", "other",
+];
 
 // A preview may read sample totals with ?counter=<url>: any address on a local server,
 // otherwise only a file from the page's own site, so a link cannot point the page elsewhere.
