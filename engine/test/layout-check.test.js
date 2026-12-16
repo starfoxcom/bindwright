@@ -222,8 +222,11 @@ test("a run stopped by a signal stops its browser and removes its profile", { sk
     await new Promise((done) => setTimeout(done, 1000));
     run.kill("SIGTERM");
     assert.equal(await exited, 143);
-    const left = browserProcesses().filter((p) => usesProfile(p.commandLine, profile));
-    assert.deepEqual(left, []);
+    // A killed process leaves the process list a moment after its kill, not at once; one that
+    // outlives the kill is still listed at the deadline.
+    const left = () => browserProcesses().filter((p) => usesProfile(p.commandLine, profile));
+    await waitFor(() => left().length === 0, 5000).catch(() => undefined);
+    assert.deepEqual(left(), []);
     assert.equal(existsSync(profile), false);
   } finally {
     run.kill("SIGKILL");
