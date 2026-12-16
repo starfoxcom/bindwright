@@ -8,6 +8,16 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.19.0] — 2026-12-16
+
+### Changed
+
+- **The close-session check counts a hand-off moved to its new name, not only one the file-writing tool wrote (#1955, skill-check 1.3.0).** A project that keeps its hand-off in a dated file was warned at every close when the session renamed the last file and edited it through the shell. A contract step can now name a file pattern (`orFile`): the step counts when a file in the project's root folder with a matching name was modified since the skill started and one of the run's own tool calls named it, so a hand-off a checkout or merge brought in does not count. The hand-off step uses it; each project takes the new step at its next update.
+
+### Fixed
+
+- **An update now offers the newer project kinds to a project saved as other (#1954).** A project whose review-counts kind was saved as other before 8.18.0 kept it through every update, since the update asked only projects with no kind saved. The update now runs setup's help for other once for such a project, so it can pick one of the newer kinds, describe itself, or leave the counts; a kind picked since, or other with the person's own words, is not asked again.
+
 ## [v8.18.0] — 2026-12-16
 
 ### Added
