@@ -120,6 +120,37 @@ for (const [name, extra, expected] of countRows) {
   });
 }
 
+const TODAY = { path: "origin/develop:.github/review-guide.md", text: "## Checklist\n- Keep names clear." };
+const DRAFT = { path: ".github/review-guide.md", text: "## Checklist\n- Keep names clear.\n- Flag the defect." };
+const GUIDE_ARMS = [{ ...ARMS[0], guide: TODAY }, { ...ARMS[0], guide: DRAFT }];
+
+test("a dry run counts guide arms like any other and names their guides", async () => {
+  const result = await run({ ...base, arms: GUIDE_ARMS });
+  assert.equal(result.arms, 2);
+  assert.equal(result.reviews, 4);
+  assert.deepEqual(result.guides, [TODAY.path, DRAFT.path]);
+});
+
+// Each arm reviews by its own guide alone, named nowhere else in its prompt: a reviewer here
+// catches the defect only when its guide holds the draft's item, so the draft arm takes the dirty
+// state and the board names it.
+test("a draft guide is measured against today's guide on the same model", async () => {
+  const agent = async (prompt, options) => {
+    if (options.label.startsWith("judge-")) return judgeReview(prompt);
+    assert.doesNotMatch(prompt, /review-guide\.md/);
+    const guide = dataOf(prompt, "GUIDE");
+    assert.ok([TODAY.text, DRAFT.text].includes(guide));
+    // GOOD's review blocks a dirty state and passes a clean one; without the item, it passes both.
+    return armReview(guide.includes("Flag the defect") ? prompt : "--detach clean", { model: GOOD });
+  };
+  const result = await run({ plan: "max", arms: GUIDE_ARMS, tasks: TASKS }, agent);
+  const draft = result.leaderboard.find((row) => row.guide === DRAFT.path);
+  const today = result.leaderboard.find((row) => row.guide === TODAY.path);
+  assert.equal(result.leaderboard[0].label, draft.label);
+  assert.deepEqual([draft.known_caught, today.known_caught], [1, 0]);
+  assert.deepEqual([draft.missed_defects, today.missed_defects], [0, 1]);
+});
+
 test("a dry run never calls an agent", async () => {
   const result = await run(base, refusingAgent);
   assert.equal(result.dry_run, true);
@@ -141,6 +172,13 @@ const refusalRows = [
   ["an unknown preset", { preset: "huge" }, /args\.preset/],
   ["a tier that is neither", { tier: "nightly" }, /args\.tier/],
   ["zero rounds", { rounds: 0 }, /args\.rounds/],
+  ["a guide without its text", { arms: [{ ...ARMS[0], guide: { path: "draft.md" } }] },
+    /args\.arms\[0\]\.guide/],
+  ["a guide on only some arms", { arms: [ARMS[0], { ...ARMS[0], guide: { path: "d.md", text: "x" } }] },
+    /every arm needs one/],
+  ["two guides at one path", { arms: [{ ...ARMS[0], guide: { path: "g.md", text: "old" } },
+    { ...ARMS[0], guide: { path: "g.md", text: "new" } }] }, /args\.arms\[1\] repeats args\.arms\[0\]/],
+  ["the same arm twice", { arms: [ARMS[0], ARMS[1], ARMS[0]] }, /args\.arms\[2\] repeats args\.arms\[0\]/],
 ];
 
 for (const [name, extra, pattern] of refusalRows) {
