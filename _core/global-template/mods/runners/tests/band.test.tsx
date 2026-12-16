@@ -20,7 +20,9 @@ import {
   USED_READ_MS,
   WEEK_MS,
 } from '../hooks/disk'
-import { clockTime, isListed, mergeReading, pgrepPattern, pressResult, rowText } from '../hooks/register'
+import {
+  busyOf, clockTime, isListed, mergeReading, pgrepPattern, pressResult, reposOf, rowText, sumOf,
+} from '../hooks/register'
 import type { RunnerView } from '../types'
 
 // The shipped rules.ts is empty, so the drawn row is tested through the machine's list file, which
@@ -35,6 +37,43 @@ test('the row names state, online and busy runners, queued runs and the schedule
   expect(rowText(ON, NOW, hhmm)).toBe('runners on · 4 online · 1 busy · 2 queued · next 18:00 (scheduled)')
   expect(rowText({ label: 'runners', isOn: false, online: 0 }, NOW, hhmm)).toBe('runners off · 0 online')
   expect(rowText({ label: 'local', isOn: true }, NOW, hhmm)).toBe('local on')
+})
+
+test('the row names the projects its runner set serves', () => {
+  expect(rowText({ ...ON, projects: ['my-game'] }, NOW, hhmm)).toBe(
+    'runners on (my-game) · 4 online · 1 busy · 2 queued · next 18:00 (scheduled)',
+  )
+  const several: RunnerView = { label: 'ci', isOn: false, projects: ['my-game', 'tools'] }
+  expect(rowText(several, NOW, hhmm)).toBe('ci off (my-game, tools)')
+  expect(rowText({ label: 'local', isOn: true, projects: [] }, NOW, hhmm)).toBe('local on')
+})
+
+test('an entry serves its one repo, every repo of its list, or none', () => {
+  expect(reposOf({ repo: 'me/my-game' })).toEqual(['me/my-game'])
+  expect(reposOf({ repo: ['me/my-game', 'me/tools'] })).toEqual(['me/my-game', 'me/tools'])
+  expect(reposOf({})).toEqual([])
+  expect(reposOf({ repo: ['me/a', 5, ''] as unknown as string[] })).toEqual(['me/a'])
+  expect(reposOf({ repo: '' })).toEqual([])
+  // A repo listed twice, in any letter case, is served once.
+  expect(reposOf({ repo: ['me/X', 'me/tools', 'me/x'] })).toEqual(['me/X', 'me/tools'])
+})
+
+test('counts sum across repos, and are unknown when any repo failed to read', () => {
+  expect(sumOf([2, 3])).toBe(5)
+  expect(sumOf([0])).toBe(0)
+  expect(sumOf([2, undefined])).toBeUndefined()
+  expect(sumOf([undefined, undefined])).toBeUndefined()
+})
+
+test('busy runners across repos keep the known busy ones when a read failed, and are unknown only if none', () => {
+  const cases: [name: string, busy: (number | undefined)[], shown: number | undefined][] = [
+    ['every repo answered', [1, 2], 3],
+    ['every repo answered idle', [0, 0], 0],
+    ['one answered busy while another failed', [undefined, 2], 2],
+    ['the rest answered idle and one failed', [undefined, 0], undefined],
+    ['every read failed', [undefined, undefined], undefined],
+  ]
+  for (const [name, busy, shown] of cases) expect([name, busyOf(busy)]).toEqual([name, shown])
 })
 
 test('the row ends with the disk size and the data inside it, once both are read', () => {
@@ -317,8 +356,16 @@ const LISTED = [{ label: 'local', processes: ['Runner.Listener'], start: ['start
 const LIST_FILE = 'C:/Users/me/.claude/mods-data/runners/runners.json'
 const registered: { name: string; description?: string; argumentHint?: string }[] = []
 
-// `files`: more readable files, by full path or, for the manifest, `plugin.json`.
-function machine(on: On, isUp: () => boolean, files: Record<string, string> = {}, startExit = () => 0) {
+// `files`: more readable files, by full path or, for the manifest, `plugin.json`. `gh`: a `gh` call's
+// output, or null for a call that fails.
+type Gh = (argv: string[]) => string | null
+function machine(
+  on: On,
+  isUp: () => boolean,
+  files: Record<string, string> = {},
+  startExit = () => 0,
+  gh: Gh = () => '',
+) {
   const runs: string[][] = []
   const clock = mock.clock(on, { now: NOW })
   mock.env(on, { USERPROFILE: 'C:/Users/me', OS: 'Windows_NT' })
@@ -335,6 +382,10 @@ function machine(on: On, isUp: () => boolean, files: Record<string, string> = {}
   })
   on('process.run', ($, e) => {
     runs.push([...e.argv])
+    if (e.argv[0] === 'gh') {
+      const answer = gh([...e.argv])
+      return { value: { exitCode: answer === null ? 1 : 0, stdout: answer ?? '', stderr: '' } } as never
+    }
     const listed = isUp() ? '"Runner.Listener.exe","1"\r\n' : ''
     const out = e.argv[0] === 'node' ? '360\n' : e.argv[0] === 'tasklist' ? listed : ''
     const exitCode = e.argv[0] === 'start-runners' ? startExit() : 0
@@ -388,6 +439,45 @@ test('a Start whose command fails says so on the row until the runners come up',
   await clock.advance(60_000)
   expect(await rowNow($)).not.toContain('start failed')
 })
+
+// The busy figures each repo's runners read gives, before and from the Stop press on; null: the read fails.
+type Reads = [a: string | null, b: string | null]
+const PARTIAL_READS: [name: string, before: Reads, after: Reads][] = [
+  ['the repo that cannot be read was the busy one', ['1 1', '1 0'], [null, '1 0']],
+  ['a repo that answers at the press reports a job started since', ['1 0', '1 0'], [null, '1 1']],
+  ['the busy repo fails at the press after a reading another repo failed', [null, '1 1'], [null, null]],
+]
+
+for (const [name, before, after] of PARTIAL_READS) {
+  test(`Stop asks about a busy runner while one repo of its set cannot be read: ${name}`, async ($, on) => {
+    const twoRepos = [{ ...LISTED[0], repo: ['me/a', 'me/b'] }]
+    let busy: Reads = before
+    const gh: Gh = argv => {
+      if (argv[2] === 'repos/me/a/actions/runners') return busy[0]
+      if (argv[2] === 'repos/me/b/actions/runners') return busy[1]
+      return argv[2]?.includes('status=queued') ? '0\n' : ''
+    }
+    const { runs, clock } = machine(on, () => true, { [LIST_FILE]: JSON.stringify(twoRepos) }, () => 0, gh)
+    await startSession($)
+    await clock.advance(1_000)
+    const props = { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 100 } as never
+    const ui = await $.ui.mount({ plugin: 'runners', surface: 'terminal', component: 'AbovePrompt', props })
+    const stopLabel = async () => (await ui.find({ key: 'runner-stop-0' }))?.props.label
+    const stops = () => runs.filter(argv => argv[0] === 'stop-runners').length
+
+    busy = after
+    await ui.press({ key: 'runner-stop-0' })
+    await ui.redraw()
+    expect(stops()).toBe(0)
+    expect(await stopLabel()).toBe('Stop anyway (a job is running)')
+    // A check that still cannot read every repo keeps the question standing.
+    await clock.advance(60_000)
+    await ui.redraw()
+    expect(await stopLabel()).toBe('Stop anyway (a job is running)')
+    await ui.press({ key: 'runner-stop-0' })
+    expect(stops()).toBe(1)
+  })
+}
 
 // A WSL runner whose disk figures go through the mod store, faked as working, failing every call, or
 // readable but refusing every write. `seed` is a record already in the store.

@@ -1,6 +1,8 @@
 /** One runner entry's last reading, as the band row shows it. */
 export type RunnerView = {
   label: string
+  /** The names, without their owner, of the repos the set serves; empty when it lists none. */
+  projects?: string[]
   /** Every process the entry names is running. */
   isOn: boolean
   /** Runners GitHub reports online, and how many of those are running a job. */
