@@ -254,9 +254,29 @@ Every listed mod not picked is turned off here; every picked one is on. Step 6 w
 
 Only when sharing is on and `counts.mjs status` lists no entry for this repo root. Ask:
 
-- **What kind of project is this?** The page lists the top projects by kind only, as in "Game project 2". Game, business app, developer tool, mobile app, website, other, or "leave this project out".
+- **What kind of project is this?** The page lists the top projects by kind only, as in "Game project 2". Offer the kinds below, other, and "leave this project out".
 
-Save it with `node "<helper>/hooks/counts.mjs" project <repo root> <kind>`, the kind written `game`, `business-app`, `developer-tool`, `mobile-app`, `website` or `other`, or `none` to leave it out, which is remembered so no later run asks again. The counts cover the project's past pull requests too, sent with the first daily send. A project with local review on (`advanced.localReview`) is the exception: its counts start at its first recorded review round, so its past pull requests are never sent.
+| Kind | Written | Fits |
+|---|---|---|
+| Game | `game` | a game of its own |
+| Business app | `business-app` | software a business runs on: a back office, a store, a SaaS product |
+| Developer tool | `developer-tool` | a library, framework, command-line tool or editor plugin for developers |
+| Mobile app | `mobile-app` | an app for phones or tablets |
+| Website | `website` | a site or web front end |
+| Mod or add-on | `mod` | a mod, plugin or add-on for an existing game or app |
+| Desktop app | `desktop-app` | an app people install on a computer |
+| Data or ML project | `data-ml` | data pipelines, analysis, notebooks or model training |
+| Embedded project | `embedded` | firmware or software for hardware devices |
+| Research project | `research` | reverse engineering, experiments or academic work |
+| Other | `other` | none of the above |
+
+When the answer is other, or a kind of their own typed in place of a listed one, do not save yet:
+
+1. Read the project to see what it is: the README, the manifests (`package.json`, `pyproject.toml`, `Cargo.toml`, a `.csproj` and the like), the top folders and what the build produces.
+2. Ask again with the two or three listed kinds that fit best, each with one line on what in the project points to it, then "none of these fits".
+3. When none fits, ask them to describe the project in a few words. Suggest the listed kind closest to their words, with the reason, or other when none comes close, and ask them to confirm it. Their words are saved as the project's label: it stays in `counts.json` on this computer and is never sent, since free text on the public page could name the project or its owner.
+
+Save it with `node "<helper>/hooks/counts.mjs" project <repo root> <kind>`, or `node "<helper>/hooks/counts.mjs" project <repo root> <kind> "<their words>"` when step 3 ran, the kind written as in the table, or `none` to leave it out, which is remembered so no later run asks again. The counts cover the project's past pull requests too, sent with the first daily send. A project with local review on (`advanced.localReview`) is the exception: its counts start at its first recorded review round, so its past pull requests are never sent.
 
 Then, for a kind other than `none`, run `node "<helper>/hooks/counts.mjs" history <repo root>`. Only when it prints `"overLimit": true` (more than 500 merged pull requests to count, the most one send carries; a project with local review lists those merged from a day before its first recorded round), ask:
 
