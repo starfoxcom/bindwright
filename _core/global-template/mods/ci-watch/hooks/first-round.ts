@@ -90,7 +90,8 @@ function keptText(paths: readonly string[]): string {
   const shown = paths.slice(0, MAX_SHOWN).map(path => `\`${path}\``).join(', ')
   const more = paths.length > MAX_SHOWN ? ` and ${paths.length - MAX_SHOWN} more` : ''
   return ` This PR lands the rest of a Bindwright update, but these files keep the research, since its base's bind ` +
-    `record does not name them and their change is more than a workflow pin this PR swaps: ${shown}${more}.`
+    `record does not name them, they are not a Markdown doc or the bind's answers or owned list edited in place, ` +
+    `and their change is more than a workflow pin this PR swaps: ${shown}${more}.`
 }
 
 // The words after `gh pr create` when the command is exactly one such step in the session's folder, or undefined.

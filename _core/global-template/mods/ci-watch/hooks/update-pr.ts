@@ -12,9 +12,9 @@ import { landsPublishedPin, releaseDigests } from './pin-pr'
 // marketplace's pin of one plugin moved to a later release, the only change (marketplace-pin.ts). The rest of an
 // update whose pin the base already holds: the
 // head's bind record moves forward to the version the base's pin names, or to a published release when the base has
-// no pin, and every path the PR changes is the bind record or a file the base's record names, a Markdown doc edited in
-// place, or a project file whose only change swaps a workflow pin that a recorded workflow file of the same PR swaps,
-// as when a doc names it. The
+// no pin, and every path the PR changes is the bind record or a file the base's record names, a Markdown doc or the
+// bind's answers or owned list (.bindwright/project.json, .bindwright/owned) edited in place, or a project file whose
+// only change swaps a workflow pin that a recorded workflow file of the same PR swaps, as when a doc names it. The
 // base requires a pull request, so its files went through one; the head holds the base's tip. Any answer that is not
 // a clean yes is no, so an update that adds a file keeps the research.
 

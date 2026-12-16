@@ -112,8 +112,14 @@ const UPDATE_ROWS: UpdateRow[] = [
     refused: false,
   },
   {
-    name: 'a new file under .bindwright is refused, and the refusal names it',
-    state: withFiles([{ path: '.bindwright/notes.json', status: 'added' }]),
+    name: 'an owned list the update adds rather than edits is refused, and the refusal names it',
+    state: withFiles([{ path: '.bindwright/owned', status: 'added' }]),
+    refused: true,
+    names: '.bindwright/owned',
+  },
+  {
+    name: 'another .bindwright file edited in place is refused, and the refusal names it',
+    state: withFiles(['.bindwright/notes.json']),
     refused: true,
     names: '.bindwright/notes.json',
   },
