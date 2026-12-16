@@ -339,3 +339,26 @@ test("a non-JSON contracts file and a bad argument are refused, file kept", { sk
     assert.equal(readFileSync(contractsFile(dir), "utf8"), "{not json");
   });
 });
+
+// skill-check tests each step's match against a successful tool call's input as JSON.
+test("the new hand-off step counts a written or moved hand-off, never a read", { skip }, () => {
+  withHome((dir) => {
+    const root = project(dir, { tracker: "file" });
+    const r = contracts(dir, root);
+    assert.equal(r.status, 0, r.stderr);
+    const step = r.out.steps["close-session"].find((s) => s.step.includes("hand-off"));
+    const counts = (tool, input) =>
+      step.tools.includes(tool) && new RegExp(step.match, "i").test(JSON.stringify(input));
+    const name = (time) => `P-CONTEXT_2026-12-16_${time}.md`;
+    const rows = [
+      ["Write of the new file", "Write", { file_path: `C:/repo/${name("11-06")}`, content: "x" }, true],
+      ["git mv of the last one", "Bash", { command: `git mv ${name("09-42")} ${name("11-06")}` }, true],
+      ["Rename-Item", "PowerShell", { command: `Rename-Item ${name("09-42")} ${name("11-06")}` }, true],
+      ["a redirect into the new file", "Bash", { command: `cat ${name("09-42")} > ${name("11-06")}` }, true],
+      ["a cat of the last one", "Bash", { command: `cat ${name("09-42")}` }, false],
+      ["an ls of the hand-offs", "Bash", { command: `ls ${name("09-42")} ${name("11-06")}` }, false],
+      ["a Read of the last one", "Read", { file_path: `C:/repo/${name("09-42")}` }, false],
+    ];
+    for (const [label, tool, input, want] of rows) assert.equal(counts(tool, input), want, label);
+  });
+});
