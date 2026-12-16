@@ -50,7 +50,7 @@ const SCORE_KEYS = ['missed', 'correct', 'known', 'false_block', 'false_positive
 const INT = { type: 'integer' }
 // A judge re-scores this many tasks it already scored, so the report says how often it changes.
 const RECHECK_TASKS = 2
-// The fewest ranked tasks at which a clean sweep clears the sign test: 2 / 2^6 < 0.05 <= 2 / 2^5.
+// The fewest tasks compared at which a clean sweep clears the sign test: 2 / 2^6 < 0.05 <= 2 / 2^5.
 const MIN_DECIDABLE_TASKS = 6
 
 const REVIEW_SCHEMA = {
