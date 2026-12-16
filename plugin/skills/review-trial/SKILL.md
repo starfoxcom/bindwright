@@ -22,7 +22,8 @@ Ask, one question at a time:
 1. **The plan the trial runs on:** Pro, Max, Ultra, or API credits. Every review and judge in the trial runs as a session of this computer's Claude Code, so it counts against that plan's usage limits. On Pro, Fable models run only on paid usage credits, outside the plan's limits; on Max and Ultra they are included. When unsure, the user's usage page in the Claude settings shows the plan.
 2. **The tier:** routine (the review every pull request gets; the default) or deep.
 3. **The candidates:** read the tier's current `model` and `effort` from `.github/review-gate.yml`; that is always one arm, so the trial compares against what runs today. Suggest one or two others the plan includes (for example the same model at another effort, or another family), at most four arms in all. A Fable arm on Pro goes in only after the user agrees to pay for it in credits.
-4. **The size:** light (the default: 4 pull requests, one round, one judge) or full (5 or more pull requests, best of three rounds, two judges, the method behind Bindwright's own pins). Full costs about four times as much as light.
+4. **A draft review guide, if any:** to measure a change to `.github/review-guide.md` before it merges, such as a new checklist item, the user names the draft file. Then one candidate is today's model and effort with the draft, beside today's setting without it, so the two differ only by the guide. Read the draft file; an empty or missing file goes back to this question.
+5. **The size:** light (the default: 4 pull requests, one round, one judge) or full (5 or more pull requests, best of three rounds, two judges, the method behind Bindwright's own pins). Full costs about four times as much as light.
 
 ## 3. Build the cases
 
@@ -34,7 +35,7 @@ Run `node "<helper>/hooks/review-trial-states.mjs" <repo root> --tier <tier> --c
 
 ## 4. Show the cost before anything runs
 
-Call the Workflow tool with `scriptPath: "<helper>/workflows/review-trial.js"` and `args`: `plan` (`pro`, `max`, `ultra` or `api`), `tier`, `preset` (`light` or `full`), `arms` (each `{model, effort}`), `tasks` (the `states` as printed), `allow_credits: true` only when the user agreed in step 2, and `dry_run: true`. The dry run starts no agents; it checks the arms against the plan and returns how many reviews (`reviews`), judge runs (`judge_runs`) and agents in all (`agents`) the real run would start.
+Call the Workflow tool with `scriptPath: "<helper>/workflows/review-trial.js"` and `args`: `plan` (`pro`, `max`, `ultra` or `api`), `tier`, `preset` (`light` or `full`), `arms` (each `{model, effort}`, and for the draft guide's candidate also `guide: {path, text}` with the draft's path and its text), `tasks` (the `states` as printed), `allow_credits: true` only when the user agreed in step 2, and `dry_run: true`. The dry run starts no agents; it checks the arms against the plan and returns how many reviews (`reviews`), judge runs (`judge_runs`) and agents in all (`agents`) the real run would start.
 
 Tell the user those numbers, and that each review costs about as much usage as one CI review of that pull request on that model, so a light run with three arms is about a dozen reviews plus four judge runs. On Pro that can be a real part of the week's limit. Ask whether to start it. On a refusal from the dry run (an arm the plan does not include), say why and go back to step 2.
 
@@ -46,7 +47,8 @@ On a yes, call the Workflow tool again with the same `args` and no `dry_run`. It
 
 Read the result's `leaderboard` (best first) and `per_state`, and tell the user in plain words:
 
-- Which candidate won, by how many pull requests and rounds, and against today's setting.
+- Which candidate won, by how many pull requests and rounds, and against today's setting. A candidate whose `guide` is set is named by its draft's path: "today's setting with the draft guide".
+- With a draft guide: whether it made the review catch more known findings, and whether it added false blocks or findings the judges ruled wrong. A draft that catches no more and blocks more is noise; say so plainly.
 - For each candidate: missed real problems (the worst outcome), findings caught, false blocks and findings the judges ruled wrong, and its usage (`output_tokens`).
 - Any candidate whose `reviews_scored` is below `reviews_expected`: say how many reviews are missing (a usage limit or a crash). A round with a missing review or judge has no winner, so a run with many missing says little.
 - How firm the result is: with light, one round and one judge per pull request, a narrow win can be chance. Recommend a full run before changing anything when the winner is not today's setting and won by one pull request or less.
