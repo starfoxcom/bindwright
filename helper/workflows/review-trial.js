@@ -537,17 +537,19 @@ function brokenTasksOf(config, reviewIds, judged) {
 }
 
 // +1 when every judge ranks arm c's review of task k, round r above arm b's on quality, -1 when
-// every one ranks it below, 0 on a split, a tie, a missing review or a judge that died. Tool calls
-// decide nothing here: cost is reported apart, and a cheaper review of equal quality is no win.
+// every one ranks it below, 0 on a split or a tie, and null when the pair is incomplete: a review
+// missing, a judge that died or a judge that left one of the two unscored. Tool calls decide
+// nothing here: cost is reported apart, and a cheaper review of equal quality is no win.
 function pairOutcome(judgedTask, ids, r, c, b) {
   const mine = ids.find((e) => e.i === c && e.r === r)
   const theirs = ids.find((e) => e.i === b && e.r === r)
   const panels = fullPanelOf(judgedTask)
-  if (!mine || !theirs || !panels) return 0
+  if (!mine || !theirs || !panels) return null
   const signs = panels.map((j) => {
     const [a, z] = [scoreOf(j, mine), scoreOf(j, theirs)]
-    return a && z ? Math.sign(-firstDifference(QUALITY, a, z)) : 0
+    return a && z ? Math.sign(-firstDifference(QUALITY, a, z)) : null
   })
+  if (signs.includes(null)) return null
   return signs.every((s) => s === signs[0]) ? signs[0] : 0
 }
 
@@ -570,16 +572,18 @@ function signTestOf(perTask) {
 
 // One round measures no noise between repeats, and below MIN_DECIDABLE_TASKS no split, not even a
 // clean sweep, clears the test.
-function verdictOf(config, rankedTasks, won, lost, p) {
-  if (config.rounds < 2 || rankedTasks < MIN_DECIDABLE_TASKS) return 'too small to decide'
+function verdictOf(config, comparedTasks, won, lost, p) {
+  if (config.rounds < 2 || comparedTasks < MIN_DECIDABLE_TASKS) return 'too small to decide'
   if (p >= 0.05) return 'within noise'
   return won > lost ? 'ahead of today' : 'behind today'
 }
 
 // Each candidate's margin over today's arm, from -1 to 1: a task leans to the arm that won more
 // of its rounds, and the margin is the tasks it leaned ahead on less those it leaned behind on,
-// over the ranked tasks. It is built from the same counts as the sign test, so the two always
-// point the same way; it counts only when that test puts it below 5%.
+// over the tasks compared. Only a task paired in full counts, both arms scored by every judge in
+// every round, so no verdict rests on the rounds or judges that happened to finish. The margin is
+// built from the same counts as the sign test, so the two always point the same way; it counts
+// only when that test puts it below 5%.
 function marginsOf(config, kept, reviewIds, judged) {
   const b = config.baseline
   if (b === null) return null
@@ -587,12 +591,14 @@ function marginsOf(config, kept, reviewIds, judged) {
   return config.arms.flatMap((_, c) => {
     if (c === b) return []
     const cells = kept.map((k) => rounds.map((r) => pairOutcome(judged[k], reviewIds[k], r, c, b)))
+      .filter((row) => row.every((cell) => cell !== null))
+    const compared = cells.length
     const { won, lost, p } = signTestOf(cells.map(meanOf))
-    const margin = kept.length > 0 ? (won - lost) / kept.length : 0
-    const perRound = rounds.map((r) => (kept.length > 0 ? meanOf(cells.map((row) => row[r])) : 0))
+    const margin = compared > 0 ? (won - lost) / compared : 0
+    const perRound = rounds.map((r) => (compared > 0 ? meanOf(cells.map((row) => row[r])) : 0))
     return [{
-      arm: labelOf(c), margin, tasks_won: won, tasks_lost: lost, p_value: p, per_round: perRound,
-      verdict: verdictOf(config, kept.length, won, lost, p),
+      arm: labelOf(c), margin, tasks_compared: compared, tasks_won: won, tasks_lost: lost,
+      p_value: p, per_round: perRound, verdict: verdictOf(config, compared, won, lost, p),
     }]
   })
 }

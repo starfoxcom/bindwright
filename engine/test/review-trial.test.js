@@ -346,10 +346,14 @@ function splitAgent(lost) {
   };
 }
 
-function deadSecondJudge() {
+// A stub whose calls with a label that starts with any of `prefixes` return nothing.
+function dyingAgent(...prefixes) {
   const stub = stubAgent();
-  return async (prompt, options) => (options.label.startsWith("judge-2") ? null : stub.agent(prompt, options));
+  return async (prompt, options) =>
+    (prefixes.some((prefix) => options.label.startsWith(prefix)) ? null : stub.agent(prompt, options));
 }
+const deadSecondJudge = () => dyingAgent("judge-2");
+const laterRoundsMissing = () => dyingAgent("arm-1-r2-", "arm-1-r3-");
 
 const marginRows = [
   ["a win on six states in every round clears the sign test", ARMS, 1, SIX, "full", null, 1, "ahead of today"],
@@ -359,7 +363,9 @@ const marginRows = [
   ["two arms that tie everywhere are within noise", TIED, 1, SIX, "full", null, 0, "within noise"],
   ["an 8-to-1 split clears the sign test", TIED, 1, statesOf(9), "full", splitAgent, 7 / 9, "ahead of today"],
   ["a 7-to-1 split is within noise", TIED, 1, statesOf(8), "full", splitAgent, 6 / 8, "within noise"],
-  ["a dead second judge decides no state", ARMS, 1, SIX, "full", deadSecondJudge, 0, "within noise"],
+  ["a dead second judge leaves no state compared", ARMS, 1, SIX, "full", deadSecondJudge, 0, "too small to decide"],
+  ["a candidate missing its later rounds is compared on no state", ARMS, 1, SIX, "full", laterRoundsMissing, 0,
+    "too small to decide"],
 ];
 
 for (const [name, arms, baseline, tasks, preset, makeAgent, margin, verdict] of marginRows) {
