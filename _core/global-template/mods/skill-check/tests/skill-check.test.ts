@@ -10,8 +10,14 @@ const CONTRACTS = {
       { step: 'the board check', match: 'board_check\\.py', tools: ['Bash', 'PowerShell'] },
       { step: 'a commit', match: 'git commit', orCleanTree: true },
     ],
+    'hand-off': [
+      { step: 'the new hand-off', match: 'HANDOFF_\\d+\\.md', tools: ['Write'], orFile: '^HANDOFF_\\d+\\.md$' },
+    ],
   },
 }
+
+/** When every run in these tests starts, in `$.clock.now()`'s milliseconds. */
+const STARTED_AT = 1_000_000
 
 /** What `git status --porcelain` answers in the project: an exit code and its output. */
 type Status = { exitCode: number; stdout: string }
@@ -28,10 +34,17 @@ type World = {
   cwd: string
   /** Each folder's answer; a folder with none is not a repository. */
   status: Record<string, Status>
+  /** The files in the project's root folder, each with its modification time. */
+  files: { name: string; mtimeMs: number }[]
 }
 
 function world(on: On, env: Record<string, string> = {}): World {
-  const seen: World = { prompts: [], cwd: ROOT, status: { [ROOT]: DIRTY } }
+  const seen: World = { prompts: [], cwd: ROOT, status: { [ROOT]: DIRTY }, files: [] }
+  on('clock.now', () => ({ value: STARTED_AT }))
+  on('fs.list', ($, e) => {
+    if (e.path.replaceAll('\\', '/') !== ROOT) throw new Error('ENOENT')
+    return { value: seen.files.map(file => ({ ...file, kind: 'file', size: 1, isLink: false })) } as never
+  })
   on('process.run', ($, e) => {
     const [git, flag, folder, ...rest] = e.argv
     if (git !== 'git' || flag !== '-C' || rest.join(' ') !== STATUS_ARGS) throw new Error(`unexpected: ${e.argv}`)
@@ -217,3 +230,33 @@ test('whose skill: by the skill named in the calls in flight', () => {
   expect(isMainSkill({ main: ['b'], agent: ['a'] }, 'a')).toBe(false)
   expect(isMainSkill({ main: [], agent: ['b'] }, 'a')).toBe(true)
 })
+
+// A hand-off moved from the last one by any command counts once its file changed during the run.
+const HAND_OFF_ROWS: { name: string; files: World['files']; isFollowedUp: boolean }[] = [
+  {
+    name: 'a hand-off modified during the run',
+    files: [{ name: 'HANDOFF_2.md', mtimeMs: STARTED_AT + 5 }],
+    isFollowedUp: false,
+  },
+  {
+    name: 'only the last hand-off, from before the run',
+    files: [{ name: 'HANDOFF_1.md', mtimeMs: STARTED_AT - 5 }],
+    isFollowedUp: true,
+  },
+  {
+    name: 'another file modified during the run',
+    files: [{ name: 'notes.md', mtimeMs: STARTED_AT + 5 }],
+    isFollowedUp: true,
+  },
+]
+
+for (const row of HAND_OFF_ROWS) {
+  test(`orFile: ${row.name}`, async ($, on) => {
+    const seen = world(on)
+    seen.files = row.files
+    await $.skill.prompt({ skill: 'hand-off', text: '' })
+    await shell($, 'git mv HANDOFF_1.md "HANDOFF_2.md"')
+    await endTurn($)
+    expect(seen.prompts.length).toBe(row.isFollowedUp ? 1 : 0)
+  })
+}

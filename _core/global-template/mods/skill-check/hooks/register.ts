@@ -1,21 +1,33 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 // A skill can declare the steps its run must show, in `~/.claude/skill-contracts.json`:
-//   { "<project folder>" | "*": { "<skill>": [ { "step", "match", "tools"?, "orCleanTree"? } ] } }
+//   { "<project folder>" | "*": { "<skill>": [
+//     { "step", "match", "tools"?, "orCleanTree"?, "orFile"? } ] } }
 // `match` is a regex tested against a successful tool call's input (as JSON); `tools`
 // limits which tools count. `orCleanTree` also counts the step as done when the project's
 // git working tree is clean as the turn ends: a commit step, for a run whose work already
-// landed through merged pull requests. When the turn that ran the skill ends with steps
-// unseen, the session gets ONE follow-up turn naming them, to do them or say why they do
-// not apply. Skills with no contract are left alone.
+// landed through merged pull requests. `orFile`, a regex on a file name, also counts it as
+// done when a file in the project's root folder with a matching name was modified since the
+// run started, whatever tool or command wrote it: a hand-off renamed from the last one.
+// When the turn that ran the skill ends with steps unseen, the session gets ONE follow-up
+// turn naming them, to do them or say why they do not apply. Skills with no contract are
+// left alone.
 
-export type Step = { step: string; match: string; tools?: string[]; orCleanTree?: boolean }
+export type Step = { step: string; match: string; tools?: string[]; orCleanTree?: boolean; orFile?: string }
 export type Contracts = Record<string, Record<string, Step[]>>
 
 /** What `git status` showed of the project's working tree as the turn ended. */
 type Tree = 'clean' | 'dirty' | 'unread'
 
-type Run = { skill: string; steps: Step[]; seen: Set<number>; isFollowedUp: boolean; tree?: Tree }
+type Run = {
+  skill: string
+  steps: Step[]
+  seen: Set<number>
+  isFollowedUp: boolean
+  tree?: Tree
+  /** When the run started, in `$.clock.now()`'s milliseconds, as file modification times count. */
+  startedAt: number
+}
 
 // The skills of the Skill tool calls in flight, the main session's and its subagents' kept apart.
 type InFlight = { main: string[]; agent: string[] }
@@ -117,9 +129,34 @@ async function settleByTree($: EngineInterface, run: Run): Promise<void> {
   })
 }
 
+async function settleByFile($: EngineInterface, run: Run): Promise<void> {
+  const waiting = run.steps.flatMap((step, index) => (step.orFile && !run.seen.has(index) ? [index] : []))
+  if (waiting.length === 0) return
+  let names: string[]
+  try {
+    const entries = await $.fs.list(await $.session.root())
+    const fresh = entries.filter(entry => entry.kind === 'file' && entry.mtimeMs >= run.startedAt)
+    names = fresh.map(entry => entry.name)
+  } catch {
+    return
+  }
+  for (const index of waiting) {
+    try {
+      const pattern = new RegExp(run.steps[index]?.orFile ?? '', 'i')
+      if (names.some(name => pattern.test(name))) run.seen.add(index)
+    } catch {
+      // A broken pattern never blocks; the step simply never shows as seen.
+    }
+  }
+}
+
 async function startRun($: EngineInterface, skill: string): Promise<void> {
   const steps = await contractsFor($, skill)
-  live.run = steps && steps.length > 0 ? { skill, steps, seen: new Set(), isFollowedUp: false } : undefined
+  if (!steps || steps.length === 0) {
+    live.run = undefined
+    return
+  }
+  live.run = { skill, steps, seen: new Set(), isFollowedUp: false, startedAt: await $.clock.now() }
 }
 
 export const register: Register = on => {
@@ -157,6 +194,7 @@ export const register: Register = on => {
     const run = live.run
     // A subagent's turn ends inside main's: the skill's run goes on.
     if (!run || e.isAborted || e.agentId !== undefined) return result
+    await settleByFile($, run)
     await settleByTree($, run)
     if (missingSteps(run).length === 0 || run.isFollowedUp) {
       live.run = undefined
