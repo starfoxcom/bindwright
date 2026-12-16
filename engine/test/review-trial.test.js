@@ -120,8 +120,8 @@ for (const [name, extra, expected] of countRows) {
   });
 }
 
-const TODAY = { path: ".github/review-guide.md", text: "## Checklist\n- Keep names clear." };
-const DRAFT = { path: "drafts/review-guide.md", text: "## Checklist\n- Keep names clear.\n- Flag the defect." };
+const TODAY = { path: "origin/develop:.github/review-guide.md", text: "## Checklist\n- Keep names clear." };
+const DRAFT = { path: ".github/review-guide.md", text: "## Checklist\n- Keep names clear.\n- Flag the defect." };
 const GUIDE_ARMS = [{ ...ARMS[0], guide: TODAY }, { ...ARMS[0], guide: DRAFT }];
 
 test("a dry run counts guide arms like any other and names their guides", async () => {
@@ -176,6 +176,9 @@ const refusalRows = [
     /args\.arms\[0\]\.guide/],
   ["a guide on only some arms", { arms: [ARMS[0], { ...ARMS[0], guide: { path: "d.md", text: "x" } }] },
     /every arm needs one/],
+  ["two guides at one path", { arms: [{ ...ARMS[0], guide: { path: "g.md", text: "old" } },
+    { ...ARMS[0], guide: { path: "g.md", text: "new" } }] }, /args\.arms\[1\] repeats args\.arms\[0\]/],
+  ["the same arm twice", { arms: [ARMS[0], ARMS[1], ARMS[0]] }, /args\.arms\[2\] repeats args\.arms\[0\]/],
 ];
 
 for (const [name, extra, pattern] of refusalRows) {

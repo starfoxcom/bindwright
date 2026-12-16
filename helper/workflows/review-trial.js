@@ -203,6 +203,16 @@ function armsOf(args) {
     throw new Error('args.arms: when one arm has a guide every arm needs one (today\'s guide for '
       + 'the baseline), so the arms differ only by the guide\'s text')
   }
+  // The report tells arms apart by these three fields alone, its labels being shuffled.
+  const seen = new Map()
+  arms.forEach((arm, i) => {
+    const key = JSON.stringify([arm.model, arm.effort, arm.guide?.path ?? null])
+    if (seen.has(key)) {
+      throw new Error(`args.arms[${i}] repeats args.arms[${seen.get(key)}]: give each arm another `
+        + 'model, effort or guide path, so the report can tell them apart')
+    }
+    seen.set(key, i)
+  })
   return arms
 }
 
