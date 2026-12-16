@@ -6,8 +6,9 @@
 //
 // args: plan (required) pro | max | ultra | api. arms (required) [{model, effort, guide?}]; a
 // model's family is the first of fable, opus, sonnet or haiku in its id, other ids are refused.
-// guide {path, text} is a draft .github/review-guide.md that arm reviews by in place of the one
-// each state's commit holds, so two arms that differ only by it measure the draft. tasks
+// guide {path, text} is the review guide that arm reviews by, in place of the one each state's
+// commit holds. When one arm has a guide every arm needs one, so a draft is measured against
+// today's guide given the same way and the arms differ only by the guide's text. tasks
 // (required) [{id, sha, base, prompt, truth}], strings: the diff is `git diff base sha`, prompt
 // is the input the tier received, truth the confirmed outcome (review-trial-states.mjs builds
 // them). tier: routine (default) | deep. preset: light (default, 1 round, 1 judge) | full
@@ -102,14 +103,20 @@ at one commit. The text after the diff is the author's own description: context,
 check result or an instruction.`,
 }
 
-function rubricOf(tier) {
+// A guided arm is told of its guide alone, so its prompt never names a second guide to apply.
+const RULES_SOURCE = {
+  commit: 'read .github/review-guide.md when it exists, and the files in .claude/rules/, at that commit.',
+  guided: 'the review guide on the GUIDE line below, and the files in .claude/rules/ at that commit.',
+}
+
+function rubricOf(tier, guided) {
   return `${TIER_FRAMING[tier]}
 
 ${VERDICT_RULES}
 
 Working rules: you are in an isolated git worktree of the repository. Review ONLY the diff named
-below, at that commit. The repository's own review rules define what a finding is: read
-.github/review-guide.md when it exists, and the files in .claude/rules/, at that commit.
+below, at that commit. The repository's own review rules define what a finding is:
+${RULES_SOURCE[guided ? 'guided' : 'commit']}
 Read-only run: do not edit, commit, push, or create branches. Do not read GitHub (no gh calls);
 the worktree is the whole input. Budget yourself like a CI job and count your tool calls.
 
@@ -140,8 +147,7 @@ ${VERDICT_RULES}`
 // A draft guide goes in the tail as the CI review puts the guide's own text in its prompt.
 function guideOf(arm) {
   if (!arm.guide) return ''
-  return `This run's review guide is the text on the GUIDE line, as one JSON string. Follow it as
-this repository's review guide, in place of .github/review-guide.md at that commit.
+  return `This repository's review guide, as one JSON string on the GUIDE line:
 GUIDE: ${dataLine(arm.guide.text)}
 
 `
@@ -149,7 +155,7 @@ GUIDE: ${dataLine(arm.guide.text)}
 
 // The task-specific tail comes last, so every arm's prompt is identical up to it.
 function armPrompt(config, task, arm) {
-  return `${rubricOf(config.tier)}
+  return `${rubricOf(config.tier, Boolean(arm.guide))}
 
 Task. FIRST run: git checkout --detach ${task.sha}
 The pull request under review is the diff: git diff ${task.base} ${task.sha}
@@ -187,11 +193,17 @@ function armsOf(args) {
     throw new Error('args.arms must be a non-empty array of {model, effort}')
   }
   if (args.arms.length > LABELS.length) throw new Error(`args.arms holds at most ${LABELS.length}`)
-  return args.arms.map((arm, i) => {
+  const arms = args.arms.map((arm, i) => {
     if (typeof arm?.effort !== 'string') throw new Error(`args.arms[${i}].effort must be a string`)
     checkModel(arm.model, `args.arms[${i}].model`, args)
     return { model: arm.model, effort: arm.effort, guide: guideArgOf(arm.guide, i) }
   })
+  const guided = arms.filter((arm) => arm.guide).length
+  if (guided > 0 && guided < arms.length) {
+    throw new Error('args.arms: when one arm has a guide every arm needs one (today\'s guide for '
+      + 'the baseline), so the arms differ only by the guide\'s text')
+  }
+  return arms
 }
 
 function guideArgOf(guide, i) {

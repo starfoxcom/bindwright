@@ -120,32 +120,35 @@ for (const [name, extra, expected] of countRows) {
   });
 }
 
-const GUIDE = { path: "drafts/review-guide.md", text: "## Checklist\n- Flag the defect." };
-const GUIDE_ARMS = [ARMS[0], { ...ARMS[0], guide: GUIDE }];
+const TODAY = { path: ".github/review-guide.md", text: "## Checklist\n- Keep names clear." };
+const DRAFT = { path: "drafts/review-guide.md", text: "## Checklist\n- Keep names clear.\n- Flag the defect." };
+const GUIDE_ARMS = [{ ...ARMS[0], guide: TODAY }, { ...ARMS[0], guide: DRAFT }];
 
-test("a dry run counts a guide arm like any other and names its guide", async () => {
+test("a dry run counts guide arms like any other and names their guides", async () => {
   const result = await run({ ...base, arms: GUIDE_ARMS });
   assert.equal(result.arms, 2);
   assert.equal(result.reviews, 4);
-  assert.deepEqual(result.guides, [null, GUIDE.path]);
+  assert.deepEqual(result.guides, [TODAY.path, DRAFT.path]);
 });
 
-// The draft reaches only its own arm's reviews: a reviewer here catches the defect only when its
-// prompt carries the guide, so the guide arm takes the dirty state and the board names it.
-test("a draft guide is measured against the same model without it", async () => {
+// Each arm reviews by its own guide alone, named nowhere else in its prompt: a reviewer here
+// catches the defect only when its guide holds the draft's item, so the draft arm takes the dirty
+// state and the board names it.
+test("a draft guide is measured against today's guide on the same model", async () => {
   const agent = async (prompt, options) => {
     if (options.label.startsWith("judge-")) return judgeReview(prompt);
-    const guided = prompt.split("\n").some((line) => line.startsWith("GUIDE: "));
-    if (guided) assert.equal(dataOf(prompt, "GUIDE"), GUIDE.text);
-    // GOOD's review blocks a dirty state and passes a clean one; a plain reviewer passes both.
-    return armReview(guided ? prompt : "--detach clean", { model: GOOD });
+    assert.doesNotMatch(prompt, /review-guide\.md/);
+    const guide = dataOf(prompt, "GUIDE");
+    assert.ok([TODAY.text, DRAFT.text].includes(guide));
+    // GOOD's review blocks a dirty state and passes a clean one; without the item, it passes both.
+    return armReview(guide.includes("Flag the defect") ? prompt : "--detach clean", { model: GOOD });
   };
   const result = await run({ plan: "max", arms: GUIDE_ARMS, tasks: TASKS }, agent);
-  const guided = result.leaderboard.find((row) => row.guide === GUIDE.path);
-  const plain = result.leaderboard.find((row) => row.guide === null);
-  assert.equal(result.leaderboard[0].label, guided.label);
-  assert.deepEqual([guided.known_caught, plain.known_caught], [1, 0]);
-  assert.deepEqual([guided.missed_defects, plain.missed_defects], [0, 1]);
+  const draft = result.leaderboard.find((row) => row.guide === DRAFT.path);
+  const today = result.leaderboard.find((row) => row.guide === TODAY.path);
+  assert.equal(result.leaderboard[0].label, draft.label);
+  assert.deepEqual([draft.known_caught, today.known_caught], [1, 0]);
+  assert.deepEqual([draft.missed_defects, today.missed_defects], [0, 1]);
 });
 
 test("a dry run never calls an agent", async () => {
@@ -171,6 +174,8 @@ const refusalRows = [
   ["zero rounds", { rounds: 0 }, /args\.rounds/],
   ["a guide without its text", { arms: [{ ...ARMS[0], guide: { path: "draft.md" } }] },
     /args\.arms\[0\]\.guide/],
+  ["a guide on only some arms", { arms: [ARMS[0], { ...ARMS[0], guide: { path: "d.md", text: "x" } }] },
+    /every arm needs one/],
 ];
 
 for (const [name, extra, pattern] of refusalRows) {
