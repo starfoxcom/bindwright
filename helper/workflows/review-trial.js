@@ -15,8 +15,10 @@
 // (3 rounds, 2 judges); rounds and judges override it. judge_model, or judge_models (one per judge
 // seat, cycled), pin the judges; unpinned judges run on the session model. judge_effort: 'high'.
 // allow_credits: true to run fable on pro, which bills paid usage credits. dry_run: true to
-// validate and count without calling an agent.
-// Cost: arms x rounds x tasks reviews, plus tasks x judges judge runs; a task whose every review
+// validate and count without calling an agent. baseline: the index in arms of today's setting;
+// with it the report gives each other arm's margin over it and whether that clears the noise.
+// Cost: arms x rounds x tasks reviews, plus tasks x judges judge runs, plus the first judge seat
+// scoring up to RECHECK_TASKS tasks again; a task whose every review
 // failed gets no judge, and a run where every review failed stops before judging.
 // Invoke: Workflow({scriptPath: "<helper>/workflows/review-trial.js", args: {...}})
 
@@ -46,6 +48,10 @@ const PERM = [3, 0, 5, 2, 8, 1, 7, 6, 9, 4]
 const SCORE_KEYS = ['missed', 'correct', 'known', 'false_block', 'false_positives', 'real_extra',
   'quality', 'tool_calls']
 const INT = { type: 'integer' }
+// A judge re-scores this many tasks it already scored, so the report says how often it changes.
+const RECHECK_TASKS = 2
+// The fewest tasks compared at which a clean sweep clears the sign test: 2 / 2^6 < 0.05 <= 2 / 2^5.
+const MIN_DECIDABLE_TASKS = 6
 
 const REVIEW_SCHEMA = {
   type: 'object', additionalProperties: false,
@@ -65,8 +71,10 @@ const REVIEW_SCHEMA = {
 }
 
 const JUDGE_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['per_review', 'reasoning'],
+  type: 'object', additionalProperties: false,
+  required: ['per_review', 'known_findings_total', 'reasoning'],
   properties: {
+    known_findings_total: INT,
     per_review: {
       type: 'array',
       items: {
@@ -140,6 +148,7 @@ Verify every extra finding against the code: count as false_positives those that
 that the binary-verdict rule says to drop (style, hypotheticals, 'consider extracting'); count as
 real_extra_findings those that are genuine defects the truth missed. A finding raised against a
 clean control change is a false positive. Score quality 0-10 for usefulness to a maintainer.
+Give known_findings_total: how many known findings the truth lists, 0 for a clean state.
 
 ${VERDICT_RULES}`
 }
@@ -269,17 +278,27 @@ function configOf(args) {
     rounds: countOf('args.rounds', args.rounds ?? PRESETS[preset].rounds),
     judges: countOf('args.judges', args.judges ?? PRESETS[preset].judges),
     judgeEffort: args.judge_effort || 'high',
+    baseline: baselineOf(args),
   }
+}
+
+function baselineOf(args) {
+  if (args.baseline === undefined) return null
+  if (!Number.isInteger(args.baseline) || args.baseline < 0 || args.baseline >= args.arms.length) {
+    throw new Error("args.baseline must be the index of today's arm in args.arms")
+  }
+  return args.baseline
 }
 
 function dryRunOf(config) {
   const states = config.tasks.length
   const reviews = config.arms.length * config.rounds * states
   const judgeRuns = states * config.judges
+  const rechecks = Math.min(RECHECK_TASKS, states)
   return {
     dry_run: true, plan: config.plan, tier: config.tier, rounds: config.rounds,
     judges: config.judges, states, arms: config.arms.length, reviews,
-    judge_runs: judgeRuns, agents: reviews + judgeRuns,
+    judge_runs: judgeRuns, judge_rechecks: rechecks, agents: reviews + judgeRuns + rechecks,
     guides: config.arms.map((arm) => arm.guide?.path ?? null),
   }
 }
@@ -367,6 +386,28 @@ async function judgeAll(config, reviewIds) {
   return config.tasks.map((_, k) => flat.filter((_, n) => jobs[n].k === k))
 }
 
+// The first judge seat scores the first tasks again with the same prompt; the report counts the
+// reviews whose verdict it scored differently the second time.
+async function recheckAll(config, reviewIds, judged) {
+  const picked = config.tasks.map((task, k) => ({ task, k }))
+    .filter(({ k }) => judged[k][0]).slice(0, RECHECK_TASKS)
+  const outs = await parallel(picked.map(({ task, k }) => () => agent(
+    judgePromptOf(config, task, reviewIds[k]),
+    { ...judgeOptions(config, task, 0), label: `judge-recheck-${task.id}` })))
+  let reviews = 0
+  let changed = 0
+  picked.forEach(({ k }, n) => {
+    for (const entry of reviewIds[k]) {
+      const first = judged[k][0].per_review?.find((p) => p.id === entry.id)
+      const again = outs[n]?.per_review?.find((p) => p.id === entry.id)
+      if (!first || !again) continue
+      reviews += 1
+      if (first.verdict_matches_truth !== again.verdict_matches_truth) changed += 1
+    }
+  })
+  return { reviews, verdict_changed: changed }
+}
+
 // ── Ranking: fixed before any result exists ──
 function firstDifference(compares, a, b) {
   for (const compare of compares) {
@@ -377,15 +418,15 @@ function firstDifference(compares, a, b) {
 }
 
 // For one review: a missed real defect (LGTM on a dirty state) is the worst, then the verdict,
-// known findings caught, a false block, false positives, and tool calls as cost.
-const RANKING = [
+// known findings caught, a false block and false positives. The ranking adds tool calls as cost.
+const QUALITY = [
   (a, b) => a.missed - b.missed,
   (a, b) => b.correct - a.correct,
   (a, b) => b.known - a.known,
   (a, b) => a.false_block - b.false_block,
   (a, b) => a.false_positives - b.false_positives,
-  (a, b) => a.tool_calls - b.tool_calls,
 ]
+const RANKING = [...QUALITY, (a, b) => a.tool_calls - b.tool_calls]
 
 // The score of one review under one judge, or null when that judge did not score it.
 function scoreOf(judgeOut, entry) {
@@ -418,11 +459,17 @@ function roundWinner(judgeOut, ids, r, armCount) {
   return scored[0].i
 }
 
+// A task's judges when every seat returned, otherwise null: each verdict rests on the whole panel
+// the run asked for, never on the judges that happened to answer.
+function fullPanelOf(judgedTask) {
+  return judgedTask.length > 0 && judgedTask.every(Boolean) ? judgedTask : null
+}
+
 // A round is won only when every judge returned and all pick the same arm. The state is won by
 // the arm with a majority of the rounds.
 function stateOf(config, judgedTask, ids) {
   const wins = config.arms.map(() => 0)
-  const everyJudge = judgedTask.length > 0 && judgedTask.every(Boolean)
+  const everyJudge = fullPanelOf(judgedTask) !== null
   const rounds = Array.from({ length: config.rounds }, (_, r) => {
     const picks = judgedTask.filter(Boolean).map((j) => roundWinner(j, ids, r, config.arms.length))
     const agreed = everyJudge && picks.every((p) => p !== null && p === picks[0])
@@ -453,11 +500,11 @@ const labelOf = (i) => LABELS[PERM[i]]
 const labelOrTie = (i) => (i === null ? 'tie' : labelOf(i))
 const meanOf = (values) => values.reduce((a, b) => a + b, 0) / values.length
 
-// One arm's scores, each review averaged over the judges that scored it.
-function armTotals(config, i, reviewIds, judged) {
+// One arm's scores over the ranked tasks, each review averaged over the judges that scored it.
+function armTotals(config, i, reviewIds, judged, kept) {
   const totals = Object.fromEntries(SCORE_KEYS.map((key) => [key, 0]))
   let reviews = 0
-  config.tasks.forEach((_, k) => {
+  kept.forEach((k) => {
     for (const entry of reviewIds[k].filter((e) => e.i === i)) {
       const scores = judged[k].filter(Boolean).map((j) => scoreOf(j, entry)).filter(Boolean)
       if (scores.length === 0) continue
@@ -466,6 +513,95 @@ function armTotals(config, i, reviewIds, judged) {
     }
   })
   return { totals, reviews }
+}
+
+// Tasks every arm reviewed but no review ever got right, or whose known findings (as a judge
+// counts them) no review caught: usually a flawed case or truth, not weak arms, so the user checks
+// them and the ranking leaves them out. A task some arm or judge has no score for is not judged so.
+function brokenTasksOf(config, reviewIds, judged) {
+  return config.tasks.flatMap((task, k) => {
+    // Every judge must score every review, the way a jury needs every vote: a judge that answered
+    // without scoring them all leaves the case unjudged, never to the judges that did.
+    const panels = fullPanelOf(judged[k])
+    const ids = reviewIds[k]
+    if (!panels || new Set(ids.map((e) => e.i)).size < config.arms.length) return []
+    const scores = panels.flatMap((j) => ids.map((e) => scoreOf(j, e)))
+    if (scores.includes(null)) return []
+    // Every judge must count known findings, so one judge's miscount keeps a sound clean case.
+    const known = Math.min(...panels.map((j) => j.known_findings_total || 0))
+    const isRight = scores.some((s) => s.correct)
+    if (isRight && (known === 0 || scores.some((s) => s.known))) return []
+    const reason = isRight ? `no review caught any of its ${known} known findings`
+      : 'no review got its verdict right'
+    return [{ task: task.id, k, reason }]
+  })
+}
+
+// +1 when every judge ranks arm c's review of task k, round r above arm b's on quality, -1 when
+// every one ranks it below, 0 on a split or a tie, and null when the pair is incomplete: a review
+// missing, a judge that died or a judge that left one of the two unscored. Tool calls decide
+// nothing here: cost is reported apart, and a cheaper review of equal quality is no win.
+function pairOutcome(judgedTask, ids, r, c, b) {
+  const mine = ids.find((e) => e.i === c && e.r === r)
+  const theirs = ids.find((e) => e.i === b && e.r === r)
+  const panels = fullPanelOf(judgedTask)
+  if (!mine || !theirs || !panels) return null
+  const signs = panels.map((j) => {
+    const [a, z] = [scoreOf(j, mine), scoreOf(j, theirs)]
+    return a && z ? Math.sign(-firstDifference(QUALITY, a, z)) : null
+  })
+  if (signs.includes(null)) return null
+  return signs.every((s) => s === signs[0]) ? signs[0] : 0
+}
+
+function choose(n, x) {
+  let count = 1
+  for (let j = 1; j <= x; ++j) count = count * (n - j + 1) / j
+  return count
+}
+
+// The two-sided exact sign test over the tasks: each counts for the arm it leans to, a tie drops
+// out, and the p-value is the chance of a split this lopsided between two equal arms.
+function signTestOf(perTask) {
+  const won = perTask.filter((d) => d > 0).length
+  const lost = perTask.filter((d) => d < 0).length
+  const n = won + lost
+  let tail = 0
+  for (let x = 0; x <= Math.min(won, lost); ++x) tail += choose(n, x)
+  return { won, lost, p: n === 0 ? 1 : Math.min(1, (2 * tail) / 2 ** n) }
+}
+
+// One round measures no noise between repeats, and below MIN_DECIDABLE_TASKS no split, not even a
+// clean sweep, clears the test.
+function verdictOf(config, comparedTasks, won, lost, p) {
+  if (config.rounds < 2 || comparedTasks < MIN_DECIDABLE_TASKS) return 'too small to decide'
+  if (p >= 0.05) return 'within noise'
+  return won > lost ? 'ahead of today' : 'behind today'
+}
+
+// Each candidate's margin over today's arm, from -1 to 1: a task leans to the arm that won more
+// of its rounds, and the margin is the tasks it leaned ahead on less those it leaned behind on,
+// over the tasks compared. Only a task paired in full counts, both arms scored by every judge in
+// every round, so no verdict rests on the rounds or judges that happened to finish. The margin is
+// built from the same counts as the sign test, so the two always point the same way; it counts
+// only when that test puts it below 5%.
+function marginsOf(config, kept, reviewIds, judged) {
+  const b = config.baseline
+  if (b === null) return null
+  const rounds = Array.from({ length: config.rounds }, (_, r) => r)
+  return config.arms.flatMap((_, c) => {
+    if (c === b) return []
+    const cells = kept.map((k) => rounds.map((r) => pairOutcome(judged[k], reviewIds[k], r, c, b)))
+      .filter((row) => row.every((cell) => cell !== null))
+    const compared = cells.length
+    const { won, lost, p } = signTestOf(cells.map(meanOf))
+    const margin = compared > 0 ? (won - lost) / compared : 0
+    const perRound = rounds.map((r) => (compared > 0 ? meanOf(cells.map((row) => row[r])) : 0))
+    return [{
+      arm: labelOf(c), margin, tasks_compared: compared, tasks_won: won, tasks_lost: lost,
+      p_value: p, per_round: perRound, verdict: verdictOf(config, compared, won, lost, p),
+    }]
+  })
 }
 
 // Recorded text (a pull request, an old review, an arm's output) as one line of JSON, the only
@@ -491,14 +627,14 @@ const BOARD_ORDER = [
   (a, b) => a.output_tokens - b.output_tokens,
 ]
 
-function boardOf(config, wins, spends, reviewIds, judged) {
+function boardOf(config, wins, spends, reviewIds, judged, kept) {
   const rows = config.arms.map((arm, i) => {
-    const { totals, reviews } = armTotals(config, i, reviewIds, judged)
+    const { totals, reviews } = armTotals(config, i, reviewIds, judged, kept)
     return {
       label: labelOf(i), model: arm.model, effort: arm.effort, guide: arm.guide?.path ?? null,
       tier: config.tier,
       state_wins: wins.stateWins[i], round_wins: wins.roundWins[i],
-      reviews_scored: reviews, reviews_expected: config.rounds * config.tasks.length,
+      reviews_scored: reviews, reviews_expected: config.rounds * kept.length,
       output_tokens: spends[i], missed_defects: totals.missed, verdicts_correct: totals.correct,
       known_caught: totals.known, false_blocks: totals.false_block,
       false_positives: totals.false_positives, real_extra: totals.real_extra,
@@ -509,8 +645,8 @@ function boardOf(config, wins, spends, reviewIds, judged) {
 }
 
 function perStateOf(config, states) {
-  return states.map((state, k) => ({
-    task: config.tasks[k].id,
+  return states.map((state) => ({
+    task: config.tasks[state.k].id,
     winner: labelOrTie(state.winner),
     rounds: state.rounds.map((round, r) => ({
       round: r + 1, winner: labelOrTie(round.winner), judge_picks: round.picks.map(labelOrTie),
@@ -519,16 +655,21 @@ function perStateOf(config, states) {
 }
 
 function reportOf(config, run) {
-  const { results, spends, reviewIds, judged } = run
-  const states = config.tasks.map((_, k) => stateOf(config, judged[k], reviewIds[k]))
+  const { results, spends, reviewIds, judged, recheck } = run
+  const broken = brokenTasksOf(config, reviewIds, judged)
+  const kept = config.tasks.map((_, k) => k).filter((k) => !broken.some((x) => x.k === k))
+  const states = kept.map((k) => ({ k, ...stateOf(config, judged[k], reviewIds[k]) }))
   const wins = winsOf(config, states)
   return {
     format: {
       plan: config.plan, tier: config.tier, rounds: config.rounds, judges: config.judges,
-      states: config.tasks.length, rounds_decided: wins.roundsDecided,
+      states: config.tasks.length, states_ranked: kept.length, rounds_decided: wins.roundsDecided,
       rounds_split_by_judges: wins.roundsSplit,
     },
-    leaderboard: boardOf(config, wins, spends, reviewIds, judged),
+    margins_over_today: marginsOf(config, kept, reviewIds, judged),
+    judge_recheck: recheck,
+    cases_to_check: broken.map(({ task, reason }) => ({ task, reason })),
+    leaderboard: boardOf(config, wins, spends, reviewIds, judged, kept),
     per_state: perStateOf(config, states),
     judges: config.tasks.map((task, k) => ({
       task: task.id,
@@ -569,4 +710,5 @@ if (reviewIds.every((ids) => ids.length === 0)) {
     + 'run the trial again once the arms can run')
 }
 const judged = await judgeAll(config, reviewIds)
-return reportOf(config, { results, spends, reviewIds, judged })
+const recheck = await recheckAll(config, reviewIds, judged)
+return reportOf(config, { results, spends, reviewIds, judged, recheck })

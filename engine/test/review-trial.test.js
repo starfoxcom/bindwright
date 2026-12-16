@@ -63,7 +63,7 @@ function judgeReview(prompt) {
     real_extra_findings: 0,
     quality: 5,
   }));
-  return { per_review, reasoning: "stub" };
+  return { per_review, known_findings_total: clean ? 0 : 1, reasoning: "stub" };
 }
 
 // A stub agent that counts its calls, so a run can be checked against its dry-run count.
@@ -103,11 +103,11 @@ const base = { plan: "max", arms: ARMS, tasks: TASKS, dry_run: true };
 
 const countRows = [
   ["the light preset is one round and one judge", {},
-    { rounds: 1, judges: 1, states: 2, arms: 2, reviews: 4, judge_runs: 2, agents: 6 }],
+    { rounds: 1, judges: 1, states: 2, arms: 2, reviews: 4, judge_runs: 2, judge_rechecks: 2, agents: 8 }],
   ["the full preset is three rounds and two judges", { preset: "full" },
-    { rounds: 3, judges: 2, reviews: 12, judge_runs: 4, agents: 16 }],
+    { rounds: 3, judges: 2, reviews: 12, judge_runs: 4, agents: 18 }],
   ["rounds and judges override the preset", { preset: "full", rounds: 2, judges: 1 },
-    { rounds: 2, judges: 1, reviews: 8, judge_runs: 2, agents: 10 }],
+    { rounds: 2, judges: 1, reviews: 8, judge_runs: 2, agents: 12 }],
   ["the tier defaults to routine", {}, { tier: "routine" }],
   ["a deep tier is kept", { tier: "deep" }, { tier: "deep" }],
 ];
@@ -265,7 +265,7 @@ test("a state whose every review failed gets no judge", async () => {
     return stub.agent(prompt, options);
   };
   const result = await run({ plan: "max", arms: ARMS, tasks: TASKS, preset: "full" }, agent);
-  assert.deepEqual(judges.sort(), ["judge-1-clean-state", "judge-2-clean-state"]);
+  assert.deepEqual(judges.sort(), ["judge-1-clean-state", "judge-2-clean-state", "judge-recheck-clean-state"]);
   assert.equal(result.per_state[0].winner, "tie");
 });
 
@@ -322,4 +322,147 @@ test("a full run makes exactly the agent calls its dry run counts", async () => 
   assert.equal(stub.calls, dry.agents);
   assert.equal(result.format.rounds, 3);
   assert.equal(result.per_state[0].rounds.length, 3);
+});
+
+// Margins over today's arm (WEAK here, index 1): GOOD beats it on every state in every round, and
+// GOOD at another effort ties GOOD everywhere. Six states are the fewest that can decide.
+const statesOf = (count) => Array.from({ length: count }, (_, n) => {
+  const t = TASKS[n % 2];
+  return { ...t, id: `${t.id}-${n}`, sha: `${t.sha}${n}` };
+});
+const SIX = statesOf(6);
+const TIED = [ARMS[0], { model: GOOD, effort: "low" }];
+
+// TIED arms, today's at index 1: the candidate gives the wrong verdict on the first `lost` states
+// and today's arm on the rest, so the candidate loses `lost` states and wins every other one.
+function splitAgent(lost) {
+  const stub = stubAgent();
+  return async (prompt, options) => {
+    const out = await stub.agent(prompt, options);
+    if (options.label.startsWith("judge-")) return out;
+    const n = Number(options.label.split("-").pop());
+    const isWrong = options.effort === "high" ? n < lost : n >= lost;
+    return isWrong ? { ...out, verdict: out.verdict === "LGTM" ? "Blocking" : "LGTM" } : out;
+  };
+}
+
+// A stub whose calls with a label that starts with any of `prefixes` return nothing.
+function dyingAgent(...prefixes) {
+  const stub = stubAgent();
+  return async (prompt, options) =>
+    (prefixes.some((prefix) => options.label.startsWith(prefix)) ? null : stub.agent(prompt, options));
+}
+const deadSecondJudge = () => dyingAgent("judge-2");
+const laterRoundsMissing = () => dyingAgent("arm-1-r2-", "arm-1-r3-");
+
+const marginRows = [
+  ["a win on six states in every round clears the sign test", ARMS, 1, SIX, "full", null, 1, "ahead of today"],
+  ["a loss on six states in every round clears it too", ARMS, 0, SIX, "full", null, -1, "behind today"],
+  ["a sweep of five states could be chance", ARMS, 1, statesOf(5), "full", null, 1, "too small to decide"],
+  ["one round measures no noise", ARMS, 1, SIX, "light", null, 1, "too small to decide"],
+  ["two arms that tie everywhere are within noise", TIED, 1, SIX, "full", null, 0, "within noise"],
+  ["an 8-to-1 split clears the sign test", TIED, 1, statesOf(9), "full", splitAgent, 7 / 9, "ahead of today"],
+  ["a 7-to-1 split is within noise", TIED, 1, statesOf(8), "full", splitAgent, 6 / 8, "within noise"],
+  ["a dead second judge leaves no state compared", ARMS, 1, SIX, "full", deadSecondJudge, 0, "too small to decide"],
+  ["a candidate missing its later rounds is compared on no state", ARMS, 1, SIX, "full", laterRoundsMissing, 0,
+    "too small to decide"],
+];
+
+for (const [name, arms, baseline, tasks, preset, makeAgent, margin, verdict] of marginRows) {
+  test(`margin over today: ${name}`, async () => {
+    const agent = makeAgent ? makeAgent(1) : stubAgent().agent;
+    const result = await run({ plan: "max", arms, tasks, preset, baseline }, agent);
+    assert.equal(result.margins_over_today.length, 1);
+    assert.equal(result.margins_over_today[0].margin, margin);
+    assert.equal(result.margins_over_today[0].verdict, verdict);
+  });
+}
+
+test("a margin counts quality only, so fewer tool calls alone win nothing", async () => {
+  const stub = stubAgent();
+  const agent = async (prompt, options) => {
+    const out = await stub.agent(prompt, options);
+    return options.effort === "high" && !options.label.startsWith("judge-") ? { ...out, tool_calls: 1 } : out;
+  };
+  const result = await run({ plan: "max", arms: TIED, tasks: SIX, preset: "full", baseline: 1 }, agent);
+  const { margin, verdict } = result.margins_over_today[0];
+  assert.deepEqual({ margin, verdict }, { margin: 0, verdict: "within noise" });
+});
+
+test("a baseline outside the arms is refused, and without one the report gives no margins", async () => {
+  await assert.rejects(run({ ...base, baseline: 2 }), /args\.baseline/);
+  const result = await run({ plan: "max", arms: ARMS, tasks: TASKS });
+  assert.equal(result.margins_over_today, null);
+});
+
+test("the first judge re-scores the first states and the report counts verdicts it changed", async () => {
+  for (const [isFlipping, changed] of [[false, 0], [true, 4]]) {
+    const stub = stubAgent();
+    const agent = async (prompt, options) => {
+      const out = await stub.agent(prompt, options);
+      if (!isFlipping || !options.label.startsWith("judge-recheck-")) return out;
+      const flip = (p) => ({ ...p, verdict_matches_truth: !p.verdict_matches_truth });
+      return { ...out, per_review: out.per_review.map(flip) };
+    };
+    const result = await run({ plan: "max", arms: ARMS, tasks: TASKS }, agent);
+    assert.deepEqual(result.judge_recheck, { reviews: 4, verdict_changed: changed });
+  }
+});
+
+// A third state the judge scores so that no review succeeds: as a verdict, or as known findings.
+const brokenRows = [
+  ["no review gets its verdict right", { verdict_matches_truth: false }, 0, "no review got its verdict right"],
+  ["no review catches a known finding", { known_findings_caught: 0 }, 2,
+    "no review caught any of its 2 known findings"],
+];
+
+const ODD = {
+  id: "odd-state", sha: "dirty-3", base: "base-3", prompt: "Pull request #3", truth: "🔴 Blocking\n- defect",
+};
+
+for (const [name, override, total, reason] of brokenRows) {
+  test(`a state is left out of the ranking for the user to check when ${name}`, async () => {
+    const stub = stubAgent();
+    const agent = async (prompt, options) => {
+      const out = await stub.agent(prompt, options);
+      if (!options.label.startsWith("judge-") || !options.label.endsWith("odd-state")) return out;
+      const per_review = out.per_review.map((p) => ({ ...p, ...override }));
+      return { ...out, known_findings_total: total, per_review };
+    };
+    const result = await run({ plan: "max", arms: ARMS, tasks: [...TASKS, ODD] }, agent);
+    assert.deepEqual(result.cases_to_check, [{ task: "odd-state", reason }]);
+    assert.deepEqual(result.per_state.map((state) => state.task), ["dirty-state", "clean-state"]);
+    assert.equal(result.format.states_ranked, 2);
+  });
+}
+
+// The second judge of the odd state, in ways that leave the first judge's scores on their own.
+const lonePanelRows = [
+  ["died", () => null],
+  ["answered without scoring a review", (out) => ({ ...out, per_review: [] })],
+];
+
+for (const [name, secondJudge] of lonePanelRows) {
+  test(`one judge alone never sets a state aside when the other ${name}`, async () => {
+    const stub = stubAgent();
+    const agent = async (prompt, options) => {
+      const out = await stub.agent(prompt, options);
+      if (options.label === "judge-2-odd-state") return secondJudge(out);
+      if (options.label !== "judge-1-odd-state") return out;
+      return { ...out, per_review: out.per_review.map((p) => ({ ...p, verdict_matches_truth: false })) };
+    };
+    const result = await run({ plan: "max", arms: ARMS, tasks: [...TASKS, ODD], preset: "full" }, agent);
+    assert.deepEqual(result.cases_to_check, []);
+  });
+}
+
+test("one judge counting known findings on a clean state keeps that state ranked", async () => {
+  const stub = stubAgent();
+  const agent = async (prompt, options) => {
+    const out = await stub.agent(prompt, options);
+    const isMiscount = options.label === "judge-1-clean-state";
+    return isMiscount ? { ...out, known_findings_total: 1 } : out;
+  };
+  const result = await run({ plan: "max", arms: ARMS, tasks: TASKS, preset: "full" }, agent);
+  assert.deepEqual(result.cases_to_check, []);
 });
