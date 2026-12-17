@@ -8,6 +8,14 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.19.1] — 2026-12-17
+
+### Fixed
+
+- **The commit message check reads only the subject line, and lets git's own messages through.** It used to test every line of the message, so git's merge and revert messages were refused, which left a `git merge origin/develop` half done, and a bad subject passed whenever a later line looked right. All four hook managers now check the first line that is not a git comment, and accept git's `Merge`, `Revert`, `Reapply`, `fixup!`, `squash!` and `amend!` subjects.
+- **On Windows, setup upgrades a lefthook older than 2.2.4.** There an older lefthook cuts short every hook command that holds a double quote, so the commit message check refused every commit, good messages included. Setup used to keep any lefthook it found; it now offers the upgrade in its plan, saying what it replaces, and `git.md` names the version a Windows computer needs.
+- **Setup asks how many Claude accounts the reviews run on, even with the recommended answers.** Picking "Recommended for everything" used to take one account without asking, so someone with two or more accounts got the token command for one. The count has no safe default, so setup now always asks it when the reviews use the subscription.
+
 ## [v8.19.0] — 2026-12-16
 
 ### Changed
