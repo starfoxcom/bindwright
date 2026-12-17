@@ -10,6 +10,8 @@ import { join } from "node:path";
 
 const PRECOMMIT = new URL("../../_core/project-template/precommit/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, PRECOMMIT), "utf8");
+// A template's path as sh reads it: on Windows a URL path starts with "/P:".
+const pathOf = (name) => new URL(name, PRECOMMIT).pathname.replace(/^\/(\w:)/, "$1");
 
 // The lefthook job's `run: |` block, dedented, with {1} as the message file's path.
 function lefthookScript(file) {
@@ -34,8 +36,11 @@ function quotedValue(template, key) {
 
 const MANAGERS = {
   lefthook: (file) => ["sh", ["-c", lefthookScript(file)]],
-  husky: (file) => ["sh", [new URL("husky-commit-msg.template", PRECOMMIT).pathname.replace(/^\/(\w:)/, "$1"), file]],
-  "simple-git-hooks": (file) => ["sh", ["-c", quotedValue("simple-git-hooks.json.template", '"commit-msg"'), "sh", file]],
+  husky: (file) => ["sh", [pathOf("husky-commit-msg.template"), file]],
+  "simple-git-hooks": (file) => {
+    const command = quotedValue("simple-git-hooks.json.template", '"commit-msg"');
+    return ["sh", ["-c", command, "sh", file]];
+  },
   // On Windows a bare `bash` on the PATH can be WSL's, which cannot read this file's path, so the
   // entry's script runs under the same `sh` as the others.
   "pre-commit": (file) => {
