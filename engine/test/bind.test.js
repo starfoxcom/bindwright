@@ -105,14 +105,15 @@ function managerConfig(files, profile) {
   return [profile, ...(profile.extra_files ?? [])].map((f) => files.get(f.config_filename)).join("\n");
 }
 
-// commit-msg.test.js runs each manager's commit message check itself.
-test("every manager runs the size check with it on", async () => {
+// commit-msg.test.js runs each manager's commit message check itself; this one holds that the bind ships it.
+test("every manager ships the commit message check, and the size check with it on", async () => {
   const profiles = JSON.parse(await readFile("_core/project-template/precommit/precommit-profiles.json"));
   for (const pc of PRECOMMIT_MANAGERS) {
     for (const codeSizeCheck of [true, false]) {
       const a = defaults({ team: true });
       Object.assign(a.advanced, { precommit: pc, codeSizeCheck });
       const config = managerConfig(await run(a), profiles[pc]);
+      assert.ok(config.includes("git stripspace --strip-comments"), `${pc}: commit message check`);
       assert.equal(config.includes(".github/scripts/size_check.py"), codeSizeCheck, `${pc}: size check`);
       // Stock macOS and Debian have no `python`, only `python3`.
       assert.ok(!config.includes("python .github/"), `${pc}: the size check needs a Python lookup`);
