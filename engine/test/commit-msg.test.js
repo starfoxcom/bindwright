@@ -51,6 +51,7 @@ const MANAGERS = {
 
 const CASES = [
   ["a conventional subject", "feat(page): add the install button\n", true],
+  ["a subject with no scope", "fix: keep the queue\n", true],
   ["a subject with a body", "fix(engine): keep the merge base\n\nThe base was read from the wrong ref.\n", true],
   ["git's merge message", "Merge remote-tracking branch 'origin/develop' into feature/x\n", true],
   ["git's merge message with conflicts", "Merge branch 'develop' into feature/x\n\n# Conflicts:\n#\tREADME.md\n", true],
