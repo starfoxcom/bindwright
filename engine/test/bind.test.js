@@ -105,27 +105,14 @@ function managerConfig(files, profile) {
   return [profile, ...(profile.extra_files ?? [])].map((f) => files.get(f.config_filename)).join("\n");
 }
 
-// The commit-message rule each manager's config carries, unescaped from its JSON or YAML string.
-function commitMessageRule(config) {
-  const start = config.indexOf("^(feat|");
-  const end = config.indexOf(".{1,72}$", start) + ".{1,72}$".length;
-  return new RegExp(config.slice(start, end).replace(/\\\\/g, "\\"));
-}
-
-test("every manager's commit check takes the breaking marker, and runs the size check with it on", async () => {
+// commit-msg.test.js runs each manager's commit message check itself.
+test("every manager runs the size check with it on", async () => {
   const profiles = JSON.parse(await readFile("_core/project-template/precommit/precommit-profiles.json"));
   for (const pc of PRECOMMIT_MANAGERS) {
     for (const codeSizeCheck of [true, false]) {
       const a = defaults({ team: true });
       Object.assign(a.advanced, { precommit: pc, codeSizeCheck });
       const config = managerConfig(await run(a), profiles[pc]);
-      const rule = commitMessageRule(config);
-      for (const message of ["feat!: drop the flag", "fix(api)!: rename it", "fix: keep the queue"]) {
-        assert.ok(rule.test(message), `${pc}: ${message} refused`);
-      }
-      for (const message of ["wip: stuff", "feat!!: x", "feat(api): "]) {
-        assert.ok(!rule.test(message), `${pc}: ${message} accepted`);
-      }
       assert.equal(config.includes(".github/scripts/size_check.py"), codeSizeCheck, `${pc}: size check`);
       // Stock macOS and Debian have no `python`, only `python3`.
       assert.ok(!config.includes("python .github/"), `${pc}: the size check needs a Python lookup`);
