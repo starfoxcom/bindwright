@@ -7,11 +7,11 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const PRECOMMIT = new URL("../../_core/project-template/precommit/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, PRECOMMIT), "utf8");
-// A template's path as sh reads it: on Windows a URL path starts with "/P:".
-const pathOf = (name) => new URL(name, PRECOMMIT).pathname.replace(/^\/(\w:)/, "$1");
+const pathOf = (name) => fileURLToPath(new URL(name, PRECOMMIT));
 
 // The lefthook job's `run: |` block, dedented, with {1} as the message file's path.
 function lefthookScript(file) {
