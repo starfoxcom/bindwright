@@ -5,6 +5,6 @@
 <!-- TOGGLE:code_size_check:off START -->
   "pre-commit": "{{LINT_COMMAND}} && {{TYPECHECK_COMMAND}}",
 <!-- TOGGLE:code_size_check:off END -->
-  "commit-msg": "grep -v '^#' \"$1\" | grep -m 1 . | grep -qE '^((feat|fix|refactor|perf|test|docs|chore|style|data)(\\([a-z0-9_-]+\\))?!?: .{1,72}|Merge .+|(Revert|Reapply) .+|(fixup|squash|amend)! .+)$' || { echo 'Commit message must follow: <type>(<scope>): <imperative description> - see .claude/rules/git.md'; exit 1; }",
+  "commit-msg": "git stripspace --strip-comments < \"$1\" | head -n 1 | grep -qE '^((feat|fix|refactor|perf|test|docs|chore|style|data)(\\([a-z0-9_-]+\\))?!?: .{1,72}|Merge .+|(Revert|Reapply) .+|(fixup|squash|amend)! .+)$' || { echo 'Commit message must follow: <type>(<scope>): <imperative description> - see .claude/rules/git.md'; exit 1; }",
   "pre-push": "{{TEST_COMMAND}}"
 }

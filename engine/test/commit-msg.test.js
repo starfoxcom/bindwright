@@ -57,6 +57,8 @@ const CASES = [
   ["git's revert message", 'Revert "feat(page): add the install button"\n\nThis reverts commit 1234567.\n', true],
   ["a fixup commit", "fixup! fix(engine): keep the merge base\n", true],
   ["comment lines before the subject", "# Please enter the commit message\nchore(hooks): test a good message\n", true],
+  ["a whitespace-only line before the subject", " \t\nfeat(page): add the button\n", true],
+  ["a message saved with CRLF line endings", "\r\nfeat(page): add the button\r\n", true],
   ["a breaking change", "feat!: drop the flag\n", true],
   ["a breaking change with a scope", "fix(api)!: rename it\n", true],
   ["a subject with no type", "bad message\n", false],

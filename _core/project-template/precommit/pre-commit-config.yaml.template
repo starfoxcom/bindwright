@@ -39,7 +39,7 @@ repos:
       - id: conventional-commit
         name: conventional commit message
         # $1 is the commit-message file pre-commit passes on the commit-msg stage.
-        entry: "bash -c 'grep -v \"^#\" \"$1\" | grep -m 1 . | grep -qE \"^((feat|fix|refactor|perf|test|docs|chore|style|data)(\\([a-z0-9_-]+\\))?!?: .{1,72}|Merge .+|(Revert|Reapply) .+|(fixup|squash|amend)! .+)$\" || { echo \"Commit message must follow: <type>(<scope>): <imperative description> — see .claude/rules/git.md\"; exit 1; }' --"
+        entry: "bash -c 'git stripspace --strip-comments < \"$1\" | head -n 1 | grep -qE \"^((feat|fix|refactor|perf|test|docs|chore|style|data)(\\([a-z0-9_-]+\\))?!?: .{1,72}|Merge .+|(Revert|Reapply) .+|(fixup|squash|amend)! .+)$\" || { echo \"Commit message must follow: <type>(<scope>): <imperative description> — see .claude/rules/git.md\"; exit 1; }' --"
         language: system
         stages: [commit-msg]
 
