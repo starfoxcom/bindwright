@@ -1,4 +1,4 @@
-# Architecture — Feature-based / Vertical Slice
+# Architecture: Feature-based / Vertical Slice
 
 Organize by feature (`auth/`, `cart/`, `checkout/`, `inventory/`), not by technical role (`controllers/`, `services/`, `models/`). Each feature owns its full vertical: routes, business logic, data access, DTOs, tests.
 
@@ -42,7 +42,7 @@ src/
 - **One feature can ONLY import another feature's public surface** (`features/<name>/index.ts` or equivalent). Internal files (`auth.repository.ts`) are private.
 - **No "common" / "utils" dumping ground.** If something is needed by multiple features, it belongs in `shared/` with a clear name. "common" is where cross-cutting decay starts.
 - **Tests live next to the code they test**, not in a separate `tests/` mirror tree. Each feature owns its own tests.
-- **Features are independently testable** — set up the feature's repo + service in a test without booting the whole app.
+- **Features are independently testable**: set up the feature's repo + service in a test without booting the whole app.
 
 ## Cross-feature interactions
 
@@ -60,11 +60,11 @@ When `checkout` needs `cart` data:
 ## When NOT to pick this
 
 - Single-feature apps where the "feature" is just "the thing this app does". Use layered.
-- Domain-rich apps where the feature boundaries are unclear — DDD with bounded contexts is the better choice.
+- Domain-rich apps where the feature boundaries are unclear: DDD with bounded contexts is the better choice.
 
 ## What this rule will reject in review
 
 - A feature importing another feature's internal file (not via the index).
 - A `common/` or `utils/` folder accumulating cross-feature drift.
-- A feature with no public surface (`index.ts`) — every feature must declare what it exports.
+- A feature with no public surface (`index.ts`): every feature must declare what it exports.
 - Tests in a separate top-level `tests/` mirror instead of next to code.

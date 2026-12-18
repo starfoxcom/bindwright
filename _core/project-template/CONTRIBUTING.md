@@ -11,7 +11,7 @@ Thanks for your interest. This document is the **public-facing** contributor gui
    - Feature work → `feature/<short-kebab-case-name>`
    - Bug fix → `feature/fix-<short-name>` (or `hotfix/<n>` if it must skip to main)
 3. Set up the dev environment per `README.md`.
-4. Make your change. **Atomic commits** — one logical change per commit.
+4. Make your change. **Atomic commits**: one logical change per commit.
 5. Open a PR against `{{DEV_BRANCH}}`.
 
 ---
@@ -39,9 +39,9 @@ Examples:
 
 Use the PR template (auto-filled by GitHub). At minimum:
 
-- **What** — what the change does, outcome first, in a few plain sentences
-- **Why** — the problem it solves, in a sentence or two
-- **Notes** (optional) — non-obvious decisions, performance implications, manual steps
+- **What**: what the change does, outcome first, in a few plain sentences
+- **Why**: the problem it solves, in a sentence or two
+- **Notes** (optional): non-obvious decisions, performance implications, manual steps
 
 Keep PRs **scoped to one logical concern**. Cross-cutting changes (touching multiple modules) need to be split.
 
@@ -69,10 +69,10 @@ Reviewers block on any real finding and approve only when the change is fully cl
 ## Definition of done
 
 <!-- TOGGLE:ci_checks START -->
-A change is done when it can be **exercised end-to-end** in a running build — not when the code compiles. CI green is necessary but not sufficient.
+A change is done when it can be **exercised end-to-end** in a running build, not when the code compiles. CI green is necessary but not sufficient.
 <!-- TOGGLE:ci_checks END -->
 <!-- TOGGLE:ci_checks:off START -->
-A change is done when it can be **exercised end-to-end** in a running build — not when the code compiles. Passing tests are necessary but not sufficient.
+A change is done when it can be **exercised end-to-end** in a running build, not when the code compiles. Passing tests are necessary but not sufficient.
 <!-- TOGGLE:ci_checks:off END -->
 
 For features with a visible surface (UI, API, CLI):
@@ -83,11 +83,11 @@ For features with a visible surface (UI, API, CLI):
 
 ## Getting help
 
-(Replace the channels below with your project's actuals — GitHub Discussions, Discord, mailing list, etc.)
+(Replace the channels below with your project's actuals: GitHub Discussions, Discord, mailing list, etc.)
 
 - Open a GitHub issue with the `question` label for design questions.
 - Open an issue with the `bug` label for reproducible defects.
-- For security issues, see `SECURITY.md` (or email a maintainer directly — don't open a public issue).
+- For security issues, see `SECURITY.md` (or email a maintainer directly; don't open a public issue).
 
 ---
 

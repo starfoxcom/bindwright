@@ -176,8 +176,7 @@ class Verdict(unittest.TestCase):
             [comment("## Code Review — claude-code-templates\n🔴 Blocking — must fix", "2026-10-21T09:00:00Z")],
             [comment("## Code Review — claude-code-templates\nAll clear 🟢 so far\n...\n🔴 Blocking — must fix"),
              comment("## Code Review — claude-code-templates\n🟢 LGTM", login="someone"),
-             comment("unrelated 🟢")],
-        )
+             comment("unrelated 🟢")])
         self.assertEqual(gate.verdict(text, "2026-10-21T09:30:00Z", "routine", MARK),
                          {"verdict": "block", "line": "🔴 Blocking — must fix"})
 
@@ -238,7 +237,7 @@ class Verdict(unittest.TestCase):
                 ("## Deep review\n🟢 hooks\nFinal verdict 🔴 — a.py:40 races\n- [x] Post verdict",
                  "Final verdict 🔴 — a.py:40 races")):
             self.assertEqual(gate._line(body), ("block", line, "glyph"))
-        self.assertEqual(gate._line("## Deep review\nVerdict: 🔴 x\n🟢 hooks are fine\nThanks")[0], "missing")
+        self.assertEqual(gate._line("## Deep review\nVerdict: 🔴 x\n🟢 hooks are fine\nThanks")[0], "block")
 
     def test_a_quoted_verdict_is_not_this_reviews_verdict(self):
         body = "## Deep review\nThe writer races in a.py:40; this must be fixed.\nThe routine review said:\n> 🟢 LGTM"
@@ -248,8 +247,7 @@ class Verdict(unittest.TestCase):
     def test_the_last_glyph_line_decides_and_a_glyphless_blocking_blocks(self):
         head = "## Code Review — claude-code-templates\n"
         alone = "no 🔴/🟢 line; a line opening with Blocking"
-        over = "a line opening with Blocking outranks the 🟢 line"
-        red = "a line opening with 🔴 outranks the later 🟢 line"
+        over, red = "a line opening with Blocking outranks the 🟢 line", "a 🔴 line outranks the 🟢 line"
         cases = [
             # (routine comment body, verdict, line, recovered)
             (head + "**Blocking** — hook is not POSIX-portable", "block",
@@ -263,17 +261,14 @@ class Verdict(unittest.TestCase):
             ("**Code Review - claude-code-templates**\n🟢 LGTM", "pass", "🟢 LGTM", None),
             ("## code review — Claude-Code-Templates\n🟢 LGTM", "pass", "🟢 LGTM", None),
             # A dropped glyph next to a 🟢 elsewhere still blocks.
-            (head + "**Blocking** — must fix\nOnce fixed, this is 🟢 LGTM.", "block",
-             "**Blocking** — must fix", over),
-            (head + "## 🟢 All clear on hooks\nBlocking: the writer races", "block",
-             "Blocking: the writer races", over),
+            (head + "**Blocking** — must fix\nOnce fixed, this is 🟢 LGTM.", "block", "**Blocking** — must fix", over),
+            (head + "## 🟢 All clear on hooks\nBlocking: the writer races", "block", "Blocking: the writer races", over),
             # A verdict line with a 🟢 heading after it, and list-style tags.
             (head + "🔴 Blocking — the writer races\n## 🟢 All clear on hooks", "block",
              "🔴 Blocking — the writer races", red),
             (head + "1. **Blocking** — drops the filter\n## 🟢 All clear on hooks", "block",
              "1. **Blocking** — drops the filter", over),
-            (head + "- **[Blocking]** — drops the filter", "block",
-             "- **[Blocking]** — drops the filter", alone),
+            (head + "- **[Blocking]** — drops the filter", "block", "- **[Blocking]** — drops the filter", alone),
             (head + "> Blocking: the writer races\n🟢 LGTM", "block", "> Blocking: the writer races", over),
             (head + "+ Blocking — drops the filter\n🟢 LGTM", "block", "+ Blocking — drops the filter", over),
             (head + "[Blocking] — drops the filter", "block", "[Blocking] — drops the filter", alone),
@@ -281,8 +276,7 @@ class Verdict(unittest.TestCase):
             # A 🔴 Blocking list item between a 🟢 recap and a 🟢 heading.
             (head + "The routine tier said 🟢 LGTM.\n1. 🔴 **Blocking** — drops the filter\n"
              "## 🟢 All clear on hooks", "block", "1. 🔴 **Blocking** — drops the filter", red),
-            (head + "- 🔴 Blocking — drops the filter\n🟢 LGTM", "block",
-             "- 🔴 Blocking — drops the filter", red),
+            (head + "- 🔴 Blocking — drops the filter\n🟢 LGTM", "block", "- 🔴 Blocking — drops the filter", red),
             # A 🔴 after any bullet blocks too: prose naming a 🔴 keeps it in backticks.
             (head + "  - 🔴 when any finding exists: checked\n🟢 LGTM", "block", "- 🔴 when any finding exists: checked", red),
             (head + "* 🔴 when any finding exists: checked\n🟢 LGTM", "block", "* 🔴 when any finding exists: checked", red),
@@ -299,21 +293,18 @@ class Verdict(unittest.TestCase):
              "- `a.py:1` — Blocking: the writer races", over),
             (head + "Non-blocking: none\n🟢 LGTM", "pass", "🟢 LGTM", None),
             # After a dash only "Blocking"/"BLOCKING" counts: the adjective in prose passes.
-            (head + "**Change 3 — blocking verdict output summary (~line 244):**\n🟢 LGTM",
-             "pass", "🟢 LGTM", None),
+            (head + "**Change 3 — blocking verdict output summary (~line 244):**\n🟢 LGTM", "pass", "🟢 LGTM", None),
             (head + "- Step 2 – blocking call removed\n🟢 LGTM", "pass", "🟢 LGTM", None),
             (head + "**Verdict** — BLOCKING\n🟢 LGTM", "block", "**Verdict** — BLOCKING", over),
             # A lower-case "blocking" after a dash or a 🔴 is a verdict unless a word
             # or a code span follows it; "finding" and "issue" still make it one.
-            (head + "#### Finding \u2014 blocking\n🟢 LGTM", "block",
-             "#### Finding \u2014 blocking", over),
+            (head + "#### Finding \u2014 blocking\n🟢 LGTM", "block", "#### Finding \u2014 blocking", over),
             (head + "- **#1 (threading) \u2014 blocking, real correctness bug.**\n🟢 LGTM",
              "block", "- **#1 (threading) \u2014 blocking, real correctness bug.**", over),
             (head + "**`a.json` \u2014 blocking finding:**\n🟢 LGTM", "block",
              "**`a.json` \u2014 blocking finding:**", over),
             (head + "Verdict 🔴 blocking\n🟢 LGTM", "block", "Verdict 🔴 blocking", over),
-            (head + "### 4. Invariant 3 \u2014 blocking `wait()` in the loop\n🟢 LGTM",
-             "pass", "🟢 LGTM", None),
+            (head + "### 4. Invariant 3 \u2014 blocking `wait()` in the loop\n🟢 LGTM", "pass", "🟢 LGTM", None),
             # Emphasis or a bracket before the next word keeps it prose; "finding" still counts.
             (head + "- `x.py:3` — blocking **I/O** in the event loop\n🟢 LGTM", "pass", "🟢 LGTM", None),
             (head + "Change 3 — blocking (synchronous) writes\n🟢 LGTM", "pass", "🟢 LGTM", None),
@@ -324,8 +315,7 @@ class Verdict(unittest.TestCase):
             (head + "**`a.json` — blocking **finding**:**\n🟢 LGTM", "block",
              "**`a.json` — blocking **finding**:**", over),
             (head + "**Verdict** — blocking.\n🟢 LGTM", "block", "**Verdict** — blocking.", over),
-            (head + "- `a.py:1` 🔴 Blocking: race\n🟢 LGTM", "block",
-             "- `a.py:1` 🔴 Blocking: race", over),
+            (head + "- `a.py:1` 🔴 Blocking: race\n🟢 LGTM", "block", "- `a.py:1` 🔴 Blocking: race", over),
             (head + "\u26a0\ufe0f Blocking — race\n🟢 LGTM", "block", "\u26a0\ufe0f Blocking — race", over),
             (head + "| [ ] " * 200 + "| ok\n🟢 LGTM", "pass", "🟢 LGTM", None),
             # A glyph-less verdict under a 🟢 heading is missing, never a pass.
@@ -342,13 +332,24 @@ class Verdict(unittest.TestCase):
             # repo's 513 passing verdicts to 2026-10-22 had one.
             (head + "## Blocking findings\nNone.\n🟢 LGTM", "block", "## Blocking findings", over),
             # A bare LGTM never passes: prose opens the same way.
-            (head + "LGTM", "missing", "", None),
+            (head + "LGTM", "missing", "", None), (head + "no blocking issues found", "missing", "", None),
             (head + "LGTM otherwise, but the END marker must be fixed", "missing", "", None),
-            (head + "no blocking issues found", "missing", "", None),
+            # A 🔴 after a label or opening a table cell blocks a later 🟢; a 🟢 passes only as 🟢 LGTM.
+            (head + "**Verdict**: 🔴 must fix\n🟢 LGTM", "block", "**Verdict**: 🔴 must fix", red),
+            (head + "**Verdict**: 🔴must fix\n🟢 LGTM", "block", "**Verdict**: 🔴must fix", red),
+            *[(head + b + "\n🟢 LGTM", "block", b, over if "Blocking" in b else red) for b in (
+                "| a.py:3 | 🔴 race in the writer |", "writer race | 🔴 must fix", "writer race — 🔴 must fix",
+                "| ``a`b`` | 🔴 race |", "| a ` b | 🔴 race |", "``a`b`` — 🔴 race", "writer race 🔴 Blocking",
+                "`a.py:1`- Blocking: x", "a.py:3 — Blocking`foo` races", "| a ` b | 🔴 ``c`` |",
+                "| a \\\\` b | 🔴 x |", "| \\\\`a.py` | 🔴 race |", "\\\\`a.py`: 🔴 must fix", "for \\`x: 🔴 fix")],
+            *[(head + b + "\n🟢 LGTM", "pass", "🟢 LGTM", None) for b in (
+                "| a.py:3 | `🔴` is the glyph |", "| shape | `| a.py:3 | 🔴 race |` | `a \\| 🔴` |",
+                "| x | ``a | 🔴`` |", "It follows § After a 🔴 in the rules.")],
+            (head + "**🟢 LGTM.**", "pass", "**🟢 LGTM.**", None),
+            (head + "🟢 LGTM with caveats", "block", "🟢 LGTM with caveats", None),
+            (head + "## 🟢 All clear on hooks", "block", "## 🟢 All clear on hooks", None),
             # Without its heading a comment is never the routine verdict.
-            ("Review done.\n🟢 LGTM", "missing", "", None),
-            ("Review done.\n🔴 Blocking — race in the writer", "missing", "", None),
-        ]
+            ("Review done.\n🟢 LGTM", "missing", "", None), ("Review done.\n🔴 Blocking — race", "missing", "", None)]
         for body, result, line, recovered in cases:
             with self.subTest(body=body):
                 got = gate.verdict(self.pages([comment(body)]), "2026-10-21T09:00:00Z", "routine", MARK)
@@ -363,8 +364,7 @@ class Verdict(unittest.TestCase):
             comment("@claude review this PR — depth pass on the Code Review — claude-code-templates gate.\n"
                     "🔴 Blocking when ANY real finding exists", "2026-10-21T09:11:00Z"),
             comment("Claude Code is working… <img src=\"spinner\">\n🔴 Blocking", "2026-10-21T09:12:00Z"),
-            comment("**Claude encountered an error** — [View job](x)\n🔴 Blocking", "2026-10-21T09:13:00Z"),
-        ])
+            comment("**Claude encountered an error** — [View job](x)\n🔴 Blocking", "2026-10-21T09:13:00Z")])
         self.assertEqual(gate.verdict(text, "2026-10-21T09:00:00Z", "routine", MARK),
                          {"verdict": "pass", "line": "🟢 LGTM"})
         only_request = self.pages([comment("@claude review this PR\n🟢 LGTM")])
@@ -395,8 +395,7 @@ class Verdict(unittest.TestCase):
         text = self.pages([
             comment("## Code Review — claude-code-templates\n🔴 Blocking", "2026-10-21T09:10:00Z"),
             comment("**Claude finished the task**\nThe Code Review — claude-code-templates verdict was 🔴.\n🟢 LGTM",
-                    "2026-10-21T09:20:00Z"),
-        ])
+                    "2026-10-21T09:20:00Z")])
         self.assertEqual(gate.verdict(text, "2026-10-21T09:00:00Z", "routine", MARK)["verdict"], "block")
         self.assertEqual(gate.verdict(text, "2026-10-21T09:00:00Z", "deep")["verdict"], "pass")
         credits = self.pages([comment("## Deep review\n🔴 Blocking — race in the writer")])
@@ -407,8 +406,7 @@ class Verdict(unittest.TestCase):
 class Decide(unittest.TestCase):
     def test_every_path(self):
         cases = [
-            (("skip",), {}, "completed", "success"),
-            (("skip",), {"deep": "pass"}, "completed", "success"),
+            (("skip",), {}, "completed", "success"), (("skip",), {"deep": "pass"}, "completed", "success"),
             (("skip",), {"deep": "block"}, "completed", "failure"),
             (("skip",), {"escalated": True}, "in_progress", None),
             (("skip",), {"escalated": True, "deep": "pass"}, "completed", "success"),
@@ -429,8 +427,7 @@ class Decide(unittest.TestCase):
             (("reviewable", "pass"), {"escalated": True, "deep": "pass"}, "completed", "success"),
             (("reviewable", "pass"), {"escalated": True, "deep": "block"}, "completed", "failure"),
             (("reviewable", "pass"), {"escalated": True, "deep": "missing"}, "completed", "failure"),
-            (("reviewable", "pass"), {"escalated": True, "deep": "error"}, "completed", "failure"),
-        ]
+            (("reviewable", "pass"), {"escalated": True, "deep": "error"}, "completed", "failure")]
         for args, kw, status, conclusion in cases:
             with self.subTest(args=args, kw=kw):
                 out = gate.decide(*args, **kw)
@@ -551,13 +548,11 @@ class Upsert(unittest.TestCase):
         self.existing = [
             {"id": 7, "name": "Review gate", "external_id": "triage=reviewable;routine=pending;escalated=yes;deep=block"},
             {"id": 3, "name": "Review gate", "external_id": ""},
-            {"id": 9, "name": "Other check", "external_id": ""},
-        ]
+            {"id": 9, "name": "Other check", "external_id": ""}]
         out = gate.upsert("o/r", self.SHA, routine="pass", order="5.1.1")
         [body] = self.patches()
         self.assertIn(("PATCH", "repos/o/r/check-runs/7", body), self.calls)
-        self.assertEqual((out["conclusion"], body["conclusion"], body["external_id"]),
-                         ("failure", "failure",
+        self.assertEqual((out["conclusion"], body["conclusion"], body["external_id"]), ("failure", "failure",
                           "triage=reviewable;routine=pass;escalated=yes;deep=block;routine_by=5.1.1;deep_by=0.0.0"))
 
     def test_a_wiped_write_is_written_again(self):
@@ -618,8 +613,7 @@ class Upsert(unittest.TestCase):
             ("the gate's status beside another", [others[0], gate_status], True, 1),
             ("99 others and the gate's fill one short page", others[:99] + [gate_status], True, 1),
             ("the gate's status on page 2 after a full page", others + [gate_status], True, 2),
-            ("a full page of others ends on an empty page", others, False, 2),
-        ]
+            ("a full page of others ends on an empty page", others, False, 2)]
         for name, statuses, written, pages in rows:
             with self.subTest(name):
                 self.calls, self.existing, gate._HAS_STATUS = [], [], {}
@@ -635,8 +629,7 @@ class Upsert(unittest.TestCase):
         rows = [
             ("a job without the statuses permission stays quiet",
              "gh api GET statuses failed: Resource not accessible by integration (HTTP 403)", 0),
-            ("any other failure warns once", "gh api GET statuses failed: Server Error (HTTP 500)", 1),
-        ]
+            ("any other failure warns once", "gh api GET statuses failed: Server Error (HTTP 500)", 1)]
         for name, error, warnings in rows:
             with self.subTest(name):
                 self.calls, self.existing, gate._HAS_STATUS = [], [], {}
@@ -932,11 +925,9 @@ WRITES = (["label", "create"], ["secret", "set"], ["variable", "set"])
 
 def fresh_repo(**changes):
     state = {
-        "name": "acme/game",
-        "repo": {"permissions": {"admin": True}, "default_branch": "main",
+        "name": "acme/game", "repo": {"permissions": {"admin": True}, "default_branch": "main",
                  "owner": {"type": "User"}, "allow_merge_commit": True,
-                 "allow_squash_merge": True, "allow_rebase_merge": True,
-                 "delete_branch_on_merge": False},
+                 "allow_squash_merge": True, "allow_rebase_merge": True, "delete_branch_on_merge": False},
         "branches": ["main", "develop"], "labels": [], "secrets": [], "rulesets": [],
     }
     state.update(changes)
@@ -947,10 +938,8 @@ def old_ruleset(rid=7, include="refs/heads/main"):
     """A ruleset from the two-check setup, with an admin bypass."""
     return {
         "id": rid, "name": "protect", "target": "branch", "enforcement": "active",
-        "source_type": "Repository",
-        "conditions": {"ref_name": {"include": [include], "exclude": []}},
-        "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole",
-                           "bypass_mode": "always"}],
+        "source_type": "Repository", "conditions": {"ref_name": {"include": [include], "exclude": []}},
+        "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
         "rules": [{"type": "non_fast_forward"}, {"type": "required_status_checks", "parameters": {
             "strict_required_status_checks_policy": False, "required_status_checks": [
                 {"context": "Evaluate review outcome", "integration_id": 15368},
@@ -984,6 +973,14 @@ class SetupScript(unittest.TestCase):
             f.write('#!/usr/bin/env bash\nexec "%s" "%s" "$@"\n'
                     % (sys.executable.replace("\\", "/"), stub.replace("\\", "/")))
         os.chmod(gh, 0o755)
+
+    def save_answers(self, advanced):
+        path = os.path.join(self.dir, ".bindwright", "project.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if advanced is None:
+            return os.path.exists(path) and os.remove(path)
+        with open(path, "w") as f:
+            json.dump({"advanced": advanced}, f, indent=2)
 
     def run_setup(self, state, *args, script=SETUP, stdin=None, in_claude_code=False, guard_settings=None,
                   guard_mode=None):
@@ -1079,25 +1076,18 @@ class SetupScript(unittest.TestCase):
             ("squash saved, gitflow", ("gitflow", "squash"), [], ["main", "develop"],
              [True, True, False], {"main": ["merge"], "develop": ["merge", "squash"]}),
             ("flag over saved, gitflow", ("gitflow", "squash"), ["--merge-style", "rebase"],
-             ["main", "develop"],
-             [True, False, True], {"main": ["merge"], "develop": ["merge", "rebase"]}),
+             ["main", "develop"], [True, False, True], {"main": ["merge"], "develop": ["merge", "rebase"]}),
             ("rebase saved, trunk with a leftover develop", ("trunk", "rebase"), ["--branch", "main"],
              ["main", "develop"], [False, False, True], {"main": ["rebase"]}),
+            ("gitflow saved, develop missing on GitHub", ("gitflow", "merge"), [], ["main"],
+             [True, False, False], {"main": ["merge"], "develop": ["merge"]}),
             ("no answers, a develop branch", None, [], ["main", "develop"],
              [True, False, False], {"main": ["merge"], "develop": ["merge"]}),
             ("no answers, no develop branch", None, ["--merge-style", "squash"], ["main"],
-             [False, True, False], {"main": ["squash"]}),
-        ]
-        answers = os.path.join(self.dir, ".bindwright", "project.json")
-        os.makedirs(os.path.dirname(answers), exist_ok=True)
+             [False, True, False], {"main": ["squash"]})]
         for name, saved, args, branches, flags, methods in rows:
             with self.subTest(name):
-                if saved:
-                    with open(answers, "w") as f:
-                        json.dump({"advanced": {"branching": saved[0], "mergeStyle": saved[1]}}, f,
-                                  indent=2)
-                elif os.path.exists(answers):
-                    os.remove(answers)
+                self.save_answers(saved and {"branching": saved[0], "mergeStyle": saved[1]})
                 state = fresh_repo(secrets=["CLAUDE_CODE_OAUTH_TOKEN"], branches=branches)
                 run, after, _ = self.run_setup(state, *args)
                 self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
@@ -1110,6 +1100,17 @@ class SetupScript(unittest.TestCase):
                 self.assertEqual(allowed, methods)
                 run, _, _ = self.run_setup(after, "--check", *args)
                 self.assertIn("All set.", run.stdout)
+
+    def test_a_branch_read_or_create_github_refuses_stops_before_any_ruleset(self):
+        self.save_answers({"branching": "gitflow", "mergeStyle": "merge"})
+        for path, said in (("repos/acme/game/branches/develop", "cannot read whether"),
+                           ("repos/acme/game/git/refs", "cannot create develop")):
+            with self.subTest(path):
+                state = dict(fresh_repo(secrets=["CLAUDE_CODE_OAUTH_TOKEN"], branches=["main"]), forbidden=[path])
+                run, after, _ = self.run_setup(state)
+                self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+                self.assertIn(said, run.stdout + run.stderr)
+                self.assertEqual((after["branches"], after["rulesets"]), (["main"], []))
 
     def test_python_and_node_read_the_saved_answers_alike(self):
         # Main takes the saved style alone under trunk; with no answer, develop makes it gitflow.
@@ -1139,12 +1140,18 @@ class SetupScript(unittest.TestCase):
                     self.assertEqual((run.returncode, "could not be read as JSON" in run.stderr, methods),
                                      (2, True, []) if main is None else (0, False, [main]), run.stderr)
 
-    def test_with_develop_as_default_main_is_checked_too(self):
-        state = fresh_repo(secrets=["CLAUDE_CODE_OAUTH_TOKEN"])
-        state["repo"]["default_branch"] = "develop"
-        run, _, _ = self.run_setup(state, "--check")
-        self.assertIn("MISSING  ruleset on develop: no active ruleset", run.stdout)
-        self.assertIn("MISSING  ruleset on main: no active ruleset", run.stdout)
+    def test_a_missing_long_lived_branch_is_reported_unless_a_plain_run_cuts_develop_from_main(self):
+        self.save_answers({"branching": "gitflow", "mergeStyle": "merge"})
+        for default, branches, args, line in (
+                ("develop", ["main", "develop"], ["--check"], "MISSING  ruleset on main: no active ruleset"),
+                ("develop", ["develop"], [], "MISSING  branch main: not on GitHub, and gitflow never cuts"),
+                ("main", ["main"], ["--check"], "MISSING  branch develop: not on GitHub; run this without"),
+                ("main", ["main"], ["--branch", "main"], "run this without --check or --branch to create it"),
+                ("master", ["master"], [], "and gitflow cuts it only from main, not master")):
+            state = fresh_repo(secrets=["CLAUDE_CODE_OAUTH_TOKEN"], branches=branches)
+            state["repo"]["default_branch"] = default
+            run, after, _ = self.run_setup(state, *args)
+            self.assertEqual((line in run.stdout, after["branches"]), (True, branches), run.stdout)
 
     def test_a_ruleset_allowing_other_merge_methods_is_reported_and_repaired(self):
         ruleset = old_ruleset()
@@ -1326,8 +1333,7 @@ class SetupScript(unittest.TestCase):
 
     def test_without_a_ceiling_the_sweep_copies_the_usage_guards_percent(self):
         token = "sk-ant-oat01-aaaaaaaaaaaaaaaaaaaa\n"
-        for name, settings, expected in (
-                ("a whole percent", '{\n  "wrapUpAt": 98\n}\n', "98"),
+        for name, settings, expected in (("a whole percent", '{\n  "wrapUpAt": 98\n}\n', "98"),
                 ("the last key, with no comma after it", '{"compactAbovePercent": 35, "wrapUpAt": 100}', "100"),
                 ("no settings file", None, None),
                 ("no pause percent saved", '{"compactAbovePercent": 35}', None),
@@ -1335,10 +1341,8 @@ class SetupScript(unittest.TestCase):
                 ("a fraction", '{"wrapUpAt": 98.5}', None),
                 ("an exponent JSON.stringify writes", '{"wrapUpAt": 1e+21}', None),
                 ("a hand-written exponent", '{"wrapUpAt": 9e1}', None),
-                ("a negative", '{"wrapUpAt": -98}', None),
-                ("a string", '{"wrapUpAt": "98"}', None),
-                ("zero", '{"wrapUpAt": 0}', None),
-                ("past 100", '{"wrapUpAt": 150}', None)):
+                ("a negative", '{"wrapUpAt": -98}', None), ("a string", '{"wrapUpAt": "98"}', None),
+                ("zero", '{"wrapUpAt": 0}', None), ("past 100", '{"wrapUpAt": 150}', None)):
             run, after, _ = self.run_setup(fresh_repo(), "--accounts", "1", "--repo", "acme/game", script=SWEEP,
                                            stdin=token, guard_settings=settings)
             self.assertEqual(run.returncode, 0, name + run.stderr)
@@ -1401,12 +1405,9 @@ class GitHubWrites(unittest.TestCase):
     def test_status_descriptions_as_github_takes_them(self):
         # Each row was sent to GitHub's real statuses API, which took or refused it.
         rows = [
-            ("plain text", "Routine review", True),
-            ("a 4-byte emoji", "Routine review \U0001f7e2", False),
+            ("plain text", "Routine review", True), ("a 4-byte emoji", "Routine review \U0001f7e2", False),
             ("3-byte characters", "Routine review ✓ ·", True),
-            ("140 characters", "x" * 140, True),
-            ("141 characters", "x" * 141, False),
-            ("empty", "", True),
+            ("140 characters", "x" * 140, True), ("141 characters", "x" * 141, False), ("empty", "", True),
         ]
         for name, description, taken in rows:
             with self.subTest(name):
@@ -1468,8 +1469,7 @@ class GitHubWrites(unittest.TestCase):
              with_rule({"type": "pull_request", "parameters": {"required_approving_review_count": 0}}), False),
             ("no merge method allowed", "PUT", "repos/o/r/rulesets/7", with_rule(
                 {"type": "pull_request", "parameters": dict(pull_request["parameters"], allowed_merge_methods=[])}),
-             False),
-            ("a status check with no context", "PUT", "repos/o/r/rulesets/7", with_rule(
+             False), ("a status check with no context", "PUT", "repos/o/r/rulesets/7", with_rule(
                 {"type": "required_status_checks", "parameters": dict(
                     checks["parameters"], required_status_checks=[{"integration_id": 1}])}), False),
             ("an unknown bypass actor", "PUT", "repos/o/r/rulesets/7",

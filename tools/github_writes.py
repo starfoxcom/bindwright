@@ -39,6 +39,9 @@ SECRET_VALUE_MAX = 48 * 1024
 # Configuration variables take the secrets' naming rule and hold at most 48 KB each.
 VARIABLE_VALUE_MAX = 48 * 1024
 REPO = r"repos/[^/]+/[^/]+"
+# git check-ref-format: no control characters, space, ~ ^ : ? * [ or backslash.
+BRANCH_CHARS = re.compile(r"[^\x00-\x20~^:?*\[\\\x7f]+")
+FULL_SHA = re.compile(r"[0-9a-f]{40}")
 
 
 def _status(path, body):
@@ -146,6 +149,25 @@ def _variable(path, body):
     return None
 
 
+def _is_branch_name(name):
+    """git check-ref-format: no part between slashes is empty, starts with a dot or ends in
+    .lock, the whole name does not end with a dot, and it holds no .. or @{."""
+    if not BRANCH_CHARS.fullmatch(name) or name.endswith(".") or ".." in name or "@{" in name:
+        return False
+    return all(part and not part.startswith(".") and not part.endswith(".lock") for part in name.split("/"))
+
+
+def _ref(path, body):
+    """A branch is added under refs/heads/ with a name git accepts, at a full commit id."""
+    ref = body.get("ref") or ""
+    name = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ""
+    if not _is_branch_name(name):
+        return "Reference name is invalid"
+    if not FULL_SHA.fullmatch(body.get("sha") or ""):
+        return "sha must be a full 40-character commit id"
+    return None
+
+
 WRITES = [
     ("POST", REPO + r"/statuses/[0-9a-f]{40}", _status),
     ("POST", REPO + r"/check-runs", lambda path, body: _check_run(body, True)),
@@ -157,6 +179,7 @@ WRITES = [
     ("PUT", REPO + r"/actions/secrets/[^/]+", _secret),
     ("POST", REPO + r"/actions/variables", _variable),
     ("PATCH", REPO + r"/actions/variables/[^/]+", _variable),
+    ("POST", REPO + r"/git/refs", _ref),
 ]
 
 

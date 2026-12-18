@@ -28,6 +28,9 @@ const WAIT_POLL_MS = Number(process.env.SHARED_PC_POLL_MS || 2_000)
 const SESSION_FILE_TTL_MS = 24 * 60 * 60_000
 // The longest a hold lasts: one test or command, so a waiting session is not kept past a turn.
 const MAX_HOLD_MINUTES = 15
+// A seat's turn, from the moment it is granted: once it is over and another session waits, the seat
+// passes to it, whatever the holder still runs, background tasks included.
+const TURN_MS = Number(process.env.SHARED_PC_TURN_MS || MAX_HOLD_MINUTES * 60_000)
 
 const now = () => Date.now()
 const sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
@@ -178,10 +181,11 @@ function readState() {
       line: s.line ?? [],
       nextUp: s.nextUp ?? null,
       requests: s.requests ?? [],
+      overruns: s.overruns ?? {},
       updatedAt: s.updatedAt ?? 0,
     }
   } catch {
-    return { seat: null, line: [], nextUp: null, requests: [], updatedAt: 0 }
+    return { seat: null, line: [], nextUp: null, requests: [], overruns: {}, updatedAt: 0 }
   }
 }
 
@@ -247,21 +251,26 @@ function normalize(s, all) {
     return keep
   })
   if (s.nextUp && (t > s.nextUp.until || !isAlive(all, s.nextUp.session))) s.nextUp = null
+  for (const id of Object.keys(s.overruns)) if (!isAlive(all, id)) delete s.overruns[id]
   if (s.seat) {
     const seat = s.seat
     let reason = null
     if (!isAlive(all, seat.session)) reason = 'holder-gone'
+    else if (isTurnOver(s, seat, t)) reason = 'turn-ended'
+    else if (seat.kind === 'hold' && t > seat.until && !isSeatIdle(seat)) endHoldOnBusySeat(seat, t)
     else if (seat.kind === 'hold' && t > seat.until) reason = 'hold-ended'
     else if (seat.kind === 'work' && seat.running === 0 && seat.tasks.length === 0 && t - seat.lastHeavyEnd > LINGER_MS)
       reason = 'linger-ended'
     if (reason) {
       log({ op: 'seat-freed', session: seat.session, reason, heldMs: t - seat.since })
+      if (reason === 'turn-ended') keepOverrun(s, seat, t)
       s.seat = null
     }
   }
   if (!s.seat && s.line.length > 0) {
     const reserved = s.nextUp && !s.line.some(e => e.session === s.nextUp.session)
-    if (!reserved) grant(s, s.line.shift())
+    const first = eligibleLine(s)[0]
+    if (!reserved && first) grant(s, s.line.splice(s.line.indexOf(first), 1)[0])
   }
   // Skip-the-line requests: shown in every session until answered; an unanswered one ends when its
   // session dies, when nobody is ahead of it any more (it got the seat, or the PC went free), or after
@@ -270,7 +279,7 @@ function normalize(s, all) {
   s.requests = s.requests.filter(r => {
     if (!isAlive(all, r.session)) return false
     if (r.answer) return true
-    return isBehind(s, r.session) && t - r.at < REQUEST_TTL_MS
+    return !s.overruns[r.session] && isBehind(s, r.session) && t - r.at < REQUEST_TTL_MS
   })
   return s
 }
@@ -282,8 +291,67 @@ function normalize(s, all) {
 function isBehind(s, id) {
   if (s.seat) return s.seat.session !== id
   if (s.nextUp) return s.nextUp.session !== id
-  const position = s.line.findIndex(e => e.session === id)
-  return position === -1 ? s.line.length > 0 : position > 0
+  const line = eligibleLine(s)
+  const position = line.findIndex(e => e.session === id)
+  return position === -1 ? line.length > 0 : position > 0
+}
+
+// The line entries that may take the seat, oldest first. A session whose background task runs off its
+// turn keeps its place but takes no seat until the task ends; every reader of the line goes through here.
+function eligibleLine(s) {
+  return s.line.filter(e => !s.overruns[e.session])
+}
+
+// Whether the seat's turn is over with another session waiting for it. A hold taken while nobody waited
+// keeps its own end, itself at most MAX_HOLD_MINUTES away.
+function isTurnOver(s, seat, t) {
+  return t > currentEnd(seat) && othersWait(s, seat.session)
+}
+
+function currentEnd(seat) {
+  const turnEnds = seat.turnEnds ?? seat.since + TURN_MS
+  return seat.kind === 'hold' ? Math.max(turnEnds, seat.until) : turnEnds
+}
+
+// A hold over work that still runs ends back as the work seat it was, inside the same turn.
+function endHoldOnBusySeat(seat, t) {
+  delete seat.until
+  delete seat.reason
+  Object.assign(seat, { kind: 'work', running: seat.running || 0, tasks: seat.tasks || [], lastHeavyEnd: t })
+}
+
+// A seat taken from its holder at its turn's end while its background tasks still run: the holder is
+// told (the hooks module wakes it) and its heavy work is refused until those tasks end.
+function keepOverrun(s, seat, t) {
+  if (!seat.tasks || seat.tasks.length === 0) return
+  s.overruns[seat.session] = { tasks: [...seat.tasks], at: t, woken: false, reason: 'turn-ended' }
+  if (s.nextUp && s.nextUp.session === seat.session) s.nextUp = null
+  log({ op: 'overrun', session: seat.session, tasks: seat.tasks })
+}
+
+// A background task started by a command that outlasted its seat: the session takes the free seat for
+// it, or, with the seat elsewhere, the task outruns its turn like one the seat held.
+function trackLateTask(s, id, task, t) {
+  if (mayTakeFreeSeat(s, id)) {
+    s.line = s.line.filter(e => e.session !== id)
+    grant(s, { session: id, kind: 'work', label: 'background task' })
+    s.seat.tasks.push(task)
+    return
+  }
+  const prior = s.overruns[id]
+  s.overruns[id] = prior
+    ? { ...prior, tasks: [...prior.tasks, task] }
+    : { tasks: [task], at: t, woken: false, reason: 'late' }
+  if (s.nextUp && s.nextUp.session === id) s.nextUp = null
+  log({ op: 'overrun', session: id, tasks: [task] })
+}
+
+// retry: the refused op, which the session runs again once the task is gone ('hold', 'ask').
+function overrunError(overrun, retry) {
+  return (
+    `background task ${overrun.tasks.join(', ')} still runs outside this session's turn on the PC; ` +
+    `stop it or wait for it to end (release the PC to clear this if it already ended), then ${retry} again`
+  )
 }
 
 function grant(s, entry) {
@@ -296,6 +364,7 @@ function grant(s, entry) {
           session: entry.session,
           kind: 'hold',
           since: t,
+          turnEnds: t + TURN_MS,
           until: t + entry.minutes * 60_000,
           reason: entry.reason,
           label: entry.label,
@@ -305,6 +374,7 @@ function grant(s, entry) {
           session: entry.session,
           kind: 'work',
           since: t,
+          turnEnds: t + TURN_MS,
           running: 0,
           unstarted,
           tasks: [],
@@ -355,7 +425,7 @@ function resolveTarget(all, target) {
 
 // Whether another session waits for the seat: in line, or holding the reservation.
 function othersWait(s, id) {
-  return s.line.some(e => e.session !== id) || Boolean(s.nextUp && s.nextUp.session !== id)
+  return eligibleLine(s).some(e => e.session !== id) || Boolean(s.nextUp && s.nextUp.session !== id)
 }
 
 // Whether the seat runs nothing of its holder's: no command or background task left, and no command
@@ -379,16 +449,19 @@ function removeUnstarted(s, id, ticket) {
   }
 }
 
-// Whether `id` may take a free seat now: it holds the reservation, or nobody else does and it is first.
+// Whether `id` may take a free seat now: no background task of its runs off its turn, and it holds the
+// reservation, or nobody else does and it is first.
 function mayTakeFreeSeat(s, id) {
-  if (s.seat) return false
+  if (s.seat || s.overruns[id]) return false
   if (s.nextUp) return s.nextUp.session === id
-  return s.line.length === 0 || s.line[0].session === id
+  const first = eligibleLine(s)[0]
+  return !first || first.session === id
 }
 
 // Moves `target` to the front of the line, behind the seat holder, or reserves the next seat for it.
 function jump(s, all, target) {
   if (s.seat && s.seat.session === target) return { ...view(s, all, target), note: 'already has the seat' }
+  if (s.overruns[target]) return { ...view(s, all, target), note: 'its background task still runs past its turn' }
   const at = s.line.findIndex(e => e.session === target)
   if (at >= 0) s.line.unshift(...s.line.splice(at, 1))
   else s.nextUp = { session: target, until: now() + NEXT_UP_MS }
@@ -407,6 +480,7 @@ const OPS = {
   // the line that has yet to start (see isSeatIdle). A hooks module loaded before tickets passes no
   // flag, so it gets neither: a ticket it never returns would keep its seat from ever yielding.
   claim(s, all, id, args, t) {
+    if (s.overruns[id]) return { ...view(s, all, id), granted: false, overrun: s.overruns[id] }
     const label = args[1] || ''
     const usesTickets = args[2] === '--tickets'
     const isMine = Boolean(s.seat && s.seat.session === id)
@@ -419,10 +493,9 @@ const OPS = {
       return { ...view(normalize(s, all), all, id), granted: false, ticket }
     }
     if (isMine) {
-      if (s.seat.kind === 'work') {
-        s.seat.running += 1
-        if (label) s.seat.label = label
-      }
+      // Commands are counted on a seat of either kind, so a hold over them ends back as their work.
+      s.seat.running = (s.seat.running || 0) + 1
+      if (label && s.seat.kind === 'work') s.seat.label = label
       return { ...view(s, all, id), granted: true }
     }
     if (mayTakeFreeSeat(s, id)) {
@@ -437,29 +510,47 @@ const OPS = {
     return { ...view(s, all, id), granted: false, ticket }
   },
   // args: id ticket. The waiter's step: the seat is ours once normalize handed it over, and the
-  // command starts, whatever the seat's kind.
+  // command starts, whatever the seat's kind. A hold counts it only with a ticket, the one `abandon`
+  // gives the count back with; a hooks module loaded before tickets sends none and is not counted there.
   poll(s, all, id, args) {
     beat(id)
     const isMine = Boolean(s.seat && s.seat.session === id)
+    // An overrun keeps a session from ever being granted the seat, so its waiters leave the line
+    // with the refusal a fresh claim gets instead of polling until Esc.
+    if (!isMine && s.overruns[id]) {
+      s.line = s.line.filter(e => e.session !== id)
+      return { ...view(s, all, id), granted: false, overrun: s.overruns[id] }
+    }
     removeUnstarted(s, id, args[1])
-    if (isMine && s.seat.kind === 'work') s.seat.running += 1
+    if (isMine && (args[1] || s.seat.kind === 'work')) s.seat.running = (s.seat.running || 0) + 1
     return { ...view(s, all, id), granted: isMine }
   },
-  // args: id [backgroundTaskId]
+  // args: id [backgroundTaskId] [seatSince]. `seatSince` names the seat that counted the command, so a
+  // command that outlived a seat lost at turn end leaves this session's later seat counted as it was.
+  // A hooks module loaded before it passes none, and its `done` uncounts whatever seat it holds.
   done(s, all, id, args, t) {
-    if (s.seat && s.seat.session === id && s.seat.kind === 'work') {
-      s.seat.running = Math.max(0, s.seat.running - 1)
+    const isMine = Boolean(s.seat && s.seat.session === id)
+    if (isMine && (!args[2] || String(s.seat.since) === args[2])) {
+      s.seat.running = Math.max(0, (s.seat.running || 0) - 1)
       s.seat.lastHeavyEnd = t
-      if (args[1]) s.seat.tasks.push(args[1])
     }
+    if (args[1] && isMine) s.seat.tasks = [...(s.seat.tasks || []), args[1]]
+    else if (args[1]) trackLateTask(s, id, args[1], t)
     return view(s, all, id)
   },
-  // Only a task the seat still holds counts: a repeated notice must not restart the linger.
+  // Only a task the seat still holds counts, whatever the seat's kind: a repeated notice must not restart
+  // the linger. A task that outran its turn ends its session's overrun once it was the last one.
   taskdone(s, all, id, args, t) {
-    if (s.seat && s.seat.session === id && s.seat.kind === 'work' && s.seat.tasks.includes(args[1])) {
+    if (s.seat && s.seat.session === id && s.seat.tasks && s.seat.tasks.includes(args[1])) {
       s.seat.tasks = s.seat.tasks.filter(x => x !== args[1])
       s.seat.lastHeavyEnd = t
       log({ op: 'task-done', session: id, task: args[1] })
+    }
+    const overrun = s.overruns[id]
+    if (overrun && overrun.tasks.includes(args[1])) {
+      overrun.tasks = overrun.tasks.filter(x => x !== args[1])
+      if (overrun.tasks.length === 0) delete s.overruns[id]
+      log({ op: 'overrun-task-done', session: id, task: args[1] })
     }
     return view(s, all, id)
   },
@@ -475,16 +566,22 @@ const OPS = {
   // the command that will not run.
   abandon(s, all, id, args, t) {
     OPS.leave(s, all, id)
+    const seat = s.seat && s.seat.session === id ? s.seat : null
+    // A command whose `poll` already counted it on this seat gives the count back, since it will not run.
+    const wasCounted = Boolean(args[1] && seat && !(seat.unstarted || []).includes(args[1]))
+    if (wasCounted && seat.kind === 'hold') seat.running = Math.max(0, (seat.running || 0) - 1)
     removeUnstarted(s, id, args[1])
-    if (s.seat && s.seat.session === id && s.seat.kind === 'work') {
+    if (seat && seat.kind === 'work') {
       log({ op: 'seat-freed', session: id, reason: 'abandoned', heldMs: t - s.seat.since })
       s.seat = null
     }
     return view(normalize(s, all), all, id)
   },
   // Done with the seat: frees it, and gives up a reservation for it too (an approved request or a
-  // `next`), so an idle machine is not held for a session that has nothing to run.
+  // `next`), so an idle machine is not held for a session that has nothing to run. It also clears an
+  // overrun whose tasks ended without a notice this session saw.
   release(s, all, id, args, t) {
+    delete s.overruns[id]
     if (s.seat && s.seat.session === id) {
       log({ op: 'seat-freed', session: id, reason: 'released', heldMs: t - s.seat.since })
       s.seat = null
@@ -501,10 +598,12 @@ const OPS = {
   drop(s, all, id, args, t) {
     const freed = Boolean(s.seat && s.seat.session === id)
     const left = s.line.some(e => e.session === id)
+    const cleared = Boolean(s.overruns[id])
     OPS.leave(s, all, id)
-    return { ...OPS.release(s, all, id, args, t), freed, left }
+    return { ...OPS.release(s, all, id, args, t), freed, left, cleared }
   },
   end(s, all, id, args, t) {
+    delete s.overruns[id]
     s.line = s.line.filter(e => e.session !== id)
     if (s.nextUp && s.nextUp.session === id) s.nextUp = null
     if (s.seat && s.seat.session === id) {
@@ -518,6 +617,7 @@ const OPS = {
   // args: id minutes reason. A hold covers one test or command, so it is capped, and a holder that holds
   // again while others wait gives them their turn first: its new hold joins the back of the line.
   hold(s, all, id, args, t) {
+    if (s.overruns[id]) return { error: overrunError(s.overruns[id], 'hold') }
     const minutes = Math.min(MAX_HOLD_MINUTES, Math.max(1, Number(args[1]) || 0))
     const reason = args.slice(2).join(' ') || 'hold'
     const entry = { session: id, kind: 'hold', minutes, reason, label: reason, since: t }
@@ -525,8 +625,11 @@ const OPS = {
       s.line = s.line.filter(e => e.session !== id)
       grant(s, entry)
     } else if (s.seat && s.seat.session === id && !(othersWait(s, id) && isSeatIdle(s.seat))) {
-      // Nobody waits, or this session still runs work: the seat becomes the hold.
-      s.seat = { ...s.seat, kind: 'hold', until: t + minutes * 60_000, reason, label: reason }
+      // Nobody waits, or this session still runs work: the seat becomes the hold. With others waiting it
+      // ends no later than the seat already would, so a hold never stretches a turn someone waits on.
+      const asked = t + minutes * 60_000
+      const until = othersWait(s, id) ? Math.min(asked, currentEnd(s.seat)) : asked
+      s.seat = { ...s.seat, kind: 'hold', until, reason, label: reason }
     } else if (s.seat && s.seat.session === id) {
       log({ op: 'seat-freed', session: id, reason: 'hold-renewed-while-others-wait', heldMs: t - s.seat.since })
       s.seat = null
@@ -544,6 +647,7 @@ const OPS = {
   // args: id reason...: a skip-the-line request every session shows until the person answers.
   ask(s, all, id, args, t) {
     const reason = args.slice(1).join(' ').trim()
+    if (s.overruns[id]) return { error: overrunError(s.overruns[id], 'ask') }
     // Nobody ahead (the PC is free, or this session holds it): a card would ask about nothing.
     if (!isBehind(s, id)) return { error: 'nobody is ahead of this session: the PC is free for it' }
     s.requests = s.requests.filter(r => r.session !== id)
@@ -558,6 +662,14 @@ const OPS = {
     r.answer = args[1] === 'approve' ? 'approved' : 'declined'
     log({ op: 'answer', session: r.session, answer: r.answer })
     return r.answer === 'approved' ? jump(s, all, r.session) : view(s, all, r.session)
+  },
+  // args: id at. Marks the session's overrun as woken, so only the first caller per overrun wakes it,
+  // across reloads of the hooks module. `first` says whether this call was that one.
+  woke(s, all, id, args) {
+    const overrun = s.overruns[id]
+    const first = Boolean(overrun && !overrun.woken && overrun.at === Number(args[1]))
+    if (first) overrun.woken = true
+    return { ...view(s, all, id), first }
   },
   // The requester read its answer.
   ack(s, all, id) {
@@ -583,7 +695,7 @@ function main() {
   if (op === 'where') {
     // The hooks module has no Node: it asks here where the shared state lives and the timings in force.
     makeDirs()
-    process.stdout.write(JSON.stringify({ dir: DIR, aliveMs: ALIVE_MS, lingerMs: LINGER_MS }) + '\n')
+    process.stdout.write(JSON.stringify({ dir: DIR, aliveMs: ALIVE_MS, lingerMs: LINGER_MS, turnMs: TURN_MS }) + '\n')
     return
   }
   if (op === 'wait') {

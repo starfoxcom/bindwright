@@ -1,13 +1,13 @@
-# Architecture — ECS (Entity Component System)
+# Architecture: ECS (Entity Component System)
 
 For games and simulations. Entities are IDs; components are plain data; systems operate on entities that have a specific component combination. The dominant architecture in modern game engines (Bevy, Unity DOTS, EnTT, flecs).
 
 ## Core ideas
 
-- **Entity** — a unique ID. No data, no behavior. Just an identifier.
-- **Component** — pure data attached to an entity (e.g., `Position { x, y, z }`, `Health { current, max }`). No methods, no behavior. Composable.
-- **System** — a function that iterates over entities matching a component signature and operates on them (e.g., `MovementSystem` iterates over `(Position, Velocity)`).
-- **World / Registry** — the container that holds entities + components + queries.
+- **Entity**: a unique ID. No data, no behavior. Just an identifier.
+- **Component**: pure data attached to an entity (e.g., `Position { x, y, z }`, `Health { current, max }`). No methods, no behavior. Composable.
+- **System**: a function that iterates over entities matching a component signature and operates on them (e.g., `MovementSystem` iterates over `(Position, Velocity)`).
+- **World / Registry**: the container that holds entities + components + queries.
 
 ## Why this fits games
 
@@ -23,7 +23,7 @@ For games and simulations. Entities are IDs; components are plain data; systems 
 - **Avoid `IsX` boolean components** for things that should be archetype-defining. Prefer empty marker components (`Player`, `Enemy`) so queries can filter on archetype.
 - **One responsibility per system.** `MovementSystem` updates positions from velocities. It doesn't also handle collision. Compose systems instead of building god systems.
 - **Order matters.** Define system schedule explicitly (phases like `Input → Logic → Physics → Render`). Don't let order emerge implicitly.
-- **Avoid `world.set<X>()` in hot loops** if X is a hot-path component — direct mutation via `get_mut<X>()` is cheaper (no command buffer overhead).
+- **Avoid `world.set<X>()` in hot loops** if X is a hot-path component: direct mutation via `get_mut<X>()` is cheaper (no command buffer overhead).
 
 ## Sparse vs dense components
 
@@ -59,4 +59,4 @@ Within a phase, system order can be inferred from data dependencies (engine sche
 ## See also
 
 - Mike Acton's "Data-Oriented Design" talks for the cache-locality argument.
-- Engine docs: Bevy ECS book, flecs manual, EnTT docs — all have idiomatic patterns worth following.
+- Engine docs: Bevy ECS book, flecs manual, EnTT docs. All have idiomatic patterns worth following.
