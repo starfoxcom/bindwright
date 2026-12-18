@@ -17,6 +17,11 @@ export const VERSION = /^(\d+)\.(\d+)\.(\d+)$/
  */
 export type Listed = { paths: string[]; status: string; sha: string | null }
 
+// Whether a file is a Markdown doc the PR edits in place, as the update skill asks a session to do for docs that
+// describe what the release changed. Its path keeps to the portable file name set.
+export const isDocEdit = (file: Listed) =>
+  file.status === 'modified' && file.paths.every(path => /^[A-Za-z0-9._/-]+\.md$/i.test(path))
+
 // A file's output at a commit, read through `jq` from its raw content, or undefined on any failure.
 export function readAt($: EngineInterface, repo: string, path: string, sha: string, jq: string) {
   return ghApi($, `repos/${repo}/contents/${path}?ref=${sha}`, jq, false, RAW)

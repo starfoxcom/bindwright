@@ -1,10 +1,11 @@
 import type { EngineInterface } from 'claude-code'
 
-import { jsonStrings, type Listed, listedText, RECORD, readAt } from './bind-reads'
+import { isDocEdit, jsonStrings, type Listed, listedText, RECORD, readAt } from './bind-reads'
 import { gatedBranches } from './nothing-new'
 
 // Whether a PR lands files a bind record holds back for a later PR: the update wrote each one's exact text there, and
-// the PR changes only those files, each to that text. The record is the base's, or that of another branch whose rules
+// the PR changes those files, each to that text, and otherwise only edits Markdown docs in place, as the update asks
+// for a doc that names what a held file changes. The record is the base's, or that of another branch whose rules
 // require a pull request, as the branch an update landed on before its workflow edits go to the default branch; the
 // PR can write neither.
 
@@ -34,7 +35,8 @@ async function isHeldText(
   return heldText !== undefined && (await listedText($, repo, headTip, file)) === heldText
 }
 
-// Whether every file `listed` names is one the record at `recordTip` holds back, changed to exactly the held text.
+// Whether `listed` holds at least one file the record at `recordTip` holds back, each such file changed to exactly the
+// held text, and every other file is a Markdown doc edited in place.
 async function holdsEveryFile(
   $: EngineInterface,
   repo: string,
@@ -43,17 +45,20 @@ async function holdsEveryFile(
   listed: readonly Listed[],
 ): Promise<boolean> {
   const held = await heldPaths($, repo, recordTip)
-  if (held === undefined || !listed.every(({ paths }) => held.has(paths[0]!))) return false
-  for (const file of listed) {
+  if (held === undefined) return false
+  const heldFiles = listed.filter(({ paths }) => held.has(paths[0]!))
+  if (heldFiles.length === 0 || !listed.every(file => heldFiles.includes(file) || isDocEdit(file))) return false
+  for (const file of heldFiles) {
     if (!(await isHeldText($, repo, recordTip, headTip, file))) return false
   }
   return true
 }
 
 /**
- * Whether every file `listed` names is one a bind record holds back, changed to exactly the held text, with no other
- * file changed: the record of the base at `baseTip`, or else of another branch of `repo` whose rules require a pull
- * request, neither `base` nor `head`. `listed` is the PR's changes past the base, and an empty list is no.
+ * Whether `listed` names at least one file a bind record holds back, every such file changed to exactly the held text,
+ * and no other file changed but Markdown docs edited in place: the record of the base at `baseTip`, or else of
+ * another branch of `repo` whose rules require a pull request, neither `base` nor `head`. `listed` is the PR's
+ * changes past the base, and an empty list is no.
  */
 export async function landsHeldFiles(
   $: EngineInterface,

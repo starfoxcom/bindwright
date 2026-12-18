@@ -280,6 +280,16 @@ const HELD_ROWS: UpdateRow[] = [
     refused: false,
   },
   {
+    name: 'a held file beside a Markdown doc edited in place opens',
+    state: heldState([WORKFLOW, 'docs/ci.md'], WORKFLOW_HELD, WORKFLOW_HELD),
+    refused: false,
+  },
+  {
+    name: 'a held file beside a new Markdown doc is refused',
+    state: heldState([WORKFLOW, { path: 'docs/new.md', status: 'added' }], WORKFLOW_HELD, WORKFLOW_HELD),
+    refused: true,
+  },
+  {
     name: 'a held file whose head content differs by one character is refused',
     state: heldState([WORKFLOW], WORKFLOW_HELD, { [WORKFLOW]: WORKFLOW_TEXT.replace('review', 'reviem') }),
     refused: true,
