@@ -57,14 +57,17 @@ A session in the cloud (Claude Code on the web, where `CLAUDE_CODE_REMOTE` is `t
 - It keeps this file, `.claude/rules/`, `.claude/skills/`, and, in a session with this repo alone, the hooks and the `deny` and `ask` permission rules in `.claude/settings.json`. Its `allow` rules need workspace trust, which a cloud session hosted by Anthropic does not give, so more commands ask first there.
 - It loses what this computer's `~/.claude` adds: the mods, personal instructions and memory.
 <!-- TOGGLE:guard_hooks_repo START -->
-- The guard hooks run from the repo's own copies, and before the session ends a turn it runs the lint, type check and test commands listed in `.claude/stop-checks.txt`; a failure sends it back to fix them.
+- In a session with this repo alone, the guard hooks run from the repo's own copies, and before the session ends a turn it runs the lint, type check and test commands listed in `.claude/stop-checks.txt`; a failure sends it back to fix them. A session with several repositories runs neither.
 <!-- TOGGLE:guard_hooks_repo END -->
 <!-- TOGGLE:guard_hooks_repo:off START -->
 - The guard hooks live only on this computer, so none of them run there.
 <!-- TOGGLE:guard_hooks_repo:off END -->
-- The pre-commit gate runs only once activated, which a fresh clone is not unless the cloud environment's setup script does it. Run the lint, type check and tests before each commit there.
+<!-- TOGGLE:precommit_hooks_scaffold START -->
+- The pre-commit gate runs only once activated, which a fresh clone is not unless the cloud environment's setup script does it.
+<!-- TOGGLE:precommit_hooks_scaffold END -->
+- Run the lint, type check and tests before each commit there.
 
-A thread in a claude.ai Project that reads this repo loads this file alone: no rules folder, hooks or permission rules, so code changes belong in a Claude Code session.
+A thread in a claude.ai Project that reads this repo loads this file and the `.claude/rules/` files without a `paths:` header, but runs no hooks and applies no permission rules, so run the lint, type check and tests by hand there too.
 
 <!-- TOGGLE:assistant_files_local:off END -->
 <!-- TOGGLE:code_host_github END -->
