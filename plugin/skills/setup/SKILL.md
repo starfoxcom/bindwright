@@ -299,14 +299,14 @@ Show it in plain words, one short line per group with its file names, and the an
 
 ## 4. Write the files
 
-First, with `"localOnly": false` and the code on GitHub, push each long-lived branch GitHub lacks, before writing any file, since the deny rules `.claude/settings.json` gets refuse every push that names one. Git alone does this, so it runs whether or not `gh` is signed in. `git ls-remote --heads origin` lists what GitHub holds, and each state has one outcome:
+First, with `"localOnly": false` and the code on GitHub, push each long-lived branch GitHub lacks, before writing any file, since the deny rules `.claude/settings.json` gets refuse every push that names one. Git alone does this, so it runs whether or not `gh` is signed in. `git ls-remote --exit-code --heads origin` lists what GitHub holds: it exits 0 with the branches, 2 when GitHub holds none, and any other code means it could not read GitHub, which counts as a failed push below. Each state has one outcome:
 
-- **Nothing, an empty repo:** with no commit yet (`git rev-parse --verify HEAD` fails), make an empty one first, `git commit --allow-empty -m "chore: start the repository"`, then push it with `git push origin HEAD:refs/heads/<main>`. GitHub makes the first branch it gets its default, so `"devIsDefault"` reads `false` afterwards. Under gitflow, then push `<develop>` as the next bullet says.
+- **Nothing, an empty repo:** with no commit yet (`git rev-parse --verify HEAD` fails), make the empty first commit from git's empty tree, `git commit-tree "$(git hash-object -t tree /dev/null)" -m "chore: start the repository"`, which prints the new commit's id. It never reads what is staged, so nothing the user staged is published, and it runs no commit hooks. Point the current branch at it with `git update-ref HEAD <id>`, so the user's own first commit builds on it and anything staged stays staged, then push it with `git push origin <id>:refs/heads/<main>`. GitHub makes the first branch it gets its default, so `"devIsDefault"` reads `false` afterwards. Under gitflow, then push `<develop>` as the next bullet says.
 - **One long-lived branch, under gitflow:** run `git fetch origin`, then push the missing one from the head of the one GitHub holds: `git push origin refs/remotes/origin/<main>:refs/heads/<develop>`, or the other way round when only `<develop>` is there.
 - **Both, or `<main>` under trunk:** nothing to push.
 - **Branches, but neither long-lived name** (only `master`, say): push nothing, and tell the user in step 8, as the **Default branch** paragraph below does, that the rules assume `<main>`.
 
-Each push names only the branch it creates and sets no upstream, so no work branch ends up tracking a protected one. When `.claude/settings.json` already refuses these pushes (a start-over run), or a push fails, skip the rest: step 8 gives the user each push still owed, as the exact command to run.
+Each push names only the branch it creates and sets no upstream, so no work branch ends up tracking a protected one. When `.claude/settings.json` already refuses these pushes (a start-over run), or `git ls-remote`, the first commit (no `user.name` or `user.email`, say) or a push fails, skip the rest: step 8 gives the user each command still owed, exactly as written to run, with the failure's own message.
 
 Build the answers. Only what differs from the defaults is needed; every other choice keeps its default.
 
@@ -451,7 +451,7 @@ Tell the user, in plain words, in two parts.
 - Which per-project mods are off here, if any, that they stay on in every other project, and that `/bindwright:setup project` changes them. A change applies from the next session start.
 - That `.bindwright/project.json` (their answers) and `.bindwright/pristine.json` (the files as generated, before any merge or fill) belong in the commit and are not edited by hand: later updates merge against them, so the repo's own edits survive. `.bindwright/helper.json`, when step 4 wrote it (the helper the CI reviews install), belongs in the commit too; each update replaces it with the plugin's copy. With `"localOnly": true` they stay on this computer with the other assistant files, out of every commit.
 - With `"localOnly": true`, each `shared` file from step 4, one at a time: drop it (recommended: delete a new file, `git restore` a changed one) or keep it, for the user to commit when the team wants it.
-- The long-lived branches from step 4: each one pushed, by name, and the empty first commit when step 4 made one; each push still owed, as the exact command to run from the repo's folder; or that GitHub holds neither long-lived name and the rules assume `<main>`.
+- The long-lived branches from step 4: each one pushed, by name, and the empty first commit when step 4 made one; each command still owed (the first commit, a push), as the exact command to run from the repo's folder, with why it failed; or that GitHub holds neither long-lived name and the rules assume `<main>`.
 - That nothing else is committed yet: they can read the changes with `git diff` and `git status`, and commit when happy.
 - That `/bindwright:remove` takes the setup back out at any time, keeping every file they changed.
 
