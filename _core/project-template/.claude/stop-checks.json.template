@@ -1,0 +1,3 @@
+{
+  "commands": ["{{LINT_COMMAND}}", "{{TYPECHECK_COMMAND}}", "{{TEST_COMMAND}}"]
+}
