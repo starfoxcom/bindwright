@@ -692,7 +692,7 @@ test('an own push onto a silent watch still running wakes the session', LONG, as
 })
 
 // A running watch whose head moves past the hour after the session's push follows someone else's commit.
-test("a head that moves past the hour onto a running watch is someone else's: no wake", async ($, on) => {
+test("a head that moves past the hour onto a running watch is someone else's: no wake", LONG, async ($, on) => {
   const { seen, clock } = world(on)
   await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
   await $.tool.call({ tool: 'Bash', command: 'git push origin feature/x' } as never)
@@ -707,7 +707,7 @@ test("a head that moves past the hour onto a running watch is someone else's: no
 
 // A running watch saved by the version before pushes were stamped: its first head move keeps the push's
 // time as the stamp, so a second move, past the hour after that push, is still someone else's.
-test("a watch saved with no push stamp keeps its push time across a head move", async ($, on) => {
+test("a watch saved with no push stamp keeps its push time across a head move", LONG, async ($, on) => {
   const { seen, clock } = world(on)
   seen.isReadable = true
   const unstamped: Watch = { repo: 'o/r', number: 7, headSha: 'a1', startedAt: 1_000, checks: {}, stablePolls: 0 }

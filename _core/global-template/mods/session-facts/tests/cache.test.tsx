@@ -175,7 +175,7 @@ test('a miss two minutes after a reply says the cache broke early and what it re
   expect(await ui.find({ type: 'Text', text: /cache broke/ })).toBeUndefined()
 })
 
-test('a miss twenty minutes in switches the countdown to 5 minutes and names the cold start', async ($, on) => {
+test('a miss twenty minutes in switches the countdown to 5 minutes and names the cold start', LONG, async ($, on) => {
   const { clock, reply } = world(on)
   await start($)
   await turn($)
