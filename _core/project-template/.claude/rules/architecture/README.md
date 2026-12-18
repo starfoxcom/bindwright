@@ -23,9 +23,9 @@ The answers' `advanced.architecture` value (e.g., `"clean"`, `"hexagonal"`, `"no
 
 The list covers ~85% of architectures seen in real-world projects. Missing patterns worth knowing but not yet templated:
 
-- **Microservices** — too domain-dependent for a generic template; Hexagonal-per-service is the usual starting point.
-- **CQRS / Event Sourcing** — adds significant complexity; pair with DDD when domains genuinely need read/write asymmetry.
-- **Serverless / FaaS** — more of a deployment model than an architecture; combines with any of the above.
-- **Modular Monolith** — typically Feature-based + strict module boundaries (which `feature-based.md` already encodes).
+- **Microservices**: too domain-dependent for a generic template; Hexagonal-per-service is the usual starting point.
+- **CQRS / Event Sourcing**: adds significant complexity; pair with DDD when domains genuinely need read/write asymmetry.
+- **Serverless / FaaS**: more of a deployment model than an architecture; combines with any of the above.
+- **Modular Monolith**: typically Feature-based + strict module boundaries (which `feature-based.md` already encodes).
 
 If you want one of these as a first-class option, drop a new `<pattern>.md` into this folder and add it to the dropdown + this table.

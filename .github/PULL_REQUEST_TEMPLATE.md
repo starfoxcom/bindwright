@@ -16,7 +16,7 @@
 
 ## Test plan
 
-<!-- A bulleted checklist of TODOs to verify the change. Keep it specific — what to do, where, what to expect. -->
+<!-- A bulleted checklist of TODOs to verify the change. Keep it specific: what to do, where, what to expect. -->
 
 - [ ]
 - [ ]
