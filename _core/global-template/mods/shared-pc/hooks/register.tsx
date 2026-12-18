@@ -4,6 +4,7 @@ import type { EngineInterface as Engine, Register } from 'claude-code'
 import type { CardTone, SharedPcBand } from '../types'
 import { classify, compile, labelFor } from './classify'
 import { rulesFor } from './rules'
+import { duration, overrunRefusal, overrunWake, turnEndOf } from './turn'
 
 // shared-pc: one session at a time holds "the seat" for heavy work on this PC; the rest wait in line.
 // All shared state changes go through bin/pcctl.cjs (a Node helper with a mutex); this module reads
@@ -357,7 +358,8 @@ async function setUp($: Engine) {
       'Shared PC seat (one session at a time runs heavy work; heavy commands queue automatically, and a ' +
       'heavy command started after the last one ended, while another session waits, goes to the back of the ' +
       'line). Each turn lasts 15 minutes: once it is over and another session waits, the seat passes, ' +
-      'background tasks included, so split a longer job into pieces that each fit one turn. A script run through a shell (`sh run.sh`, `bash bench.sh`) reads as light: end its command ' +
+      'background tasks included, so split a longer job into pieces that each fit one turn. ' +
+      'A script run through a shell (`sh run.sh`, `bash bench.sh`) reads as light: end its command ' +
       'with `# shared-pc: heavy` when it builds, tests or measures. ' +
       'hold: claim the PC for ONE test or command whose timing needs it alone (minutes 1-15), then release ' +
       'it; never hold for a whole batch. Holding again while another session waits sends this session to the ' +
@@ -437,7 +439,7 @@ async function refresh($: Engine) {
       s.seat.running === 0 &&
       (s.seat.tasks ?? []).length === 0 &&
       now - (s.seat.lastHeavyEnd ?? 0) > ctx.lingerMs
-    const isTurnOver = now > turnEndOf(s.seat) && (s.line.length > 0 || s.nextUp !== null)
+    const isTurnOver = now > turnEndOf(s.seat, ctx.turnMs) && (s.line.length > 0 || s.nextUp !== null)
     if (isGone || isHoldOver || isLingerOver || isTurnOver) {
       await pcctl($, ['status', ctx.me])
       s = await readState($)
@@ -451,12 +453,6 @@ async function refresh($: Engine) {
   handleOverrun($, s)
 }
 
-// When the seat's turn passes on, a hold taken while nobody waited counts to its own end.
-function turnEndOf(seat: Seat): number {
-  const turnEnds = seat.turnEnds ?? seat.since + ctx.turnMs
-  return seat.kind === 'hold' ? Math.max(turnEnds, seat.until ?? 0) : turnEnds
-}
-
 // This session's seat passed on while its background tasks still ran: it is woken once with what to do,
 // since nothing else tells an idle session that its job now runs beside someone else's turn.
 function handleOverrun($: Engine, s: State) {
@@ -465,12 +461,7 @@ function handleOverrun($: Engine, s: State) {
   const key = `overrun:${overrun.at}`
   if (ctx.delivered.has(key)) return
   ctx.delivered.add(key)
-  const text =
-    `[shared-pc] Your ${duration(ctx.turnMs)} turn on the PC ended while background task ` +
-    `${overrun.tasks.join(', ')} still ran, and the seat passed to the next session in line. Stop it with ` +
-    `TaskStop, or let it finish, then split that work into pieces that each fit one turn. Heavy commands ` +
-    'from this session are refused until it ends.'
-  void $.prompt.submit({ text }).catch(() => undefined)
+  void $.prompt.submit({ text: overrunWake(overrun.tasks, ctx.turnMs) }).catch(() => undefined)
 }
 
 // Every session shows a new skip-the-line request as its own card for 30 s (toBand), then as the box
@@ -505,7 +496,7 @@ async function toBand($: Engine, s: State, now: number): Promise<SharedPcBand> {
       kind: s.seat.kind,
       heldFor: duration(now - s.seat.since),
       left: s.seat.kind === 'hold' ? duration((s.seat.until ?? now) - now) : undefined,
-      isLong: now > turnEndOf(s.seat),
+      isLong: now > turnEndOf(s.seat, ctx.turnMs),
     }
   }
   return {
@@ -588,15 +579,7 @@ async function gate($: Engine, command: string, run: () => Promise<any>, signal:
     await notify($, 'Shared PC helper failed: this command runs without waiting its turn.', 'red')
     return run()
   }
-  if (claim.overrun) {
-    return {
-      deny:
-        `shared-pc: refused. Background task ${claim.overrun.tasks.join(', ')} still runs past this session's ` +
-        `${duration(ctx.turnMs)} turn on the PC, and another session has the seat. Stop it with TaskStop or ` +
-        'wait for its notice, then run this again: it joins the line. If it already ended, release the PC ' +
-        '(the pc tool, action release) to clear this.',
-    }
-  }
+  if (claim.overrun) return { deny: overrunRefusal(claim.overrun.tasks, ctx.turnMs) }
   let waited = ''
   if (!claim.granted) {
     const startedAt = await $.clock.now()
@@ -786,14 +769,6 @@ async function commandAction($: Engine, args: string): Promise<string> {
 
 function folderOf(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? 'session'
-}
-
-function duration(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000))
-  if (s < 60) return `${s}s`
-  const m = Math.floor(s / 60)
-  if (m < 60) return `${m}m`
-  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
 }
 
 /**
