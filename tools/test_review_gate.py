@@ -1083,6 +1083,8 @@ class SetupScript(unittest.TestCase):
              [True, False, True], {"main": ["merge"], "develop": ["merge", "rebase"]}),
             ("rebase saved, trunk with a leftover develop", ("trunk", "rebase"), ["--branch", "main"],
              ["main", "develop"], [False, False, True], {"main": ["rebase"]}),
+            ("gitflow saved, develop missing on GitHub", ("gitflow", "merge"), [], ["main"],
+             [True, False, False], {"main": ["merge"], "develop": ["merge"]}),
             ("no answers, a develop branch", None, [], ["main", "develop"],
              [True, False, False], {"main": ["merge"], "develop": ["merge"]}),
             ("no answers, no develop branch", None, ["--merge-style", "squash"], ["main"],
@@ -1337,8 +1339,7 @@ class SetupScript(unittest.TestCase):
                 ("a hand-written exponent", '{"wrapUpAt": 9e1}', None),
                 ("a negative", '{"wrapUpAt": -98}', None),
                 ("a string", '{"wrapUpAt": "98"}', None),
-                ("zero", '{"wrapUpAt": 0}', None),
-                ("past 100", '{"wrapUpAt": 150}', None)):
+                ("zero", '{"wrapUpAt": 0}', None), ("past 100", '{"wrapUpAt": 150}', None)):
             run, after, _ = self.run_setup(fresh_repo(), "--accounts", "1", "--repo", "acme/game", script=SWEEP,
                                            stdin=token, guard_settings=settings)
             self.assertEqual(run.returncode, 0, name + run.stderr)
@@ -1404,8 +1405,7 @@ class GitHubWrites(unittest.TestCase):
             ("plain text", "Routine review", True),
             ("a 4-byte emoji", "Routine review \U0001f7e2", False),
             ("3-byte characters", "Routine review ✓ ·", True),
-            ("140 characters", "x" * 140, True),
-            ("141 characters", "x" * 141, False),
+            ("140 characters", "x" * 140, True), ("141 characters", "x" * 141, False),
             ("empty", "", True),
         ]
         for name, description, taken in rows:

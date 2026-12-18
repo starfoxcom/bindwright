@@ -91,6 +91,15 @@ def write(method, path, body, st):
         body.update(id=rid, source_type="Repository")
         sets[:] = [body if r["id"] == rid else r for r in sets]
         return None
+    if method == "POST" and path == repo + "/git/refs":
+        # GitHub adds a ref only at a commit it holds, and never moves one that exists.
+        name = body.get("ref", "")[len("refs/heads/"):]
+        if not body.get("ref", "").startswith("refs/heads/") or name in st["branches"]:
+            return Refused("Reference already exists" if name in st["branches"] else "Invalid ref")
+        if body.get("sha") not in ["sha-" + b for b in st["branches"]]:
+            return Refused("Object does not exist")
+        st["branches"].append(name)
+        return None
     return KeyError
 
 
@@ -111,7 +120,7 @@ def read(path, st):
         return {"name": name} if name in st["labels"] else KeyError
     if path.startswith(repo + "/branches/"):
         name = path.split("/branches/", 1)[1]
-        return {"name": name} if name in st["branches"] else KeyError
+        return {"name": name, "commit": {"sha": "sha-" + name}} if name in st["branches"] else KeyError
     if path == repo + "/issues/comments":
         return st.get("comments", [])
     if path == repo + "/contents/.github/review-gate.yml":

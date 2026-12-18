@@ -30,11 +30,14 @@ readonly CHECK_RE='^[A-Za-z0-9 ._,()/:+-]+$'
 MODE=setup
 REPO=""
 BRANCHES=()
+# Whether --branch named the branches, so none is added to them.
+BRANCHES_NAMED=true
 REQUIRED=("Review gate")
 MERGE_STYLE=""
 # Whether release, hotfix and cascade PRs run between main and develop: the
 # saved branching answer, or whether a develop branch exists without one.
 GITFLOW=false
+SAVED_BRANCHING=""
 APPROVALS=0
 ACCOUNTS=1
 DEFAULT_BRANCH=""
@@ -173,15 +176,16 @@ preflight() {
   admin=$(gh api "repos/$REPO" --jq .permissions.admin) || die "cannot read $REPO"
   [ "$admin" = true ] || die "$REPO: reading and changing its settings needs admin access"
   DEFAULT_BRANCH=$(gh api "repos/$REPO" --jq .default_branch)
-  local has_develop=false branching
+  local has_develop=false
   if branch_exists develop; then has_develop=true; fi
-  branching=$(saved_answer branching)
-  case "$branching" in
+  SAVED_BRANCHING=$(saved_answer branching)
+  case "$SAVED_BRANCHING" in
     gitflow) GITFLOW=true ;;
     trunk) GITFLOW=false ;;
     *) GITFLOW=$has_develop ;;
   esac
   if [ ${#BRANCHES[@]} -eq 0 ]; then
+    BRANCHES_NAMED=false
     BRANCHES=("$DEFAULT_BRANCH")
     if [ "$DEFAULT_BRANCH" != develop ] && [ "$has_develop" = true ]; then
       BRANCHES+=(develop)
@@ -562,12 +566,36 @@ step_rulesets() {
   done
 }
 
+# Under gitflow both long-lived branches live on GitHub. The one missing there
+# is created at the default branch's head through the API, which adds a branch
+# only at a commit GitHub holds and never moves one that exists.
+step_branches() {
+  local other head
+  [ "$SAVED_BRANCHING" = gitflow ] || return 0
+  if [ "$DEFAULT_BRANCH" = develop ]; then other=main; else other=develop; fi
+  if branch_exists "$other"; then
+    ok "branch $other"
+    return 0
+  fi
+  if [ "$MODE" != setup ]; then
+    missing "branch $other: not on GitHub; run this without --check to create it at $DEFAULT_BRANCH's head"
+    return 0
+  fi
+  head=$(gh api "repos/$REPO/branches/$DEFAULT_BRANCH" --jq .commit.sha) \
+    || die "cannot read $DEFAULT_BRANCH on $REPO"
+  gh api -X POST "repos/$REPO/git/refs" -f "ref=refs/heads/$other" -f "sha=$head" --silent \
+    || die "cannot create $other on $REPO"
+  fixed "branch $other, at the head of $DEFAULT_BRANCH"
+  [ "$BRANCHES_NAMED" = true ] || BRANCHES+=("$other")
+}
+
 main() {
   parse_args "$@"
   preflight
   read_gate_checks
   read_gate_landed
   echo "Review gate on $REPO ($MODE)"
+  step_branches
   step_label
   step_merge
   step_secrets

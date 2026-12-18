@@ -132,4 +132,6 @@ When a changed file will ship in a later PR instead (an edit to `.github/workflo
 
 The review workflows read the scripts under `.github/scripts/` from the PR's base and, failing that, from the default branch, so a workflow edit that reaches the default branch before a script it needs runs without it until the next release. When the update adds or changes `.github/scripts/pick_account.py`, it lands on the default branch with the `claude.yml` edit, or in a PR of its own before the first workflow PR, never after; the PR that edits `claude-code-review.yml` still holds only that file.
 
+With `"localOnly": false` and `.github/scripts/setup-review-gate.sh` in the repo, say that once the update's PR merges, the next session runs `bash .github/scripts/setup-review-gate.sh --check`, and on any `MISSING` line the same command without `--check`. Under gitflow that also creates a long-lived branch GitHub lacks, at the head of the default branch, so no one pushes it by hand.
+
 Do not commit or push.

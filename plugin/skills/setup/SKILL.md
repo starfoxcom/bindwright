@@ -299,6 +299,8 @@ Show it in plain words, one short line per group with its file names, and the an
 
 ## 4. Write the files
 
+First, with `"localOnly": false`, the code on GitHub and `gh` signed in: when `git ls-remote --heads origin` prints nothing, the GitHub repo is empty, and the first setup PR would have no branch to target. So before writing any file, push this clone's commits once as the branch that PR targets: `git push -u origin HEAD:refs/heads/<main>`, or `<develop>` with `"devIsDefault": true`; GitHub makes the first branch it gets its default. With no commit yet (`git rev-parse --verify HEAD` fails), make an empty one first: `git commit --allow-empty -m "chore: start the repository"`. This is the one push setup makes, and it must come before `.claude/settings.json` is written, whose deny rules refuse every push that names that branch. The other long-lived branch is created later by `.github/scripts/setup-review-gate.sh`, through GitHub's API, never by a push. Say in step 8 that it was pushed.
+
 Build the answers. Only what differs from the defaults is needed; every other choice keeps its default.
 
 ```json
@@ -453,4 +455,4 @@ Tell the user, in plain words, in two parts.
 - That `~/.claude/settings.json.bak` holds the settings from before the last change, when one was made.
 - How updates arrive: `/bindwright:update` brings the wrights plugins up to date in one run, and runs FindWright's own update when FindWright is installed. With plugin auto-update on, Claude Code also fetches new plugin versions by itself a few minutes into a session, and FindWright keeps its own parts current. Bindwright's helper moves only when you run `/bindwright:update` or `/bindwright:setup`, never at session start, and `/start-session` says when it has fallen behind the plugin.
 
-Do not commit or push. Outside the repo, change only what the user said yes to, and the update notice, which is on by default unless the user saved `false` (step 7); plugin auto-update turns on only after the user's yes.
+Do not commit or push, beyond the empty repo's first push in step 4. Outside the repo, change only what the user said yes to, and the update notice, which is on by default unless the user saved `false` (step 7); plugin auto-update turns on only after the user's yes.
