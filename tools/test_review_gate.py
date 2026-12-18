@@ -342,6 +342,8 @@ class Verdict(unittest.TestCase):
             (head + "**Verdict**: 🔴must fix\n🟢 LGTM", "block", "**Verdict**: 🔴must fix", red),
             (head + "| a.py:3 | 🔴 race in the writer |\n🟢 LGTM", "block", "| a.py:3 | 🔴 race in the writer |", red),
             (head + "| a.py:3 | `🔴` is the glyph |\n🟢 LGTM", "pass", "🟢 LGTM", None),
+            (head + "| shape | `| a.py:3 | 🔴 race |` | `a \\| 🔴` |\n🟢 LGTM", "pass", "🟢 LGTM", None),
+            (head + "writer race | 🔴 must fix\n🟢 LGTM", "block", "writer race | 🔴 must fix", red),
             (head + "It follows § After a 🔴 in the rules.\n🟢 LGTM", "pass", "🟢 LGTM", None),
             (head + "**🟢 LGTM.**", "pass", "**🟢 LGTM.**", None),
             (head + "🟢 LGTM with caveats", "block", "🟢 LGTM with caveats", None),
@@ -1337,8 +1339,7 @@ class SetupScript(unittest.TestCase):
                 ("a hand-written exponent", '{"wrapUpAt": 9e1}', None),
                 ("a negative", '{"wrapUpAt": -98}', None),
                 ("a string", '{"wrapUpAt": "98"}', None),
-                ("zero", '{"wrapUpAt": 0}', None),
-                ("past 100", '{"wrapUpAt": 150}', None)):
+                ("zero", '{"wrapUpAt": 0}', None), ("past 100", '{"wrapUpAt": 150}', None)):
             run, after, _ = self.run_setup(fresh_repo(), "--accounts", "1", "--repo", "acme/game", script=SWEEP,
                                            stdin=token, guard_settings=settings)
             self.assertEqual(run.returncode, 0, name + run.stderr)
@@ -1404,8 +1405,7 @@ class GitHubWrites(unittest.TestCase):
             ("plain text", "Routine review", True),
             ("a 4-byte emoji", "Routine review \U0001f7e2", False),
             ("3-byte characters", "Routine review ✓ ·", True),
-            ("140 characters", "x" * 140, True),
-            ("141 characters", "x" * 141, False),
+            ("140 characters", "x" * 140, True), ("141 characters", "x" * 141, False),
             ("empty", "", True),
         ]
         for name, description, taken in rows:

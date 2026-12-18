@@ -141,8 +141,11 @@ LABEL = re.compile(r"(?:(?<![`\\])`[^`]+`(?!`)|[^`🔴🟢]){0,30}?"
                    r"|(?:[—–−]|(?<![^\W_])[-‐‑]|🔴)" + _AFTER_LABEL
                    + r"(?:🔴|(?:Blocking|BLOCKING)(?![^\W_])"
                    r"|(?i:blocking)(?![^\W_])(?!" + _ADJECTIVE + r")))")
-# 4. A 🔴 opening a table cell, after spaces or emphasis: "| a.py:3 | 🔴 race |".
-TABLE_RED = re.compile(r"\s*\|(?:[^|]*\|)*?[\s*_~]*🔴")
+# 4. A 🔴 opening a table cell, after spaces or emphasis: "| a.py:3 | 🔴 race |",
+#    "race | 🔴 must fix" (the outer pipes are optional). A cell takes a code
+#    span or a backslash escape whole, so a pipe inside either ends no cell.
+_CELL = r"(?:(?<![`\\])`[^`]+`(?!`)|\\.|[^|`\\])*"
+TABLE_RED = re.compile(r"(?:" + _CELL + r"\|)*?[\s*_~]*🔴")
 # The verdict is the last line, under the review action's footer. Only lines
 # that say nothing are skipped: a rule line, or an optional rule then pieces
 # joined by "·" or "•", each empty or one item after an optional "branch:":
@@ -338,8 +341,8 @@ def _line(body):
 
 def verdict(text, since, tier, marker=None):
     """The verdict in the bot's newest comment of `tier` posted at or after
-    `since`. A block read from a "Blocking" line, or from a 🔴 line above a
-    🟢 line, adds `recovered`."""
+    `since`. A block read from a "Blocking" line, or from a 🔴 line in a
+    comment that also holds a 🟢, adds `recovered`."""
     body = _pick(_bot_bodies(text, since), tier, re.compile(marker, re.I) if marker else None)
     if body is None:
         return {"verdict": "missing", "line": ""}
