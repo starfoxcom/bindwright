@@ -27,9 +27,10 @@ export const RULES: RuleList & { projects: Record<string, RuleList> } = {
   light: [
     String.raw`^(git|gh)\b`,
     // Commands that only read or list files stay light whatever path they name, but only while the
-    // segment holds none of $ \x60 ( ) { } \ anywhere: every shell's way to run a command inside another
-    // needs one of them, so anything else falls back to the heavy rules.
-    String.raw`^(grep|rg|cat|head|tail|less|wc|ls|Get-Content|Select-String)\b[^$\x60(){}\\]*$`,
+    // segment is one line holding none of $ \x60 ( ) { } \ #: running a command inside another needs
+    // one of the first six, and a comment can hide a quote from the splitter, so a second command on
+    // a later line stays in this segment. Anything else falls back to the heavy rules.
+    String.raw`^(grep|rg|cat|head|tail|less|wc|ls|Get-Content|Select-String)\b[^$\x60(){}\\#\r\n]*$`,
     String.raw`(^|\s)--(version|help)\b`,
     String.raw`^(flutter|dart)\s+test\s+\S+_test\.dart\s*$`,
     String.raw`^(flutter|dart)\s+analyze\s+\S+\.dart\s*$`,
