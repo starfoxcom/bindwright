@@ -32,7 +32,7 @@ The live `claude-code-review.yml` and `claude.yml` are the resolved bind of `_co
 
 A session in the cloud (Claude Code on the web, where `CLAUDE_CODE_REMOTE` is `true`) works in a fresh clone of this repo, so it gets only what the repo holds.
 
-- It keeps this file, `.claude/rules/`, `.claude/skills/`, and the hooks and permission rules in `.claude/settings.json`.
+- It keeps this file, `.claude/rules/`, `.claude/skills/`, and, in a session with this repo alone, the hooks and the `deny` and `ask` permission rules in `.claude/settings.json`. Its `allow` rules need workspace trust, which a cloud session hosted by Anthropic does not give, so more commands ask first there.
 - It loses what this computer's `~/.claude` adds: the mods, personal instructions and memory.
 - The guard hooks run from the repo's own copies, and before the session ends a turn it runs the lint, type check and test commands listed in `.claude/stop-checks.txt`; a failure sends it back to fix them.
 - The pre-commit gate runs only once activated, which a fresh clone is not unless the cloud environment's setup script does it. Run the lint, type check and tests before each commit there.
