@@ -36,7 +36,7 @@ A round is green only when the change merges at that head; two 🟢 followed by 
 
 ## Merging
 
-Merge only when both reviewers gave 🟢 on the exact head commit, with the merge style `git.md` names and `--match-head-commit <sha>`, so the merge fails if the branch moved. When the GitHub CLI cannot sign in, the user merges on GitHub's page after checking that the pull request's last commit is still that one. Any new commit runs both reviewers again.
+Merge only when both reviewers gave 🟢 on the exact head commit, with the merge style `git.md` names and `--match-head-commit <sha>` with the full 40-character SHA that `git rev-parse HEAD` prints (gh refuses a short one), so the merge fails if the branch moved. When the GitHub CLI cannot sign in, the user merges on GitHub's page after checking that the pull request's last commit is still that one. Any new commit runs both reviewers again.
 
 ## What leaves this computer
 
