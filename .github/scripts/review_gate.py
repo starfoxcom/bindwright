@@ -40,7 +40,8 @@ that harmless:
     and the deep workflow uses moments in nanoseconds: its hold, the moment the
     hold job read the PR's head, and its verdict, the moment its review job
     joined the review group, since the run that joined last cancels the one in
-    flight. The two tiers'
+    flight, raised above its own hold and the gate's stored deep_by so that
+    another runner's clock cannot rank an earlier hold above it. The two tiers'
     stamps are never compared with each other. A write from an older run never
     replaces a newer run's facts, so a cancelled deep run cannot undo the run
     that replaced it.
