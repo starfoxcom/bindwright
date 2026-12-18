@@ -102,6 +102,8 @@ def write(method, path, body, st):
     if method == "POST" and path == repo + "/git/refs":
         # GitHub adds a ref only at a commit it holds, and never moves one that exists.
         name = body["ref"][len("refs/heads/"):]
+        if not st["branches"]:
+            return Refused("Git Repository is empty.")
         if name in st["branches"]:
             return Refused("Reference already exists")
         if body["sha"] not in [commit_of(b) for b in st["branches"]]:
