@@ -1,0 +1,3 @@
+### Fixed
+
+- **The review workflow rule no longer says a PR can't change its own deep review.** It said an edit to `claude.yml` always runs from the default branch's copy, but that holds only for a deep review started by a PR comment: one started from a PR review runs the PR's merge commit copy, and the routine review runs the PR's own copy. Either could write a passing `Review gate` from an edited workflow. The rule now names that opening, which the official review action shares, and says what keeps it closed: push access only for trusted people, and a read of every workflow change from anyone else before it merges.
