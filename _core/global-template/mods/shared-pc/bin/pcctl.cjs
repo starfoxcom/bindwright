@@ -510,12 +510,13 @@ const OPS = {
     return { ...view(s, all, id), granted: false, ticket }
   },
   // args: id ticket. The waiter's step: the seat is ours once normalize handed it over, and the
-  // command starts, whatever the seat's kind.
+  // command starts, whatever the seat's kind. A hold counts it only with a ticket, the one `abandon`
+  // gives the count back with; a hooks module loaded before tickets sends none and is not counted there.
   poll(s, all, id, args) {
     beat(id)
     const isMine = Boolean(s.seat && s.seat.session === id)
     removeUnstarted(s, id, args[1])
-    if (isMine) s.seat.running = (s.seat.running || 0) + 1
+    if (isMine && (args[1] || s.seat.kind === 'work')) s.seat.running = (s.seat.running || 0) + 1
     return { ...view(s, all, id), granted: isMine }
   },
   // args: id [backgroundTaskId] [seatSince]. `seatSince` names the seat that counted the command, so a

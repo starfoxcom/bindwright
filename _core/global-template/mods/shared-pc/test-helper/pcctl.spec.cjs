@@ -513,6 +513,20 @@ test('a late task of a session already running off its turn joins that overrun, 
   assert.match(sb.run('ask', 'a', 'please').error, /then ask again$/)
 })
 
+test('a command given up after a ticketless wait ends its hold on time', () => {
+  const sb = sandbox()
+  for (const id of ['a', 'b']) sb.register(id)
+  sb.run('claim', 'b', 'test')
+  sb.run('claim', 'a', 'build')
+  sb.run('hold', 'a', '1', 'bench')
+  sb.run('release', 'b')
+  sb.run('poll', 'a')
+  sb.run('abandon', 'a')
+  const seat = sb.state().seat
+  assert.strictEqual(seat.kind, 'hold')
+  assert.strictEqual(seat.running || 0, 0)
+})
+
 test('a command that outlived a seat lost at turn end leaves the session\'s later seat counted', async () => {
   const sb = sandbox({ SHARED_PC_TURN_MS: '300' })
   for (const id of ['a', 'b']) sb.register(id)
