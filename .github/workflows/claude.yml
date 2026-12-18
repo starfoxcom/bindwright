@@ -133,8 +133,8 @@ jobs:
   # after it, and so do the Claude On-Demand marks. The job that runs the
   # model holds neither statuses: write nor checks: write, so nothing a
   # review leaves running can reach a token that sets what the merge counts.
-  # The review job reads the PR's head again once it has joined the review
-  # group, so the run that owns the result reviews the head current then.
+  # The review job reviews the commit this job held, so the hold and the
+  # verdict always name the commit the review read.
   hold:
     name: Hold the Review gate for the deep review
     needs: authorize
@@ -323,10 +323,12 @@ jobs:
     # Job-level concurrency, entered only by approved requests: a progress
     # comment ("Claude Code is working…") and anyone without
     # write access never reach it, so they cannot cancel the deep review in
-    # flight. The fallback to `github.run_id` keeps the group unique for
-    # non-PR/issue events.
+    # flight. The group is per held commit: a newer run on the same commit
+    # replaces this one, but a run for an older commit, however late it
+    # joins, never cancels the review of a newer head. The fallback to
+    # `github.run_id` keeps the group unique for non-PR/issue events.
     concurrency:
-      group: claude-on-demand-${{ github.event.issue.number || github.event.pull_request.number || github.run_id }}
+      group: claude-on-demand-${{ github.event.issue.number || github.event.pull_request.number || github.run_id }}-${{ needs.hold.outputs.head_sha }}
       cancel-in-progress: true
     runs-on: ${{ fromJSON(needs.authorize.outputs.runner_labels || '["ubuntu-latest"]') }}
     # The review attempts run here, with a job token that can only read and
@@ -501,18 +503,23 @@ jobs:
           printf '%s\n' '* !diff -text !eol !working-tree-encoding !filter !ident' > .git/info/attributes
           git rm -rq --cached --ignore-unmatch . && git reset -q --hard
 
-      # The PR's commits, read again now that this job has joined the review
-      # group: the run that joined last reviews the head current at its join,
-      # so a hold left on an older head by a run it cancelled does not
-      # matter. The verdict's order stamp is taken here too, from this
+      # The commits the hold job held, so the hold, the review and the verdict
+      # all name one commit: a push after the hold gets its own checks, and
+      # no new head shows the gate without this run's hold. A run cancelled
+      # by a newer one on the same commit leaves a hold that the newer run's
+      # hold outranks. The verdict's order stamp is
+      # taken here, now that this job has joined the review group, from this
       # runner's clock but above every stamp written before the join (this
-      # run's own hold and the head's stored deep_by), so another runner's
+      # run's own hold and the commit's stored deep_by), so another runner's
       # clock cannot rank a hold written before the join above this verdict.
       - name: Resolve PR HEAD SHA
         id: pr-head
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.hold.outputs.pr_number }}
+          HEAD_SHA: ${{ needs.hold.outputs.head_sha }}
+          BASE_SHA: ${{ needs.hold.outputs.base_sha }}
+          BASE_REF: ${{ needs.hold.outputs.base_ref }}
           HELD_STAMP: ${{ needs.hold.outputs.stamp }}
         run: |
           STAMP=$(date +%s%N)
@@ -521,16 +528,8 @@ jobs:
             echo "head_sha=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          for attempt in 1 2 3; do
-            read -r HEAD_SHA BASE_SHA BASE_REF < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '"\(.head.sha) \(.base.sha) \(.base.ref)"') || true
-            if [[ $HEAD_SHA =~ ^[0-9a-f]{40}$ && $BASE_SHA =~ ^[0-9a-f]{40}$ && -n $BASE_REF ]]; then
-              break
-            fi
-            HEAD_SHA="" BASE_SHA="" BASE_REF=""
-            [ "$attempt" = 3 ] || sleep 10
-          done
-          if [ -z "$HEAD_SHA" ]; then
-            echo "::error::Could not resolve the head and base commits of PR $PR_NUMBER"
+          if ! [[ $HEAD_SHA =~ ^[0-9a-f]{40}$ && $BASE_SHA =~ ^[0-9a-f]{40}$ && -n $BASE_REF ]]; then
+            echo "::error::The hold job left no head and base commits for PR $PR_NUMBER"
             exit 1
           fi
           # The head's stored gate state, empty when it has no gate yet or the
@@ -1841,8 +1840,9 @@ jobs:
   # The deep verdict's writes to the Review gate, in a job of its own (see
   # the hold job). It runs when the review job failed or was skipped, so a
   # review that never finished fails the gate closed. A cancelled review job
-  # writes nothing: a newer run cancelled it and owns the result, and after a
-  # cancel by hand this run's hold stays pending, which blocks the merge too.
+  # writes nothing: a newer run on the same commit cancelled it and owns the
+  # result, and after a cancel by hand this run's hold stays pending, which
+  # blocks the merge too.
   verdict:
     name: Evaluate the deep verdict
     needs: [authorize, hold, claude, post]
