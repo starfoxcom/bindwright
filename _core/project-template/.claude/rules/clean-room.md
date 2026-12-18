@@ -6,7 +6,7 @@ Enable only when the project is a **spiritual successor / derived from prior art
 
 ## What "shipped artifact" means
 
-Anything that ends up on a user's machine via the released product, OR anything visible to a user browsing the project:
+Anything that ends up on a user's machine via the released product, or anything visible to a user browsing the project:
 
 - Source files compiled into binaries
 - Config files bundled into the shipped package
