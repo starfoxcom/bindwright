@@ -11,6 +11,7 @@ import {
 } from "../model.js";
 import { listCore } from "../list-core.js";
 import { withoutGithub } from "./code-host.js";
+import { toRegex, settingsOf, bashRules } from "./rules.js";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const readFile = async (p) => readFileSync(join(repo, p), "utf8");
@@ -307,18 +308,6 @@ test("a custom tool named after a built-in tool counts only MCP calls", () => {
   assert.match("mcp__grep__search", match);
 });
 
-// Bash rule matching as documented at code.claude.com/docs/en/permissions#wildcard-patterns:
-// `*` matches any text including spaces, at any position; a trailing `:*` equals a trailing
-// ` *`; and a trailing ` *` that is the rule's only wildcard also matches the bare command.
-const toRegex = (rule) => {
-  const p = rule.replace(/:\*$/, " *");
-  const esc = (s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
-  if (p.endsWith(" *") && p.indexOf("*") === p.length - 1) return new RegExp(`^${esc(p.slice(0, -2))}( .*)?$`);
-  return new RegExp("^" + p.split("*").map(esc).join(".*") + "$");
-};
-// Deferred placeholders are filled by setup later; blank them to parse.
-const settingsOf = (files, path) => JSON.parse(files.get(path).replace(/\{\{[A-Z0-9_]+\}\}/g, ""));
-const bashRules = (list) => list.map((r) => r.match(/^Bash\((.*)\)$/)?.[1]).filter(Boolean).map(toRegex);
 // The deny list lives in the committed settings, so every teammate and cloud session gets it.
 const denyMatcher = (files) => {
   const rules = bashRules(settingsOf(files, `${STAGING}.claude/settings.json`).permissions.deny);
@@ -382,10 +371,16 @@ test("the allow list leaves off the forms that lose work, delete on GitHub or ru
     "gh issue comment 5 --delete-last --yes", "gh pr comment 5 --delete-last --yes", "git stash clear",
     "git restore --staged --worktree .", "git remote set-url origin https://x/y", "git remote remove origin",
     "gh issue delete 5", "gh issue transfer 5 other/repo", "gh api -X PUT repos/o/r/branches/main/protection",
-    "node -e \"require('fs').rmSync('.', {recursive: true})\"", "python -c \"import shutil; shutil.rmtree('.')\""]) {
+    "node -e \"require('fs').rmSync('.', {recursive: true})\"", "python -c \"import shutil; shutil.rmtree('.')\"",
+    // A write flag behind a read: `--output` overwrites any file, `-D` and `-f` drop or move work.
+    "git diff --output=x", "git log --output=x -1", "git show --output=x HEAD", "git stash show --output=x",
+    "git stash list --output=x", "git branch -D x", "git branch -f x main", "git mv -f a b",
+    "git fetch origin +main:x", "git fetch -f origin main:x", "git pull --force origin main",
+    "git merge --abort", "gh pr close 5 --delete-branch"]) {
     assert.ok(!allowed(cmd), `${cmd} must not be auto-approved`);
   }
   for (const cmd of ["git stash", "git stash push -m wip", "git stash list", "git stash pop",
+    "git fetch", "git fetch origin", "git fetch --prune origin", "git pull",
     "git remote -v", "git remote get-url origin", "gh issue view 5", "gh issue list --state open",
     "gh issue create --title x --body-file b.md", "gh issue edit 5 --body-file b.md"]) {
     assert.ok(allowed(cmd), `${cmd} should stay auto-approved`);
