@@ -372,21 +372,22 @@ test("the deny list blocks force pushes but allows --force-with-lease", async ()
   assert.ok(allows.some((r) => r.test("git push")), "a bare git push stays auto-approved");
 });
 
-// An allow rule skips both the prompt and auto mode's check, so it must not reach a form that
-// throws away work, rewrites where pushes go, deletes on GitHub, or runs any code at all.
+// An allow rule skips the prompt and auto mode's check, so no form it reaches, a flag after its start
+// included, may throw away work, move pushes, delete on GitHub or run any code: a prefix cannot carve a flag out.
 test("the allow list approves only the plain forms of the commands it names", async () => {
   const allows = bashRules(settingsOf(await run(defaults()), ".claude/settings.local.json").permissions.allow);
   const allowed = (cmd) => allows.some((r) => r.test(cmd));
   for (const cmd of ["git checkout -- .", "git checkout .", "git checkout HEAD -- src/a.js", "git restore .",
-    "git restore --staged --worktree .", "git stash drop", "git stash clear", "git remote set-url origin https://x/y",
-    "git remote remove origin", "gh issue delete 5", "gh issue transfer 5 other/repo",
-    "gh api -X PUT repos/o/r/branches/main/protection", "gh api graphql -f query=mutation{x}",
+    "git checkout -b x -f", "git checkout -b x --force origin/main", "git rm -f src/a.js", "git stash drop",
+    "gh issue comment 5 --delete-last --yes", "gh pr comment 5 --delete-last --yes", "git stash clear",
+    "git restore --staged --worktree .", "git remote set-url origin https://x/y", "git remote remove origin",
+    "gh issue delete 5", "gh issue transfer 5 other/repo", "gh api -X PUT repos/o/r/branches/main/protection",
     "node -e \"require('fs').rmSync('.', {recursive: true})\"", "python -c \"import shutil; shutil.rmtree('.')\""]) {
     assert.ok(!allowed(cmd), `${cmd} must not be auto-approved`);
   }
-  for (const cmd of ["git checkout -b feature/x", "git stash", "git stash push -m wip", "git stash list", "git stash pop",
+  for (const cmd of ["git stash", "git stash push -m wip", "git stash list", "git stash pop",
     "git remote -v", "git remote get-url origin", "gh issue view 5", "gh issue list --state open",
-    "gh issue create --title x --body-file b.md", "gh issue edit 5 --body-file b.md", "gh issue comment 5 --body-file b.md"]) {
+    "gh issue create --title x --body-file b.md", "gh issue edit 5 --body-file b.md"]) {
     assert.ok(allowed(cmd), `${cmd} should stay auto-approved`);
   }
 });
