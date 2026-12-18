@@ -34,7 +34,7 @@ A session in the cloud (Claude Code on the web, where `CLAUDE_CODE_REMOTE` is `t
 
 - It keeps this file, `.claude/rules/`, `.claude/skills/`, and the hooks and permission rules in `.claude/settings.json`.
 - It loses what this computer's `~/.claude` adds: the mods, personal instructions and memory.
-- The guard hooks run from the repo's own copies, and before the session ends a turn it runs the lint, type check and test commands in `.claude/stop-checks.json`; a failure sends it back to fix them.
+- The guard hooks run from the repo's own copies, and before the session ends a turn it runs the lint, type check and test commands listed in `.claude/stop-checks.txt`; a failure sends it back to fix them.
 - The pre-commit gate runs only once activated, which a fresh clone is not unless the cloud environment's setup script does it. Run the lint, type check and tests before each commit there.
 
 A thread in a claude.ai Project that reads this repo loads this file alone: no rules folder, hooks or permission rules, so code changes belong in a Claude Code session.

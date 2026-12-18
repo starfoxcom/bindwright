@@ -57,7 +57,7 @@ A session in the cloud (Claude Code on the web, where `CLAUDE_CODE_REMOTE` is `t
 - It keeps this file, `.claude/rules/`, `.claude/skills/`, and the hooks and permission rules in `.claude/settings.json`.
 - It loses what this computer's `~/.claude` adds: the mods, personal instructions and memory.
 <!-- TOGGLE:guard_hooks_repo START -->
-- The guard hooks run from the repo's own copies, and before the session ends a turn it runs the lint, type check and test commands in `.claude/stop-checks.json`; a failure sends it back to fix them.
+- The guard hooks run from the repo's own copies, and before the session ends a turn it runs the lint, type check and test commands listed in `.claude/stop-checks.txt`; a failure sends it back to fix them.
 <!-- TOGGLE:guard_hooks_repo END -->
 <!-- TOGGLE:guard_hooks_repo:off START -->
 - The guard hooks live only on this computer, so none of them run there.
