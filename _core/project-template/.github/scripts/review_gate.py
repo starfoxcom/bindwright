@@ -483,8 +483,8 @@ def _workflow(repo, path, branch):
 
 
 def _statuses_ready(repo, sha):
-    """Whether both review workflows grant statuses: write on every branch whose copy
-    runs for `sha`. A workflow missing on a branch counts as not. A lookup that still
+    """Whether both review workflows grant statuses: write on every branch `_branches`
+    names for `sha`. A workflow missing on a branch counts as not. A lookup that still
     fails after its retries raises once the check carries the verdict, so the check is
     current even where a step that continues on error leaves an older status."""
     if (repo, sha) not in _READY:
