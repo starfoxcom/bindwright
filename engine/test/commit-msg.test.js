@@ -69,6 +69,10 @@ const CASES = [
   ["a subject with no description", "feat(api): \n", false],
   ["a bad subject over a good body line", "WIP random stuff\n\nfix: tidy the thing\n", false],
   ["a subject over 72 characters", `docs: ${"x".repeat(73)}\n`, false],
+  ["a subject of exactly 72 characters", `fix(engine): ${"x".repeat(59)}\n`, true],
+  ["a subject 73 characters long with its prefix", `fix(engine): ${"x".repeat(60)}\n`, false],
+  ["a merge message over 72 characters", `Merge pull request #1234 from owner/${"x".repeat(60)}\n`, true],
+  ["a revert of a 72-character subject", `Revert "fix(engine): ${"x".repeat(59)}"\n`, true],
 ];
 
 for (const [manager, command] of Object.entries(MANAGERS)) {
