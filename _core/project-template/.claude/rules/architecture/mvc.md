@@ -48,7 +48,7 @@ src/
 - Admin dashboards.
 - Apps where the framework already imposes MVC and fighting it is pointless.
 
-## When NOT to pick this
+## When not to pick this
 
 - Single-page apps with rich client-side state: MVVM or component-based (React + state) fits better.
 - API-only services with no views: Layered or Clean is cleaner.

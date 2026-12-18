@@ -41,7 +41,7 @@ src/
 
 - **Aggregates enforce invariants.** All writes to an aggregate go through its root. Don't let external code mutate a child entity directly.
 - **Aggregates are transactional units.** One transaction = one aggregate. Don't update two aggregates in the same transaction; use eventual consistency via domain events.
-- **Bounded contexts are isolated.** Two contexts NEVER share entity types. If `Ordering` and `Shipping` both need `User`, each has its own `User` model with only the fields it cares about. Map between them at the boundary.
+- **Bounded contexts are isolated.** Two contexts never share entity types, since each context's model changes on its own schedule. If `Ordering` and `Shipping` both need `User`, each has its own `User` model with only the fields it cares about. Map between them at the boundary.
 - **The ubiquitous language is real.** Code uses the same terms the domain experts use. If accountants call it a "ledger entry", the class is `LedgerEntry`, not `Transaction`.
 - **No anemic models.** If a class has only getters/setters, it's not a domain entity, it's a DTO. Move the behavior onto it.
 - **Repositories are per aggregate root.** `OrderRepository`, not `OrderLineRepository`.
@@ -64,7 +64,7 @@ Pick explicitly per pair; document in a `CONTEXT-MAP.md`.
 - Long-lived codebases (5+ years projected).
 - Teams large enough to align around shared language.
 
-## When NOT to pick this
+## When not to pick this
 
 - CRUD apps with thin business logic. DDD overhead > value.
 - Greenfield prototypes. Apply DDD only after the domain stabilizes; premature bounded contexts ossify wrong decisions.
