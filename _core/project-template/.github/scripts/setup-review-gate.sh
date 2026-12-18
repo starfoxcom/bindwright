@@ -579,6 +579,10 @@ step_branches() {
   local other head
   [ "$SAVED_BRANCHING" = gitflow ] || return 0
   if [ "$DEFAULT_BRANCH" = develop ]; then other=main; else other=develop; fi
+  if ! branch_exists "$DEFAULT_BRANCH"; then
+    missing "branch $other: $REPO holds no commit yet, and GitHub adds a branch only at one it holds; push $DEFAULT_BRANCH first"
+    return 0
+  fi
   if branch_exists "$other"; then
     ok "branch $other"
     return 0
