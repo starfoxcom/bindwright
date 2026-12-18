@@ -237,7 +237,7 @@ class Verdict(unittest.TestCase):
                  "Verdict: 🔴 the writer races in a.py:40"),
                 ("## Deep review\n🟢 hooks\nFinal verdict 🔴 — a.py:40 races\n- [x] Post verdict",
                  "Final verdict 🔴 — a.py:40 races")):
-            self.assertEqual(gate._line(body)[:2], ("block", line))
+            self.assertEqual(gate._line(body), ("block", line, "glyph"))
         self.assertEqual(gate._line("## Deep review\nVerdict: 🔴 x\n🟢 hooks are fine\nThanks")[0], "block")
 
     def test_a_quoted_verdict_is_not_this_reviews_verdict(self):
@@ -249,7 +249,7 @@ class Verdict(unittest.TestCase):
         head = "## Code Review — claude-code-templates\n"
         alone = "no 🔴/🟢 line; a line opening with Blocking"
         over = "a line opening with Blocking outranks the 🟢 line"
-        red = "a line opening with 🔴 outranks the later 🟢 line"
+        red = "a 🔴 line outranks the 🟢 line"
         cases = [
             # (routine comment body, verdict, line, recovered)
             (head + "**Blocking** — hook is not POSIX-portable", "block",
@@ -338,7 +338,8 @@ class Verdict(unittest.TestCase):
             (head + "LGTM otherwise, but the END marker must be fixed", "missing", "", None),
             (head + "no blocking issues found", "missing", "", None),
             # A 🔴 after a label or opening a table cell blocks a later 🟢; a 🟢 passes only as 🟢 LGTM.
-            (head + "**Verdict**: 🔴 must fix\n🟢 LGTM", "block", "**Verdict**: 🔴 must fix", over),
+            (head + "**Verdict**: 🔴 must fix\n🟢 LGTM", "block", "**Verdict**: 🔴 must fix", red),
+            (head + "**Verdict**: 🔴must fix\n🟢 LGTM", "block", "**Verdict**: 🔴must fix", red),
             (head + "| a.py:3 | 🔴 race in the writer |\n🟢 LGTM", "block", "| a.py:3 | 🔴 race in the writer |", red),
             (head + "| a.py:3 | `🔴` is the glyph |\n🟢 LGTM", "pass", "🟢 LGTM", None),
             (head + "It follows § After a 🔴 in the rules.\n🟢 LGTM", "pass", "🟢 LGTM", None),
@@ -407,8 +408,7 @@ class Verdict(unittest.TestCase):
 class Decide(unittest.TestCase):
     def test_every_path(self):
         cases = [
-            (("skip",), {}, "completed", "success"),
-            (("skip",), {"deep": "pass"}, "completed", "success"),
+            (("skip",), {}, "completed", "success"), (("skip",), {"deep": "pass"}, "completed", "success"),
             (("skip",), {"deep": "block"}, "completed", "failure"),
             (("skip",), {"escalated": True}, "in_progress", None),
             (("skip",), {"escalated": True, "deep": "pass"}, "completed", "success"),
