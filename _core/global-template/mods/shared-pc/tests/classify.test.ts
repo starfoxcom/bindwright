@@ -35,6 +35,8 @@ test('global rules: builds and suites are heavy, git and scoped tests are light'
   expect(is('godot --headless --script x.gd')).toBe('heavy')
   expect(is('godot --version')).toBe('light')
   expect(is('ls -la')).toBe('light')
+  expect(is('grep -rn -- --update-goldens test')).toBe('light')
+  expect(is('tail -5 logs/godot.log')).toBe('light')
 })
 
 test('bar labels name the heavy part, short', () => {
@@ -56,7 +58,7 @@ test('a project entry: its own lists come first, by folder name or root, and sta
   RULES.projects['my-game'] = {
     heavy: [
       String.raw`^ctest\b`,
-      String.raw`tools[\\/]perf[\\/]`,
+      String.raw`^((pwsh|powershell|bash|sh|cmd|python3?|py|node)(\.exe)?\s+(\S+\s+)*)?\S*tools[\\/]perf[\\/]`,
       String.raw`start-runners\.cmd`,
       String.raw`My Engine`,
     ],
@@ -77,6 +79,9 @@ test('a project entry: its own lists come first, by folder name or root, and sta
     expect(is('ctest --test-dir build')).toBe('heavy')
     expect(is('ctest --test-dir build -R grid_codec')).toBe('light')
     expect(is('pwsh tools/perf/frame_budget.ps1')).toBe('heavy')
+    expect(is('python -u tools/perf/flight_bench.py --frames 600')).toBe('heavy')
+    expect(is('grep -n add_argument tools/perf/flight_bench.py')).toBe('light')
+    expect(is('code tools/perf/flight_bench.py')).toBe('light')
     expect(is('start-runners.cmd')).toBe('heavy')
     expect(is('wsl --shutdown')).toBe('light')
     const byRoot = listsFor('C:/Repos/my-game')

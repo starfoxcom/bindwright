@@ -184,7 +184,7 @@ test("the first-setup steps follow the branch model", async () => {
     { name: "gitflow, main default", branching: "gitflow", devIsDefault: false,
       own: /Once it merges, cascade it into `develop`/ },
     { name: "gitflow, develop default", branching: "gitflow", devIsDefault: true,
-      own: /so the PR targets it\. Once it merges, run `[^`]*--branch develop --branch main` to protect both/ },
+      own: /so the PR targets it\. Once it merges, run `[^`]*setup-review-gate\.sh` to protect both branches/ },
     { name: "trunk", branching: "trunk", devIsDefault: false,
       own: /Once it merges, run `[^`]*--branch main` to protect `main`/ },
   ];
