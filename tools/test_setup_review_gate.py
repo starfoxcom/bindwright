@@ -240,7 +240,7 @@ class SetupScript(unittest.TestCase):
         for default, branches, args, line in (
                 ("develop", ["main", "develop"], ["--check"], "MISSING  ruleset on main: no active ruleset"),
                 ("develop", ["develop"], [], "MISSING  branch main: not on GitHub, and gitflow never cuts"),
-                ("main", ["main"], ["--check"], "MISSING  branch develop: not on GitHub; run this without"),
+                ("main", ["main"], ["--check"], "The person runs that one, as ! bash .github/scripts/setup-review-gate.sh"),
                 ("main", ["main"], ["--branch", "main"], "run this without --check or --branch to create it"),
                 ("master", ["master"], [], "and gitflow cuts it only from main, not master"),
                 ("main", [], [], "MISSING  branch develop: acme/game holds no commit yet")):
