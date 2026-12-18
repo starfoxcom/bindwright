@@ -75,8 +75,8 @@ from urllib.parse import quote
 
 # Never reviewed: the review app refuses its token to a run whose copy of the
 # review workflow differs from the default branch's, so a workflow-only PR has
-# to pass as non-reviewable. Only that one workflow: claude.yml (the deep tier
-# runs the default branch's copy), any other workflow, and a script or action
+# to pass as non-reviewable. Only that one workflow: claude.yml (whose edits
+# leave the review workflow unchanged), any other workflow, and a script or action
 # kept under .github/workflows/ are reviewed like any other file. A .yaml twin
 # would run as a separate workflow, so it is reviewed too.
 NEVER = re.compile(r"^\.github/workflows/claude-code-review\.yml$")
@@ -499,8 +499,9 @@ def _open_pulls(repo):
 
 
 def _branches(repo, sha):
-    """The default branch, whose copy runs the deep review, and the base of each open pull
-    request whose head is `sha`, whose copy runs the routine review."""
+    """The branches whose workflows must grant statuses: write before a status is
+    written: the default branch and the base of each open pull request whose
+    head is `sha`."""
     return {_gh("repos/%s" % repo)["default_branch"]} | {
         pull["base"]["ref"] for pull in _open_pulls(repo) if pull["head"]["sha"] == sha}
 
@@ -511,8 +512,8 @@ def _workflow(repo, path, branch):
 
 
 def _statuses_ready(repo, sha):
-    """Whether both review workflows grant statuses: write on every branch whose copy
-    runs for `sha`. A workflow missing on a branch counts as not. A lookup that still
+    """Whether both review workflows grant statuses: write on every branch `_branches`
+    names for `sha`. A workflow missing on a branch counts as not. A lookup that still
     fails after its retries raises once the check carries the verdict, so the check is
     current even where a step that continues on error leaves an older status."""
     if (repo, sha) not in _READY:
