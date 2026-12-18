@@ -341,7 +341,7 @@ class Verdict(unittest.TestCase):
                 "| a.py:3 | 🔴 race in the writer |", "writer race | 🔴 must fix", "writer race — 🔴 must fix",
                 "| ``a`b`` | 🔴 race |", "| a ` b | 🔴 race |", "``a`b`` — 🔴 race", "writer race 🔴 Blocking",
                 "`a.py:1`- Blocking: x", "a.py:3 — Blocking`foo` races", "| a ` b | 🔴 ``c`` |",
-                "| a \\\\` b | 🔴 x |")],
+                "| a \\\\` b | 🔴 x |", "| \\\\`a.py` | 🔴 race |", "\\\\`a.py`: 🔴 must fix")],
             *[(head + b + "\n🟢 LGTM", "pass", "🟢 LGTM", None) for b in (
                 "| a.py:3 | `🔴` is the glyph |", "| shape | `| a.py:3 | 🔴 race |` | `a \\| 🔴` |",
                 "| x | ``a | 🔴`` |", "It follows § After a 🔴 in the rules.")],
