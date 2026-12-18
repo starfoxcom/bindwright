@@ -136,10 +136,12 @@ _AFTER_LABEL = r"(?:(?![`🟢])[\W\d_])*"
 # "— blocking (sync) writes").
 _ADJECTIVE = r"\s+[*_(\[~]*(?!(?i:findings?|issues?)(?![^\W_]))(?:[^\W_]|`)"
 LABEL = re.compile(r"(?:(?<![`\\])`[^`]+`(?!`)|[^`🔴🟢]){0,30}?"
-                   r"(?:[:：]" + _AFTER_LABEL + r"(?i:Blocking)"
+                   r"(?:[:：]" + _AFTER_LABEL + r"(?:(?i:Blocking)|🔴)"
                    r"|(?:[—–−]|(?<![^\W_])[-‐‑]|🔴)" + _AFTER_LABEL
-                   + r"(?:Blocking|BLOCKING|(?i:blocking)(?![^\W_])(?!" + _ADJECTIVE + r")))"
+                   + r"(?:🔴|Blocking|BLOCKING|(?i:blocking)(?![^\W_])(?!" + _ADJECTIVE + r")))"
                    r"(?![^\W_])")
+# 4. A 🔴 opening a table cell, after spaces or emphasis: "| a.py:3 | 🔴 race |".
+TABLE_RED = re.compile(r"\s*\|(?:[^|]*\|)*?[\s*_~]*🔴")
 # The verdict is the last line, under the review action's footer. Only lines
 # that say nothing are skipped: a rule line, or an optional rule then pieces
 # joined by "·" or "•", each empty or one item after an optional "branch:":
@@ -166,6 +168,9 @@ def _footer(line):
             and (len(parts) > 1 or bool(FOOTER_LONE.match(rest))))
 # A quoted line ("> 🟢 LGTM") is someone else's verdict, never this one.
 VERDICT_LINE = re.compile(r"[\s#*_]*(?:🔴|🟢)")
+# The one passing verdict line: any other words after the 🟢 ("🟢 LGTM with
+# caveats", "🟢 All clear on hooks") are a verdict the binary rule forbids.
+PASS_LINE = re.compile(r"[\s#*_]*🟢[\s*_]*LGTM[\s*_.]*")
 VERDICTS = ("pass", "block", "missing", "error")
 STATE_VALUES = {
     "triage": ("reviewable", "skip"),
@@ -280,8 +285,9 @@ def _pick(bodies, tier, marker):
 
 def _line(body):
     """The verdict line: the last line under the action's footer, which must
-    open with 🔴 or 🟢; any 🔴 on it blocks. A line that blocks wherever it
-    sits (RED_OPENER, BLOCKING, LABEL) blocks whatever the verdict line says:
+    open with 🔴 or 🟢; any 🔴 on it blocks, and a 🟢 passes only as
+    PASS_LINE. A line that blocks wherever it sits (RED_OPENER, TABLE_RED,
+    BLOCKING, LABEL) blocks whatever the verdict line says:
     a 🟢 after it ("once fixed, this is 🟢 LGTM", a "🟢 All clear on X"
     heading) must not pass it, and the glyph is what gets dropped. With any
     other last line, a 🔴 on the last line holding a glyph blocks; otherwise
@@ -290,7 +296,8 @@ def _line(body):
     lines = body.splitlines()
     glyph = any("🔴" in l or "🟢" in l for l in lines)
     early = next(((l, how) for l in lines for how, rule in
-                  (("red-over-glyph", RED_OPENER), ("word-over-glyph", BLOCKING), ("word-over-glyph", LABEL))
+                  (("red-over-glyph", RED_OPENER), ("red-over-glyph", TABLE_RED),
+                   ("word-over-glyph", BLOCKING), ("word-over-glyph", LABEL))
                   if rule.match(l)), None)
     while lines and _footer(lines[-1]):
         lines.pop()
@@ -301,7 +308,7 @@ def _line(body):
         line, how = early
         return "block", line.strip(), (how if glyph else "word")
     if VERDICT_LINE.match(last):
-        return "pass", last, "glyph"
+        return ("pass" if PASS_LINE.fullmatch(last) else "block"), last, "glyph"
     # No verdict line, but the last line holding a glyph holds a 🔴 ("Verdict:
     # 🔴 the writer races", then a closing remark): a block, never a missing
     # verdict, which would start a second deep review that could bury it.

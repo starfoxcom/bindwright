@@ -237,8 +237,8 @@ class Verdict(unittest.TestCase):
                  "Verdict: 🔴 the writer races in a.py:40"),
                 ("## Deep review\n🟢 hooks\nFinal verdict 🔴 — a.py:40 races\n- [x] Post verdict",
                  "Final verdict 🔴 — a.py:40 races")):
-            self.assertEqual(gate._line(body), ("block", line, "glyph"))
-        self.assertEqual(gate._line("## Deep review\nVerdict: 🔴 x\n🟢 hooks are fine\nThanks")[0], "missing")
+            self.assertEqual(gate._line(body)[:2], ("block", line))
+        self.assertEqual(gate._line("## Deep review\nVerdict: 🔴 x\n🟢 hooks are fine\nThanks")[0], "block")
 
     def test_a_quoted_verdict_is_not_this_reviews_verdict(self):
         body = "## Deep review\nThe writer races in a.py:40; this must be fixed.\nThe routine review said:\n> 🟢 LGTM"
@@ -263,17 +263,14 @@ class Verdict(unittest.TestCase):
             ("**Code Review - claude-code-templates**\n🟢 LGTM", "pass", "🟢 LGTM", None),
             ("## code review — Claude-Code-Templates\n🟢 LGTM", "pass", "🟢 LGTM", None),
             # A dropped glyph next to a 🟢 elsewhere still blocks.
-            (head + "**Blocking** — must fix\nOnce fixed, this is 🟢 LGTM.", "block",
-             "**Blocking** — must fix", over),
-            (head + "## 🟢 All clear on hooks\nBlocking: the writer races", "block",
-             "Blocking: the writer races", over),
+            (head + "**Blocking** — must fix\nOnce fixed, this is 🟢 LGTM.", "block", "**Blocking** — must fix", over),
+            (head + "## 🟢 All clear on hooks\nBlocking: the writer races", "block", "Blocking: the writer races", over),
             # A verdict line with a 🟢 heading after it, and list-style tags.
             (head + "🔴 Blocking — the writer races\n## 🟢 All clear on hooks", "block",
              "🔴 Blocking — the writer races", red),
             (head + "1. **Blocking** — drops the filter\n## 🟢 All clear on hooks", "block",
              "1. **Blocking** — drops the filter", over),
-            (head + "- **[Blocking]** — drops the filter", "block",
-             "- **[Blocking]** — drops the filter", alone),
+            (head + "- **[Blocking]** — drops the filter", "block", "- **[Blocking]** — drops the filter", alone),
             (head + "> Blocking: the writer races\n🟢 LGTM", "block", "> Blocking: the writer races", over),
             (head + "+ Blocking — drops the filter\n🟢 LGTM", "block", "+ Blocking — drops the filter", over),
             (head + "[Blocking] — drops the filter", "block", "[Blocking] — drops the filter", alone),
@@ -281,8 +278,7 @@ class Verdict(unittest.TestCase):
             # A 🔴 Blocking list item between a 🟢 recap and a 🟢 heading.
             (head + "The routine tier said 🟢 LGTM.\n1. 🔴 **Blocking** — drops the filter\n"
              "## 🟢 All clear on hooks", "block", "1. 🔴 **Blocking** — drops the filter", red),
-            (head + "- 🔴 Blocking — drops the filter\n🟢 LGTM", "block",
-             "- 🔴 Blocking — drops the filter", red),
+            (head + "- 🔴 Blocking — drops the filter\n🟢 LGTM", "block", "- 🔴 Blocking — drops the filter", red),
             # A 🔴 after any bullet blocks too: prose naming a 🔴 keeps it in backticks.
             (head + "  - 🔴 when any finding exists: checked\n🟢 LGTM", "block", "- 🔴 when any finding exists: checked", red),
             (head + "* 🔴 when any finding exists: checked\n🟢 LGTM", "block", "* 🔴 when any finding exists: checked", red),
@@ -299,21 +295,18 @@ class Verdict(unittest.TestCase):
              "- `a.py:1` — Blocking: the writer races", over),
             (head + "Non-blocking: none\n🟢 LGTM", "pass", "🟢 LGTM", None),
             # After a dash only "Blocking"/"BLOCKING" counts: the adjective in prose passes.
-            (head + "**Change 3 — blocking verdict output summary (~line 244):**\n🟢 LGTM",
-             "pass", "🟢 LGTM", None),
+            (head + "**Change 3 — blocking verdict output summary (~line 244):**\n🟢 LGTM", "pass", "🟢 LGTM", None),
             (head + "- Step 2 – blocking call removed\n🟢 LGTM", "pass", "🟢 LGTM", None),
             (head + "**Verdict** — BLOCKING\n🟢 LGTM", "block", "**Verdict** — BLOCKING", over),
             # A lower-case "blocking" after a dash or a 🔴 is a verdict unless a word
             # or a code span follows it; "finding" and "issue" still make it one.
-            (head + "#### Finding \u2014 blocking\n🟢 LGTM", "block",
-             "#### Finding \u2014 blocking", over),
+            (head + "#### Finding \u2014 blocking\n🟢 LGTM", "block", "#### Finding \u2014 blocking", over),
             (head + "- **#1 (threading) \u2014 blocking, real correctness bug.**\n🟢 LGTM",
              "block", "- **#1 (threading) \u2014 blocking, real correctness bug.**", over),
             (head + "**`a.json` \u2014 blocking finding:**\n🟢 LGTM", "block",
              "**`a.json` \u2014 blocking finding:**", over),
             (head + "Verdict 🔴 blocking\n🟢 LGTM", "block", "Verdict 🔴 blocking", over),
-            (head + "### 4. Invariant 3 \u2014 blocking `wait()` in the loop\n🟢 LGTM",
-             "pass", "🟢 LGTM", None),
+            (head + "### 4. Invariant 3 \u2014 blocking `wait()` in the loop\n🟢 LGTM", "pass", "🟢 LGTM", None),
             # Emphasis or a bracket before the next word keeps it prose; "finding" still counts.
             (head + "- `x.py:3` — blocking **I/O** in the event loop\n🟢 LGTM", "pass", "🟢 LGTM", None),
             (head + "Change 3 — blocking (synchronous) writes\n🟢 LGTM", "pass", "🟢 LGTM", None),
@@ -324,8 +317,7 @@ class Verdict(unittest.TestCase):
             (head + "**`a.json` — blocking **finding**:**\n🟢 LGTM", "block",
              "**`a.json` — blocking **finding**:**", over),
             (head + "**Verdict** — blocking.\n🟢 LGTM", "block", "**Verdict** — blocking.", over),
-            (head + "- `a.py:1` 🔴 Blocking: race\n🟢 LGTM", "block",
-             "- `a.py:1` 🔴 Blocking: race", over),
+            (head + "- `a.py:1` 🔴 Blocking: race\n🟢 LGTM", "block", "- `a.py:1` 🔴 Blocking: race", over),
             (head + "\u26a0\ufe0f Blocking — race\n🟢 LGTM", "block", "\u26a0\ufe0f Blocking — race", over),
             (head + "| [ ] " * 200 + "| ok\n🟢 LGTM", "pass", "🟢 LGTM", None),
             # A glyph-less verdict under a 🟢 heading is missing, never a pass.
@@ -345,6 +337,14 @@ class Verdict(unittest.TestCase):
             (head + "LGTM", "missing", "", None),
             (head + "LGTM otherwise, but the END marker must be fixed", "missing", "", None),
             (head + "no blocking issues found", "missing", "", None),
+            # A 🔴 after a label or opening a table cell blocks a later 🟢; a 🟢 passes only as 🟢 LGTM.
+            (head + "**Verdict**: 🔴 must fix\n🟢 LGTM", "block", "**Verdict**: 🔴 must fix", over),
+            (head + "| a.py:3 | 🔴 race in the writer |\n🟢 LGTM", "block", "| a.py:3 | 🔴 race in the writer |", red),
+            (head + "| a.py:3 | `🔴` is the glyph |\n🟢 LGTM", "pass", "🟢 LGTM", None),
+            (head + "It follows § After a 🔴 in the rules.\n🟢 LGTM", "pass", "🟢 LGTM", None),
+            (head + "**🟢 LGTM.**", "pass", "**🟢 LGTM.**", None),
+            (head + "🟢 LGTM with caveats", "block", "🟢 LGTM with caveats", None),
+            (head + "## 🟢 All clear on hooks", "block", "## 🟢 All clear on hooks", None),
             # Without its heading a comment is never the routine verdict.
             ("Review done.\n🟢 LGTM", "missing", "", None),
             ("Review done.\n🔴 Blocking — race in the writer", "missing", "", None),
