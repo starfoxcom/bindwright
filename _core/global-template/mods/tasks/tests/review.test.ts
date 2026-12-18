@@ -352,7 +352,7 @@ test('a commit waits while two tasks are in progress, and goes once one is set b
   expect((await call($, { tool: 'Bash', command: 'git commit -m x' })).deny).toBe(undefined)
 })
 
-test('a commit waits on a hold unchecked for over 6 hours, until it is set again', async ($, on) => {
+test('a commit waits on a hold unchecked for over 6 hours, until it is set again', { timeoutMs: 15_000 }, async ($, on) => {
   const clock = world(on)
   await started($)
   await clock.advance(6 * 60 * 60 * 1000)

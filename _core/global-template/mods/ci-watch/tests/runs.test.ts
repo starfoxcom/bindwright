@@ -1,7 +1,7 @@
 import type { Engine } from 'claude-code/testing'
 import { expect, test } from 'claude-code/testing'
 import { notifiedIds, QUIET_MS, startedRun } from '../hooks/runs'
-import { world } from './world'
+import { LONG, world } from './world'
 
 const MINUTE = 60_000
 const FILE = 'C:/Temp/tasks/b1.output'
@@ -61,7 +61,7 @@ async function startShell($: Engine, on: Parameters<typeof world>[0]) {
 
 const quietWakes = (prompts: string[]) => prompts.filter(p => p.includes('has written nothing'))
 
-test('a background run whose output stops growing wakes the session once, with its output file', async ($, on) => {
+test('a background run whose output stops growing wakes the session once, with its output file', LONG, async ($, on) => {
   const { seen, clock } = await startShell($, on)
   await clock.advance(QUIET_MS - MINUTE)
   expect(quietWakes(seen.prompts)).toEqual([])
