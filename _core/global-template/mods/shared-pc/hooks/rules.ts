@@ -14,7 +14,8 @@ export const RULES: RuleList & { projects: Record<string, RuleList> } = {
   //   'my-game': {
   //     heavy: [
   //       String.raw`^ctest\b`,              // the full native test suite
-  //       String.raw`^(\S+\s+(-\S+\s+)*)?\S*tools[\\/]perf[\\/]`, // profiling scripts, run or passed to a shell
+  //       // profiling scripts, run themselves or by a shell or interpreter (an editor opening one is light)
+  //       String.raw`^((pwsh|powershell|bash|sh|cmd|python3?|py|node)(\.exe)?\s+(\S+\s+)*)?\S*tools[\\/]perf[\\/]`,
   //       String.raw`start-runners\.cmd`,    // local CI runners
   //     ],
   //     light: [

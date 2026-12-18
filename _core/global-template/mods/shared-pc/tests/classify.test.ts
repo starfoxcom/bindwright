@@ -58,7 +58,7 @@ test('a project entry: its own lists come first, by folder name or root, and sta
   RULES.projects['my-game'] = {
     heavy: [
       String.raw`^ctest\b`,
-      String.raw`^(\S+\s+(-\S+\s+)*)?\S*tools[\\/]perf[\\/]`,
+      String.raw`^((pwsh|powershell|bash|sh|cmd|python3?|py|node)(\.exe)?\s+(\S+\s+)*)?\S*tools[\\/]perf[\\/]`,
       String.raw`start-runners\.cmd`,
       String.raw`My Engine`,
     ],

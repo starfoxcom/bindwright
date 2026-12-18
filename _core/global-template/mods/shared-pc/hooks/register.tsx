@@ -3,6 +3,7 @@ import type { EngineInterface as Engine, Register } from 'claude-code'
 
 import type { CardTone, SharedPcBand } from '../types'
 import { classify, compile, labelFor } from './classify'
+import { clockTime, READ_ZONE } from './clock'
 import { rulesFor } from './rules'
 import { duration, overrunRefusal, overrunWake, turnEndOf } from './turn'
 
@@ -16,14 +17,6 @@ const BEAT_MS = 10_000
 const REFRESH_MS = 2_000
 const NOTICE_CARD_MS = 10_000
 const HOUR_MS = 60 * 60_000
-// The hooks run in a sandbox with no time zone of its own (its clock reads UTC), so the host's UTC
-// offset and zone name are read through node at set-up and again every hour, as session-facts and
-// usage-guard do.
-const READ_ZONE = [
-  'node',
-  '-e',
-  'console.log(new Date().getTimezoneOffset() + " " + Intl.DateTimeFormat().resolvedOptions().timeZone)',
-]
 
 type Seat = {
   session: string
@@ -48,7 +41,7 @@ type State = {
   overruns?: Record<string, Overrun>
   updatedAt: number
 }
-type Overrun = { tasks: string[]; at: number }
+type Overrun = { tasks: string[]; at: number; woken?: boolean }
 type Reply = {
   error?: string
   granted?: boolean
@@ -59,9 +52,12 @@ type Reply = {
   ticket?: string
   /** `claim` refused: this session's background tasks still run past its turn. */
   overrun?: Overrun
-  /** `drop` only: whether it freed this session's seat, and whether it took it out of the line. */
+  /** `drop` only: whether it freed this session's seat, took it out of the line, and cleared an overrun. */
   freed?: boolean
   left?: boolean
+  cleared?: boolean
+  /** `woke` only: whether this call is the one that wakes the session for its overrun. */
+  first?: boolean
 } & Partial<State>
 
 const EMPTY: State = { seat: null, line: [], nextUp: null, requests: [], updatedAt: 0 }
@@ -450,18 +446,22 @@ async function refresh($: Engine) {
   const shown = await read($, band)
   if (JSON.stringify(shown) !== JSON.stringify(fresh)) await update($, band, () => fresh)
   await handleRequests($, s)
-  handleOverrun($, s)
+  await handleOverrun($, s)
 }
 
-// This session's seat passed on while its background tasks still ran: it is woken once with what to do,
-// since nothing else tells an idle session that its job now runs beside someone else's turn.
-function handleOverrun($: Engine, s: State) {
+// This session's seat passed on while its background tasks still ran: it is woken once per overrun, after
+// any plan-usage pause, with what to do, since nothing else tells an idle session that its job now runs
+// beside someone else's turn. The helper's `woke` mark keeps a reloaded copy of this module from waking
+// it again.
+async function handleOverrun($: Engine, s: State) {
   const overrun = s.overruns?.[ctx.me]
-  if (!overrun) return
-  const key = `overrun:${overrun.at}`
-  if (ctx.delivered.has(key)) return
+  const key = `overrun:${overrun?.at}`
+  if (!overrun || overrun.woken || ctx.delivered.has(key)) return
   ctx.delivered.add(key)
-  void $.prompt.submit({ text: overrunWake(overrun.tasks, ctx.turnMs) }).catch(() => undefined)
+  const reply = (await usagePauseEnd($)) ? null : await pcctl($, ['woke', ctx.me, String(overrun.at)])
+  const text = overrunWake(overrun.tasks, ctx.turnMs)
+  if (reply?.first) await $.prompt.submit({ text }).catch(() => undefined)
+  else if (!reply || reply.error) ctx.delivered.delete(key)
 }
 
 // Every session shows a new skip-the-line request as its own card for 30 s (toBand), then as the box
@@ -569,8 +569,9 @@ async function gate($: Engine, command: string, run: () => Promise<any>, signal:
   if (pausedUntil) {
     return {
       deny:
-        `shared-pc: the plan-usage pause is on until ${clockTime(pausedUntil)}, so no new heavy work starts. ` +
-        'Answer the wrap-up instead (its note, then end the turn); heavy work resumes after the pause.',
+        `shared-pc: the plan-usage pause is on until ${clockTime(pausedUntil, ctx.zone)}, ` +
+        'so no new heavy work starts. Answer the wrap-up instead (its note, then end the turn); ' +
+        'heavy work resumes after the pause.',
     }
   }
   const label = labelFor(command, ctx.light, ctx.heavy)
@@ -666,12 +667,6 @@ async function readZone($: Engine): Promise<void> {
   }
 }
 
-// The host's local time of day, with its zone, the way usage-guard's card shows the same pause.
-function clockTime(epochMs: number): string {
-  const local = new Date(epochMs - ctx.zone.offsetMinutes * 60_000)
-  return `${local.toISOString().slice(11, 16)} (${ctx.zone.name})`
-}
-
 async function holderName($: Engine, reply: Reply): Promise<string> {
   const seat = reply.seat
   if (!seat) return 'the line'
@@ -695,7 +690,7 @@ async function toolAction($: Engine, input: ToolInput): Promise<string> {
   switch (input.action) {
     case 'hold': {
       const pausedUntil = await usagePauseEnd($)
-      if (pausedUntil) return `Refused: the plan-usage pause is on until ${clockTime(pausedUntil)}.`
+      if (pausedUntil) return `Refused: the plan-usage pause is on until ${clockTime(pausedUntil, ctx.zone)}.`
       const reply = await change($, ['hold', ctx.me, String(input.minutes ?? 15), input.reason ?? 'measurement'])
       if (reply.error) return `Hold failed: ${reply.error}`
       return reply.mine === 'seat' ? 'Hold active.' : `Hold queued: #${reply.position} in line.`
@@ -705,6 +700,7 @@ async function toolAction($: Engine, input: ToolInput): Promise<string> {
       const reply = await change($, ['drop', ctx.me])
       if (reply.error) return `Release failed: ${reply.error}`
       if (reply.freed) return 'Released.'
+      if (reply.cleared && !reply.left) return 'Cleared the refusal left by a background task past its turn.'
       return reply.left ? 'Left the line.' : 'Nothing to release: this session held no seat and was not in line.'
     }
     case 'request_next': {
