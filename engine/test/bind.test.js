@@ -372,9 +372,9 @@ test("the deny list blocks force pushes but allows --force-with-lease", async ()
   assert.ok(allows.some((r) => r.test("git push")), "a bare git push stays auto-approved");
 });
 
-// An allow rule skips the prompt and auto mode's check, so no form it reaches, a flag after its start
-// included, may throw away work, move pushes, delete on GitHub or run any code: a prefix cannot carve a flag out.
-test("the allow list approves only the plain forms of the commands it names", async () => {
+// An allow rule skips the prompt and auto mode's check. The rules taken off the list, or cut down, must not
+// come back in a form that throws away work, moves pushes, deletes on GitHub or runs any code.
+test("the allow list leaves off the forms that lose work, delete on GitHub or run any code", async () => {
   const allows = bashRules(settingsOf(await run(defaults()), ".claude/settings.local.json").permissions.allow);
   const allowed = (cmd) => allows.some((r) => r.test(cmd));
   for (const cmd of ["git checkout -- .", "git checkout .", "git checkout HEAD -- src/a.js", "git restore .",
