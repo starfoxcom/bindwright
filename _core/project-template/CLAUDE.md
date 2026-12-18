@@ -57,7 +57,7 @@ A session in the cloud (Claude Code on the web, where `CLAUDE_CODE_REMOTE` is `t
 - It keeps this file, `.claude/rules/`, `.claude/skills/`, and, in a session with this repo alone, the hooks and the `deny` and `ask` permission rules in `.claude/settings.json`. Its `allow` rules need workspace trust, which a cloud session hosted by Anthropic does not give, so more commands ask first there.
 - It loses what this computer's `~/.claude` adds: the mods, personal instructions and memory.
 <!-- TOGGLE:guard_hooks_repo START -->
-- In a session with this repo alone, the guard hooks run from the repo's own copies, and before the session ends a turn it runs the lint, type check and test commands listed in `.claude/stop-checks.txt`; a failure sends it back to fix them. A session with several repositories runs neither.
+- In a session with this repo alone, the guard hooks run from the repo's own copies, and before the session ends a turn it runs the lint, type check and test commands listed in `.claude/stop-checks.txt`; a failure sends it back to fix them. A session with several repositories runs neither. A lint, type check or test command added to the project later goes in that file too, unless it cannot run on Linux.
 <!-- TOGGLE:guard_hooks_repo END -->
 <!-- TOGGLE:guard_hooks_repo:off START -->
 - The guard hooks live only on this computer, so none of them run there.
