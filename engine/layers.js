@@ -42,6 +42,10 @@ const SETTING_EXTRAS = {
     const entry = settings.extraKnownMarketplaces?.wrights;
     return entry !== null && typeof entry === "object" && entry.autoUpdate === true;
   },
+  sandbox: (settings) => {
+    const sandbox = settings.sandbox;
+    return sandbox !== null && typeof sandbox === "object" && sandbox.enabled === true;
+  },
 };
 export const MODS = [
   "ci-watch", "compact-handoff", "mods", "runners", "session-facts",
@@ -75,8 +79,8 @@ function checkSchema(schema, file) {
   if (schema > SCHEMA) throw new Error(`${file} was written by a newer Bindwright: update the plugin`);
 }
 
-// A setting extra, and the update notice, apply only on some computers (a wrights install), so a
-// project cannot rate them.
+// A setting extra, and the update notice, apply only on some computers (a wrights install, or an
+// operating system the Bash sandbox runs on), so a project cannot rate them.
 const RATEABLE = EXTRAS.filter((extra) => !own(SETTING_EXTRAS, extra) && extra !== "update-notice");
 
 function readExtras(extras, name, isValid, ignored, names = EXTRAS) {

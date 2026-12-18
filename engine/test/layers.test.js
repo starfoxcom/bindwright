@@ -84,7 +84,7 @@ test("the extras list matches the mods setup ships, plus the file and setting ex
     .filter((d) => d.isDirectory()).map((d) => d.name);
   const files = [
     "attribution-guard", "browser-leftovers", "builder", "code-style", "global-instructions",
-    "plugin-auto-update", "push-guard", "reply-style", "session-title", "update-notice",
+    "plugin-auto-update", "push-guard", "reply-style", "sandbox", "session-title", "update-notice",
   ];
   assert.deepEqual(EXTRAS, [...mods, ...files].sort());
 });
@@ -244,6 +244,21 @@ test("plugin auto-update counts as installed only while the wrights entry turns 
   ];
   for (const [name, configFiles, want] of rows) {
     assert.equal(both({ configFiles }).installed["plugin-auto-update"], want, name);
+  }
+});
+
+test("sandbox counts as installed only while settings turn the sandbox on", needsPython, () => {
+  const sandbox = (value) => ({ "settings.json": { sandbox: value } });
+  const rows = [
+    ["no settings file", {}, false],
+    ["no sandbox section", { "settings.json": { model: "opus" } }, false],
+    ["sandbox enabled false", sandbox({ enabled: false }), false],
+    ["sandbox enabled as a string", sandbox({ enabled: "true" }), false],
+    ["a sandbox that is not an object", sandbox(true), false],
+    ["sandbox enabled true", sandbox({ enabled: true }), true],
+  ];
+  for (const [name, configFiles, want] of rows) {
+    assert.equal(both({ configFiles }).installed.sandbox, want, name);
   }
 });
 

@@ -349,6 +349,11 @@ export default {
     + "unos minutos después de empezar una sesión. Se pregunta en la configuración cuando vienen "
     + "del marketplace wrights, y queda apagada salvo que digas que sí.",
   "settings.plugin-auto-update.value": "No",
+  "settings.sandbox.title": "Sandbox de Bash",
+  "settings.sandbox.text": "Los comandos de shell no pueden escribir fuera del proyecto ni llegar a un "
+    + "host que nadie permitió sin preguntar antes. git por SSH y algunas herramientas piden "
+    + "volver a correr fuera de él. Se pregunta solo en macOS, Linux y WSL2.",
+  "settings.sandbox.value": "Sí",
 
   "settings.who-works.title": "Quién trabaja en él",
   "settings.who-works.text": "Un equipo recibe reglas de colaboración y un hook de pre-commit.",
