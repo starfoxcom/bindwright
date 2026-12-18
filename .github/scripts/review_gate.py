@@ -160,10 +160,12 @@ TABLE_RED = re.compile(r"(?:(?:" + _SPAN + "|" + _ESCAPE + r"|[^|`\\])*\|)*?[\s*
 _ROW_PIECE = re.compile(r"\\.|\||[^\\|]+|\\")
 _RED_CELL = re.compile(r"[\s*_~]*🔴")
 _DELIMITER_CELL = re.compile(r"\s*:?-+:?\s*")
-# The quote and list markers a table inside container blocks sits behind, in
-# any order and depth ("> - > | a | b |"). Read as a second copy of each line,
-# beside the line as written, so dropping them can only add table rows.
-_CONTAINER = re.compile(r"(?:[ \t]*(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])[ \t]+))*")
+# One quote or list marker a table inside container blocks sits behind
+# ("> - > | a | b |"). A line is read with 0 to _MAX_DEPTH of them dropped,
+# each reading beside the others, since GitHub keeps some as cell text
+# ("> 2. | b" after a paragraph line): dropping one only ever adds table rows.
+_MARKER = re.compile(r"[ \t]*(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])[ \t]+)")
+_MAX_DEPTH = 16
 
 
 def _cells(line):
@@ -201,6 +203,30 @@ def _table_rows(lines):
                 i += 1
         i += 1
     return rows
+
+
+def _readings(line):
+    """The line as written, then with each further leading marker dropped."""
+    out, pos = [line], 0
+    while len(out) <= _MAX_DEPTH:
+        marker = _MARKER.match(line, pos)
+        if not marker:
+            break
+        pos = marker.end()
+        out.append(line[pos:])
+    return out
+
+
+def _table_cells(lines):
+    """The cells of every table row, by line index, in each reading of the
+    lines: every line with the same number of markers dropped, or all it has."""
+    readings = [_readings(line) for line in lines]
+    cells = {}
+    for depth in range(max(map(len, readings), default=1)):
+        copy = [reading[min(depth, len(reading) - 1)] for reading in readings]
+        for index in _table_rows(copy):
+            cells.setdefault(index, []).extend(_cells(copy[index]))
+    return cells
 
 
 # One piece of a line for _spans_out: an escape, a run of backticks, other
@@ -382,14 +408,12 @@ def _early(lines):
     for a 🔴 (RED_OPENER, TABLE_RED, a 🔴 opening a cell of a real table, or
     a LABEL that matched through its 🔴),
     "word" for a "Blocking" (BLOCKING, LABEL); None when no line does."""
-    bare = [_CONTAINER.sub("", line, count=1) for line in lines]
-    table = _table_rows(lines) | _table_rows(bare)
+    table = _table_cells(lines)
     for index, line in enumerate(lines):
         plain = _spans_out(line)
         if RED_OPENER.match(line) or TABLE_RED.match(plain):
             return line, "red"
-        cells = _cells(line) + _cells(bare[index]) if index in table else []
-        if any(_RED_CELL.match(cell) for cell in cells):
+        if any(_RED_CELL.match(cell) for cell in table.get(index, ())):
             return line, "red"
         if BLOCKING.match(line):
             return line, "word"

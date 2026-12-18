@@ -263,6 +263,7 @@ class Verdict(unittest.TestCase):
             ("a quote inside a list item", "- > | a | b |\n  > |---|---|\n  > | x `y | 🔴 z` |", "block"),
             ("a row that is only a list dash keeps the table going", table + "    - \n| x `y | 🔴 z` |", "block"),
             ("a header indented past a list start keeps its dash", "Findings\n    - | b\n-|-\nx `y | 🔴 z`", "block"),
+            ("a quoted header keeps a list number as cell text", "> Findings\n> 2. | b\n> -|-\n> x `y | 🔴 z`", "block"),
         ]
         for name, body, want in rows:
             with self.subTest(name):
