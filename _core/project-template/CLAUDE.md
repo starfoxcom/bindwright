@@ -48,6 +48,26 @@ Work is planned in `ROADMAP.md` (Now, Next, Later, one line per item with its id
 - **End:** `/close-session` checks what is really finished, commits, and opens or merges the PR.
 <!-- TOGGLE:code_host_local:off END -->
 
+<!-- TOGGLE:code_host_github START -->
+<!-- TOGGLE:assistant_files_local:off START -->
+## Cloud sessions
+
+A session in the cloud (Claude Code on the web, where `CLAUDE_CODE_REMOTE` is `true`) works in a fresh clone of this repo, so it gets only what the repo holds.
+
+- It keeps this file, `.claude/rules/`, `.claude/skills/`, and the hooks and permission rules in `.claude/settings.json`.
+- It loses what this computer's `~/.claude` adds: the mods, personal instructions and memory.
+<!-- TOGGLE:guard_hooks_repo START -->
+- The guard hooks run from the repo's own copies, and before the session ends a turn it runs the lint, type check and test commands in `.claude/stop-checks.json`; a failure sends it back to fix them.
+<!-- TOGGLE:guard_hooks_repo END -->
+<!-- TOGGLE:guard_hooks_repo:off START -->
+- The guard hooks live only on this computer, so none of them run there.
+<!-- TOGGLE:guard_hooks_repo:off END -->
+- The pre-commit gate runs only once activated, which a fresh clone is not unless the cloud environment's setup script does it. Run the lint, type check and tests before each commit there.
+
+A thread in a claude.ai Project that reads this repo loads this file alone: no rules folder, hooks or permission rules, so code changes belong in a Claude Code session.
+
+<!-- TOGGLE:assistant_files_local:off END -->
+<!-- TOGGLE:code_host_github END -->
 <!-- TOGGLE:memory_system START -->
 ## Memory
 

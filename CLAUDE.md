@@ -28,6 +28,17 @@ The live `claude-code-review.yml` and `claude.yml` are the resolved bind of `_co
 
 `/start-session`, `/close-session` and `/find` live in `.claude/skills/`. Work state lives on the GitHub board (`starfoxcom/6`) and in each issue's `### Current state` (`.claude/rules/tracker.md`); `/close-session` also rewrites the git-ignored `.bindwright/handoff.md`. This repo's extra steps (the review gate's `--check` at session start) are in `.bindwright/session-steps.md`.
 
+## Cloud sessions
+
+A session in the cloud (Claude Code on the web, where `CLAUDE_CODE_REMOTE` is `true`) works in a fresh clone of this repo, so it gets only what the repo holds.
+
+- It keeps this file, `.claude/rules/`, `.claude/skills/`, and the hooks and permission rules in `.claude/settings.json`.
+- It loses what this computer's `~/.claude` adds: the mods, personal instructions and memory.
+- The guard hooks run from the repo's own copies, and before the session ends a turn it runs the lint, type check and test commands in `.claude/stop-checks.json`; a failure sends it back to fix them.
+- The pre-commit gate runs only once activated, which a fresh clone is not unless the cloud environment's setup script does it. Run the lint, type check and tests before each commit there.
+
+A thread in a claude.ai Project that reads this repo loads this file alone: no rules folder, hooks or permission rules, so code changes belong in a Claude Code session.
+
 ## Repo layout
 
 ```
