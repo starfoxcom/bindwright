@@ -14,7 +14,7 @@ Anything that ends up on a user's machine via the released product, OR anything 
 - The public repo's commit messages and PR descriptions
 - Any asset packaged with the build (icons, audio, models, textures)
 
-Research notes (under `docs/research/`, `docs/devlog/` drafts before publication, this file, memory files, internal CLAUDE.md instructions) are NOT shipped artifacts — they can reference reference titles freely.
+Research notes (under `docs/research/`, `docs/devlog/` drafts before publication, this file, memory files, internal CLAUDE.md instructions) are NOT shipped artifacts, so they can reference reference titles freely.
 
 ---
 
@@ -34,9 +34,9 @@ If a comment needs to explain a design choice, use **neutral framing**:
 
 Numerical config files (constants, timing tables, curves, weights), data files (JSON / YAML / Lua), asset files (images, audio, models, textures) shipped with the reference title must NOT appear byte-identical in our shipped artifacts. **Pattern + structure are NOT copyrightable; specific values are.**
 
-Acceptable: the same general shape of data (array of timed events, two-axis decomposition, named-key map, etc. — universal conventions).
+Acceptable: the same general shape of data (array of timed events, two-axis decomposition, named-key map, etc.: universal conventions).
 
-NOT acceptable: copying specific values verbatim — RGB tuples, magic numbers, name strings, any media sample.
+NOT acceptable: copying specific values verbatim: RGB tuples, magic numbers, name strings, any media sample.
 
 When inspecting a reference title produces a verdict of "port the data shape", **always reauthor specific values**. Pick your own numbers that achieve the same general outcome.
 
@@ -58,8 +58,8 @@ Reference-title assets are NEVER imported into our `assets/` directory under any
 
 For every commit that touches shipped artifacts:
 
-- [ ] No reference-title names in code comments, doc comments, XML doc class entries, JSON `_comment` fields, or any string literal. Run `grep -i '<reference-title-name>\|<studio-name>' <staged files>` — must return empty.
-- [ ] Numerical data (RGB tuples, angles, timing values, named constants) is reauthored — never byte-identical to a reference-title source file.
+- [ ] No reference-title names in code comments, doc comments, XML doc class entries, JSON `_comment` fields, or any string literal. Run `grep -i '<reference-title-name>\|<studio-name>' <staged files>`, which must return empty.
+- [ ] Numerical data (RGB tuples, angles, timing values, named constants) is reauthored, never byte-identical to a reference-title source file.
 - [ ] No reference-title asset files in the shipped tree.
 <!-- TOGGLE:code_host_local START -->
 - [ ] The commit message does not name reference titles in shipped-artifact context.
@@ -74,4 +74,4 @@ For research / design docs: the rules don't apply (these aren't shipped). Speak 
 
 ## See
 
-- `docs/legal/clean_room.md` (if your project has one) — the legal stance + public-positioning language.
+- `docs/legal/clean_room.md` (if your project has one): the legal stance + public-positioning language.

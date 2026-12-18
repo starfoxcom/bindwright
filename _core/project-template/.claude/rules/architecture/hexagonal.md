@@ -1,4 +1,4 @@
-# Architecture — Hexagonal / Ports & Adapters
+# Architecture: Hexagonal / Ports & Adapters
 
 Domain at the center, **ports** (interfaces) defined by the domain, **adapters** (implementations) on the outside. The domain doesn't know what concrete tech sits on the other side of any port.
 
@@ -22,7 +22,7 @@ Domain at the center, **ports** (interfaces) defined by the domain, **adapters**
 src/
 ├── domain/                     # entities + value objects + domain services
 ├── application/                # use cases (the orchestration layer)
-│   └── ports/                  # interfaces — both driving and driven
+│   └── ports/                  # interfaces, both driving and driven
 │       ├── inbound/            # driving ports (use-case interfaces the adapters call)
 │       └── outbound/           # driven ports (interfaces the use cases call)
 ├── adapters/
