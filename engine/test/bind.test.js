@@ -372,6 +372,26 @@ test("the deny list blocks force pushes but allows --force-with-lease", async ()
   assert.ok(allows.some((r) => r.test("git push")), "a bare git push stays auto-approved");
 });
 
+// An allow rule skips the prompt and auto mode's check. The rules taken off the list, or cut down, must not
+// come back in a form that throws away work, moves pushes, deletes on GitHub or runs any code.
+test("the allow list leaves off the forms that lose work, delete on GitHub or run any code", async () => {
+  const allows = bashRules(settingsOf(await run(defaults()), ".claude/settings.local.json").permissions.allow);
+  const allowed = (cmd) => allows.some((r) => r.test(cmd));
+  for (const cmd of ["git checkout -- .", "git checkout .", "git checkout HEAD -- src/a.js", "git restore .",
+    "git checkout -b x -f", "git checkout -b x --force origin/main", "git rm -f src/a.js", "git stash drop",
+    "gh issue comment 5 --delete-last --yes", "gh pr comment 5 --delete-last --yes", "git stash clear",
+    "git restore --staged --worktree .", "git remote set-url origin https://x/y", "git remote remove origin",
+    "gh issue delete 5", "gh issue transfer 5 other/repo", "gh api -X PUT repos/o/r/branches/main/protection",
+    "node -e \"require('fs').rmSync('.', {recursive: true})\"", "python -c \"import shutil; shutil.rmtree('.')\""]) {
+    assert.ok(!allowed(cmd), `${cmd} must not be auto-approved`);
+  }
+  for (const cmd of ["git stash", "git stash push -m wip", "git stash list", "git stash pop",
+    "git remote -v", "git remote get-url origin", "gh issue view 5", "gh issue list --state open",
+    "gh issue create --title x --body-file b.md", "gh issue edit 5 --body-file b.md"]) {
+    assert.ok(allowed(cmd), `${cmd} should stay auto-approved`);
+  }
+});
+
 test("the deny profiles protect the long-lived branches and grow with strict", async () => {
   const always = ["git push origin main", "git push -u origin main", "git push origin main --follow-tags",
     "git push origin HEAD:main", "git push origin feature/x:main", "git push origin HEAD:refs/heads/main",
