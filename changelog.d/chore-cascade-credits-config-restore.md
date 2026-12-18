@@ -1,0 +1,3 @@
+### Fixed
+
+- **The routine review's first attempt no longer runs without a config file the base branch holds (#2008).** Before the attempt paid from the API credits runs, it copies `.claude`, `CLAUDE.md`, `AGENTS.md` and the other config paths from the base branch, so the pull request's own versions never reach the reviewer. A copy that failed used to pass for a file the base lacks, and the review went on without it. Now a base branch that cannot be read, or a held path that still cannot be copied after a second try with hooks turned off, stops that attempt with a warning that names the path, and the review action's attempts take over, as the action itself has done since v1.0.298. A path the base truly lacks is still skipped.

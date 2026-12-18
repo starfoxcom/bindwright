@@ -1787,13 +1787,29 @@ jobs:
           # review action, run it in a copy of the checkout whose config comes
           # from the base branch; the checkout itself stays as it is for the
           # fallback steps. `--setting-sources user --strict-mcp-config` below
-          # also keeps the restored project settings from loading.
+          # also keeps the restored project settings from loading. A path the
+          # base holds that cannot be restored, even on a second try without
+          # hooks, leaves the review to the action steps, as the action itself
+          # stops then: the reviewer never runs without the base's copy.
           wt="$RUNNER_TEMP/credits-review"
           trap 'git worktree remove --force "$wt" >/dev/null 2>&1 || true' EXIT
           git worktree add --quiet --detach "$wt" HEAD
+          if ! git -C "$wt" rev-parse --verify --quiet "origin/$BASE_REF^{commit}" >/dev/null; then
+            echo "::warning::The base branch $BASE_REF cannot be read: the review runs on the action's attempts"
+            exit 1
+          fi
           for p in .claude .mcp.json .claude.json .gitmodules .ripgreprc CLAUDE.md CLAUDE.local.md AGENTS.md .husky; do
             rm -rf "${wt:?}/$p"
-            git -C "$wt" checkout "origin/$BASE_REF" -- "$p" 2>/dev/null || true
+            if ! listed=$(git -C "$wt" --literal-pathspecs ls-tree --name-only "origin/$BASE_REF" -- "$p"); then
+              echo "::warning::$p could not be read on the base branch: the review runs on the action's attempts"
+              exit 1
+            fi
+            [ -n "$listed" ] || continue
+            if ! git -C "$wt" checkout "origin/$BASE_REF" -- "$p" 2>/dev/null \
+              && ! git -C "$wt" -c core.hooksPath=/dev/null checkout "origin/$BASE_REF" -- "$p"; then
+              echo "::warning::$p could not be restored from the base branch: the review runs on the action's attempts"
+              exit 1
+            fi
           done
 
           # The answer the check below reads: the CLI's result, with the review
