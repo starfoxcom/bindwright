@@ -5,7 +5,7 @@ import type { CardTone, SharedPcBand } from '../types'
 import { classify, compile, labelFor } from './classify'
 import { clockTime, READ_ZONE } from './clock'
 import { rulesFor } from './rules'
-import { duration, overrunRefusal, overrunWake, turnEndOf } from './turn'
+import { duration, othersWait, overrunRefusal, overrunWake, turnEndOf } from './turn'
 
 // shared-pc: one session at a time holds "the seat" for heavy work on this PC; the rest wait in line.
 // All shared state changes go through bin/pcctl.cjs (a Node helper with a mutex); this module reads
@@ -435,7 +435,7 @@ async function refresh($: Engine) {
       s.seat.running === 0 &&
       (s.seat.tasks ?? []).length === 0 &&
       now - (s.seat.lastHeavyEnd ?? 0) > ctx.lingerMs
-    const isTurnOver = now > turnEndOf(s.seat, ctx.turnMs) && (s.line.length > 0 || s.nextUp !== null)
+    const isTurnOver = now > turnEndOf(s.seat, ctx.turnMs) && othersWait(s, s.seat.session)
     if (isGone || isHoldOver || isLingerOver || isTurnOver) {
       await pcctl($, ['status', ctx.me])
       s = await readState($)

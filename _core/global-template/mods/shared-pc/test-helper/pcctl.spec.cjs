@@ -357,6 +357,10 @@ test('a session whose late task runs off the seat keeps its place in line, and t
   sb.run('claim', 'b', 'test', '--tickets')
   await new Promise(r => setTimeout(r, 400))
   assert.strictEqual(sb.run('status', 'b').mine, 'seat')
+  // b's turn is made long, so a's next steps run inside it however slow each helper spawn is.
+  const longTurn = sb.state()
+  longTurn.seat.turnEnds = Date.now() + 60_000
+  fs.writeFileSync(path.join(sb.dir, 'state.json'), JSON.stringify(longTurn))
   sb.run('claim', 'a', 'bench 2', '--tickets')
   sb.run('done', 'a', 'task-9')
   assert.strictEqual(sb.state().overruns.a.reason, 'late')
@@ -476,6 +480,38 @@ for (const waiterEnd of ['starts', 'gives up']) {
     assert.deepStrictEqual(s.line.map(e => e.session), ['a'])
   })
 }
+
+test('a command given up after its hold seat counted it leaves nothing running, so the hold ends free', () => {
+  const sb = sandbox()
+  for (const id of ['a', 'b']) sb.register(id)
+  sb.run('claim', 'b', 'build', '--tickets')
+  const { ticket } = sb.run('claim', 'a', 'test', '--tickets')
+  sb.run('hold', 'a', '1', 'flight')
+  sb.run('release', 'b')
+  assert.ok(sb.run('poll', 'a', ticket).granted)
+  sb.run('abandon', 'a', ticket)
+  const s = sb.state()
+  assert.strictEqual(s.seat.running, 0)
+  s.seat.until = Date.now() - 1
+  fs.writeFileSync(path.join(sb.dir, 'state.json'), JSON.stringify(s))
+  assert.strictEqual(sb.run('status', 'a').seat, null)
+})
+
+test('a late task of a session already running off its turn joins that overrun, never a free seat', async () => {
+  const sb = sandbox({ SHARED_PC_TURN_MS: '300' })
+  for (const id of ['a', 'b']) sb.register(id)
+  sb.run('claim', 'a', 'bench', '--tickets')
+  sb.run('done', 'a', 'task-1')
+  sb.run('claim', 'b', 'test', '--tickets')
+  await new Promise(r => setTimeout(r, 400))
+  assert.strictEqual(sb.run('status', 'b').mine, 'seat')
+  sb.run('release', 'b')
+  sb.run('done', 'a', 'task-2')
+  const s = sb.state()
+  assert.strictEqual(s.seat, null)
+  assert.deepStrictEqual(s.overruns.a.tasks, ['task-1', 'task-2'])
+  assert.ok(sb.run('ask', 'a', 'please').error)
+})
 
 test('a hooks module loaded before tickets still yields a renewed hold to the line', () => {
   const sb = sandbox()

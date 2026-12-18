@@ -268,10 +268,9 @@ function normalize(s, all) {
     }
   }
   if (!s.seat && s.line.length > 0) {
-    // The oldest waiter that may run takes it: one whose background task outran its turn keeps its place.
     const reserved = s.nextUp && !s.line.some(e => e.session === s.nextUp.session)
-    const next = s.line.findIndex(e => !s.overruns[e.session])
-    if (!reserved && next >= 0) grant(s, s.line.splice(next, 1)[0])
+    const first = eligibleLine(s)[0]
+    if (!reserved && first) grant(s, s.line.splice(s.line.indexOf(first), 1)[0])
   }
   // Skip-the-line requests: shown in every session until answered; an unanswered one ends when its
   // session dies, when nobody is ahead of it any more (it got the seat, or the PC went free), or after
@@ -280,7 +279,7 @@ function normalize(s, all) {
   s.requests = s.requests.filter(r => {
     if (!isAlive(all, r.session)) return false
     if (r.answer) return true
-    return isBehind(s, r.session) && t - r.at < REQUEST_TTL_MS
+    return !s.overruns[r.session] && isBehind(s, r.session) && t - r.at < REQUEST_TTL_MS
   })
   return s
 }
@@ -292,8 +291,15 @@ function normalize(s, all) {
 function isBehind(s, id) {
   if (s.seat) return s.seat.session !== id
   if (s.nextUp) return s.nextUp.session !== id
-  const position = s.line.findIndex(e => e.session === id)
-  return position === -1 ? s.line.length > 0 : position > 0
+  const line = eligibleLine(s)
+  const position = line.findIndex(e => e.session === id)
+  return position === -1 ? line.length > 0 : position > 0
+}
+
+// The line entries that may take the seat, oldest first. A session whose background task runs off its
+// turn keeps its place but takes no seat until the task ends; every reader of the line goes through here.
+function eligibleLine(s) {
+  return s.line.filter(e => !s.overruns[e.session])
 }
 
 // Whether the seat's turn is over with another session waiting for it. A hold taken while nobody waited
@@ -342,7 +348,7 @@ function trackLateTask(s, id, task, t) {
 
 function overrunError(overrun) {
   return (
-    `background task ${overrun.tasks.join(', ')} still runs past this session's turn on the PC; ` +
+    `background task ${overrun.tasks.join(', ')} still runs outside this session's turn on the PC; ` +
     'stop it or wait for it to end (release the PC to clear this if it already ended), then hold again'
   )
 }
@@ -418,8 +424,7 @@ function resolveTarget(all, target) {
 
 // Whether another session waits for the seat: in line, or holding the reservation.
 function othersWait(s, id) {
-  const canTake = e => e.session !== id && !s.overruns[e.session]
-  return s.line.some(canTake) || Boolean(s.nextUp && s.nextUp.session !== id)
+  return eligibleLine(s).some(e => e.session !== id) || Boolean(s.nextUp && s.nextUp.session !== id)
 }
 
 // Whether the seat runs nothing of its holder's: no command or background task left, and no command
@@ -443,11 +448,12 @@ function removeUnstarted(s, id, ticket) {
   }
 }
 
-// Whether `id` may take a free seat now: it holds the reservation, or nobody else does and it is first.
+// Whether `id` may take a free seat now: no background task of its runs off its turn, and it holds the
+// reservation, or nobody else does and it is first.
 function mayTakeFreeSeat(s, id) {
-  if (s.seat) return false
+  if (s.seat || s.overruns[id]) return false
   if (s.nextUp) return s.nextUp.session === id
-  const first = s.line.find(e => !s.overruns[e.session])
+  const first = eligibleLine(s)[0]
   return !first || first.session === id
 }
 
@@ -550,8 +556,12 @@ const OPS = {
   // the command that will not run.
   abandon(s, all, id, args, t) {
     OPS.leave(s, all, id)
+    const seat = s.seat && s.seat.session === id ? s.seat : null
+    // A command whose `poll` already counted it on this seat gives the count back, since it will not run.
+    const wasCounted = Boolean(args[1] && seat && !(seat.unstarted || []).includes(args[1]))
+    if (wasCounted && seat.kind === 'hold') seat.running = Math.max(0, (seat.running || 0) - 1)
     removeUnstarted(s, id, args[1])
-    if (s.seat && s.seat.session === id && s.seat.kind === 'work') {
+    if (seat && seat.kind === 'work') {
       log({ op: 'seat-freed', session: id, reason: 'abandoned', heldMs: t - s.seat.since })
       s.seat = null
     }
@@ -627,6 +637,7 @@ const OPS = {
   // args: id reason...: a skip-the-line request every session shows until the person answers.
   ask(s, all, id, args, t) {
     const reason = args.slice(1).join(' ').trim()
+    if (s.overruns[id]) return { error: overrunError(s.overruns[id]) }
     // Nobody ahead (the PC is free, or this session holds it): a card would ask about nothing.
     if (!isBehind(s, id)) return { error: 'nobody is ahead of this session: the PC is free for it' }
     s.requests = s.requests.filter(r => r.session !== id)

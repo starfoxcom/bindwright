@@ -9,6 +9,22 @@ export function turnEndOf(seat: TurnSeat, turnMs: number): number {
   return seat.kind === 'hold' ? Math.max(turnEnds, seat.until ?? 0) : turnEnds
 }
 
+export type WaitingLine = {
+  line: { session: string }[]
+  nextUp: { session: string } | null
+  overruns?: Record<string, unknown>
+}
+
+/**
+ * Whether a session besides `holder` may take the seat next: the helper's own rule, so a turn ends here
+ * exactly when it ends there. A waiter whose background task runs off its turn takes no seat.
+ */
+export function othersWait(s: WaitingLine, holder: string): boolean {
+  const overruns = s.overruns ?? {}
+  const inLine = s.line.some(e => e.session !== holder && !overruns[e.session])
+  return inLine || Boolean(s.nextUp && s.nextUp.session !== holder)
+}
+
 /**
  * The prompt that wakes a session whose background tasks run off the seat: its turn ended under them
  * (`turn-ended`), or one started after its seat had already gone to another session or been released (`late`).
@@ -31,9 +47,10 @@ export function overrunWake(tasks: string[], turnMs: number, reason?: 'turn-ende
 /** Why a heavy command of that session is refused while those tasks run. */
 export function overrunRefusal(tasks: string[], turnMs: number): string {
   return (
-    `shared-pc: refused. Background task ${tasks.join(', ')} still runs past this session's ` +
-    `${duration(turnMs)} turn on the PC, and another session has the seat. Stop it with TaskStop or wait for ` +
-    'its notice, then run this again: it joins the line. If it already ended, release the PC (the pc tool, ' +
+    `shared-pc: refused. Background task ${tasks.join(', ')} still runs outside this session's ` +
+    `${duration(turnMs)} turn on the PC, so this session takes no seat until it ends. ` +
+    'Stop it with TaskStop or wait for its notice, then run this again: it joins the line. ' +
+    'If it already ended, release the PC (the pc tool, ' +
     'action release) to clear this.'
   )
 }
