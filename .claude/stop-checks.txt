@@ -2,6 +2,5 @@
 # the project folder in this order. Each line runs exactly as written, so it needs no escaping.
 # Blank lines and lines starting with # are skipped, and so is a line that still holds a setup
 # placeholder in double braces.
-{{LINT_COMMAND}}
-{{TYPECHECK_COMMAND}}
-{{TEST_COMMAND}}
+python3 -m unittest tools/test_guard*.py
+node --test engine/test/*.test.js
