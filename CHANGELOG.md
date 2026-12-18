@@ -8,6 +8,12 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.19.2] — 2026-12-17
+
+### Fixed
+
+- **Lefthook's commit message check refuses a backslash in the scope, like the other three hook managers.** Its rule wrote the scope's characters as `[a-z0-9_\-]`, and inside brackets a backslash is a plain character, so lefthook alone passed a subject such as `fix(a\b): x`.
+
 ## [v8.19.1] — 2026-12-17
 
 ### Fixed
