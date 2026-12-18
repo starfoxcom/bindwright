@@ -1,0 +1,3 @@
+### Fixed
+
+- **The review gate reads tables inside blockquotes and list items (#2037).** A table quoted with `>` or inside a list item was read only by the older table rule, which takes a pipe inside backticks as part of the code span, so a 🔴 opening a cell after such a pipe passed there. Now the gate also reads each line with one, two and up to 16 of its leading quote and list markers dropped, lets the header row be any of those readings, and blocks on a 🔴 opening a table cell in any of them. Each reading only adds rows, so nothing the gate blocked before passes now. A table nested past 16 markers, or one whose body rows need a different number of markers dropped than its delimiter row, can still be missed.

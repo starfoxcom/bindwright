@@ -256,6 +256,15 @@ class Verdict(unittest.TestCase):
             ("a blank line ends the table", table + "| a | b |\n\nshape `x | 🔴 y`", "pass"),
             ("a delimiter with another cell count makes no table", "| a | b |\n|---|\n| x `y | 🔴 z` |", "pass"),
             ("a dash line with no pipe makes no table", "a | b\n---\nx `y | 🔴 z`", "pass"),
+            ("a table in a blockquote", "> | a | b |\n> |---|---|\n> | x `y | 🔴 z` |", "block"),
+            ("a table in a nested blockquote", "> > | a | b |\n> > |---|---|\n> > | x `y | 🔴 z` |", "block"),
+            ("a table opening a list item", "- | a | b |\n  |---|---|\n  | x `y | 🔴 z` |", "block"),
+            ("a bare quote marker ends a quoted table", "> | a | b |\n> |---|---|\n>\n> shape `x | 🔴 y`", "pass"),
+            ("a quote inside a list item", "- > | a | b |\n  > |---|---|\n  > | x `y | 🔴 z` |", "block"),
+            ("a row that is only a list dash keeps the table going", table + "    - \n| x `y | 🔴 z` |", "block"),
+            ("a header indented past a list start keeps its dash", "Findings\n    - | b\n-|-\nx `y | 🔴 z`", "block"),
+            ("a quoted header keeps a list number as cell text", "> Findings\n> 2. | b\n> -|-\n> x `y | 🔴 z`", "block"),
+            ("a lazy header line carries fewer markers", "> Findings\n    2. | b\n> -|-\n> x `y | 🔴 z`", "block"),
         ]
         for name, body, want in rows:
             with self.subTest(name):
