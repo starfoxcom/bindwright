@@ -247,8 +247,7 @@ class Verdict(unittest.TestCase):
     def test_the_last_glyph_line_decides_and_a_glyphless_blocking_blocks(self):
         head = "## Code Review — claude-code-templates\n"
         alone = "no 🔴/🟢 line; a line opening with Blocking"
-        over = "a line opening with Blocking outranks the 🟢 line"
-        red = "a 🔴 line outranks the 🟢 line"
+        over, red = "a line opening with Blocking outranks the 🟢 line", "a 🔴 line outranks the 🟢 line"
         cases = [
             # (routine comment body, verdict, line, recovered)
             (head + "**Blocking** — hook is not POSIX-portable", "block",
@@ -333,23 +332,24 @@ class Verdict(unittest.TestCase):
             # repo's 513 passing verdicts to 2026-10-22 had one.
             (head + "## Blocking findings\nNone.\n🟢 LGTM", "block", "## Blocking findings", over),
             # A bare LGTM never passes: prose opens the same way.
-            (head + "LGTM", "missing", "", None),
+            (head + "LGTM", "missing", "", None), (head + "no blocking issues found", "missing", "", None),
             (head + "LGTM otherwise, but the END marker must be fixed", "missing", "", None),
-            (head + "no blocking issues found", "missing", "", None),
             # A 🔴 after a label or opening a table cell blocks a later 🟢; a 🟢 passes only as 🟢 LGTM.
             (head + "**Verdict**: 🔴 must fix\n🟢 LGTM", "block", "**Verdict**: 🔴 must fix", red),
             (head + "**Verdict**: 🔴must fix\n🟢 LGTM", "block", "**Verdict**: 🔴must fix", red),
-            (head + "| a.py:3 | 🔴 race in the writer |\n🟢 LGTM", "block", "| a.py:3 | 🔴 race in the writer |", red),
-            (head + "| a.py:3 | `🔴` is the glyph |\n🟢 LGTM", "pass", "🟢 LGTM", None),
-            (head + "| shape | `| a.py:3 | 🔴 race |` | `a \\| 🔴` |\n🟢 LGTM", "pass", "🟢 LGTM", None),
-            (head + "writer race | 🔴 must fix\n🟢 LGTM", "block", "writer race | 🔴 must fix", red),
-            (head + "It follows § After a 🔴 in the rules.\n🟢 LGTM", "pass", "🟢 LGTM", None),
+            *[(head + b + "\n🟢 LGTM", "block", b, over if "Blocking" in b else red) for b in (
+                "| a.py:3 | 🔴 race in the writer |", "writer race | 🔴 must fix", "writer race — 🔴 must fix",
+                "| ``a`b`` | 🔴 race |", "| a ` b | 🔴 race |", "``a`b`` — 🔴 race", "writer race 🔴 Blocking",
+                "`a.py:1`- Blocking: x", "a.py:3 — Blocking`foo` races", "| a ` b | 🔴 ``c`` |",
+                "| a \\\\` b | 🔴 x |", "| \\\\`a.py` | 🔴 race |", "\\\\`a.py`: 🔴 must fix", "for \\`x: 🔴 fix")],
+            *[(head + b + "\n🟢 LGTM", "pass", "🟢 LGTM", None) for b in (
+                "| a.py:3 | `🔴` is the glyph |", "| shape | `| a.py:3 | 🔴 race |` | `a \\| 🔴` |",
+                "| x | ``a | 🔴`` |", "It follows § After a 🔴 in the rules.")],
             (head + "**🟢 LGTM.**", "pass", "**🟢 LGTM.**", None),
             (head + "🟢 LGTM with caveats", "block", "🟢 LGTM with caveats", None),
             (head + "## 🟢 All clear on hooks", "block", "## 🟢 All clear on hooks", None),
             # Without its heading a comment is never the routine verdict.
-            ("Review done.\n🟢 LGTM", "missing", "", None),
-            ("Review done.\n🔴 Blocking — race in the writer", "missing", "", None)]
+            ("Review done.\n🟢 LGTM", "missing", "", None), ("Review done.\n🔴 Blocking — race", "missing", "", None)]
         for body, result, line, recovered in cases:
             with self.subTest(body=body):
                 got = gate.verdict(self.pages([comment(body)]), "2026-10-21T09:00:00Z", "routine", MARK)

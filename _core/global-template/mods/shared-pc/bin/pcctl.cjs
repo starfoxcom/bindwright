@@ -515,6 +515,12 @@ const OPS = {
   poll(s, all, id, args) {
     beat(id)
     const isMine = Boolean(s.seat && s.seat.session === id)
+    // An overrun keeps a session from ever being granted the seat, so its waiters leave the line
+    // with the refusal a fresh claim gets instead of polling until Esc.
+    if (!isMine && s.overruns[id]) {
+      s.line = s.line.filter(e => e.session !== id)
+      return { ...view(s, all, id), granted: false, overrun: s.overruns[id] }
+    }
     removeUnstarted(s, id, args[1])
     if (isMine && (args[1] || s.seat.kind === 'work')) s.seat.running = (s.seat.running || 0) + 1
     return { ...view(s, all, id), granted: isMine }
