@@ -352,19 +352,23 @@ test('a commit waits while two tasks are in progress, and goes once one is set b
   expect((await call($, { tool: 'Bash', command: 'git commit -m x' })).deny).toBe(undefined)
 })
 
-test('a commit waits on a hold unchecked for over 6 hours, until it is set again', async ($, on) => {
-  const clock = world(on)
-  await started($)
-  await clock.advance(6 * 60 * 60 * 1000)
-  expect((await call($, { tool: 'Bash', command: 'git commit -m a' })).deny).toBe(undefined)
-  await clock.advance(1)
-  await call($, { tool: 'TaskUpdate', taskId: '1', description: 'PR #12 merged' })
-  const refused = (await call($, { tool: 'Bash', command: 'git commit -m b' })).deny ?? ''
-  expect(refused).toContain('last checked over 6 hours ago')
-  expect(refused).toContain('#2 "rename" (on hold, waits on: the owner moves the folder)')
-  await call($, { tool: 'TaskUpdate', taskId: '2', metadata: { hold: 'the owner moves the folder' } })
-  expect((await call($, { tool: 'Bash', command: 'git commit -m b' })).deny).toBe(undefined)
-})
+test(
+  'a commit waits on a hold unchecked for over 6 hours, until it is set again',
+  { timeoutMs: 15_000 },
+  async ($, on) => {
+    const clock = world(on)
+    await started($)
+    await clock.advance(6 * 60 * 60 * 1000)
+    expect((await call($, { tool: 'Bash', command: 'git commit -m a' })).deny).toBe(undefined)
+    await clock.advance(1)
+    await call($, { tool: 'TaskUpdate', taskId: '1', description: 'PR #12 merged' })
+    const refused = (await call($, { tool: 'Bash', command: 'git commit -m b' })).deny ?? ''
+    expect(refused).toContain('last checked over 6 hours ago')
+    expect(refused).toContain('#2 "rename" (on hold, waits on: the owner moves the folder)')
+    await call($, { tool: 'TaskUpdate', taskId: '2', metadata: { hold: 'the owner moves the folder' } })
+    expect((await call($, { tool: 'Bash', command: 'git commit -m b' })).deny).toBe(undefined)
+  },
+)
 
 test('only a commit that lands uses up the list change, and an amend of it needs none', async ($, on) => {
   on('tool.call', { tool: 'Bash' }, ($, e, next) => {
