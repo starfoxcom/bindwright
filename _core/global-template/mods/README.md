@@ -1,4 +1,4 @@
-# Mods — function-hook plugins for `~/.claude`
+# Mods: function-hook plugins for `~/.claude`
 
 A mod is a small Claude Code plugin made of **function hooks**: a TypeScript module whose `register(on, options)` function hooks engine events (`session.start`, `prompt.submit`, `tool.call`, `turn.complete`, `ui.render`, …) and reaches the engine through the `$` interface. Mods run inside the Claude Code process, so they can read a command before it runs, add a line to a prompt, draw a band above the prompt, register a slash command or a tool, or wake a session once.
 
