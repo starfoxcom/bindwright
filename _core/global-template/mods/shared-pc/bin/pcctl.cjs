@@ -346,10 +346,11 @@ function trackLateTask(s, id, task, t) {
   log({ op: 'overrun', session: id, tasks: [task] })
 }
 
-function overrunError(overrun) {
+// retry: the refused op, which the session runs again once the task is gone ('hold', 'ask').
+function overrunError(overrun, retry) {
   return (
     `background task ${overrun.tasks.join(', ')} still runs outside this session's turn on the PC; ` +
-    'stop it or wait for it to end (release the PC to clear this if it already ended), then hold again'
+    `stop it or wait for it to end (release the PC to clear this if it already ended), then ${retry} again`
   )
 }
 
@@ -607,7 +608,7 @@ const OPS = {
   // args: id minutes reason. A hold covers one test or command, so it is capped, and a holder that holds
   // again while others wait gives them their turn first: its new hold joins the back of the line.
   hold(s, all, id, args, t) {
-    if (s.overruns[id]) return { error: overrunError(s.overruns[id]) }
+    if (s.overruns[id]) return { error: overrunError(s.overruns[id], 'hold') }
     const minutes = Math.min(MAX_HOLD_MINUTES, Math.max(1, Number(args[1]) || 0))
     const reason = args.slice(2).join(' ') || 'hold'
     const entry = { session: id, kind: 'hold', minutes, reason, label: reason, since: t }
@@ -637,7 +638,7 @@ const OPS = {
   // args: id reason...: a skip-the-line request every session shows until the person answers.
   ask(s, all, id, args, t) {
     const reason = args.slice(1).join(' ').trim()
-    if (s.overruns[id]) return { error: overrunError(s.overruns[id]) }
+    if (s.overruns[id]) return { error: overrunError(s.overruns[id], 'ask') }
     // Nobody ahead (the PC is free, or this session holds it): a card would ask about nothing.
     if (!isBehind(s, id)) return { error: 'nobody is ahead of this session: the PC is free for it' }
     s.requests = s.requests.filter(r => r.session !== id)

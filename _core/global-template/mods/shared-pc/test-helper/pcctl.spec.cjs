@@ -510,7 +510,7 @@ test('a late task of a session already running off its turn joins that overrun, 
   const s = sb.state()
   assert.strictEqual(s.seat, null)
   assert.deepStrictEqual(s.overruns.a.tasks, ['task-1', 'task-2'])
-  assert.ok(sb.run('ask', 'a', 'please').error)
+  assert.match(sb.run('ask', 'a', 'please').error, /then ask again$/)
 })
 
 test('a hooks module loaded before tickets still yields a renewed hold to the line', () => {
