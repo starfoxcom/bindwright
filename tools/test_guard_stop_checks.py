@@ -6,12 +6,14 @@ real git repo of its own. The checks are small Python one-liners built with sys.
 they behave the same on Windows and Linux.
 """
 
+import importlib.util
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -36,11 +38,11 @@ class StopChecksTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.project, True)
         subprocess.run(["git", "init", "-q", self.project], check=True)
 
-    def write_config(self, commands):
-        folder = os.path.join(self.project, ".claude")
+    def write_config(self, commands, project=None):
+        folder = os.path.join(project or self.project, ".claude")
         os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, "stop-checks.json"), "w", encoding="utf-8") as handle:
-            json.dump({"commands": commands}, handle)
+        with open(os.path.join(folder, "stop-checks.txt"), "w", encoding="utf-8") as handle:
+            handle.write("\n".join(commands) + "\n")
 
     def write_counter(self, tries):
         path = os.path.join(self.project, COUNTER)
@@ -71,8 +73,19 @@ class StopChecksTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0)
         self.assertEqual(done.stderr, b"")
 
-    def test_placeholder_only_commands_exit_0(self):
-        self.write_config(["", "   ", "{{LINT_COMMAND}}", "npm run {{TEST_COMMAND}}"])
+    def test_not_a_git_repo_exits_0_without_running_a_check(self):
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside, True)
+        self.write_config([FAILING], project=outside)
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=outside, CLAUDE_CODE_REMOTE="true",
+                   GIT_CEILING_DIRECTORIES=os.path.dirname(outside))
+        done = subprocess.run([sys.executable, "-I", HOOK], env=env, capture_output=True,
+                              input=json.dumps(stop_event(outside)).encode("utf-8"), timeout=120)
+        self.assertEqual(done.returncode, 0)
+        self.assertNotIn(b"lint report line", done.stderr)
+
+    def test_skipped_lines_leave_no_command_and_exit_0(self):
+        self.write_config(["", "   ", "# lint", "{{LINT_COMMAND}}", "npm run {{TEST_COMMAND}}"])
         done = self.run_hook(stop_event(self.project))
         self.assertEqual(done.returncode, 0)
         self.assertEqual(done.stderr, b"")
@@ -107,6 +120,41 @@ class StopChecksTest(unittest.TestCase):
         self.assertIn("stopped asking after 3 tries", done.stderr.decode("utf-8"))
         self.assertFalse(self.counter_exists())
         self.assertEqual(self.run_hook(stop_event(self.project)).returncode, 2)
+
+
+
+class TimeoutTest(unittest.TestCase):
+    """The full run's 1800 s cannot be waited out in a test, so this calls the hook's own
+    run_command with a short limit."""
+
+    def test_a_command_past_its_time_is_killed_with_the_child_it_started(self):
+        spec = importlib.util.spec_from_file_location("stop_checks", HOOK)
+        hook = importlib.util.module_from_spec(spec)
+        writes_bytecode, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+        try:  # no __pycache__ beside the shipped template
+            spec.loader.exec_module(hook)
+        finally:
+            sys.dont_write_bytecode = writes_bytecode
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        sleeper = "[sys.executable, '-c', 'import time; time.sleep(60)']"
+        command = ('%s -c "import subprocess, sys, time; child = subprocess.Popen(%s); '
+                   "open('child.pid', 'w').write(str(child.pid)); time.sleep(60)\"" % (PYTHON, sleeper))
+        started = time.monotonic()
+        code, _ = hook.run_command(command, folder, 3)
+        self.assertIsNone(code)
+        self.assertLess(time.monotonic() - started, 30)
+        if os.name == "nt":
+            return  # Windows has no process group to kill; cloud sessions run on Linux
+        with open(os.path.join(folder, "child.pid"), encoding="utf-8") as handle:
+            child = int(handle.read())
+        for _ in range(50):
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.1)
+        self.fail("the child the command started is still running")
 
 
 if __name__ == "__main__":

@@ -1061,14 +1061,13 @@ test("guard hooks and settings follow the hook location and the attribution guar
         assert.deepEqual(names("PreToolUse").map(hookName),
           attributionGuard ? ["no-ai-attribution", "push-guard", "tool-rules"] : ["push-guard", "tool-rules"], label);
         assert.deepEqual(names("PostToolUse").map(hookName), ["live-check", "tool-rules"], label);
-        for (const c of [...names("PreToolUse"), ...names("PostToolUse")]) {
+        assert.deepEqual(names("Stop").map(hookName), ["stop-checks"], label);
+        for (const c of [...names("PreToolUse"), ...names("PostToolUse"), ...names("Stop")]) {
           assert.ok(c.includes("${CLAUDE_PROJECT_DIR}/.claude/hooks/run-hook.sh"), label);
         }
       }
-      assert.equal(files.has(".claude/hooks/run-hook.sh"), repoHooks, `${label}: launcher`);
-      assert.equal(files.has(".claude/hooks/push-guard.py"), repoHooks, `${label}: push guard`);
-      assert.equal(files.has(".claude/hooks/tool-rules.py"), repoHooks, `${label}: tool rules`);
-      assert.equal(files.has(".claude/hooks/live-check.py"), repoHooks, `${label}: live check`);
+      for (const path of ["hooks/run-hook.sh", "hooks/push-guard.py", "hooks/tool-rules.py", "hooks/live-check.py",
+        "hooks/stop-checks.py", "stop-checks.txt"]) assert.equal(files.has(`.claude/${path}`), repoHooks, `${label}: ${path}`);
       assert.equal(files.has(".claude/hooks/no-ai-attribution.py"), repoHooks && attributionGuard, `${label}: attribution guard`);
       assert.equal(files.has(`${STAGING}.gitattributes`), repoHooks, `${label}: .gitattributes`);
       if (repoHooks) {
@@ -1086,7 +1085,8 @@ test("guard hooks and settings follow the hook location and the attribution guar
 
 test("shipped guard hooks match this repo's live copies byte for byte", () => {
   const read = (p) => readFileSync(join(repo, p));
-  for (const name of ["run-hook.sh", "push-guard.py", "tool-rules.py", "no-ai-attribution.py", "live-check.py"]) {
+  for (const name of ["run-hook.sh", "push-guard.py", "tool-rules.py", "no-ai-attribution.py", "live-check.py",
+    "stop-checks.py"]) {
     assert.ok(read(`_core/project-template/.claude/hooks/${name}`).equals(read(`.claude/hooks/${name}`)),
       `_core/project-template/.claude/hooks/${name} differs from .claude/hooks/${name}`);
   }

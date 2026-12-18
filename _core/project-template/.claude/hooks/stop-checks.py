@@ -1,11 +1,14 @@
 r"""Stop hook for cloud sessions: a turn ends only once the project's checks pass.
 
 Cloud sessions set CLAUDE_CODE_REMOTE to true, and only those run the checks; a local session
-has its own pre-commit gate and ends its turn at once. The checks are the commands listed under
-"commands" in `.claude/stop-checks.json`, run in order from the project folder. The turn ends when:
+has its own pre-commit gate and ends its turn at once. The checks are the lines of
+`.claude/stop-checks.txt`, one shell command each, run in order from the project folder and all
+within RUN_SECONDS, which stays under the hook's timeout in settings. The turn ends when:
 
 - every check passes (the try counter is cleared),
-- there is no config, or it holds no usable command,
+- the file is missing or holds no command (blank lines, `#` lines and lines still holding a
+  setup placeholder do not count),
+- the folder is not a git repo, or git cannot read it, so there is nowhere to keep the counter,
 - three attempts have failed in a row: the hook stops asking and clears the counter, so the
   next turn starts with three fresh tries.
 
@@ -23,15 +26,17 @@ import re
 import signal
 import subprocess
 import sys
+import time
 
 CLOUD_VARIABLE = "CLAUDE_CODE_REMOTE"
 PROJECT_VARIABLE = "CLAUDE_PROJECT_DIR"
-CONFIG = os.path.join(".claude", "stop-checks.json")
+CONFIG = os.path.join(".claude", "stop-checks.txt")
 PLACEHOLDER = re.compile(r"\{\{[A-Z0-9_]+\}\}")
 UNSAFE_ID_CHARS = re.compile(r"[^A-Za-z0-9_-]")
 COUNTER_FOLDER = "stop-checks"
 MAX_TRIES = 3
-COMMAND_SECONDS = 600
+# The settings entry gives the hook 1900 s; the checks get 1800 of them, git and the rest the margin.
+RUN_SECONDS = 1800
 GIT_SECONDS = 30
 TAIL_LINES = 40
 
@@ -42,18 +47,16 @@ def project_dir(event):
 
 
 def usable_commands(folder):
-    """The config's commands that are non-empty and hold no unfilled placeholder; empty when the
-    config is missing or does not parse."""
+    """The file's command lines, skipping blank lines, `#` lines and unfilled placeholders; empty
+    when the file is missing."""
     try:
-        with open(os.path.join(folder, CONFIG), encoding="utf-8") as handle:
-            config = json.load(handle)
-    except (OSError, ValueError):
+        with open(os.path.join(folder, CONFIG), encoding="utf-8", errors="replace") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
         return []
-    commands = config.get("commands") if isinstance(config, dict) else None
-    if not isinstance(commands, list):
-        return []
+    commands = (line.strip() for line in lines)
     return [command for command in commands
-            if isinstance(command, str) and command.strip() and not PLACEHOLDER.search(command)]
+            if command and not command.startswith("#") and not PLACEHOLDER.search(command)]
 
 
 def counter_path(folder, session_id):
@@ -108,13 +111,16 @@ def stop_tree(process):
         pass
 
 
-def run_command(command, folder):
-    """(exit code, output) of a command run through the shell; the code is None on a timeout."""
+def run_command(command, folder, seconds):
+    """(exit code, output) of a command run through the shell; the code is None when it runs past
+    `seconds`, and the command is then killed with what it started."""
+    if seconds <= 0:
+        return None, b""
     process = subprocess.Popen(command, shell=True, cwd=folder, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                start_new_session=os.name != "nt")
     try:
-        output, _ = process.communicate(timeout=COMMAND_SECONDS)
+        output, _ = process.communicate(timeout=seconds)
     except subprocess.TimeoutExpired as expired:
         # No second wait for the output: a child still holding the pipe would outlast the hook.
         stop_tree(process)
@@ -123,16 +129,19 @@ def run_command(command, folder):
 
 
 def first_failure(commands, folder):
-    """(command, exit code, output) of the first command that does not exit 0, or None."""
+    """(command, exit code, output) of the first command that does not exit 0 within the time
+    left of RUN_SECONDS, or None when all pass."""
+    deadline = time.monotonic() + RUN_SECONDS
     for command in commands:
-        code, output = run_command(command, folder)
+        code, output = run_command(command, folder, deadline - time.monotonic())
         if code != 0:
             return command, code, output
     return None
 
 
 def failure_text(command, code, output):
-    status = "timed out" if code is None else "exited with code %d" % code
+    status = ("ran past the %d s all checks share" % RUN_SECONDS if code is None
+              else "exited with code %d" % code)
     return ("Stop check failed: `%s` %s. Its output's last lines:\n%s\n"
             "Fix it before ending the turn.\n" % (command, status, last_lines(output)))
 
