@@ -613,8 +613,7 @@ class Upsert(unittest.TestCase):
             ("the gate's status beside another", [others[0], gate_status], True, 1),
             ("99 others and the gate's fill one short page", others[:99] + [gate_status], True, 1),
             ("the gate's status on page 2 after a full page", others + [gate_status], True, 2),
-            ("a full page of others ends on an empty page", others, False, 2),
-        ]
+            ("a full page of others ends on an empty page", others, False, 2)]
         for name, statuses, written, pages in rows:
             with self.subTest(name):
                 self.calls, self.existing, gate._HAS_STATUS = [], [], {}
@@ -630,8 +629,7 @@ class Upsert(unittest.TestCase):
         rows = [
             ("a job without the statuses permission stays quiet",
              "gh api GET statuses failed: Resource not accessible by integration (HTTP 403)", 0),
-            ("any other failure warns once", "gh api GET statuses failed: Server Error (HTTP 500)", 1),
-        ]
+            ("any other failure warns once", "gh api GET statuses failed: Server Error (HTTP 500)", 1)]
         for name, error, warnings in rows:
             with self.subTest(name):
                 self.calls, self.existing, gate._HAS_STATUS = [], [], {}
@@ -1078,8 +1076,7 @@ class SetupScript(unittest.TestCase):
             ("squash saved, gitflow", ("gitflow", "squash"), [], ["main", "develop"],
              [True, True, False], {"main": ["merge"], "develop": ["merge", "squash"]}),
             ("flag over saved, gitflow", ("gitflow", "squash"), ["--merge-style", "rebase"],
-             ["main", "develop"],
-             [True, False, True], {"main": ["merge"], "develop": ["merge", "rebase"]}),
+             ["main", "develop"], [True, False, True], {"main": ["merge"], "develop": ["merge", "rebase"]}),
             ("rebase saved, trunk with a leftover develop", ("trunk", "rebase"), ["--branch", "main"],
              ["main", "develop"], [False, False, True], {"main": ["rebase"]}),
             ("gitflow saved, develop missing on GitHub", ("gitflow", "merge"), [], ["main"],
@@ -1087,8 +1084,7 @@ class SetupScript(unittest.TestCase):
             ("no answers, a develop branch", None, [], ["main", "develop"],
              [True, False, False], {"main": ["merge"], "develop": ["merge"]}),
             ("no answers, no develop branch", None, ["--merge-style", "squash"], ["main"],
-             [False, True, False], {"main": ["squash"]}),
-        ]
+             [False, True, False], {"main": ["squash"]})]
         for name, saved, args, branches, flags, methods in rows:
             with self.subTest(name):
                 self.save_answers(saved and {"branching": saved[0], "mergeStyle": saved[1]})
@@ -1144,12 +1140,16 @@ class SetupScript(unittest.TestCase):
                     self.assertEqual((run.returncode, "could not be read as JSON" in run.stderr, methods),
                                      (2, True, []) if main is None else (0, False, [main]), run.stderr)
 
-    def test_with_develop_as_default_main_is_checked_too_and_never_cut_from_develop(self):
-        for branches, args, line in ((["main", "develop"], ["--check"], "MISSING  ruleset on main: no active ruleset"),
-                                     (["develop"], [], "MISSING  branch main: not on GitHub, and gitflow never cuts")):
-            self.save_answers({"branching": "gitflow", "mergeStyle": "merge"})
+    def test_a_missing_long_lived_branch_is_reported_unless_a_plain_run_cuts_develop_from_main(self):
+        self.save_answers({"branching": "gitflow", "mergeStyle": "merge"})
+        for default, branches, args, line in (
+                ("develop", ["main", "develop"], ["--check"], "MISSING  ruleset on main: no active ruleset"),
+                ("develop", ["develop"], [], "MISSING  branch main: not on GitHub, and gitflow never cuts"),
+                ("main", ["main"], ["--check"], "MISSING  branch develop: not on GitHub; run this without"),
+                ("main", ["main"], ["--branch", "main"], "run this without --check or --branch to create it"),
+                ("master", ["master"], [], "and gitflow cuts it only from main, not master")):
             state = fresh_repo(secrets=["CLAUDE_CODE_OAUTH_TOKEN"], branches=branches)
-            state["repo"]["default_branch"] = "develop"
+            state["repo"]["default_branch"] = default
             run, after, _ = self.run_setup(state, *args)
             self.assertEqual((line in run.stdout, after["branches"]), (True, branches), run.stdout)
 

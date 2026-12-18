@@ -2,8 +2,10 @@
 # Sets up what the review gate needs on a GitHub repository: the
 # needs-deep-review label, merge settings, a ruleset per protected branch
 # that requires the "Review gate" check, the review token secret, and the
-# Claude GitHub App. With --check it changes nothing: it reports every
-# missing piece and exits 1 when any is missing.
+# Claude GitHub App. Under gitflow it also creates a develop branch GitHub
+# lacks, at the head of main, when main is the default branch and no --branch
+# is given. With --check it changes nothing: it reports every missing piece
+# and exits 1 when any is missing.
 #
 # No ruleset is created or repaired until the default branch holds
 # .github/scripts/review_gate.py: before the first setup PR merges there, the gate
@@ -56,7 +58,8 @@ Usage: setup-review-gate.sh [--check] [options]
   --repo OWNER/NAME    The repository (default: the one in this folder).
   --branch NAME        A branch to protect; repeat for more (default: the
                        default branch, plus develop when it exists, or main
-                       when develop is the default).
+                       when develop is the default). Named branches also
+                       turn off creating a missing develop: it is reported.
   --require NAME       Another check the branches require besides
                        "Review gate"; repeat for more.
   --merge-style STYLE  merge, squash or rebase: how work PRs merge (default:
@@ -573,8 +576,10 @@ step_rulesets() {
 }
 
 # Under gitflow both long-lived branches live on GitHub. A missing develop is
-# created at main's head through the API, which adds a branch only at a commit
-# GitHub holds and never moves one that exists; a missing main is only reported.
+# created in one state only: main is the default branch and no --branch names
+# what to protect. It is cut at main's head through the API, which adds a
+# branch only at a commit GitHub holds and never moves one that exists. Every
+# other missing branch is only reported.
 step_branches() {
   local other head
   [ "$SAVED_BRANCHING" = gitflow ] || return 0
@@ -592,16 +597,19 @@ step_branches() {
     missing "branch $other: not on GitHub, and gitflow never cuts it from develop; push it from your release commit"
     return 0
   fi
-  if [ "$MODE" != setup ]; then
-    missing "branch $other: not on GitHub; run this without --check to create it at $DEFAULT_BRANCH's head"
+  if [ "$DEFAULT_BRANCH" != main ]; then
+    missing "branch develop: not on GitHub, and gitflow cuts it only from main, not $DEFAULT_BRANCH"
     return 0
   fi
-  head=$(gh api "repos/$REPO/branches/$DEFAULT_BRANCH" --jq .commit.sha) \
-    || die "cannot read $DEFAULT_BRANCH on $REPO"
-  gh api -X POST "repos/$REPO/git/refs" -f "ref=refs/heads/$other" -f "sha=$head" --silent \
-    || die "cannot create $other on $REPO"
-  fixed "branch $other, at the head of $DEFAULT_BRANCH"
-  [ "$BRANCHES_NAMED" = true ] || BRANCHES+=("$other")
+  if [ "$MODE" != setup ] || [ "$BRANCHES_NAMED" = true ]; then
+    missing "branch develop: not on GitHub; run this without --check or --branch to create it at main's head"
+    return 0
+  fi
+  head=$(gh api "repos/$REPO/branches/main" --jq .commit.sha) || die "cannot read main on $REPO"
+  gh api -X POST "repos/$REPO/git/refs" -f "ref=refs/heads/develop" -f "sha=$head" --silent \
+    || die "cannot create develop on $REPO"
+  fixed "branch develop, at the head of main"
+  BRANCHES+=(develop)
 }
 
 main() {
