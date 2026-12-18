@@ -92,7 +92,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           git fetch --quiet --no-tags --unshallow origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
-          python tools/mod_version_check.py "origin/$BASE_REF"
+          python tools/mod_version_check.py "refs/remotes/origin/$BASE_REF"
 
       - name: Install the CLI
         if: steps.mods.outputs.present == 'true'
