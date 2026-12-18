@@ -976,6 +976,14 @@ class SetupScript(unittest.TestCase):
                     % (sys.executable.replace("\\", "/"), stub.replace("\\", "/")))
         os.chmod(gh, 0o755)
 
+    def save_answers(self, advanced):
+        path = os.path.join(self.dir, ".bindwright", "project.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if advanced is None:
+            return os.path.exists(path) and os.remove(path)
+        with open(path, "w") as f:
+            json.dump({"advanced": advanced}, f, indent=2)
+
     def run_setup(self, state, *args, script=SETUP, stdin=None, in_claude_code=False, guard_settings=None,
                   guard_mode=None):
         with open(self.state, "w") as f:
@@ -1081,16 +1089,9 @@ class SetupScript(unittest.TestCase):
             ("no answers, no develop branch", None, ["--merge-style", "squash"], ["main"],
              [False, True, False], {"main": ["squash"]}),
         ]
-        answers = os.path.join(self.dir, ".bindwright", "project.json")
-        os.makedirs(os.path.dirname(answers), exist_ok=True)
         for name, saved, args, branches, flags, methods in rows:
             with self.subTest(name):
-                if saved:
-                    with open(answers, "w") as f:
-                        json.dump({"advanced": {"branching": saved[0], "mergeStyle": saved[1]}}, f,
-                                  indent=2)
-                elif os.path.exists(answers):
-                    os.remove(answers)
+                self.save_answers(saved and {"branching": saved[0], "mergeStyle": saved[1]})
                 state = fresh_repo(secrets=["CLAUDE_CODE_OAUTH_TOKEN"], branches=branches)
                 run, after, _ = self.run_setup(state, *args)
                 self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
@@ -1105,9 +1106,7 @@ class SetupScript(unittest.TestCase):
                 self.assertIn("All set.", run.stdout)
 
     def test_a_branch_read_or_create_github_refuses_stops_before_any_ruleset(self):
-        os.makedirs(os.path.join(self.dir, ".bindwright"), exist_ok=True)
-        with open(os.path.join(self.dir, ".bindwright", "project.json"), "w") as f:
-            json.dump({"advanced": {"branching": "gitflow", "mergeStyle": "merge"}}, f)
+        self.save_answers({"branching": "gitflow", "mergeStyle": "merge"})
         for path, said in (("repos/acme/game/branches/develop", "cannot read whether"),
                            ("repos/acme/game/git/refs", "cannot create develop")):
             with self.subTest(path):
@@ -1148,6 +1147,7 @@ class SetupScript(unittest.TestCase):
     def test_with_develop_as_default_main_is_checked_too_and_never_cut_from_develop(self):
         for branches, args, line in ((["main", "develop"], ["--check"], "MISSING  ruleset on main: no active ruleset"),
                                      (["develop"], [], "MISSING  branch main: not on GitHub, and gitflow never cuts")):
+            self.save_answers({"branching": "gitflow", "mergeStyle": "merge"})
             state = fresh_repo(secrets=["CLAUDE_CODE_OAUTH_TOKEN"], branches=branches)
             state["repo"]["default_branch"] = "develop"
             run, after, _ = self.run_setup(state, *args)
