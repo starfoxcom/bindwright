@@ -393,7 +393,7 @@ Search the repo's new and merged files for these placeholders and replace each o
 |---|---|
 | `{{ONE_LINE_DESCRIPTION}}` | The README's opening or the package manifest's description |
 | `{{LANGUAGE_AND_FRAMEWORK}}` | Manifests and lockfiles (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `*.csproj`, `project.godot`, ...) |
-| `{{LINT_COMMAND}}`, `{{TYPECHECK_COMMAND}}`, `{{TEST_COMMAND}}` | Package scripts, Makefile targets, tool config and the CI workflows. Run each once when it is quick, to check it works |
+| `{{LINT_COMMAND}}`, `{{TYPECHECK_COMMAND}}`, `{{TEST_COMMAND}}` | Package scripts, Makefile targets, tool config and the CI workflows. Run each once when it is quick, to check it works. They fill `.claude/stop-checks.txt` too, which a cloud session runs before it ends its turn: each command on its own line, exactly as it runs in a shell, and a line deleted when the project has no such command |
 | `{{CONVERSATION_LANGUAGE}}` | The language the user writes to you in |
 | `{{CODE_LANGUAGE}}` | The language of the existing code comments and docs; English for a new repo |
 | `{{STACK_COMMANDS_ALLOWLIST}}` | The commands above as permission entries, each written `,` then a new line and `"Bash(<command>:*)"`, matching the list it sits in; nothing when there are none. Never add a rule for `git push` or a bare `git`: either would approve force pushes. When a command runs other commands (`npm run`, `npx`, `make`, `uv`, `poetry`, `bundle exec`, `docker run`), tell the user its rule approves whatever runs through it |
