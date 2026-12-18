@@ -9,13 +9,22 @@ export function turnEndOf(seat: TurnSeat, turnMs: number): number {
   return seat.kind === 'hold' ? Math.max(turnEnds, seat.until ?? 0) : turnEnds
 }
 
-/** The prompt that wakes a session whose seat passed on while its background tasks still ran. */
-export function overrunWake(tasks: string[], turnMs: number): string {
+/**
+ * The prompt that wakes a session whose background tasks run off the seat: its turn ended under them
+ * (`turn-ended`), or one started after its seat had already gone to another session or been released (`late`).
+ */
+export function overrunWake(tasks: string[], turnMs: number, reason?: 'turn-ended' | 'late'): string {
+  const refused = 'Heavy commands from this session are refused until it ends.'
+  if (reason === 'late') {
+    return (
+      `[shared-pc] Background task ${tasks.join(', ')} started after this session's seat on the PC had gone, ` +
+      `so it runs beside another session's turn. Stop it with TaskStop, or let it finish. ${refused}`
+    )
+  }
   return (
     `[shared-pc] Your ${duration(turnMs)} turn on the PC ended while background task ${tasks.join(', ')} ` +
     'still ran, and the seat passed to the next session in line. Stop it with TaskStop, or let it finish, ' +
-    'then split that work into pieces that each fit one turn. Heavy commands from this session are refused ' +
-    'until it ends.'
+    `then split that work into pieces that each fit one turn. ${refused}`
   )
 }
 

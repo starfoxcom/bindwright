@@ -41,7 +41,7 @@ type State = {
   overruns?: Record<string, Overrun>
   updatedAt: number
 }
-type Overrun = { tasks: string[]; at: number; woken?: boolean }
+type Overrun = { tasks: string[]; at: number; woken?: boolean; reason?: 'turn-ended' | 'late' }
 type Reply = {
   error?: string
   granted?: boolean
@@ -459,7 +459,7 @@ async function handleOverrun($: Engine, s: State) {
   if (!overrun || overrun.woken || ctx.delivered.has(key)) return
   ctx.delivered.add(key)
   const reply = (await usagePauseEnd($)) ? null : await pcctl($, ['woke', ctx.me, String(overrun.at)])
-  const text = overrunWake(overrun.tasks, ctx.turnMs)
+  const text = overrunWake(overrun.tasks, ctx.turnMs, overrun.reason)
   if (reply?.first) await $.prompt.submit({ text }).catch(() => undefined)
   else if (!reply || reply.error) ctx.delivered.delete(key)
 }

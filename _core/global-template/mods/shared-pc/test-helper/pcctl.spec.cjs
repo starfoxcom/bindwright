@@ -337,6 +337,36 @@ test('a background task started after its seat passed is refused like one the se
   assert.strictEqual(sb.run('woke', 'a', String(at)).first, false, 'a reloaded module does not wake it again')
 })
 
+test('a hold over a running command counts it, so the seat goes free once both end', () => {
+  const sb = sandbox()
+  sb.register('a')
+  sb.run('claim', 'a', 'build', '--tickets')
+  sb.run('hold', 'a', '1', 'timing')
+  sb.run('done', 'a')
+  const s = sb.state()
+  assert.strictEqual(s.seat.running, 0)
+  s.seat.until = Date.now() - 1
+  fs.writeFileSync(path.join(sb.dir, 'state.json'), JSON.stringify(s))
+  assert.strictEqual(sb.run('status', 'a').seat, null)
+})
+
+test('a session whose late task runs off the seat keeps its place in line, and the seat goes past it', async () => {
+  const sb = sandbox({ SHARED_PC_TURN_MS: '300' })
+  ;['a', 'b', 'c'].forEach(id => sb.register(id))
+  sb.run('claim', 'a', 'bench', '--tickets')
+  sb.run('claim', 'b', 'test', '--tickets')
+  await new Promise(r => setTimeout(r, 400))
+  assert.strictEqual(sb.run('status', 'b').mine, 'seat')
+  sb.run('claim', 'a', 'bench 2', '--tickets')
+  sb.run('done', 'a', 'task-9')
+  assert.strictEqual(sb.state().overruns.a.reason, 'late')
+  sb.run('claim', 'c', 'build', '--tickets')
+  sb.run('release', 'b')
+  const s = sb.state()
+  assert.strictEqual(s.seat.session, 'c')
+  assert.deepStrictEqual(s.line.map(e => e.session), ['a'])
+})
+
 test('a background task started after its seat passed takes the PC when it is free', async () => {
   const sb = sandbox({ SHARED_PC_TURN_MS: '300' })
   sb.register('a')
@@ -438,6 +468,8 @@ for (const waiterEnd of ['starts', 'gives up']) {
     sb.run('release', 'b')
     sb.run('hold', 'a', '1', 'flight 1')
     sb.run(waiterEnd === 'starts' ? 'poll' : 'abandon', 'a', ticket)
+    // A command that started runs on the seat whatever its kind; once it ends the seat runs nothing.
+    if (waiterEnd === 'starts') sb.run('done', 'a')
     sb.run('hold', 'a', '1', 'flight 2')
     const s = sb.state()
     assert.strictEqual(s.seat.session, 'c')
