@@ -470,8 +470,9 @@ def _open_pulls(repo):
 
 
 def _branches(repo, sha):
-    """The default branch, whose copy runs the deep review, and the base of each open pull
-    request whose head is `sha`, whose copy runs the routine review."""
+    """The branches whose workflows must grant statuses: write before a status is
+    written: the default branch and the base of each open pull request whose
+    head is `sha`."""
     return {_gh("repos/%s" % repo)["default_branch"]} | {
         pull["base"]["ref"] for pull in _open_pulls(repo) if pull["head"]["sha"] == sha}
 
