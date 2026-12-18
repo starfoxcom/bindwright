@@ -1,0 +1,3 @@
+### Added
+
+- **The update lists a project's own docs that still describe a rule a release changed.** A release entry for a change described only in words, such as what the review gate passes or which copy of a workflow a trigger runs, now ends with a sentence starting `Own docs to check:` that names the old wording. `/bindwright:update` searches the project's own files for each name and lists every hit beside that entry, so a project doc that still states the old rule is found before the update PR's review reads it as a finding. Before, the update looked only for changed pins, job, step and script names, which a change in wording never matches.
