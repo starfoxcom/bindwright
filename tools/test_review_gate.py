@@ -1145,12 +1145,13 @@ class SetupScript(unittest.TestCase):
                     self.assertEqual((run.returncode, "could not be read as JSON" in run.stderr, methods),
                                      (2, True, []) if main is None else (0, False, [main]), run.stderr)
 
-    def test_with_develop_as_default_main_is_checked_too(self):
-        state = fresh_repo(secrets=["CLAUDE_CODE_OAUTH_TOKEN"])
-        state["repo"]["default_branch"] = "develop"
-        run, _, _ = self.run_setup(state, "--check")
-        self.assertIn("MISSING  ruleset on develop: no active ruleset", run.stdout)
-        self.assertIn("MISSING  ruleset on main: no active ruleset", run.stdout)
+    def test_with_develop_as_default_main_is_checked_too_and_never_cut_from_develop(self):
+        for branches, args, line in ((["main", "develop"], ["--check"], "MISSING  ruleset on main: no active ruleset"),
+                                     (["develop"], [], "MISSING  branch main: not on GitHub, and gitflow never cuts")):
+            state = fresh_repo(secrets=["CLAUDE_CODE_OAUTH_TOKEN"], branches=branches)
+            state["repo"]["default_branch"] = "develop"
+            run, after, _ = self.run_setup(state, *args)
+            self.assertEqual((line in run.stdout, after["branches"]), (True, branches), run.stdout)
 
     def test_a_ruleset_allowing_other_merge_methods_is_reported_and_repaired(self):
         ruleset = old_ruleset()
