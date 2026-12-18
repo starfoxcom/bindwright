@@ -122,8 +122,8 @@ RED_OPENER = re.compile(r"(?:\[[ xX]\]|(?!\[[ xX]\]|[`🔴🟢])[\W\d_])*🔴")
 #    glyph is dropped: "1. **Blocking** — …", "### Blocking issues", "_Blocking_".
 BLOCKING = re.compile(r"(?:\[[ xX]\]|(?!\[[ xX]\]|[`🟢])[\W\d_])*(?:Blocking|BLOCKING)(?![^\W_])")
 # 3. "Blocking" or a 🔴 right after a short label: up to 30 characters (a
-#    code span counts as one, as _spans_out leaves it; a backtick ends the
-#    label) ending in a colon, a dash or a 🔴. A 🔴 there always counts
+#    code span counts as one, as _spans_out leaves it; any other backtick
+#    ends the label) ending in a colon, a dash or a 🔴. A 🔴 there always counts
 #    ("**Verdict**: 🔴 must fix", "a.py:3 — 🔴race"). After a
 #    colon any case of the word counts ("**Verdict:** blocking"). After a dash or a 🔴,
 #    "Blocking" and "BLOCKING" always count ("- `a.py:1` — Blocking: x"),
@@ -136,26 +136,29 @@ _AFTER_LABEL = r"(?:(?![`🟢])[\W\d_])*"
 # A word or a code span after the lower-case word, other than "finding" or
 # "issue", even behind emphasis or a bracket ("— blocking **I/O**",
 # "— blocking (sync) writes").
-_ADJECTIVE = r"\s+[*_(\[~]*(?!(?i:findings?|issues?)(?![^\W_]))(?:[^\W_]|`)"
-LABEL = re.compile(r"[^`🔴🟢]{0,30}?"
+_ADJECTIVE = r"\s+[*_(\[~]*(?!(?i:findings?|issues?)(?![^\W_]))(?:[^\W_]|\\?`)"
+_SPAN = r"(?<![`\\])`[^`]+`(?!`)"
+LABEL = re.compile(r"(?:" + _SPAN + r"|[^`🔴🟢]){0,30}?"
                    r"(?:[:：]" + _AFTER_LABEL + r"(?:(?i:Blocking)(?![^\W_])|🔴)"
                    r"|(?:[—–−]|(?<![^\W_])[-‐‑]|🔴)" + _AFTER_LABEL
                    + r"(?:🔴|(?:Blocking|BLOCKING)(?![^\W_])"
                    r"|(?i:blocking)(?![^\W_])(?!" + _ADJECTIVE + r")))")
 # 4. A 🔴 opening a table cell, after spaces or emphasis: "| a.py:3 | 🔴 race |",
-#    "race | 🔴 must fix" (the outer pipes are optional). A cell takes a
-#    backslash escape whole, and _spans_out has taken out every code span,
-#    so a pipe inside either ends no cell.
-TABLE_RED = re.compile(r"(?:(?:\\.|[^|\\])*\|)*?[\s*_~]*🔴")
+#    "race | 🔴 must fix" (the outer pipes are optional). A cell takes a code
+#    span or a backslash escape whole, so a pipe inside either ends no cell.
+TABLE_RED = re.compile(r"(?:(?:" + _SPAN + r"|\\.|[^|`\\])*\|)*?[\s*_~]*🔴")
 
 
 def _spans_out(line):
-    """The line with each code span replaced by one "x", so the label and
-    table rules never read a pipe, colon or glyph inside one. A span runs
-    from a run of backticks to the next run of the same length, as CommonMark
-    reads it; a run with no such closer, or right after a backslash, stays
-    as literal backticks."""
-    runs = [m.span() for m in re.finditer(r"`+", line)]
+    """The line in the one form the label and table rules read: each code
+    span rewritten as `x`, so they never read a pipe, colon or glyph inside
+    a span of any length, and every other backtick escaped, so it can never
+    pair with one. A span runs from a run of backticks to the next run of
+    the same length, as CommonMark reads it; a run with no such closer, or
+    right after an odd number of backslashes, is literal."""
+    found = list(re.finditer(r"(?<!\\)(\\*)(`+)", line))
+    runs = [m.span(2) for m in found]
+    odd = [len(m.group(1)) % 2 == 1 for m in found]
     closer, seen = [None] * len(runs), {}
     for k in range(len(runs) - 1, -1, -1):
         size = runs[k][1] - runs[k][0]
@@ -163,13 +166,17 @@ def _spans_out(line):
         seen[size] = k
     out, pos, k = [], 0, 0
     while k < len(runs):
-        start = runs[k][0]
-        if closer[k] is None or line[start - 1:start] == "\\":
-            k += 1
+        start, end = runs[k]
+        escaped = odd[k]
+        if closer[k] is None or escaped:
+            out += [line[pos:start], "`" if escaped else "", "\\`" * (end - start - escaped)]
+            pos, k = end, k + 1
             continue
-        out += [line[pos:start], "x"]
+        out += [line[pos:start], "`x`"]
         pos, k = runs[closer[k]][1], closer[k] + 1
     return "".join(out) + line[pos:]
+
+
 # The verdict is the last line, under the review action's footer. Only lines
 # that say nothing are skipped: a rule line, or an optional rule then pieces
 # joined by "·" or "•", each empty or one item after an optional "branch:":

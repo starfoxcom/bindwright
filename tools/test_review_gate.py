@@ -337,14 +337,14 @@ class Verdict(unittest.TestCase):
             # A 🔴 after a label or opening a table cell blocks a later 🟢; a 🟢 passes only as 🟢 LGTM.
             (head + "**Verdict**: 🔴 must fix\n🟢 LGTM", "block", "**Verdict**: 🔴 must fix", red),
             (head + "**Verdict**: 🔴must fix\n🟢 LGTM", "block", "**Verdict**: 🔴must fix", red),
-            *[(head + b + "\n🟢 LGTM", "block", b, red) for b in (
+            *[(head + b + "\n🟢 LGTM", "block", b, over if "Blocking" in b else red) for b in (
                 "| a.py:3 | 🔴 race in the writer |", "writer race | 🔴 must fix", "writer race — 🔴 must fix",
-                "| ``a`b`` | 🔴 race |", "| a ` b | 🔴 race |", "``a`b`` — 🔴 race")],
+                "| ``a`b`` | 🔴 race |", "| a ` b | 🔴 race |", "``a`b`` — 🔴 race", "writer race 🔴 Blocking",
+                "`a.py:1`- Blocking: x", "a.py:3 — Blocking`foo` races", "| a ` b | 🔴 ``c`` |",
+                "| a \\\\` b | 🔴 x |")],
             *[(head + b + "\n🟢 LGTM", "pass", "🟢 LGTM", None) for b in (
                 "| a.py:3 | `🔴` is the glyph |", "| shape | `| a.py:3 | 🔴 race |` | `a \\| 🔴` |",
-                "| x | ``a | 🔴`` |")],
-            (head + "writer race 🔴 Blocking\n🟢 LGTM", "block", "writer race 🔴 Blocking", over),
-            (head + "It follows § After a 🔴 in the rules.\n🟢 LGTM", "pass", "🟢 LGTM", None),
+                "| x | ``a | 🔴`` |", "It follows § After a 🔴 in the rules.")],
             (head + "**🟢 LGTM.**", "pass", "**🟢 LGTM.**", None),
             (head + "🟢 LGTM with caveats", "block", "🟢 LGTM with caveats", None),
             (head + "## 🟢 All clear on hooks", "block", "## 🟢 All clear on hooks", None),
