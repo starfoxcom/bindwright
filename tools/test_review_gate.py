@@ -244,6 +244,23 @@ class Verdict(unittest.TestCase):
         self.assertEqual(gate._line(body)[0], "missing")
         self.assertEqual(gate._line("## Deep review\n> 🔴 Blocking — x")[0], "block")
 
+    def test_a_table_row_splits_on_every_unescaped_pipe_as_github_renders_it(self):
+        head, table, green = "## Deep review\n", "| File | Finding |\n|---|:--:|\n", "\n\n🟢 LGTM"
+        rows = [
+            ("a pipe in a code span opens a 🔴 cell", table + "| a.py `x | 🔴 race` |", "block"),
+            ("the header row splits the same way", "| a `x | 🔴 y` |\n|---|---|\n| a | b |", "block"),
+            ("a row after the header and delimiter, without outer pipes", table + "a.py `x | 🔴 race`", "block"),
+            ("an escaped pipe in a code span ends no cell", table + "| a.py `x \\| 🔴 race` |", "pass"),
+            ("a 🔴 inside a code span cell", table + "| a.py | `🔴 race` |", "pass"),
+            ("a quoted row outside any table", "Shape: `| a.py:3 | 🔴 race |` reads as one span", "pass"),
+            ("a blank line ends the table", table + "| a | b |\n\nshape `x | 🔴 y`", "pass"),
+            ("a delimiter with another cell count makes no table", "| a | b |\n|---|\n| x `y | 🔴 z` |", "pass"),
+            ("a dash line with no pipe makes no table", "a | b\n---\nx `y | 🔴 z`", "pass"),
+        ]
+        for name, body, want in rows:
+            with self.subTest(name):
+                self.assertEqual(gate._line(head + body + green)[0], want)
+
     def test_the_last_glyph_line_decides_and_a_glyphless_blocking_blocks(self):
         head = "## Code Review — claude-code-templates\n"
         alone = "no 🔴/🟢 line; a line opening with Blocking"
