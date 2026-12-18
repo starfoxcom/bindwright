@@ -2,7 +2,8 @@
 
 export const MARKER = /#\s*shared-pc:\s*(heavy|light)\b/i
 
-// Splits a shell command on && || ; | and newlines outside quotes. Quoted text stays in its segment:
+// Splits a shell command on && || ; | & and newlines outside quotes, a lone & being a job run in the
+// background; the & of a redirect (`2>&1`, `&>out`, `<&3`) stays. Quoted text stays in its segment:
 // executables with spaces in their path are quoted, and stripping them would hide the command word.
 export function segments(command: string): string[] {
   const out: string[] = []
@@ -27,7 +28,8 @@ export function segments(command: string): string[] {
       i++
       continue
     }
-    if (c === ';' || c === '|' || c === '\n') {
+    const background = c === '&' && !'<>'.includes(command[i - 1] || ' ') && command[i + 1] !== '>'
+    if (c === ';' || c === '|' || c === '\n' || background) {
       out.push(current)
       current = ''
       continue
@@ -52,20 +54,26 @@ function tidy(segment: string): string {
   return s.trim()
 }
 
+// A command substitution runs a command of its own inside the segment, so it is never light.
+const SUBSTITUTION = /\$\(|`/
+
+function isHeavy(seg: string, light: RegExp[], heavy: RegExp[]): boolean {
+  const isLight = !SUBSTITUTION.test(seg) && light.some(r => r.test(seg))
+  return !isLight && heavy.some(r => r.test(seg))
+}
+
 // Light wins over heavy for the same segment; the command is heavy when any segment is.
 export function classify(command: string, light: RegExp[], heavy: RegExp[]): 'heavy' | 'light' {
   const marked = MARKER.exec(command)
   if (marked) return (marked[1] ?? '').toLowerCase() === 'heavy' ? 'heavy' : 'light'
-  return segments(command).some(seg => !light.some(r => r.test(seg)) && heavy.some(r => r.test(seg)))
-    ? 'heavy'
-    : 'light'
+  return segments(command).some(seg => isHeavy(seg, light, heavy)) ? 'heavy' : 'light'
 }
 
 // A short name for the bar: the first heavy segment (or the first one, for a marked command), its
 // executable path cut to the file name, at most 32 characters.
 export function labelFor(command: string, light: RegExp[], heavy: RegExp[]): string {
   const parts = segments(command.replace(MARKER, ''))
-  const pick = parts.find(seg => !light.some(r => r.test(seg)) && heavy.some(r => r.test(seg))) ?? parts[0] ?? command
+  const pick = parts.find(seg => isHeavy(seg, light, heavy)) ?? parts[0] ?? command
   const [word = '', ...rest] = pick.split(/\s+(?=-|[^\\/:]*$)/)
   const short = [word.split(/[\\/]/).pop() ?? word, ...rest].join(' ')
   return short.length > 32 ? `${short.slice(0, 31)}…` : short
