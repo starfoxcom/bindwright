@@ -43,7 +43,7 @@
   ".claude/skills/close-session/SKILL.md",
   ".claude/skills/find/SKILL.md",
   ".claude/skills/start-session/SKILL.md",
-  ".claude/stop-checks.json.template",
+  ".claude/stop-checks.txt.template",
   ".gitattributes",
   ".github/CODEOWNERS.template",
   ".github/ISSUE_TEMPLATE/bug_report.yml",
