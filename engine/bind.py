@@ -147,6 +147,8 @@ def _included(path, a, flags):
         ".claude/hooks/push-guard.py": flags["guard_hooks_repo"],
         ".claude/hooks/tool-rules.py": flags["guard_hooks_repo"],
         ".claude/hooks/live-check.py": flags["guard_hooks_repo"],
+        ".claude/hooks/stop-checks.py": flags["guard_hooks_repo"],
+        ".claude/stop-checks.txt.template": flags["guard_hooks_repo"],
         ".claude/hooks/no-ai-attribution.py": flags["guard_hooks_repo"] and flags["attribution_guard"],
         ".github/scripts/version_check.py": flags["version_check"],
         ".github/scripts/changelog_compile.py": flags["changelog_fragments"],

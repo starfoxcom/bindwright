@@ -11,6 +11,7 @@ import {
 } from "../model.js";
 import { listCore } from "../list-core.js";
 import { withoutGithub } from "./code-host.js";
+import { toRegex, settingsOf, bashRules } from "./rules.js";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const readFile = async (p) => readFileSync(join(repo, p), "utf8");
@@ -307,18 +308,6 @@ test("a custom tool named after a built-in tool counts only MCP calls", () => {
   assert.match("mcp__grep__search", match);
 });
 
-// Bash rule matching as documented at code.claude.com/docs/en/permissions#wildcard-patterns:
-// `*` matches any text including spaces, at any position; a trailing `:*` equals a trailing
-// ` *`; and a trailing ` *` that is the rule's only wildcard also matches the bare command.
-const toRegex = (rule) => {
-  const p = rule.replace(/:\*$/, " *");
-  const esc = (s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
-  if (p.endsWith(" *") && p.indexOf("*") === p.length - 1) return new RegExp(`^${esc(p.slice(0, -2))}( .*)?$`);
-  return new RegExp("^" + p.split("*").map(esc).join(".*") + "$");
-};
-// Deferred placeholders are filled by setup later; blank them to parse.
-const settingsOf = (files, path) => JSON.parse(files.get(path).replace(/\{\{[A-Z0-9_]+\}\}/g, ""));
-const bashRules = (list) => list.map((r) => r.match(/^Bash\((.*)\)$/)?.[1]).filter(Boolean).map(toRegex);
 // The deny list lives in the committed settings, so every teammate and cloud session gets it.
 const denyMatcher = (files) => {
   const rules = bashRules(settingsOf(files, `${STAGING}.claude/settings.json`).permissions.deny);
@@ -370,6 +359,32 @@ test("the deny list blocks force pushes but allows --force-with-lease", async ()
     assert.ok(!allows.some((r) => r.test(cmd)), `${cmd} must not be auto-approved`);
   }
   assert.ok(allows.some((r) => r.test("git push")), "a bare git push stays auto-approved");
+});
+
+// An allow rule skips the prompt and auto mode's check. The rules taken off the list, or cut down, must not
+// come back in a form that throws away work, moves pushes, deletes on GitHub or runs any code.
+test("the allow list leaves off the forms that lose work, delete on GitHub or run any code", async () => {
+  const allows = bashRules(settingsOf(await run(defaults()), ".claude/settings.local.json").permissions.allow);
+  const allowed = (cmd) => allows.some((r) => r.test(cmd));
+  for (const cmd of ["git checkout -- .", "git checkout .", "git checkout HEAD -- src/a.js", "git restore .",
+    "git checkout -b x -f", "git checkout -b x --force origin/main", "git rm -f src/a.js", "git stash drop",
+    "gh issue comment 5 --delete-last --yes", "gh pr comment 5 --delete-last --yes", "git stash clear",
+    "git restore --staged --worktree .", "git remote set-url origin https://x/y", "git remote remove origin",
+    "gh issue delete 5", "gh issue transfer 5 other/repo", "gh api -X PUT repos/o/r/branches/main/protection",
+    "node -e \"require('fs').rmSync('.', {recursive: true})\"", "python -c \"import shutil; shutil.rmtree('.')\"",
+    // A write flag behind a read: `--output` overwrites any file, `-D` and `-f` drop or move work.
+    "git diff --output=x", "git log --output=x -1", "git show --output=x HEAD", "git stash show --output=x",
+    "git stash list --output=x", "git branch -D x", "git branch -f x main", "git mv -f a b",
+    "git fetch origin +main:x", "git fetch -f origin main:x", "git pull --force origin main",
+    "git merge --abort", "gh pr close 5 --delete-branch"]) {
+    assert.ok(!allowed(cmd), `${cmd} must not be auto-approved`);
+  }
+  for (const cmd of ["git stash", "git stash push -m wip", "git stash list", "git stash pop",
+    "git fetch", "git fetch origin", "git fetch --prune origin", "git pull",
+    "git remote -v", "git remote get-url origin", "gh issue view 5", "gh issue list --state open",
+    "gh issue create --title x --body-file b.md", "gh issue edit 5 --body-file b.md"]) {
+    assert.ok(allowed(cmd), `${cmd} should stay auto-approved`);
+  }
 });
 
 test("the deny profiles protect the long-lived branches and grow with strict", async () => {
@@ -1041,14 +1056,13 @@ test("guard hooks and settings follow the hook location and the attribution guar
         assert.deepEqual(names("PreToolUse").map(hookName),
           attributionGuard ? ["no-ai-attribution", "push-guard", "tool-rules"] : ["push-guard", "tool-rules"], label);
         assert.deepEqual(names("PostToolUse").map(hookName), ["live-check", "tool-rules"], label);
-        for (const c of [...names("PreToolUse"), ...names("PostToolUse")]) {
+        assert.deepEqual(names("Stop").map(hookName), ["stop-checks"], label);
+        for (const c of [...names("PreToolUse"), ...names("PostToolUse"), ...names("Stop")]) {
           assert.ok(c.includes("${CLAUDE_PROJECT_DIR}/.claude/hooks/run-hook.sh"), label);
         }
       }
-      assert.equal(files.has(".claude/hooks/run-hook.sh"), repoHooks, `${label}: launcher`);
-      assert.equal(files.has(".claude/hooks/push-guard.py"), repoHooks, `${label}: push guard`);
-      assert.equal(files.has(".claude/hooks/tool-rules.py"), repoHooks, `${label}: tool rules`);
-      assert.equal(files.has(".claude/hooks/live-check.py"), repoHooks, `${label}: live check`);
+      for (const path of ["hooks/run-hook.sh", "hooks/push-guard.py", "hooks/tool-rules.py", "hooks/live-check.py",
+        "hooks/stop-checks.py", "stop-checks.txt"]) assert.equal(files.has(`.claude/${path}`), repoHooks, `${label}: ${path}`);
       assert.equal(files.has(".claude/hooks/no-ai-attribution.py"), repoHooks && attributionGuard, `${label}: attribution guard`);
       assert.equal(files.has(`${STAGING}.gitattributes`), repoHooks, `${label}: .gitattributes`);
       if (repoHooks) {
@@ -1066,7 +1080,8 @@ test("guard hooks and settings follow the hook location and the attribution guar
 
 test("shipped guard hooks match this repo's live copies byte for byte", () => {
   const read = (p) => readFileSync(join(repo, p));
-  for (const name of ["run-hook.sh", "push-guard.py", "tool-rules.py", "no-ai-attribution.py", "live-check.py"]) {
+  for (const name of ["run-hook.sh", "push-guard.py", "tool-rules.py", "no-ai-attribution.py", "live-check.py",
+    "stop-checks.py"]) {
     assert.ok(read(`_core/project-template/.claude/hooks/${name}`).equals(read(`.claude/hooks/${name}`)),
       `_core/project-template/.claude/hooks/${name} differs from .claude/hooks/${name}`);
   }

@@ -24,8 +24,9 @@ const UPPER_ID = 'ABCDEF12-3456-4789-8ABC-DEF123456789'
 // A session whose `s/` folder name is the value its SHA-256 hash gives.
 const HASHED = 'd43653db-3153-4783-b7dd-c339050a4f7e'
 const HASHED_NAME = '215943793704'
-// A pid that ran and exited, so no live process holds it.
-const DEAD_PID = spawnSync(process.execPath, ['-e', '']).pid
+// A pid no live process holds: past the 2^22 ceiling of Linux and the 99 999 of macOS, and far past
+// what Windows hands out. An exited child's pid will not do, since Windows gives it to the next process.
+const DEAD_PID = 2 ** 31 - 4
 // The two files writeSession makes: 60 + 10 bytes.
 const SESSION_BYTES = 70
 

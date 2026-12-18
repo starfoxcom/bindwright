@@ -28,6 +28,17 @@ The live `claude-code-review.yml` and `claude.yml` are the resolved bind of `_co
 
 `/start-session`, `/close-session` and `/find` live in `.claude/skills/`. Work state lives on the GitHub board (`starfoxcom/6`) and in each issue's `### Current state` (`.claude/rules/tracker.md`); `/close-session` also rewrites the git-ignored `.bindwright/handoff.md`. This repo's extra steps (the review gate's `--check` at session start) are in `.bindwright/session-steps.md`.
 
+## Cloud sessions
+
+A session in the cloud (Claude Code on the web, where `CLAUDE_CODE_REMOTE` is `true`) works in a fresh clone of this repo, so it gets only what the repo holds.
+
+- It keeps this file, `.claude/rules/`, `.claude/skills/`, and, in a session with this repo alone, the hooks and the `deny` and `ask` permission rules in `.claude/settings.json`. Its `allow` rules need workspace trust, which a cloud session hosted by Anthropic does not give, so more commands ask first there.
+- It loses what this computer's `~/.claude` adds: the mods, personal instructions and memory.
+- In a session with this repo alone, the guard hooks run from the repo's own copies, and before the session ends a turn it runs the lint, type check and test commands listed in `.claude/stop-checks.txt`; a failure sends it back to fix them. A session with several repositories runs neither.
+- Run the lint, type check and tests before each commit there.
+
+A thread in a claude.ai Project that reads this repo loads this file and the `.claude/rules/` files without a `paths:` header, but runs no hooks and applies no permission rules, so run the lint, type check and tests by hand there too.
+
 ## Repo layout
 
 ```

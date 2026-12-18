@@ -1,6 +1,6 @@
 # Architecture rule pool
 
-This directory holds one Markdown rule per supported architectural pattern. During SETUP, Claude reads the user's chosen pattern from the JSON command and copies the matching file as `.claude/rules/architecture.md` in the project root.
+This directory holds one Markdown rule per supported architectural pattern. During setup, Claude reads the user's chosen pattern from the JSON command and copies the matching file as `.claude/rules/architecture.md` in the project root.
 
 ## Available patterns
 

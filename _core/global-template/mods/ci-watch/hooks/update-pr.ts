@@ -1,6 +1,16 @@
 import type { EngineInterface } from 'claude-code'
 
-import { isAfter, jsonLines, jsonStrings, PIN, pinAt, RECORD, readAt, versionAt } from './bind-reads'
+import {
+  isAfter,
+  isDocEdit,
+  jsonLines,
+  jsonStrings,
+  PIN,
+  pinAt,
+  RECORD,
+  readAt,
+  versionAt,
+} from './bind-reads'
 import { landsHeldFiles } from './held-pr'
 import { landsMarketplacePin } from './marketplace-pin'
 import { ghApi, requiresPullRequest, tipOf } from './nothing-new'
@@ -8,15 +18,15 @@ import { landsPublishedPin, releaseDigests } from './pin-pr'
 
 // Whether a PR takes the research off the files of a Bindwright update, by one of four exemptions, each a clean yes
 // or no. Files a bind record holds back, the base's or another branch's that requires a pull request, each changed to
-// its held text (held-pr.ts). A helper pin moved to a published release, the only file changed (pin-pr.ts). A
-// marketplace's pin of one plugin moved to a later release, the only change (marketplace-pin.ts). The rest of an
-// update whose pin the base already holds: the
-// head's bind record moves forward to the version the base's pin names, or to a published release when the base has
-// no pin, and every path the PR changes is the bind record or a file the base's record names, a Markdown doc or the
-// bind's answers or owned list (.bindwright/project.json, .bindwright/owned) edited in place, or a project file whose
-// only change swaps a workflow pin that a recorded workflow file of the same PR swaps, as when a doc names it. The
-// base requires a pull request, so its files went through one; the head holds the base's tip. Any answer that is not
-// a clean yes is no, so an update that adds a file keeps the research.
+// its held text, beside any Markdown docs edited in place (held-pr.ts). A helper pin moved to a published release,
+// the only file changed (pin-pr.ts). A marketplace's pin of one plugin moved to a later release, the only change
+// (marketplace-pin.ts). The rest of an update whose pin the base already holds: the head's bind record moves forward
+// to the version the base's pin names, or to a published release when the base has no pin, and every path the PR
+// changes is the bind record or a file the base's record names, a Markdown doc or the bind's answers or owned list
+// (.bindwright/project.json, .bindwright/owned) edited in place, or a project file whose only change swaps a workflow
+// pin that a recorded workflow file of the same PR swaps, as when a doc names it. The base requires a pull request, so
+// its files went through one; the head holds the base's tip. Any answer that is not a clean yes is no, so an update
+// that adds a file keeps the research.
 
 // GitHub's compare lists at most this many files, so a list this long may be cut.
 const MAX_FILES = 300
@@ -156,11 +166,6 @@ async function landsRecord($: EngineInterface, repo: string, baseTip: string, he
   if (pinned === null) return isAfter(after, before) && (await releaseDigests($, after)) !== undefined
   return after === pinned && isAfter(pinned, before)
 }
-
-// Whether a file is a Markdown doc the PR edits in place, as the update skill asks a session to do for docs that
-// describe what the release changed. Its path keeps to the portable file name set.
-const isDocEdit = (file: ChangedFile) =>
-  file.status === 'modified' && file.paths.every(path => /^[A-Za-z0-9._/-]+\.md$/i.test(path))
 
 // Whether a file is one of the bind's own answers or owned list, which setup and update alone write, changed in place
 // by an update's answer (such as keeping no changelog).

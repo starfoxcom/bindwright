@@ -6,7 +6,7 @@ Enable only when the project is a **spiritual successor / derived from prior art
 
 ## What "shipped artifact" means
 
-Anything that ends up on a user's machine via the released product, OR anything visible to a user browsing the project:
+Anything that ends up on a user's machine via the released product, or anything visible to a user browsing the project:
 
 - Source files compiled into binaries
 - Config files bundled into the shipped package
@@ -14,7 +14,7 @@ Anything that ends up on a user's machine via the released product, OR anything 
 - The public repo's commit messages and PR descriptions
 - Any asset packaged with the build (icons, audio, models, textures)
 
-Research notes (under `docs/research/`, `docs/devlog/` drafts before publication, this file, memory files, internal CLAUDE.md instructions) are NOT shipped artifacts, so they can reference reference titles freely.
+Research notes (under `docs/research/`, `docs/devlog/` drafts before publication, this file, memory files, internal CLAUDE.md instructions) are not shipped artifacts, so they can reference reference titles freely.
 
 ---
 
@@ -32,25 +32,25 @@ If a comment needs to explain a design choice, use **neutral framing**:
 
 ### 2. No byte-identical copies of reference-title data
 
-Numerical config files (constants, timing tables, curves, weights), data files (JSON / YAML / Lua), asset files (images, audio, models, textures) shipped with the reference title must NOT appear byte-identical in our shipped artifacts. **Pattern + structure are NOT copyrightable; specific values are.**
+Numerical config files (constants, timing tables, curves, weights), data files (JSON / YAML / Lua), asset files (images, audio, models, textures) shipped with the reference title must not appear byte-identical in our shipped artifacts. **Pattern and structure are not copyrightable; specific values are.**
 
 Acceptable: the same general shape of data (array of timed events, two-axis decomposition, named-key map, etc.: universal conventions).
 
-NOT acceptable: copying specific values verbatim: RGB tuples, magic numbers, name strings, any media sample.
+Not acceptable: copying specific values verbatim: RGB tuples, magic numbers, name strings, any media sample.
 
 When inspecting a reference title produces a verdict of "port the data shape", **always reauthor specific values**. Pick your own numbers that achieve the same general outcome.
 
-### 3. Reference-title source inspection produces VERDICTS, not COPIES
+### 3. Reference-title source inspection produces verdicts, not copies
 
 Inspecting reference titles is allowed (and often necessary). The output of inspection is a written **verdict**: PORT (mechanism), IMPROVE (where the reference is broken), REDESIGN (where we want different feel). Verdicts are recorded in design docs / memory / commit messages.
 
-Verdicts NEVER contain literal data values from the reference title.
+Verdicts never contain literal data values from the reference title, since a value copied into a verdict reaches the code the next time someone works from it.
 
 When prototyping locally to understand reference-title behavior, the prototype is **disposable**. Specific values from the prototype get replaced with reauthored values before the implementation is committed.
 
 ### 4. Asset pipeline boundary
 
-Reference-title assets are NEVER imported into our `assets/` directory under any extension or repackaging. If a reference-title asset is opened locally for *measurement* (e.g., counting bone-attachment points on a character rig to gauge our budget), the open file is read-only and never copied into our tree.
+Reference-title assets are never imported into our `assets/` directory under any extension or repackaging. If a reference-title asset is opened locally for *measurement* (e.g., counting bone-attachment points on a character rig to gauge our budget), the open file is read-only and never copied into our tree.
 
 ---
 
