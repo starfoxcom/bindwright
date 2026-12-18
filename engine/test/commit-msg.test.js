@@ -65,6 +65,7 @@ const CASES = [
   ["a subject with no type", "bad message\n", false],
   ["a type the rules do not list", "wip: stuff\n", false],
   ["a doubled breaking marker", "feat!!: x\n", false],
+  ["a backslash in the scope", "fix(a\\b): x\n", false],
   ["a subject with no description", "feat(api): \n", false],
   ["a bad subject over a good body line", "WIP random stuff\n\nfix: tidy the thing\n", false],
   ["a subject over 72 characters", `docs: ${"x".repeat(73)}\n`, false],
