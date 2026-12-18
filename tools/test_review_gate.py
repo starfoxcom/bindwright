@@ -256,6 +256,10 @@ class Verdict(unittest.TestCase):
             ("a blank line ends the table", table + "| a | b |\n\nshape `x | 🔴 y`", "pass"),
             ("a delimiter with another cell count makes no table", "| a | b |\n|---|\n| x `y | 🔴 z` |", "pass"),
             ("a dash line with no pipe makes no table", "a | b\n---\nx `y | 🔴 z`", "pass"),
+            ("a table in a blockquote", "> | a | b |\n> |---|---|\n> | x `y | 🔴 z` |", "block"),
+            ("a table in a nested blockquote", "> > | a | b |\n> > |---|---|\n> > | x `y | 🔴 z` |", "block"),
+            ("a table opening a list item", "- | a | b |\n  |---|---|\n  | x `y | 🔴 z` |", "block"),
+            ("a bare quote marker ends a quoted table", "> | a | b |\n> |---|---|\n>\n> shape `x | 🔴 y`", "pass"),
         ]
         for name, body, want in rows:
             with self.subTest(name):
