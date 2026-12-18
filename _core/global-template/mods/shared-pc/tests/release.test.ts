@@ -39,6 +39,11 @@ const cases: [string, object, string][] = [
   ['holding the seat', { freed: true, left: false }, 'Released.'],
   ['only waiting in line', { freed: false, left: true }, 'Left the line.'],
   ['neither', { freed: false, left: false }, 'Nothing to release: this session held no seat and was not in line.'],
+  [
+    'only an overrun left',
+    { freed: false, left: false, cleared: true },
+    'Cleared the refusal left by a background task past its turn.',
+  ],
   ['the helper failing', { error: 'MutexLost' }, 'Release failed: MutexLost'],
 ]
 
