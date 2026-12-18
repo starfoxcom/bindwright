@@ -187,15 +187,17 @@ def _cells(line):
     return cells
 
 
-def _table_rows(lines):
+def _table_rows(lines, headers=None):
     """The indexes of the lines GitHub renders as table rows: a header row
     right above a delimiter row ("|---|:--:|") with as many cells, then
-    every line after them up to the first blank one."""
+    every line after them up to the first blank one. `headers` gives each
+    line's other readings, any of which may be the header."""
     rows, i = set(), 1
     while i < len(lines):
         delimiter = _cells(lines[i])
+        header = headers[i - 1] if headers else [lines[i - 1]]
         if ("|" in lines[i] and lines[i - 1].strip() and all(_DELIMITER_CELL.fullmatch(c) for c in delimiter)
-                and len(_cells(lines[i - 1])) == len(delimiter)):
+                and any(len(_cells(reading)) == len(delimiter) for reading in header)):
             rows.add(i - 1)
             i += 1
             while i < len(lines) and lines[i].strip():
@@ -218,15 +220,16 @@ def _readings(line):
 
 
 def _table_cells(lines):
-    """The cells of every table row, by line index, in each reading of the
-    lines: every line with the same number of markers dropped, or all it has."""
+    """The cells of every table row, by line index, in all its readings. A
+    delimiter and body rows are read with the same number of markers dropped
+    from each line (or all it has); the header may be any reading of its line,
+    since a lazy continuation line carries fewer markers than the rows below."""
     readings = [_readings(line) for line in lines]
-    cells = {}
+    rows = set()
     for depth in range(max(map(len, readings), default=1)):
         copy = [reading[min(depth, len(reading) - 1)] for reading in readings]
-        for index in _table_rows(copy):
-            cells.setdefault(index, []).extend(_cells(copy[index]))
-    return cells
+        rows |= _table_rows(copy, readings)
+    return {index: [cell for reading in readings[index] for cell in _cells(reading)] for index in rows}
 
 
 # One piece of a line for _spans_out: an escape, a run of backticks, other
