@@ -41,7 +41,7 @@ commit-msg:
       # Enforce conventional commit format: type(scope): subject
       # Allowed types align with .claude/rules/git.md (feat / fix / refactor / perf / test / docs / chore / style / data)
       run: |
-        git stripspace --strip-comments < {1} | head -n 1 | grep -qE '^((feat|fix|refactor|perf|test|docs|chore|style|data)(\([a-z0-9_\-]+\))?!?: .{1,72}|Merge .+|(Revert|Reapply) .+|(fixup|squash|amend)! .+)$' || {
+        git stripspace --strip-comments < {1} | head -n 1 | grep -qE '^((feat|fix|refactor|perf|test|docs|chore|style|data)(\([a-z0-9_-]+\))?!?: .{1,72}|Merge .+|(Revert|Reapply) .+|(fixup|squash|amend)! .+)$' || {
           echo "❌ Commit message must follow: <type>(<scope>): <imperative description>"
           echo "   Types: feat, fix, refactor, perf, test, docs, chore, style, data"
           echo "   See .claude/rules/git.md for details."
