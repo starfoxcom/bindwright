@@ -1,4 +1,4 @@
-# Global template — merge into `~/.claude/`
+# Global template: merge into `~/.claude/`
 
 These files live OUTSIDE your project repo, in your home Claude config. They apply to **every** Claude Code session on your machine, not just this project.
 
@@ -9,7 +9,7 @@ global-template/
 ├── README.md                              # (this file)
 ├── CLAUDE.md.additions                    # Append to ~/.claude/CLAUDE.md
 ├── memory-template/
-│   └── MEMORY.md                          # Empty index — copy to the per-project memory dir
+│   └── MEMORY.md                          # Empty index; copy to the per-project memory dir
 ├── hooks/
 │   ├── browser-leftovers.py               # SessionStart hook that finds browser profiles sessions left behind
 │   ├── code-research-first.py.template    # Generic PreToolUse hook (rendered at bind time)
@@ -39,13 +39,13 @@ global-template/
 
 `~/.claude/CLAUDE.md` is your private global instruction file. Claude Code loads it into every session as system context. If you don't have one yet, just `cp CLAUDE.md.additions ~/.claude/CLAUDE.md`.
 
-If you DO have one, append the contents of `CLAUDE.md.additions` (or have Claude do it during SETUP — it checks for conflicts and asks before overwriting).
+If you DO have one, append the contents of `CLAUDE.md.additions` (or have Claude do it during SETUP: it checks for conflicts and asks before overwriting).
 
 The additions include:
 
-- **No-Explore-agents-for-code-research rule** — overrides any skill recommendation to use `Agent(subagent_type=Explore)` for code research when the project's chosen code-research tool (`tools.code_research` — findwright / none / custom) is available. Hard rule, no exceptions; per-tool guidance lives in the relevant `:code_research:<tool>` blocks within `CLAUDE.md.additions`.
+- **No-Explore-agents-for-code-research rule**: overrides any skill recommendation to use `Agent(subagent_type=Explore)` for code research when the project's chosen code-research tool (`tools.code_research`: findwright / none / custom) is available. Hard rule, no exceptions; per-tool guidance lives in the relevant `:code_research:<tool>` blocks within `CLAUDE.md.additions`.
 
-These are project-agnostic — they're useful for any project, which is why they live in the global config.
+These are project-agnostic: they're useful for any project, which is why they live in the global config.
 
 ---
 
@@ -64,7 +64,7 @@ After SETUP determines the slug:
 1. Copy `memory-template/MEMORY.md` to `~/.claude/projects/<project-slug>/memory/MEMORY.md` (if it doesn't already exist).
 2. The memory types, when to save each and the body structure come from Claude Code's own memory instructions; the project's `CLAUDE.md` adds the `written:` and `source:` fields each entry carries.
 
-Claude will start populating memory entries during your normal sessions — you don't need to pre-fill anything beyond the empty MEMORY.md index.
+Claude will start populating memory entries during your normal sessions; you don't need to pre-fill anything beyond the empty MEMORY.md index.
 
 ---
 
@@ -84,15 +84,15 @@ This hook is installed only for profiles whose `hook.source` is `bindwright`. It
 
 1. Read `hooks/code-research-profiles.json` and copy the `custom` entry's `hook` object. Write your own `sequence_bullets` (a multi-line string with embedded `\n`s) for step 3, replacing the stub bullets with your tool's lookup commands. Do not shorten the bullets; the rendered hook prints them on every block.
 
-2. Copy `hooks/code-research-first.py.template` to `~/.claude/hooks/mygraph-first.py` (the profile's `filename_basename` plus `.py`; expand `~` to your real home path — Windows: `C:/Users/<name>/.claude/hooks/...`, POSIX: `/home/<name>/.claude/hooks/...`).
+2. Copy `hooks/code-research-first.py.template` to `~/.claude/hooks/mygraph-first.py` (the profile's `filename_basename` plus `.py`; expand `~` to your real home path. Windows: `C:/Users/<name>/.claude/hooks/...`, POSIX: `/home/<name>/.claude/hooks/...`).
 
 3. Substitute these SIX placeholders (every occurrence; case-sensitive):
-   - `{{TOOLS_CODE_RESEARCH_NAME}}` → `MyGraph` (the DISPLAY_NAME line wraps it as `"MyGraph"` — Python string literal)
+   - `{{TOOLS_CODE_RESEARCH_NAME}}` → `MyGraph` (the DISPLAY_NAME line wraps it as `"MyGraph"`, a Python string literal)
    - `{{TOOLS_CODE_RESEARCH_NAME_KEBAB}}` → `mygraph`
    - `{{TOOLS_CODE_RESEARCH_BYPASS_MARKER}}` → `RESEARCH_BYPASS:`
    - `{{TOOLS_CODE_RESEARCH_DETECTION_MODE}}` → `walk_up`
    - `{{TOOLS_CODE_RESEARCH_DETECTION_TARGET}}` → `.mygraph/mygraph.db`
-   - `{{TOOLS_CODE_RESEARCH_SEQUENCE_BULLETS}}` → your bullets from step 1 (the JSON-decoded form — `\n` characters become actual newlines inside the rendered `SEQUENCE_BULLETS = """..."""` triple-quoted block)
+   - `{{TOOLS_CODE_RESEARCH_SEQUENCE_BULLETS}}` → your bullets from step 1 (the JSON-decoded form: `\n` characters become actual newlines inside the rendered `SEQUENCE_BULLETS = """..."""` triple-quoted block)
 
    The name and bypass marker come from the engine (`engine/model.js`), which uses `RESEARCH_BYPASS:` for every tool without a marker of its own.
 
@@ -114,7 +114,7 @@ This hook is installed only for profiles whose `hook.source` is `bindwright`. It
    }
    ```
 
-   The full file should look like this AFTER your edit (illustrative — your file probably has more entries):
+   The full file should look like this AFTER your edit (illustrative; your file probably has more entries):
 
    ```json
    {
@@ -132,17 +132,17 @@ This hook is installed only for profiles whose `hook.source` is `bindwright`. It
    }
    ```
 
-   (No JSON comments — JSON doesn't support them. If you need a marker in your file, use a dummy key like `"_note": "..."`.)
+   (No JSON comments: JSON doesn't support them. If you need a marker in your file, use a dummy key like `"_note": "..."`.)
 
    - Replace `py` with `python3` on macOS/Linux.
-   - Replace `<name>` with your username (Windows) or expand to your full home path (POSIX) — Claude Code does NOT auto-expand `~` in hook command strings.
-   - Trailing commas in JSON are invalid — re-check after editing.
+   - Replace `<name>` with your username (Windows) or expand to your full home path (POSIX), since Claude Code does NOT auto-expand `~` in hook command strings.
+   - Trailing commas in JSON are invalid, so re-check after editing.
 
-6. Reload Claude Code (`/exit` + reopen). Test by running a `Grep` in a directory with `.mygraph/` — the hook should block.
+6. Reload Claude Code (`/exit` + reopen). Test by running a `Grep` in a directory with `.mygraph/`: the hook should block.
 
 **For a custom tool**, use the `custom` profile with your tool's name, kebab name and homepage in place of its `{{TOOLS_CODE_RESEARCH_*}}` placeholders, then replace the stub bullets in the rendered hook with the tool's own commands. The substitution list is identical.
 
-**⚠️ Advisory enforcement, not a security boundary** — the hook fails open on malformed input and unknown profile fields. Treat it as a Claude-discipline nudge, not as a sandbox.
+**⚠️ Advisory enforcement, not a security boundary**: the hook fails open on malformed input and unknown profile fields. Treat it as a Claude-discipline nudge, not as a sandbox.
 
 **Why globally not project-local:** project-local hooks can trigger tool-specific template-inheritance bugs that corrupt `settings.local.json` on every Stop event. The global install sidesteps that. Re-binding a project with a different `tools.code_research` value replaces the registered hook + deletes the orphan file after confirmation.
 

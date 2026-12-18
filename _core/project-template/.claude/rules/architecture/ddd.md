@@ -1,17 +1,17 @@
-# Architecture — Domain-Driven Design (DDD)
+# Architecture: Domain-Driven Design (DDD)
 
-Organize around **bounded contexts** — explicit domain boundaries where the ubiquitous language is consistent. DDD is heaviest of the patterns here; pick it when the domain is genuinely complex and worth modeling carefully.
+Organize around **bounded contexts**: explicit domain boundaries where the ubiquitous language is consistent. DDD is heaviest of the patterns here; pick it when the domain is genuinely complex and worth modeling carefully.
 
 ## Core building blocks
 
-- **Bounded Context** — a self-contained model with its own ubiquitous language. Two contexts can use the word "User" to mean different things; that's fine.
-- **Entity** — has an identity that persists over time. `Order #1234` is the same order even as its line items change.
-- **Value Object** — defined by its attributes; no identity. `Money(amount=100, currency=USD)`. Immutable.
-- **Aggregate** — a cluster of entities + value objects treated as one unit for consistency. The aggregate root is the only thing outside the aggregate can reference.
-- **Aggregate Root** — the entry point to the aggregate. External code reads/writes only through the root.
-- **Domain Service** — operations that don't naturally live on an entity (e.g., transferring money between two accounts).
-- **Repository** — abstracts persistence of aggregates. One repo per aggregate root.
-- **Domain Event** — something important happened in the domain (`OrderPlaced`). Other contexts may subscribe.
+- **Bounded Context**: a self-contained model with its own ubiquitous language. Two contexts can use the word "User" to mean different things; that's fine.
+- **Entity**: has an identity that persists over time. `Order #1234` is the same order even as its line items change.
+- **Value Object**: defined by its attributes; no identity. `Money(amount=100, currency=USD)`. Immutable.
+- **Aggregate**: a cluster of entities + value objects treated as one unit for consistency. The aggregate root is the only thing outside the aggregate can reference.
+- **Aggregate Root**: the entry point to the aggregate. External code reads/writes only through the root.
+- **Domain Service**: operations that don't naturally live on an entity (e.g., transferring money between two accounts).
+- **Repository**: abstracts persistence of aggregates. One repo per aggregate root.
+- **Domain Event**: something important happened in the domain (`OrderPlaced`). Other contexts may subscribe.
 
 ## Directory layout
 
@@ -50,11 +50,11 @@ src/
 
 Document how contexts relate:
 
-- **Shared Kernel** — both contexts share a tiny slice of model. Brittle; use rarely.
-- **Customer/Supplier** — upstream context publishes a contract; downstream consumes.
-- **Conformist** — downstream just accepts whatever upstream gives, no translation. Cheap and lossy.
-- **Anticorruption Layer (ACL)** — downstream translates upstream's model into its own. Most defensive option.
-- **Open Host Service** — upstream exposes a well-defined API for all downstream consumers.
+- **Shared Kernel**: both contexts share a tiny slice of model. Brittle; use rarely.
+- **Customer/Supplier**: upstream context publishes a contract; downstream consumes.
+- **Conformist**: downstream just accepts whatever upstream gives, no translation. Cheap and lossy.
+- **Anticorruption Layer (ACL)**: downstream translates upstream's model into its own. Most defensive option.
+- **Open Host Service**: upstream exposes a well-defined API for all downstream consumers.
 
 Pick explicitly per pair; document in a `CONTEXT-MAP.md`.
 
