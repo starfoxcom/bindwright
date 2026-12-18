@@ -1324,16 +1324,32 @@ jobs:
 
           # The CLI acts on config it finds in its working folder, and the PR
           # controls those files: like the routine tier, run it in a worktree
-          # of the PR's head whose config comes from the base commit.
+          # of the PR's head whose config comes from the base commit. A path the
+          # base holds that cannot be restored, even on a second try without
+          # hooks, leaves the review to the action steps, as the action itself
+          # stops then: the reviewer never runs without the base's copy.
           wt="$RUNNER_TEMP/credits-deep-review"
           cleanup() {
             git worktree remove --force "$wt" >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
           git worktree add --quiet --detach "$wt" "$HEAD_SHA"
+          if ! git -C "$wt" rev-parse --verify --quiet "$BASE_SHA^{commit}" >/dev/null; then
+            echo "::warning::The base commit $BASE_SHA cannot be read: the deep review runs on the action's attempts"
+            exit 1
+          fi
           for p in .claude .mcp.json .claude.json .gitmodules .ripgreprc CLAUDE.md CLAUDE.local.md AGENTS.md .husky; do
             rm -rf "${wt:?}/$p"
-            git -C "$wt" checkout "$BASE_SHA" -- "$p" 2>/dev/null || true
+            if ! listed=$(git -C "$wt" --literal-pathspecs ls-tree --name-only "$BASE_SHA" -- "$p"); then
+              echo "::warning::$p could not be read on the base commit: the deep review runs on the action's attempts"
+              exit 1
+            fi
+            [ -n "$listed" ] || continue
+            if ! git -C "$wt" checkout "$BASE_SHA" -- "$p" 2>/dev/null \
+              && ! git -C "$wt" -c core.hooksPath=/dev/null checkout "$BASE_SHA" -- "$p"; then
+              echo "::warning::$p could not be restored from the base commit: the deep review runs on the action's attempts"
+              exit 1
+            fi
           done
 
           out="$RUNNER_TEMP/claude-credits-output.json"
