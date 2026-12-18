@@ -32,7 +32,7 @@ The PR that first adds the review workflows has no gate on its base branch to pa
 The default branch is `{{MAIN_BRANCH}}`, so the PR never targets `{{DEV_BRANCH}}`. Once it merges, cascade it into `{{DEV_BRANCH}}` when GitHub holds that branch, then run `.github/scripts/setup-review-gate.sh` to protect both branches, and the same command with `--check` to confirm. Where GitHub lacks `{{DEV_BRANCH}}`, skip the cascade: the script creates it at the head of `{{MAIN_BRANCH}}`, which already holds the setup. Never push either branch by hand; the project's deny rules refuse it.
 <!-- TOGGLE:default_branch_is_dev:off END -->
 <!-- TOGGLE:default_branch_is_dev START -->
-The default branch is `{{DEV_BRANCH}}`, so the PR targets it. Once it merges, run `.github/scripts/setup-review-gate.sh` to protect both branches, and the same command with `--check` to confirm. Where GitHub lacks `{{MAIN_BRANCH}}`, the script creates it at the head of `{{DEV_BRANCH}}`; never push it by hand, since the project's deny rules refuse it.
+The default branch is `{{DEV_BRANCH}}`, so the PR targets it. Once it merges, run `.github/scripts/setup-review-gate.sh` to protect both branches, and the same command with `--check` to confirm. Where GitHub lacks `{{MAIN_BRANCH}}`, the script reports it and creates nothing, since gitflow cuts `{{DEV_BRANCH}}` from `{{MAIN_BRANCH}}` and never the reverse: the user pushes `{{MAIN_BRANCH}}` from their last release commit.
 <!-- TOGGLE:default_branch_is_dev END -->
 <!-- TOGGLE:branching_model_gitflow END -->
 <!-- TOGGLE:branching_model_trunk START -->

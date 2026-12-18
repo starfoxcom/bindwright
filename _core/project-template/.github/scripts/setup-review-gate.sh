@@ -572,9 +572,9 @@ step_rulesets() {
   done
 }
 
-# Under gitflow both long-lived branches live on GitHub. The one missing there
-# is created at the default branch's head through the API, which adds a branch
-# only at a commit GitHub holds and never moves one that exists.
+# Under gitflow both long-lived branches live on GitHub. A missing develop is
+# created at main's head through the API, which adds a branch only at a commit
+# GitHub holds and never moves one that exists; a missing main is only reported.
 step_branches() {
   local other head
   [ "$SAVED_BRANCHING" = gitflow ] || return 0
@@ -585,6 +585,11 @@ step_branches() {
   fi
   if branch_exists "$other"; then
     ok "branch $other"
+    return 0
+  fi
+  # Gitflow cuts develop from main, never main from develop.
+  if [ "$other" != develop ]; then
+    missing "branch $other: not on GitHub, and gitflow never cuts it from develop; push it from your release commit"
     return 0
   fi
   if [ "$MODE" != setup ]; then
