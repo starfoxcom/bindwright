@@ -260,6 +260,9 @@ class Verdict(unittest.TestCase):
             ("a table in a nested blockquote", "> > | a | b |\n> > |---|---|\n> > | x `y | 🔴 z` |", "block"),
             ("a table opening a list item", "- | a | b |\n  |---|---|\n  | x `y | 🔴 z` |", "block"),
             ("a bare quote marker ends a quoted table", "> | a | b |\n> |---|---|\n>\n> shape `x | 🔴 y`", "pass"),
+            ("a quote inside a list item", "- > | a | b |\n  > |---|---|\n  > | x `y | 🔴 z` |", "block"),
+            ("a row that is only a list dash keeps the table going", table + "    - \n| x `y | 🔴 z` |", "block"),
+            ("a header indented past a list start keeps its dash", "Findings\n    - | b\n-|-\nx `y | 🔴 z`", "block"),
         ]
         for name, body, want in rows:
             with self.subTest(name):

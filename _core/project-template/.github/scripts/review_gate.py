@@ -160,9 +160,10 @@ TABLE_RED = re.compile(r"(?:(?:" + _SPAN + "|" + _ESCAPE + r"|[^|`\\])*\|)*?[\s*
 _ROW_PIECE = re.compile(r"\\.|\||[^\\|]+|\\")
 _RED_CELL = re.compile(r"[\s*_~]*🔴")
 _DELIMITER_CELL = re.compile(r"\s*:?-+:?\s*")
-# The blockquote markers and list marker a table inside a container block sits
-# behind ("> > | a | b |", "- | a | b |"), dropped before a line is read as a row.
-_CONTAINER = re.compile(r"(?:[ \t]{0,3}>[ \t]?)*(?:[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+)?")
+# The quote and list markers a table inside container blocks sits behind, in
+# any order and depth ("> - > | a | b |"). Read as a second copy of each line,
+# beside the line as written, so dropping them can only add table rows.
+_CONTAINER = re.compile(r"(?:[ \t]*(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])[ \t]+))*")
 
 
 def _cells(line):
@@ -187,8 +188,7 @@ def _cells(line):
 def _table_rows(lines):
     """The indexes of the lines GitHub renders as table rows: a header row
     right above a delimiter row ("|---|:--:|") with as many cells, then
-    every line after them up to the first blank one. Takes the lines with
-    their container markers dropped (_CONTAINER)."""
+    every line after them up to the first blank one."""
     rows, i = set(), 1
     while i < len(lines):
         delimiter = _cells(lines[i])
@@ -382,13 +382,14 @@ def _early(lines):
     for a 🔴 (RED_OPENER, TABLE_RED, a 🔴 opening a cell of a real table, or
     a LABEL that matched through its 🔴),
     "word" for a "Blocking" (BLOCKING, LABEL); None when no line does."""
-    rows = [_CONTAINER.sub("", line, count=1) for line in lines]
-    table = _table_rows(rows)
+    bare = [_CONTAINER.sub("", line, count=1) for line in lines]
+    table = _table_rows(lines) | _table_rows(bare)
     for index, line in enumerate(lines):
         plain = _spans_out(line)
         if RED_OPENER.match(line) or TABLE_RED.match(plain):
             return line, "red"
-        if index in table and any(_RED_CELL.match(cell) for cell in _cells(rows[index])):
+        cells = _cells(line) + _cells(bare[index]) if index in table else []
+        if any(_RED_CELL.match(cell) for cell in cells):
             return line, "red"
         if BLOCKING.match(line):
             return line, "word"
