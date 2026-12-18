@@ -61,18 +61,22 @@ async function startShell($: Engine, on: Parameters<typeof world>[0]) {
 
 const quietWakes = (prompts: string[]) => prompts.filter(p => p.includes('has written nothing'))
 
-test('a background run whose output stops growing wakes the session once, with its output file', LONG, async ($, on) => {
-  const { seen, clock } = await startShell($, on)
-  await clock.advance(QUIET_MS - MINUTE)
-  expect(quietWakes(seen.prompts)).toEqual([])
-  await clock.advance(2 * MINUTE)
-  const wakes = quietWakes(seen.prompts)
-  expect(wakes).toHaveLength(1)
-  expect(wakes[0]).toContain('"npm test" (b1)')
-  expect(wakes[0]).toContain(FILE)
-  await clock.advance(QUIET_MS)
-  expect(quietWakes(seen.prompts)).toHaveLength(1)
-})
+test(
+  'a background run whose output stops growing wakes the session once, with its output file',
+  LONG,
+  async ($, on) => {
+    const { seen, clock } = await startShell($, on)
+    await clock.advance(QUIET_MS - MINUTE)
+    expect(quietWakes(seen.prompts)).toEqual([])
+    await clock.advance(2 * MINUTE)
+    const wakes = quietWakes(seen.prompts)
+    expect(wakes).toHaveLength(1)
+    expect(wakes[0]).toContain('"npm test" (b1)')
+    expect(wakes[0]).toContain(FILE)
+    await clock.advance(QUIET_MS)
+    expect(quietWakes(seen.prompts)).toHaveLength(1)
+  },
+)
 
 test('a run whose output keeps growing never wakes the session', async ($, on) => {
   const { seen, clock } = await startShell($, on)
