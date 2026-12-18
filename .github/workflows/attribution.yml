@@ -56,9 +56,9 @@ jobs:
         run: |
           git fetch --no-tags origin "$HEAD_SHA" develop main
           git cat-file -e "$HEAD_SHA^{commit}"
-          git show origin/develop:_core/global-template/hooks/no-ai-attribution.py > "$RUNNER_TEMP/attribution_hook.py"
-          git show origin/develop:.github/scripts/attribution_chars.py > "$RUNNER_TEMP/attribution_chars.py"
-          git show origin/main:.github/attribution-identities.txt > "$RUNNER_TEMP/attribution-identities.txt"
+          git show refs/remotes/origin/develop:_core/global-template/hooks/no-ai-attribution.py > "$RUNNER_TEMP/attribution_hook.py"
+          git show refs/remotes/origin/develop:.github/scripts/attribution_chars.py > "$RUNNER_TEMP/attribution_chars.py"
+          git show refs/remotes/origin/main:.github/attribution-identities.txt > "$RUNNER_TEMP/attribution-identities.txt"
 
       - name: Scan the commits, title and body
         env:
