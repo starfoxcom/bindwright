@@ -31,7 +31,7 @@ src/
   - `models/db/`: ORM/table mappings at the repository boundary
   - Map between them at tier boundaries. Don't leak ORM models out of the repository tier.
 - **Transactions are managed at the service tier**, not in repositories or controllers.
-- **Cross-cutting concerns** (auth, logging, rate limiting) live in middleware applied at the controller tier, NOT scattered through services.
+- **Cross-cutting concerns** (auth, logging, rate limiting) live in middleware applied at the controller tier, not scattered through services.
 
 ## When this fits
 

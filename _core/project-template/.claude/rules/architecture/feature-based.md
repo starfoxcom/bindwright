@@ -39,7 +39,7 @@ src/
 ## Rules
 
 - **Features import from `shared/` freely.** Cross-feature imports are restricted.
-- **One feature can ONLY import another feature's public surface** (`features/<name>/index.ts` or equivalent). Internal files (`auth.repository.ts`) are private.
+- **One feature imports only another feature's public surface** (`features/<name>/index.ts` or equivalent). Internal files (`auth.repository.ts`) are private.
 - **No "common" / "utils" dumping ground.** If something is needed by multiple features, it belongs in `shared/` with a clear name. "common" is where cross-cutting decay starts.
 - **Tests live next to the code they test**, not in a separate `tests/` mirror tree. Each feature owns its own tests.
 - **Features are independently testable**: set up the feature's repo + service in a test without booting the whole app.
@@ -57,7 +57,7 @@ When `checkout` needs `cart` data:
 - Teams of 3+ where parallel feature work is the norm.
 - Codebases that might later split into microservices or modules.
 
-## When NOT to pick this
+## When not to pick this
 
 - Single-feature apps where the "feature" is just "the thing this app does". Use layered.
 - Domain-rich apps where the feature boundaries are unclear: DDD with bounded contexts is the better choice.

@@ -1,6 +1,6 @@
 # Architecture: Clean Architecture (Uncle Bob)
 
-Concentric layers; dependencies point INWARD only. The further inside, the more stable.
+Concentric layers; dependencies point inward only. The further inside, the more stable.
 
 ## Layers (outer → inner)
 
