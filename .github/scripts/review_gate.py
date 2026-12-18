@@ -144,7 +144,7 @@ _ADJECTIVE = r"\s+[*_(\[~]*(?!(?i:findings?|issues?)(?![^\W_]))(?:[^\W_]|`)"
 # alone before any other character.
 _SPAN = r"`[^`]+`"
 _ESCAPE = r"\\[\\`|]|\\(?![\\`|])"
-LABEL = re.compile(r"(?:" + _SPAN + r"|\\[\\|]|\\(?![\\`|])|[^`🔴🟢\\]){0,30}?"
+LABEL = re.compile(r"(?:" + _SPAN + "|" + _ESCAPE + r"|[^`🔴🟢\\]){0,30}?"
                    r"(?:[:：]" + _AFTER_LABEL + r"(?:(?i:Blocking)(?![^\W_])|🔴)"
                    r"|(?:[—–−]|(?<![^\W_])[-‐‑]|🔴)" + _AFTER_LABEL
                    + r"(?:🔴|(?:Blocking|BLOCKING)(?![^\W_])"
