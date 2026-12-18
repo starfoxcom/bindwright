@@ -39,9 +39,15 @@ def _wrights_auto_update(settings):
     return isinstance(entry, dict) and entry.get("autoUpdate") is True
 
 
+def _sandbox_enabled(settings):
+    sandbox = settings.get("sandbox")
+    return isinstance(sandbox, dict) and sandbox.get("enabled") is True
+
+
 # The extras that are a value in the config folder's settings.json, not a file.
 SETTING_EXTRAS = {
     "plugin-auto-update": _wrights_auto_update,
+    "sandbox": _sandbox_enabled,
 }
 MODS = [
     "ci-watch", "compact-handoff", "mods", "runners", "session-facts",

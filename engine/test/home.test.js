@@ -641,6 +641,51 @@ test("plugin-auto-update writes the wrights marketplace's autoUpdate and keeps t
   });
 });
 
+test("sandbox turns the Bash sandbox on with the GitHub hosts allowed, and off keeps them", { skip }, () => {
+  const hosts = ["github.com", "api.github.com", "*.githubusercontent.com"];
+  const existing = ["registry.npmjs.org", "github.com"];
+  const sandboxOn = (domains) => ({ enabled: true, network: { allowedDomains: domains } });
+  const rows = [
+    ["on with no settings file creates enabled true and the three hosts", ["on"], undefined,
+      { sandbox: sandboxOn(hosts) }, true, hosts],
+    ["on keeps the other keys, an excluded command and an existing domain, and appends only the missing hosts",
+      ["on"], { model: "opus", sandbox: { excludedCommands: ["docker"], network: { allowedDomains: existing } } },
+      { model: "opus", sandbox: { excludedCommands: ["docker"], ...sandboxOn(["registry.npmjs.org", ...hosts]) } },
+      true, hosts.slice(1)],
+    ["on again changes nothing", ["on"], { sandbox: sandboxOn(hosts) }, { sandbox: sandboxOn(hosts) }, false, []],
+    ["off writes enabled false and keeps the domains", ["off"], { sandbox: sandboxOn(hosts) },
+      { sandbox: { ...sandboxOn(hosts), enabled: false } }, true, []],
+    ["off with no sandbox section changes nothing", ["off"], { model: "opus" }, { model: "opus" }, false, []],
+  ];
+  for (const [label, args, before, after, changed, added] of rows) {
+    withHome((dir) => {
+      if (before !== undefined) writeSettings(dir, before);
+      const r = home(dir, "sandbox", ...args);
+      assert.equal(r.status, 0, label);
+      assert.equal(r.out.changed, changed, label);
+      assert.deepEqual(r.out.added_domains, added, label);
+      assert.deepEqual(settings(dir), after, label);
+    });
+  }
+  const refused = [
+    ["a state other than on or off", ["maybe"], { model: "opus" }, /Use on or off, not maybe/],
+    ["a sandbox that is not an object, on", ["on"], { sandbox: true }, /sandbox is not a dict; fix it by hand first/],
+    ["a sandbox that is not an object, off", ["off"], { sandbox: true }, /sandbox is not a dict; fix it by hand first/],
+    ["a network that is not an object", ["on"], { sandbox: { network: [] } }, /network is not a dict/],
+    ["allowedDomains that is not a list", ["on"], { sandbox: { network: { allowedDomains: "github.com" } } },
+      /allowedDomains is not a list/],
+  ];
+  for (const [label, args, before, error] of refused) {
+    withHome((dir) => {
+      writeSettings(dir, before);
+      const r = home(dir, "sandbox", ...args);
+      assert.equal(r.status, 1, label);
+      assert.match(r.out.error, error, label);
+      assert.equal(readFileSync(settingsPath(dir), "utf8"), asText(before), label);
+    });
+  }
+});
+
 test("find-python names a system interpreter", { skip }, () => {
   const r = spawnSync(python, [join(engine, "home.py"), "find-python"], { encoding: "utf8" });
   const out = JSON.parse(r.stdout);

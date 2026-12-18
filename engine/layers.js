@@ -42,6 +42,10 @@ const SETTING_EXTRAS = {
     const entry = settings.extraKnownMarketplaces?.wrights;
     return entry !== null && typeof entry === "object" && entry.autoUpdate === true;
   },
+  sandbox: (settings) => {
+    const sandbox = settings.sandbox;
+    return sandbox !== null && typeof sandbox === "object" && sandbox.enabled === true;
+  },
 };
 export const MODS = [
   "ci-watch", "compact-handoff", "mods", "runners", "session-facts",

@@ -23,6 +23,7 @@ Standard library, Python 3.8+.
     python engine/home.py remove-mod NAME     /  remove-agent NAME.md  /  remove-style NAME.md
     python engine/home.py set-language NAME   (the work language: english or spanish)
     python engine/home.py plugin-auto-update on|off [--repo OWNER/NAME]   (the wrights marketplace's auto-update)
+    python engine/home.py sandbox on|off   (the Bash sandbox, with the GitHub hosts allowed)
     python engine/home.py project-mods ROOT   (the per-project mods turned off in a repo)
     python engine/home.py project-mod ROOT NAME on|off
     python engine/home.py skill-contracts ROOT [accept|decline]
@@ -540,6 +541,38 @@ def set_plugin_auto_update(home, state, repo=None):
     return {"settings": path, "on": state == "on", "changed": changed, "blocked_by": blocked}
 
 
+# The hosts the sandbox lets git and gh reach, so GitHub never raises a network prompt.
+SANDBOX_HOSTS = ("github.com", "api.github.com", "*.githubusercontent.com")
+
+
+def set_sandbox(home, state):
+    """Turns Claude Code's Bash sandbox on or off in the user's settings. The sandbox runs on
+    macOS, Linux and WSL2 only, so setup asks only there. On, the GitHub hosts in SANDBOX_HOSTS
+    are allowed too, so git and gh reach GitHub without a network prompt; off leaves the domains
+    as they are, since they do nothing while the sandbox is off."""
+    if state not in ("on", "off"):
+        raise HomeError("Use on or off, not " + state)
+    path, data = _load(home)
+    if state == "off" and data.get("sandbox") is None:
+        return {"settings": path, "on": False, "changed": False, "added_domains": []}
+    sandbox = _section(data, "sandbox", dict, path)
+    if state == "off":
+        changed = sandbox.get("enabled") is not False
+        sandbox["enabled"] = False
+        if changed:
+            _save(path, data)
+        return {"settings": path, "on": False, "changed": changed, "added_domains": []}
+    network = _section(sandbox, "network", dict, path)
+    domains = _section(network, "allowedDomains", list, path)
+    added = [host for host in SANDBOX_HOSTS if host not in domains]
+    changed = sandbox.get("enabled") is not True or bool(added)
+    sandbox["enabled"] = True
+    domains.extend(added)
+    if changed:
+        _save(path, data)
+    return {"settings": path, "on": True, "changed": changed, "added_domains": added}
+
+
 # The CLI draws the mods' rows above the prompt top-down in folder-list order, so the
 # most-read rows go last, nearest the prompt. Mods with no row follow. A mod of the user's own
 # keeps its place and a new one of theirs goes last.
@@ -871,6 +904,7 @@ NAMED_COMMANDS = {
     "remove-agent": remove_agent,
     "remove-style": remove_style,
     "set-language": set_language,
+    "sandbox": set_sandbox,
     "helper-install": helper_install,
     "project-mods": lambda home, root: project_mods(root),
     "findwright-range": lambda home, version: findwright_range(version),

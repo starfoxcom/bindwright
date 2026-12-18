@@ -1,0 +1,3 @@
+### Added
+
+- **Setup offers Claude Code's Bash sandbox on macOS, Linux and WSL2 (#1968).** A new computer choice turns the sandbox on for every project, so a shell command that would write outside the project folder or reach a host nobody allowed fails or asks first. GitHub's hosts go on the allowed list, so git and `gh` work as before. On Linux, setup checks for `bubblewrap` and `socat` first and gives the install line when one is missing. `/bindwright:update` asks it once on computers set up before, and `/bindwright:remove` turns it off. Native Windows is skipped, since the sandbox needs WSL2 there.
