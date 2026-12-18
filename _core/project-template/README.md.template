@@ -8,7 +8,7 @@
 
 ## Quick start
 
-> _Replace this section with the actual setup steps. Examples below — pick what fits your stack._
+> _Replace this section with the actual setup steps. Examples below: pick what fits your stack._
 
 ```bash
 <!-- TOGGLE:code_host_local:off START -->
@@ -46,7 +46,7 @@ See `.claude/rules/git.md` for the commit and branch conventions.
 
 ## Project structure
 
-> _Sketch the directory tree once it stabilizes. Don't write it before the code is real — it'll rot._
+> _Sketch the directory tree once it stabilizes. Don't write it before the code is real, or it'll rot._
 
 <!-- TOGGLE:code_host_local:off START -->
 ## Contributing
