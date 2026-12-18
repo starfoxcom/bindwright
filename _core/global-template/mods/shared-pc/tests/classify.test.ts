@@ -48,6 +48,9 @@ test('global rules: builds and suites are heavy, git and scoped tests are light'
   expect(is('cat "notes\n$(/opt/godot/godot --headless --script run.gd)"')).toBe('heavy')
   expect(is('cat "notes $\\\n(/opt/godot/godot --headless)"')).toBe('heavy')
   expect(is('cat <(flutter test --update-goldens)')).toBe('heavy')
+  expect(is('cat =(flutter test --update-goldens)')).toBe('heavy')
+  expect(is('cat ${ /opt/godot/godot --headless --script run.gd; }')).toBe('heavy')
+  expect(is("grep \\' x; flutter test --update-goldens")).toBe('heavy')
 })
 
 test('bar labels name the heavy part, short', () => {
