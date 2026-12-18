@@ -323,10 +323,12 @@ jobs:
     # Job-level concurrency, entered only by approved requests: a progress
     # comment ("Claude Code is working…") and anyone without
     # write access never reach it, so they cannot cancel the deep review in
-    # flight. The fallback to `github.run_id` keeps the group unique for
-    # non-PR/issue events.
+    # flight. The group is per held commit: a newer run on the same commit
+    # replaces this one, but a run for an older commit, however late it
+    # joins, never cancels the review of a newer head. The fallback to
+    # `github.run_id` keeps the group unique for non-PR/issue events.
     concurrency:
-      group: claude-on-demand-${{ github.event.issue.number || github.event.pull_request.number || github.run_id }}
+      group: claude-on-demand-${{ github.event.issue.number || github.event.pull_request.number || github.run_id }}-${{ needs.hold.outputs.head_sha }}
       cancel-in-progress: true
     runs-on: ${{ fromJSON(needs.authorize.outputs.runner_labels || '["ubuntu-latest"]') }}
     # The review attempts run here, with a job token that can only read and
@@ -504,8 +506,8 @@ jobs:
       # The commits the hold job held, so the hold, the review and the verdict
       # all name one commit: a push after the hold gets its own checks, and
       # no new head shows the gate without this run's hold. A run cancelled
-      # by a newer one leaves its hold on its own commit, which the newer
-      # run's hold and verdict no longer read. The verdict's order stamp is
+      # by a newer one on the same commit leaves a hold that the newer run's
+      # hold outranks. The verdict's order stamp is
       # taken here, now that this job has joined the review group, from this
       # runner's clock but above every stamp written before the join (this
       # run's own hold and the commit's stored deep_by), so another runner's
@@ -1838,8 +1840,9 @@ jobs:
   # The deep verdict's writes to the Review gate, in a job of its own (see
   # the hold job). It runs when the review job failed or was skipped, so a
   # review that never finished fails the gate closed. A cancelled review job
-  # writes nothing: a newer run cancelled it and owns the result, and after a
-  # cancel by hand this run's hold stays pending, which blocks the merge too.
+  # writes nothing: a newer run on the same commit cancelled it and owns the
+  # result, and after a cancel by hand this run's hold stays pending, which
+  # blocks the merge too.
   verdict:
     name: Evaluate the deep verdict
     needs: [authorize, hold, claude, post]
