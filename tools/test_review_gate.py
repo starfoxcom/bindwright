@@ -247,8 +247,7 @@ class Verdict(unittest.TestCase):
     def test_the_last_glyph_line_decides_and_a_glyphless_blocking_blocks(self):
         head = "## Code Review — claude-code-templates\n"
         alone = "no 🔴/🟢 line; a line opening with Blocking"
-        over = "a line opening with Blocking outranks the 🟢 line"
-        red = "a 🔴 line outranks the 🟢 line"
+        over, red = "a line opening with Blocking outranks the 🟢 line", "a 🔴 line outranks the 🟢 line"
         cases = [
             # (routine comment body, verdict, line, recovered)
             (head + "**Blocking** — hook is not POSIX-portable", "block",
@@ -338,11 +337,12 @@ class Verdict(unittest.TestCase):
             # A 🔴 after a label or opening a table cell blocks a later 🟢; a 🟢 passes only as 🟢 LGTM.
             (head + "**Verdict**: 🔴 must fix\n🟢 LGTM", "block", "**Verdict**: 🔴 must fix", red),
             (head + "**Verdict**: 🔴must fix\n🟢 LGTM", "block", "**Verdict**: 🔴must fix", red),
-            (head + "| a.py:3 | 🔴 race in the writer |\n🟢 LGTM", "block", "| a.py:3 | 🔴 race in the writer |", red),
-            (head + "| a.py:3 | `🔴` is the glyph |\n🟢 LGTM", "pass", "🟢 LGTM", None),
-            (head + "| shape | `| a.py:3 | 🔴 race |` | `a \\| 🔴` |\n🟢 LGTM", "pass", "🟢 LGTM", None),
-            (head + "writer race | 🔴 must fix\n🟢 LGTM", "block", "writer race | 🔴 must fix", red),
-            (head + "writer race — 🔴 must fix\n🟢 LGTM", "block", "writer race — 🔴 must fix", red),
+            *[(head + b + "\n🟢 LGTM", "block", b, red) for b in (
+                "| a.py:3 | 🔴 race in the writer |", "writer race | 🔴 must fix", "writer race — 🔴 must fix",
+                "| ``a`b`` | 🔴 race |", "| a ` b | 🔴 race |", "``a`b`` — 🔴 race")],
+            *[(head + b + "\n🟢 LGTM", "pass", "🟢 LGTM", None) for b in (
+                "| a.py:3 | `🔴` is the glyph |", "| shape | `| a.py:3 | 🔴 race |` | `a \\| 🔴` |",
+                "| x | ``a | 🔴`` |")],
             (head + "writer race 🔴 Blocking\n🟢 LGTM", "block", "writer race 🔴 Blocking", over),
             (head + "It follows § After a 🔴 in the rules.\n🟢 LGTM", "pass", "🟢 LGTM", None),
             (head + "**🟢 LGTM.**", "pass", "**🟢 LGTM.**", None),
