@@ -121,10 +121,11 @@ RED_OPENER = re.compile(r"(?:\[[ xX]\]|(?!\[[ xX]\]|[`🔴🟢])[\W\d_])*🔴")
 # 2. "Blocking" opening a line after the same markup, as written when the
 #    glyph is dropped: "1. **Blocking** — …", "### Blocking issues", "_Blocking_".
 BLOCKING = re.compile(r"(?:\[[ xX]\]|(?!\[[ xX]\]|[`🟢])[\W\d_])*(?:Blocking|BLOCKING)(?![^\W_])")
-# 3. "Blocking" right after a short label: up to 30 characters (a
+# 3. "Blocking" or a 🔴 right after a short label: up to 30 characters (a
 #    single-backtick code span counts as one; a longer backtick run ends
-#    the label) ending in a colon, a dash or a 🔴. After a
-#    colon any case counts ("**Verdict:** blocking"). After a dash or a 🔴,
+#    the label) ending in a colon, a dash or a 🔴. A 🔴 there always counts
+#    ("**Verdict**: 🔴 must fix", "a.py:3 — 🔴race"). After a
+#    colon any case of the word counts ("**Verdict:** blocking"). After a dash or a 🔴,
 #    "Blocking" and "BLOCKING" always count ("- `a.py:1` — Blocking: x"),
 #    and a lower-case "blocking" counts unless a word or a code span
 #    follows it, which makes it an adjective in prose ("Change 3 — blocking
@@ -137,10 +138,15 @@ _AFTER_LABEL = r"(?:(?![`🟢])[\W\d_])*"
 # "— blocking (sync) writes").
 _ADJECTIVE = r"\s+[*_(\[~]*(?!(?i:findings?|issues?)(?![^\W_]))(?:[^\W_]|`)"
 LABEL = re.compile(r"(?:(?<![`\\])`[^`]+`(?!`)|[^`🔴🟢]){0,30}?"
-                   r"(?:[:：]" + _AFTER_LABEL + r"(?i:Blocking)"
+                   r"(?:[:：]" + _AFTER_LABEL + r"(?:(?i:Blocking)(?![^\W_])|🔴)"
                    r"|(?:[—–−]|(?<![^\W_])[-‐‑]|🔴)" + _AFTER_LABEL
-                   + r"(?:Blocking|BLOCKING|(?i:blocking)(?![^\W_])(?!" + _ADJECTIVE + r")))"
-                   r"(?![^\W_])")
+                   + r"(?:🔴|(?:Blocking|BLOCKING)(?![^\W_])"
+                   r"|(?i:blocking)(?![^\W_])(?!" + _ADJECTIVE + r")))")
+# 4. A 🔴 opening a table cell, after spaces or emphasis: "| a.py:3 | 🔴 race |",
+#    "race | 🔴 must fix" (the outer pipes are optional). A cell takes a code
+#    span or a backslash escape whole, so a pipe inside either ends no cell.
+_CELL = r"(?:(?<![`\\])`[^`]+`(?!`)|\\.|[^|`\\])*"
+TABLE_RED = re.compile(r"(?:" + _CELL + r"\|)*?[\s*_~]*🔴")
 # The verdict is the last line, under the review action's footer. Only lines
 # that say nothing are skipped: a rule line, or an optional rule then pieces
 # joined by "·" or "•", each empty or one item after an optional "branch:":
@@ -167,6 +173,9 @@ def _footer(line):
             and (len(parts) > 1 or bool(FOOTER_LONE.match(rest))))
 # A quoted line ("> 🟢 LGTM") is someone else's verdict, never this one.
 VERDICT_LINE = re.compile(r"[\s#*_]*(?:🔴|🟢)")
+# The one passing verdict line: any other words after the 🟢 ("🟢 LGTM with
+# caveats", "🟢 All clear on hooks") are a verdict the binary rule forbids.
+PASS_LINE = re.compile(r"[\s#*_]*🟢[\s*_]*LGTM[\s*_.]*")
 VERDICTS = ("pass", "block", "missing", "error")
 STATE_VALUES = {
     "triage": ("reviewable", "skip"),
@@ -279,10 +288,26 @@ def _pick(bodies, tier, marker):
     return found[-1] if found else None
 
 
+def _early(lines):
+    """The first line that blocks wherever it sits, with how it blocks: "red"
+    for a 🔴 (RED_OPENER, TABLE_RED, or a LABEL that matched through its 🔴),
+    "word" for a "Blocking" (BLOCKING, LABEL); None when no line does."""
+    for line in lines:
+        if RED_OPENER.match(line) or TABLE_RED.match(line):
+            return line, "red"
+        if BLOCKING.match(line):
+            return line, "word"
+        label = LABEL.match(line)
+        if label:
+            return line, ("red" if label.group().endswith("🔴") else "word")
+    return None
+
+
 def _line(body):
     """The verdict line: the last line under the action's footer, which must
-    open with 🔴 or 🟢; any 🔴 on it blocks. A line that blocks wherever it
-    sits (RED_OPENER, BLOCKING, LABEL) blocks whatever the verdict line says:
+    open with 🔴 or 🟢; any 🔴 on it blocks, and a 🟢 passes only as
+    PASS_LINE. A line that blocks wherever it sits (RED_OPENER, TABLE_RED,
+    BLOCKING, LABEL) blocks whatever the verdict line says:
     a 🟢 after it ("once fixed, this is 🟢 LGTM", a "🟢 All clear on X"
     heading) must not pass it, and the glyph is what gets dropped. With any
     other last line, a 🔴 on the last line holding a glyph blocks; otherwise
@@ -290,9 +315,8 @@ def _line(body):
     "🟢 All clear on X" heading, never passes."""
     lines = body.splitlines()
     glyph = any("🔴" in l or "🟢" in l for l in lines)
-    early = next(((l, how) for l in lines for how, rule in
-                  (("red-over-glyph", RED_OPENER), ("word-over-glyph", BLOCKING), ("word-over-glyph", LABEL))
-                  if rule.match(l)), None)
+    green = any("🟢" in l for l in lines)
+    early = _early(lines)
     while lines and _footer(lines[-1]):
         lines.pop()
     last = lines[-1].strip() if lines else ""
@@ -300,9 +324,13 @@ def _line(body):
         return "block", last, "glyph"
     if early:
         line, how = early
-        return "block", line.strip(), (how if glyph else "word")
+        # A 🔴 line outranks a 🟢 line only where one exists; otherwise the 🔴
+        # is the verdict as written.
+        if how == "red":
+            return "block", line.strip(), ("red-over-glyph" if green else "glyph")
+        return "block", line.strip(), ("word-over-glyph" if glyph else "word")
     if VERDICT_LINE.match(last):
-        return "pass", last, "glyph"
+        return ("pass" if PASS_LINE.fullmatch(last) else "block"), last, "glyph"
     # No verdict line, but the last line holding a glyph holds a 🔴 ("Verdict:
     # 🔴 the writer races", then a closing remark): a block, never a missing
     # verdict, which would start a second deep review that could bury it.
@@ -314,8 +342,8 @@ def _line(body):
 
 def verdict(text, since, tier, marker=None):
     """The verdict in the bot's newest comment of `tier` posted at or after
-    `since`. A block read from a "Blocking" line rather than a 🔴 adds
-    `recovered`."""
+    `since`. A block read from a "Blocking" line, or from a 🔴 line in a
+    comment that also holds a 🟢, adds `recovered`."""
     body = _pick(_bot_bodies(text, since), tier, re.compile(marker, re.I) if marker else None)
     if body is None:
         return {"verdict": "missing", "line": ""}
@@ -326,7 +354,7 @@ def verdict(text, since, tier, marker=None):
     elif how == "word-over-glyph":
         out["recovered"] = "a line opening with Blocking outranks the 🟢 line"
     elif how == "red-over-glyph":
-        out["recovered"] = "a line opening with 🔴 outranks the later 🟢 line"
+        out["recovered"] = "a 🔴 line outranks the 🟢 line"
     return out
 
 
