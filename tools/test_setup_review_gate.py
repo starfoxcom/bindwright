@@ -485,7 +485,7 @@ class SetupScript(unittest.TestCase):
             self.assertEqual(calls, [], args)
 
     def test_the_app_counts_as_seen_once_it_has_commented(self):
-        bot = comment("review", login="claude[bot]")
+        bot = {"user": {"login": "claude[bot]"}, "created_at": "2026-10-21T10:00:00Z", "body": "review"}
         run, _, _ = self.run_setup(fresh_repo(comments=[bot]), "--check")
         self.assertIn("ok       Claude GitHub App", run.stdout)
         run, _, _ = self.run_setup(fresh_repo(), "--check")
