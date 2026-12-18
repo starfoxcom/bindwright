@@ -550,7 +550,7 @@ def set_sandbox(home, state):
     macOS, Linux and WSL2 only, so setup asks only there. On, the hosts in SANDBOX_HOSTS are
     allowed too, so git and gh over HTTPS reach those hosts without a network prompt (other
     GitHub hosts, such as uploads.github.com, still ask), and autoAllowBashIfSandboxed is set to
-    false unless the user set it, since Claude Code before 2.1.324 defaults it to true and would
+    false unless the user set it to true or false, since Claude Code before 2.1.324 defaults it to true and would
     run sandboxed commands without a permission prompt. Off leaves the domains as they are,
     since they do nothing while the sandbox is off."""
     if state not in ("on", "off"):
@@ -568,7 +568,7 @@ def set_sandbox(home, state):
     network = _section(sandbox, "network", dict, path)
     domains = _section(network, "allowedDomains", list, path)
     added = [host for host in SANDBOX_HOSTS if host not in domains]
-    pin_prompts = "autoAllowBashIfSandboxed" not in sandbox
+    pin_prompts = not isinstance(sandbox.get("autoAllowBashIfSandboxed"), bool)
     changed = sandbox.get("enabled") is not True or bool(added) or pin_prompts
     sandbox["enabled"] = True
     if pin_prompts:
