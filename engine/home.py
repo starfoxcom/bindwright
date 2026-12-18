@@ -547,9 +547,12 @@ SANDBOX_HOSTS = ("github.com", "api.github.com", "*.githubusercontent.com")
 
 def set_sandbox(home, state):
     """Turns Claude Code's Bash sandbox on or off in the user's settings. The sandbox runs on
-    macOS, Linux and WSL2 only, so setup asks only there. On, the GitHub hosts in SANDBOX_HOSTS
-    are allowed too, so git and gh reach GitHub without a network prompt; off leaves the domains
-    as they are, since they do nothing while the sandbox is off."""
+    macOS, Linux and WSL2 only, so setup asks only there. On, the hosts in SANDBOX_HOSTS are
+    allowed too, so git and gh over HTTPS reach those hosts without a network prompt (other
+    GitHub hosts, such as uploads.github.com, still ask), and autoAllowBashIfSandboxed is set to
+    false unless the user set it, since Claude Code before 2.1.324 defaults it to true and would
+    run sandboxed commands without a permission prompt. Off leaves the domains as they are,
+    since they do nothing while the sandbox is off."""
     if state not in ("on", "off"):
         raise HomeError("Use on or off, not " + state)
     path, data = _load(home)
@@ -565,8 +568,11 @@ def set_sandbox(home, state):
     network = _section(sandbox, "network", dict, path)
     domains = _section(network, "allowedDomains", list, path)
     added = [host for host in SANDBOX_HOSTS if host not in domains]
-    changed = sandbox.get("enabled") is not True or bool(added)
+    pin_prompts = "autoAllowBashIfSandboxed" not in sandbox
+    changed = sandbox.get("enabled") is not True or bool(added) or pin_prompts
     sandbox["enabled"] = True
+    if pin_prompts:
+        sandbox["autoAllowBashIfSandboxed"] = False
     domains.extend(added)
     if changed:
         _save(path, data)

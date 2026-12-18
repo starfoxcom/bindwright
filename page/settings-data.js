@@ -102,7 +102,8 @@ export const COMPUTER = [
     id: "sandbox",
     title: "Bash sandbox",
     text: "Shell commands can't write outside the project or reach a host nobody allowed without "
-      + "asking first. GitHub stays allowed. Asked on macOS, Linux and WSL2 only.",
+      + "asking first. git over SSH and some tools ask to rerun outside it. Asked on macOS, Linux "
+      + "and WSL2 only.",
     value: "Yes",
     keys: ["extra:sandbox"],
   },

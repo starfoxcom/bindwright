@@ -351,8 +351,8 @@ export default {
   "settings.plugin-auto-update.value": "No",
   "settings.sandbox.title": "Sandbox de Bash",
   "settings.sandbox.text": "Los comandos de shell no pueden escribir fuera del proyecto ni llegar a un "
-    + "host que nadie permitió sin preguntar antes. GitHub sigue permitido. Se pregunta solo en "
-    + "macOS, Linux y WSL2.",
+    + "host que nadie permitió sin preguntar antes. git por SSH y algunas herramientas piden "
+    + "volver a correr fuera de él. Se pregunta solo en macOS, Linux y WSL2.",
   "settings.sandbox.value": "Sí",
 
   "settings.who-works.title": "Quién trabaja en él",

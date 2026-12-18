@@ -88,8 +88,8 @@ def _check_schema(schema, file):
         raise ValueError("%s was written by a newer Bindwright: update the plugin" % file)
 
 
-# A setting extra, and the update notice, apply only on some computers (a wrights install), so a
-# project cannot rate them.
+# A setting extra, and the update notice, apply only on some computers (a wrights install, or an
+# operating system the Bash sandbox runs on), so a project cannot rate them.
 RATEABLE = [extra for extra in EXTRAS if extra not in SETTING_EXTRAS and extra != "update-notice"]
 
 

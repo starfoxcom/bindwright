@@ -644,10 +644,14 @@ test("plugin-auto-update writes the wrights marketplace's autoUpdate and keeps t
 test("sandbox turns the Bash sandbox on with the GitHub hosts allowed, and off keeps them", { skip }, () => {
   const hosts = ["github.com", "api.github.com", "*.githubusercontent.com"];
   const existing = ["registry.npmjs.org", "github.com"];
-  const sandboxOn = (domains) => ({ enabled: true, network: { allowedDomains: domains } });
+  const sandboxOn = (domains, autoAllow = false) =>
+    ({ enabled: true, autoAllowBashIfSandboxed: autoAllow, network: { allowedDomains: domains } });
   const rows = [
-    ["on with no settings file creates enabled true and the three hosts", ["on"], undefined,
+    ["on with no settings file creates enabled true, prompts kept and the three hosts", ["on"], undefined,
       { sandbox: sandboxOn(hosts) }, true, hosts],
+    ["on keeps the prompt mode the user set", ["on"],
+      { sandbox: { autoAllowBashIfSandboxed: true, network: { allowedDomains: hosts } } },
+      { sandbox: sandboxOn(hosts, true) }, true, []],
     ["on keeps the other keys, an excluded command and an existing domain, and appends only the missing hosts",
       ["on"], { model: "opus", sandbox: { excludedCommands: ["docker"], network: { allowedDomains: existing } } },
       { model: "opus", sandbox: { excludedCommands: ["docker"], ...sandboxOn(["registry.npmjs.org", ...hosts]) } },
