@@ -518,10 +518,12 @@ const OPS = {
     if (isMine) s.seat.running = (s.seat.running || 0) + 1
     return { ...view(s, all, id), granted: isMine }
   },
-  // args: id [backgroundTaskId]
+  // args: id [backgroundTaskId] [seatSince]. `seatSince` names the seat that counted the command, so a
+  // command that outlived a seat lost at turn end leaves this session's later seat counted as it was.
+  // A hooks module loaded before it passes none, and its `done` uncounts whatever seat it holds.
   done(s, all, id, args, t) {
     const isMine = Boolean(s.seat && s.seat.session === id)
-    if (isMine) {
+    if (isMine && (!args[2] || String(s.seat.since) === args[2])) {
       s.seat.running = Math.max(0, (s.seat.running || 0) - 1)
       s.seat.lastHeavyEnd = t
     }

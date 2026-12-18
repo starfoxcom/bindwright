@@ -513,6 +513,23 @@ test('a late task of a session already running off its turn joins that overrun, 
   assert.match(sb.run('ask', 'a', 'please').error, /then ask again$/)
 })
 
+test('a command that outlived a seat lost at turn end leaves the session\'s later seat counted', async () => {
+  const sb = sandbox({ SHARED_PC_TURN_MS: '300' })
+  for (const id of ['a', 'b']) sb.register(id)
+  sb.run('claim', 'a', 'long build')
+  const lost = String(sb.state().seat.since)
+  sb.run('claim', 'b', 'test')
+  await new Promise(r => setTimeout(r, 400))
+  assert.strictEqual(sb.run('status', 'b').mine, 'seat')
+  sb.run('release', 'b')
+  sb.run('claim', 'a', 'second command')
+  const later = String(sb.state().seat.since)
+  sb.run('done', 'a', '', lost)
+  assert.strictEqual(sb.state().seat.running, 1)
+  sb.run('done', 'a', '', later)
+  assert.strictEqual(sb.state().seat.running, 0)
+})
+
 test('a hooks module loaded before tickets still yields a renewed hold to the line', () => {
   const sb = sandbox()
   for (const id of ['a', 'b', 'c']) sb.register(id)

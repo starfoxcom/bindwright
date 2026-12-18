@@ -582,6 +582,8 @@ async function gate($: Engine, command: string, run: () => Promise<any>, signal:
   }
   if (claim.overrun) return { deny: overrunRefusal(claim.overrun.tasks, ctx.turnMs) }
   let waited = ''
+  // The seat this command is counted on: its `done` uncounts it there only, never on a later seat.
+  let countedOn = claim.seat?.since
   if (!claim.granted) {
     const startedAt = await $.clock.now()
     const behind = await holderName($, claim)
@@ -597,6 +599,7 @@ async function gate($: Engine, command: string, run: () => Promise<any>, signal:
       await change($, ['abandon', ctx.me, ticket])
       return { deny: 'shared-pc: left the line for the PC before getting the seat. Nothing ran.' }
     }
+    countedOn = reply.seat?.since
     waited = `[shared-pc] waited ${duration((await $.clock.now()) - startedAt)} for the PC behind ${behind}.`
     await notify($, `Your turn on the PC: ${label} starts now.`, 'green')
   }
@@ -605,7 +608,7 @@ async function gate($: Engine, command: string, run: () => Promise<any>, signal:
     ran = await run()
   } finally {
     const taskId = ran?.result?.backgroundTaskId as string | undefined
-    await change($, taskId ? ['done', ctx.me, taskId] : ['done', ctx.me])
+    await change($, ['done', ctx.me, taskId ?? '', String(countedOn ?? '')])
   }
   return waited && ran && ran.deny === undefined ? { ...ran, context: [...(ran.context ?? []), waited] } : ran
 }
