@@ -314,7 +314,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(await ui.find({ type: 'Text', text: /5h 80% → resets/ })).toBeDefined()
   })
 
-  // Moving the clock a quarter hour runs the row's 30-second refresh 30 times: 1.5 to 3.5 s on a CI runner.
+  // Moving the clock a quarter hour runs the row's 5-second refresh 180 times: 1.5 to 3.5 s on a CI runner.
   test(`${surface}: a compaction is named on the row for a quarter hour`, { timeoutMs: 15_000 }, async ($, on) => {
     const clock = world(on)
     on('session.compact', () => ({ messages: [{ role: 'user', text: 'SUMMARY', toolUses: [] }] }) as never)
