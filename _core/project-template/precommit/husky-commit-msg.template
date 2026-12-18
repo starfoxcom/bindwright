@@ -1,7 +1,7 @@
 # Husky commit-msg hook: the commit message follows .claude/rules/git.md.
 # https://typicode.github.io/husky
-git stripspace --strip-comments < "$1" | head -n 1 | grep -qE '^((feat|fix|refactor|perf|test|docs|chore|style|data)(\([a-z0-9_-]+\))?!?: .{1,72}|Merge .+|(Revert|Reapply) .+|(fixup|squash|amend)! .+)$' || {
-  echo "Commit message must follow: <type>(<scope>): <imperative description>"
+git stripspace --strip-comments < "$1" | head -n 1 | grep -E '^(Merge .+|(Revert|Reapply) .+|(fixup|squash|amend)! .+|.{1,72})$' | grep -qE '^((feat|fix|refactor|perf|test|docs|chore|style|data)(\([a-z0-9_-]+\))?!?: .+|Merge .+|(Revert|Reapply) .+|(fixup|squash|amend)! .+)$' || {
+  echo "Commit message must follow: <type>(<scope>): <imperative description>, 72 characters at most"
   echo "  Types: feat, fix, refactor, perf, test, docs, chore, style, data"
   echo "  See .claude/rules/git.md for details."
   exit 1
