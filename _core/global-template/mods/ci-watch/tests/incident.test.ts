@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { actionsIncident } from '../hooks/incident'
 import { summary } from '../hooks/view'
-import { world } from './world'
+import { LONG, world } from './world'
 
 // GitHub's own incidents: a watch whose checks sit pending names an Actions outage instead of waiting
 // out the time limit in silence.
@@ -37,7 +37,7 @@ const POLL_MS = 30_000
 const OWNER = 'C:/Users/me/.claude/mods-data/ci-watch/s1.owner'
 const STATE = 'C:/Users/me/.claude/mods-data/ci-watch/s1.json'
 
-test('checks pending past 15 minutes during an Actions incident wake the session once, early', async ($, on) => {
+test('checks pending past 15 minutes during an Actions incident wake the session once, early', LONG, async ($, on) => {
   const { seen, clock } = world(on)
   seen.status = ACTIONS
   await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
@@ -71,7 +71,7 @@ test('a watch only confirming finished checks is not called stuck', async ($, on
   expect(seen.prompts[0]).toContain('all 1 checks settled with no failure')
 })
 
-test('with no incident the status is read at most every five minutes, and nothing wakes', async ($, on) => {
+test('with no incident the status is read at most every five minutes, and nothing wakes', LONG, async ($, on) => {
   const { seen, clock } = world(on)
   seen.status = JSON.stringify({ incidents: [] })
   await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
