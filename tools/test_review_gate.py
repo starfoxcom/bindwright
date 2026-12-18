@@ -333,9 +333,8 @@ class Verdict(unittest.TestCase):
             # repo's 513 passing verdicts to 2026-10-22 had one.
             (head + "## Blocking findings\nNone.\n🟢 LGTM", "block", "## Blocking findings", over),
             # A bare LGTM never passes: prose opens the same way.
-            (head + "LGTM", "missing", "", None),
+            (head + "LGTM", "missing", "", None), (head + "no blocking issues found", "missing", "", None),
             (head + "LGTM otherwise, but the END marker must be fixed", "missing", "", None),
-            (head + "no blocking issues found", "missing", "", None),
             # A 🔴 after a label or opening a table cell blocks a later 🟢; a 🟢 passes only as 🟢 LGTM.
             (head + "**Verdict**: 🔴 must fix\n🟢 LGTM", "block", "**Verdict**: 🔴 must fix", red),
             (head + "**Verdict**: 🔴must fix\n🟢 LGTM", "block", "**Verdict**: 🔴must fix", red),
@@ -343,13 +342,14 @@ class Verdict(unittest.TestCase):
             (head + "| a.py:3 | `🔴` is the glyph |\n🟢 LGTM", "pass", "🟢 LGTM", None),
             (head + "| shape | `| a.py:3 | 🔴 race |` | `a \\| 🔴` |\n🟢 LGTM", "pass", "🟢 LGTM", None),
             (head + "writer race | 🔴 must fix\n🟢 LGTM", "block", "writer race | 🔴 must fix", red),
+            (head + "writer race — 🔴 must fix\n🟢 LGTM", "block", "writer race — 🔴 must fix", red),
+            (head + "writer race 🔴 Blocking\n🟢 LGTM", "block", "writer race 🔴 Blocking", over),
             (head + "It follows § After a 🔴 in the rules.\n🟢 LGTM", "pass", "🟢 LGTM", None),
             (head + "**🟢 LGTM.**", "pass", "**🟢 LGTM.**", None),
             (head + "🟢 LGTM with caveats", "block", "🟢 LGTM with caveats", None),
             (head + "## 🟢 All clear on hooks", "block", "## 🟢 All clear on hooks", None),
             # Without its heading a comment is never the routine verdict.
-            ("Review done.\n🟢 LGTM", "missing", "", None),
-            ("Review done.\n🔴 Blocking — race in the writer", "missing", "", None)]
+            ("Review done.\n🟢 LGTM", "missing", "", None), ("Review done.\n🔴 Blocking — race", "missing", "", None)]
         for body, result, line, recovered in cases:
             with self.subTest(body=body):
                 got = gate.verdict(self.pages([comment(body)]), "2026-10-21T09:00:00Z", "routine", MARK)
