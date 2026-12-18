@@ -2,7 +2,7 @@
 logs every call, runs --jq filters through the real jq, and refuses every
 write GitHub would refuse, any write with no rule included.
 """
-import json, os, subprocess, sys
+import hashlib, json, os, subprocess, sys
 
 sys.path.insert(0, os.environ["FAKE_GH_TOOLS"])
 import github_writes
@@ -64,9 +64,17 @@ def write_body(opts):
     return body
 
 
+def commit_of(branch):
+    """The pretend head commit of a branch: a full commit id, as GitHub gives."""
+    return hashlib.sha1(branch.encode("utf-8")).hexdigest()
+
+
 def api(path, opts, st):
     method = opts.get("-X", ["GET"])[0]
     path = path.split("?")[0]
+    # Paths a test makes GitHub refuse, to drive the failures that are not a 404.
+    if path in st.get("forbidden", []):
+        return PermissionError
     if method == "GET":
         return read(path, st)
     body = write_body(opts)
@@ -93,10 +101,10 @@ def write(method, path, body, st):
         return None
     if method == "POST" and path == repo + "/git/refs":
         # GitHub adds a ref only at a commit it holds, and never moves one that exists.
-        name = body.get("ref", "")[len("refs/heads/"):]
-        if not body.get("ref", "").startswith("refs/heads/") or name in st["branches"]:
-            return Refused("Reference already exists" if name in st["branches"] else "Invalid ref")
-        if body.get("sha") not in ["sha-" + b for b in st["branches"]]:
+        name = body["ref"][len("refs/heads/"):]
+        if name in st["branches"]:
+            return Refused("Reference already exists")
+        if body["sha"] not in [commit_of(b) for b in st["branches"]]:
             return Refused("Object does not exist")
         st["branches"].append(name)
         return None
@@ -120,7 +128,7 @@ def read(path, st):
         return {"name": name} if name in st["labels"] else KeyError
     if path.startswith(repo + "/branches/"):
         name = path.split("/branches/", 1)[1]
-        return {"name": name, "commit": {"sha": "sha-" + name}} if name in st["branches"] else KeyError
+        return {"name": name, "commit": {"sha": commit_of(name)}} if name in st["branches"] else KeyError
     if path == repo + "/issues/comments":
         return st.get("comments", [])
     if path == repo + "/contents/.github/review-gate.yml":

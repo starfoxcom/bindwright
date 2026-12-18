@@ -162,8 +162,14 @@ validate_args() {
   done
 }
 
+# Whether GitHub holds the branch. Only GitHub's "not found" means it is
+# absent; any other failure stops here, so a read that failed never passes for
+# a missing branch.
 branch_exists() {
-  gh api "repos/$REPO/branches/$1" --silent 2> /dev/null
+  local err
+  err=$(gh api "repos/$REPO/branches/$1" --silent 2>&1) && return 0
+  [[ $err == *"HTTP 404"* ]] || die "cannot read whether $REPO holds $1: $err"
+  return 1
 }
 
 preflight() {

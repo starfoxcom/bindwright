@@ -176,8 +176,7 @@ class Verdict(unittest.TestCase):
             [comment("## Code Review — claude-code-templates\n🔴 Blocking — must fix", "2026-10-21T09:00:00Z")],
             [comment("## Code Review — claude-code-templates\nAll clear 🟢 so far\n...\n🔴 Blocking — must fix"),
              comment("## Code Review — claude-code-templates\n🟢 LGTM", login="someone"),
-             comment("unrelated 🟢")],
-        )
+             comment("unrelated 🟢")])
         self.assertEqual(gate.verdict(text, "2026-10-21T09:30:00Z", "routine", MARK),
                          {"verdict": "block", "line": "🔴 Blocking — must fix"})
 
@@ -350,8 +349,7 @@ class Verdict(unittest.TestCase):
             (head + "## 🟢 All clear on hooks", "block", "## 🟢 All clear on hooks", None),
             # Without its heading a comment is never the routine verdict.
             ("Review done.\n🟢 LGTM", "missing", "", None),
-            ("Review done.\n🔴 Blocking — race in the writer", "missing", "", None),
-        ]
+            ("Review done.\n🔴 Blocking — race in the writer", "missing", "", None)]
         for body, result, line, recovered in cases:
             with self.subTest(body=body):
                 got = gate.verdict(self.pages([comment(body)]), "2026-10-21T09:00:00Z", "routine", MARK)
@@ -366,8 +364,7 @@ class Verdict(unittest.TestCase):
             comment("@claude review this PR — depth pass on the Code Review — claude-code-templates gate.\n"
                     "🔴 Blocking when ANY real finding exists", "2026-10-21T09:11:00Z"),
             comment("Claude Code is working… <img src=\"spinner\">\n🔴 Blocking", "2026-10-21T09:12:00Z"),
-            comment("**Claude encountered an error** — [View job](x)\n🔴 Blocking", "2026-10-21T09:13:00Z"),
-        ])
+            comment("**Claude encountered an error** — [View job](x)\n🔴 Blocking", "2026-10-21T09:13:00Z")])
         self.assertEqual(gate.verdict(text, "2026-10-21T09:00:00Z", "routine", MARK),
                          {"verdict": "pass", "line": "🟢 LGTM"})
         only_request = self.pages([comment("@claude review this PR\n🟢 LGTM")])
@@ -398,8 +395,7 @@ class Verdict(unittest.TestCase):
         text = self.pages([
             comment("## Code Review — claude-code-templates\n🔴 Blocking", "2026-10-21T09:10:00Z"),
             comment("**Claude finished the task**\nThe Code Review — claude-code-templates verdict was 🔴.\n🟢 LGTM",
-                    "2026-10-21T09:20:00Z"),
-        ])
+                    "2026-10-21T09:20:00Z")])
         self.assertEqual(gate.verdict(text, "2026-10-21T09:00:00Z", "routine", MARK)["verdict"], "block")
         self.assertEqual(gate.verdict(text, "2026-10-21T09:00:00Z", "deep")["verdict"], "pass")
         credits = self.pages([comment("## Deep review\n🔴 Blocking — race in the writer")])
@@ -431,8 +427,7 @@ class Decide(unittest.TestCase):
             (("reviewable", "pass"), {"escalated": True, "deep": "pass"}, "completed", "success"),
             (("reviewable", "pass"), {"escalated": True, "deep": "block"}, "completed", "failure"),
             (("reviewable", "pass"), {"escalated": True, "deep": "missing"}, "completed", "failure"),
-            (("reviewable", "pass"), {"escalated": True, "deep": "error"}, "completed", "failure"),
-        ]
+            (("reviewable", "pass"), {"escalated": True, "deep": "error"}, "completed", "failure")]
         for args, kw, status, conclusion in cases:
             with self.subTest(args=args, kw=kw):
                 out = gate.decide(*args, **kw)
@@ -553,13 +548,11 @@ class Upsert(unittest.TestCase):
         self.existing = [
             {"id": 7, "name": "Review gate", "external_id": "triage=reviewable;routine=pending;escalated=yes;deep=block"},
             {"id": 3, "name": "Review gate", "external_id": ""},
-            {"id": 9, "name": "Other check", "external_id": ""},
-        ]
+            {"id": 9, "name": "Other check", "external_id": ""}]
         out = gate.upsert("o/r", self.SHA, routine="pass", order="5.1.1")
         [body] = self.patches()
         self.assertIn(("PATCH", "repos/o/r/check-runs/7", body), self.calls)
-        self.assertEqual((out["conclusion"], body["conclusion"], body["external_id"]),
-                         ("failure", "failure",
+        self.assertEqual((out["conclusion"], body["conclusion"], body["external_id"]), ("failure", "failure",
                           "triage=reviewable;routine=pass;escalated=yes;deep=block;routine_by=5.1.1;deep_by=0.0.0"))
 
     def test_a_wiped_write_is_written_again(self):
@@ -934,11 +927,9 @@ WRITES = (["label", "create"], ["secret", "set"], ["variable", "set"])
 
 def fresh_repo(**changes):
     state = {
-        "name": "acme/game",
-        "repo": {"permissions": {"admin": True}, "default_branch": "main",
+        "name": "acme/game", "repo": {"permissions": {"admin": True}, "default_branch": "main",
                  "owner": {"type": "User"}, "allow_merge_commit": True,
-                 "allow_squash_merge": True, "allow_rebase_merge": True,
-                 "delete_branch_on_merge": False},
+                 "allow_squash_merge": True, "allow_rebase_merge": True, "delete_branch_on_merge": False},
         "branches": ["main", "develop"], "labels": [], "secrets": [], "rulesets": [],
     }
     state.update(changes)
@@ -949,10 +940,8 @@ def old_ruleset(rid=7, include="refs/heads/main"):
     """A ruleset from the two-check setup, with an admin bypass."""
     return {
         "id": rid, "name": "protect", "target": "branch", "enforcement": "active",
-        "source_type": "Repository",
-        "conditions": {"ref_name": {"include": [include], "exclude": []}},
-        "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole",
-                           "bypass_mode": "always"}],
+        "source_type": "Repository", "conditions": {"ref_name": {"include": [include], "exclude": []}},
+        "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
         "rules": [{"type": "non_fast_forward"}, {"type": "required_status_checks", "parameters": {
             "strict_required_status_checks_policy": False, "required_status_checks": [
                 {"context": "Evaluate review outcome", "integration_id": 15368},
@@ -1114,6 +1103,19 @@ class SetupScript(unittest.TestCase):
                 self.assertEqual(allowed, methods)
                 run, _, _ = self.run_setup(after, "--check", *args)
                 self.assertIn("All set.", run.stdout)
+
+    def test_a_branch_read_or_create_github_refuses_stops_before_any_ruleset(self):
+        os.makedirs(os.path.join(self.dir, ".bindwright"), exist_ok=True)
+        with open(os.path.join(self.dir, ".bindwright", "project.json"), "w") as f:
+            json.dump({"advanced": {"branching": "gitflow", "mergeStyle": "merge"}}, f)
+        for path, said in (("repos/acme/game/branches/develop", "cannot read whether"),
+                           ("repos/acme/game/git/refs", "cannot create develop")):
+            with self.subTest(path):
+                state = dict(fresh_repo(secrets=["CLAUDE_CODE_OAUTH_TOKEN"], branches=["main"]), forbidden=[path])
+                run, after, _ = self.run_setup(state)
+                self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+                self.assertIn(said, run.stdout + run.stderr)
+                self.assertEqual((after["branches"], after["rulesets"]), (["main"], []))
 
     def test_python_and_node_read_the_saved_answers_alike(self):
         # Main takes the saved style alone under trunk; with no answer, develop makes it gitflow.
@@ -1330,8 +1332,7 @@ class SetupScript(unittest.TestCase):
 
     def test_without_a_ceiling_the_sweep_copies_the_usage_guards_percent(self):
         token = "sk-ant-oat01-aaaaaaaaaaaaaaaaaaaa\n"
-        for name, settings, expected in (
-                ("a whole percent", '{\n  "wrapUpAt": 98\n}\n', "98"),
+        for name, settings, expected in (("a whole percent", '{\n  "wrapUpAt": 98\n}\n', "98"),
                 ("the last key, with no comma after it", '{"compactAbovePercent": 35, "wrapUpAt": 100}', "100"),
                 ("no settings file", None, None),
                 ("no pause percent saved", '{"compactAbovePercent": 35}', None),
@@ -1339,8 +1340,7 @@ class SetupScript(unittest.TestCase):
                 ("a fraction", '{"wrapUpAt": 98.5}', None),
                 ("an exponent JSON.stringify writes", '{"wrapUpAt": 1e+21}', None),
                 ("a hand-written exponent", '{"wrapUpAt": 9e1}', None),
-                ("a negative", '{"wrapUpAt": -98}', None),
-                ("a string", '{"wrapUpAt": "98"}', None),
+                ("a negative", '{"wrapUpAt": -98}', None), ("a string", '{"wrapUpAt": "98"}', None),
                 ("zero", '{"wrapUpAt": 0}', None), ("past 100", '{"wrapUpAt": 150}', None)):
             run, after, _ = self.run_setup(fresh_repo(), "--accounts", "1", "--repo", "acme/game", script=SWEEP,
                                            stdin=token, guard_settings=settings)
@@ -1404,11 +1404,9 @@ class GitHubWrites(unittest.TestCase):
     def test_status_descriptions_as_github_takes_them(self):
         # Each row was sent to GitHub's real statuses API, which took or refused it.
         rows = [
-            ("plain text", "Routine review", True),
-            ("a 4-byte emoji", "Routine review \U0001f7e2", False),
+            ("plain text", "Routine review", True), ("a 4-byte emoji", "Routine review \U0001f7e2", False),
             ("3-byte characters", "Routine review ✓ ·", True),
-            ("140 characters", "x" * 140, True), ("141 characters", "x" * 141, False),
-            ("empty", "", True),
+            ("140 characters", "x" * 140, True), ("141 characters", "x" * 141, False), ("empty", "", True),
         ]
         for name, description, taken in rows:
             with self.subTest(name):
@@ -1470,8 +1468,7 @@ class GitHubWrites(unittest.TestCase):
              with_rule({"type": "pull_request", "parameters": {"required_approving_review_count": 0}}), False),
             ("no merge method allowed", "PUT", "repos/o/r/rulesets/7", with_rule(
                 {"type": "pull_request", "parameters": dict(pull_request["parameters"], allowed_merge_methods=[])}),
-             False),
-            ("a status check with no context", "PUT", "repos/o/r/rulesets/7", with_rule(
+             False), ("a status check with no context", "PUT", "repos/o/r/rulesets/7", with_rule(
                 {"type": "required_status_checks", "parameters": dict(
                     checks["parameters"], required_status_checks=[{"integration_id": 1}])}), False),
             ("an unknown bypass actor", "PUT", "repos/o/r/rulesets/7",
