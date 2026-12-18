@@ -99,6 +99,14 @@ export const COMPUTER = [
     keys: ["extra:plugin-auto-update"],
   },
   {
+    id: "sandbox",
+    title: "Bash sandbox",
+    text: "Shell commands can't write outside the project or reach a host nobody allowed without "
+      + "asking first. GitHub stays allowed. Asked on macOS, Linux and WSL2 only.",
+    value: "Yes",
+    keys: ["extra:sandbox"],
+  },
+  {
     id: "mods-group",
     title: "Mods",
     text: "Add-ons that show live status in Claude Code. They need CLI 2.1.287 or later and Node.",
