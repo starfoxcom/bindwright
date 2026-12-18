@@ -242,7 +242,8 @@ class SetupScript(unittest.TestCase):
                 ("develop", ["develop"], [], "MISSING  branch main: not on GitHub, and gitflow never cuts"),
                 ("main", ["main"], ["--check"], "MISSING  branch develop: not on GitHub; run this without"),
                 ("main", ["main"], ["--branch", "main"], "run this without --check or --branch to create it"),
-                ("master", ["master"], [], "and gitflow cuts it only from main, not master")):
+                ("master", ["master"], [], "and gitflow cuts it only from main, not master"),
+                ("main", [], [], "MISSING  branch develop: acme/game holds no commit yet")):
             state = fresh_repo(secrets=["CLAUDE_CODE_OAUTH_TOKEN"], branches=branches)
             state["repo"]["default_branch"] = default
             run, after, _ = self.run_setup(state, *args)
