@@ -14,7 +14,7 @@ export const RULES: RuleList & { projects: Record<string, RuleList> } = {
   //   'my-game': {
   //     heavy: [
   //       String.raw`^ctest\b`,              // the full native test suite
-  //       String.raw`tools[\\/]perf[\\/]`,   // profiling scripts
+  //       String.raw`^(\S+\s+(-\S+\s+)*)?\S*tools[\\/]perf[\\/]`, // profiling scripts, run or passed to a shell
   //       String.raw`start-runners\.cmd`,    // local CI runners
   //     ],
   //     light: [
@@ -24,6 +24,8 @@ export const RULES: RuleList & { projects: Record<string, RuleList> } = {
   projects: {},
   light: [
     String.raw`^(git|gh)\b`,
+    // Commands that only read or list files stay light whatever path they name.
+    String.raw`^(grep|rg|cat|head|tail|less|wc|ls|Get-Content|Select-String)\b`,
     String.raw`(^|\s)--(version|help)\b`,
     String.raw`^(flutter|dart)\s+test\s+\S+_test\.dart\s*$`,
     String.raw`^(flutter|dart)\s+analyze\s+\S+\.dart\s*$`,

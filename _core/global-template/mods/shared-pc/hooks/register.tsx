@@ -13,7 +13,6 @@ const band = atom({ plugin: 'shared-pc', key: 'band' } as const, null)
 
 const BEAT_MS = 10_000
 const REFRESH_MS = 2_000
-const LONG_SEAT_MS = 30 * 60_000
 const NOTICE_CARD_MS = 10_000
 const HOUR_MS = 60 * 60_000
 // The hooks run in a sandbox with no time zone of its own (its clock reads UTC), so the host's UTC
@@ -29,6 +28,7 @@ type Seat = {
   session: string
   kind: 'work' | 'hold'
   since: number
+  turnEnds?: number
   label: string
   running?: number
   tasks?: string[]
@@ -43,8 +43,11 @@ type State = {
   line: LineEntry[]
   nextUp: { session: string; until: number } | null
   requests: Ask[]
+  /** Sessions whose seat passed on while their background tasks still ran, by session id. */
+  overruns?: Record<string, Overrun>
   updatedAt: number
 }
+type Overrun = { tasks: string[]; at: number }
 type Reply = {
   error?: string
   granted?: boolean
@@ -53,6 +56,8 @@ type Reply = {
   note?: string
   /** `claim` that has to wait: the command's own mark, passed back to `wait` and `abandon`. */
   ticket?: string
+  /** `claim` refused: this session's background tasks still run past its turn. */
+  overrun?: Overrun
   /** `drop` only: whether it freed this session's seat, and whether it took it out of the line. */
   freed?: boolean
   left?: boolean
@@ -69,6 +74,7 @@ const ctx = {
   pcctl: '',
   aliveMs: 45_000,
   lingerMs: 60_000,
+  turnMs: 15 * 60_000,
   light: [] as RegExp[],
   heavy: [] as RegExp[],
   last: EMPTY,
@@ -322,10 +328,12 @@ async function setUp($: Engine) {
       dir: string
       aliveMs: number
       lingerMs: number
+      turnMs?: number
     }
     ctx.dir = where.dir.replace(/\\/g, '/')
     ctx.aliveMs = where.aliveMs
     ctx.lingerMs = where.lingerMs
+    ctx.turnMs = where.turnMs ?? ctx.turnMs
   } catch (err) {
     ctx.dir = ''
     ctx.offReason = String(err).slice(0, 120)
@@ -348,7 +356,8 @@ async function setUp($: Engine) {
     description:
       'Shared PC seat (one session at a time runs heavy work; heavy commands queue automatically, and a ' +
       'heavy command started after the last one ended, while another session waits, goes to the back of the ' +
-      'line). A script run through a shell (`sh run.sh`, `bash bench.sh`) reads as light: end its command ' +
+      'line). Each turn lasts 15 minutes: once it is over and another session waits, the seat passes, ' +
+      'background tasks included, so split a longer job into pieces that each fit one turn. A script run through a shell (`sh run.sh`, `bash bench.sh`) reads as light: end its command ' +
       'with `# shared-pc: heavy` when it builds, tests or measures. ' +
       'hold: claim the PC for ONE test or command whose timing needs it alone (minutes 1-15), then release ' +
       'it; never hold for a whole batch. Holding again while another session waits sends this session to the ' +
@@ -428,7 +437,8 @@ async function refresh($: Engine) {
       s.seat.running === 0 &&
       (s.seat.tasks ?? []).length === 0 &&
       now - (s.seat.lastHeavyEnd ?? 0) > ctx.lingerMs
-    if (isGone || isHoldOver || isLingerOver) {
+    const isTurnOver = now > turnEndOf(s.seat) && (s.line.length > 0 || s.nextUp !== null)
+    if (isGone || isHoldOver || isLingerOver || isTurnOver) {
       await pcctl($, ['status', ctx.me])
       s = await readState($)
     }
@@ -438,6 +448,29 @@ async function refresh($: Engine) {
   const shown = await read($, band)
   if (JSON.stringify(shown) !== JSON.stringify(fresh)) await update($, band, () => fresh)
   await handleRequests($, s)
+  handleOverrun($, s)
+}
+
+// When the seat's turn passes on, a hold taken while nobody waited counts to its own end.
+function turnEndOf(seat: Seat): number {
+  const turnEnds = seat.turnEnds ?? seat.since + ctx.turnMs
+  return seat.kind === 'hold' ? Math.max(turnEnds, seat.until ?? 0) : turnEnds
+}
+
+// This session's seat passed on while its background tasks still ran: it is woken once with what to do,
+// since nothing else tells an idle session that its job now runs beside someone else's turn.
+function handleOverrun($: Engine, s: State) {
+  const overrun = s.overruns?.[ctx.me]
+  if (!overrun) return
+  const key = `overrun:${overrun.at}`
+  if (ctx.delivered.has(key)) return
+  ctx.delivered.add(key)
+  const text =
+    `[shared-pc] Your ${duration(ctx.turnMs)} turn on the PC ended while background task ` +
+    `${overrun.tasks.join(', ')} still ran, and the seat passed to the next session in line. Stop it with ` +
+    `TaskStop, or let it finish, then split that work into pieces that each fit one turn. Heavy commands ` +
+    'from this session are refused until it ends.'
+  void $.prompt.submit({ text }).catch(() => undefined)
 }
 
 // Every session shows a new skip-the-line request as its own card for 30 s (toBand), then as the box
@@ -472,7 +505,7 @@ async function toBand($: Engine, s: State, now: number): Promise<SharedPcBand> {
       kind: s.seat.kind,
       heldFor: duration(now - s.seat.since),
       left: s.seat.kind === 'hold' ? duration((s.seat.until ?? now) - now) : undefined,
-      isLong: now - s.seat.since > LONG_SEAT_MS,
+      isLong: now > turnEndOf(s.seat),
     }
   }
   return {
@@ -554,6 +587,15 @@ async function gate($: Engine, command: string, run: () => Promise<any>, signal:
   if (claim.error) {
     await notify($, 'Shared PC helper failed: this command runs without waiting its turn.', 'red')
     return run()
+  }
+  if (claim.overrun) {
+    return {
+      deny:
+        `shared-pc: refused. Background task ${claim.overrun.tasks.join(', ')} still runs past this session's ` +
+        `${duration(ctx.turnMs)} turn on the PC, and another session has the seat. Stop it with TaskStop or ` +
+        'wait for its notice, then run this again: it joins the line. If it already ended, release the PC ' +
+        '(the pc tool, action release) to clear this.',
+    }
   }
   let waited = ''
   if (!claim.granted) {
@@ -654,8 +696,10 @@ async function holderName($: Engine, reply: Reply): Promise<string> {
   return `${info?.name ?? seat.session.slice(0, 8)} (${seat.kind === 'hold' ? seat.reason : seat.label})`
 }
 
+// The background tasks of this session that the shared state still tracks: on its seat, or past its turn.
 function ownTasks(): string[] {
-  return ctx.last.seat?.session === ctx.me ? (ctx.last.seat.tasks ?? []) : []
+  const onSeat = ctx.last.seat?.session === ctx.me ? (ctx.last.seat.tasks ?? []) : []
+  return [...onSeat, ...(ctx.last.overruns?.[ctx.me]?.tasks ?? [])]
 }
 
 async function settleTasks($: Engine, text: string) {
