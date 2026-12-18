@@ -1788,11 +1788,12 @@ jobs:
           # from the base branch; the checkout itself stays as it is for the
           # fallback steps. `--setting-sources user --strict-mcp-config` below
           # also keeps the restored project settings from loading. Git runs no
-          # hooks while it builds the copy, and writes the restored files with
-          # the base's .gitattributes, so the PR's hooks and attributes cannot
-          # change them. A path the base holds that cannot be restored leaves
-          # the review to the action steps, as the action itself stops then:
-          # the reviewer never runs without the base's copy.
+          # hooks while it builds the copy, so no hook the PR controls runs
+          # with the key in reach, and the attributes override above keeps the
+          # PR's .gitattributes from changing the restored files. A path the
+          # base holds that cannot be restored leaves the review to the action
+          # steps, as the action itself stops then: the reviewer never runs
+          # without the base's copy.
           wt="$RUNNER_TEMP/credits-review"
           trap 'git worktree remove --force "$wt" >/dev/null 2>&1 || true' EXIT
           git -c core.hooksPath=/dev/null worktree add --quiet --detach "$wt" HEAD
@@ -1807,8 +1808,7 @@ jobs:
               exit 1
             fi
             [ -n "$listed" ] || continue
-            if ! git -C "$wt" --attr-source="refs/remotes/origin/$BASE_REF" -c core.hooksPath=/dev/null \
-              checkout "refs/remotes/origin/$BASE_REF" -- "$p"; then
+            if ! git -C "$wt" -c core.hooksPath=/dev/null checkout "refs/remotes/origin/$BASE_REF" -- "$p"; then
               echo "::warning::$p could not be restored from the base branch: the review runs on the action's attempts"
               exit 1
             fi
