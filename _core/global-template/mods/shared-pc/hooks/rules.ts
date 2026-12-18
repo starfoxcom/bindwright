@@ -1,8 +1,9 @@
 // What counts as heavy work on this PC. This is your list: edit it to match your projects and tools, and a
 // save reloads the mod. It is one global list, so every session sees every project's rules.
 //
-// Checked per command segment (split on && || ; | and newlines outside quotes; leading VAR=x and
-// PowerShell '&' dropped; the command word unquoted), case-insensitively. Light wins over heavy.
+// Checked per command segment (split on && || ; | & and newlines outside quotes, a redirect's & kept;
+// leading VAR=x and PowerShell '&' dropped; the command word unquoted), case-insensitively. Light wins
+// over heavy.
 // Unmatched = light. `projects` is keyed by project folder name or absolute root and checked before the
 // global lists. A command can also carry '# shared-pc: heavy' or '# shared-pc: light'.
 
@@ -25,8 +26,9 @@ export const RULES: RuleList & { projects: Record<string, RuleList> } = {
   projects: {},
   light: [
     String.raw`^(git|gh)\b`,
-    // Commands that only read or list files stay light whatever path they name.
-    String.raw`^(grep|rg|cat|head|tail|less|wc|ls|Get-Content|Select-String)\b`,
+    // Commands that only read or list files stay light whatever path they name, unless they run a
+    // command of their own through $(...) or backticks (\x60).
+    String.raw`^(grep|rg|cat|head|tail|less|wc|ls|Get-Content|Select-String)\b(?!.*(\$\(|\x60))`,
     String.raw`(^|\s)--(version|help)\b`,
     String.raw`^(flutter|dart)\s+test\s+\S+_test\.dart\s*$`,
     String.raw`^(flutter|dart)\s+analyze\s+\S+\.dart\s*$`,

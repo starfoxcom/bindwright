@@ -54,12 +54,8 @@ function tidy(segment: string): string {
   return s.trim()
 }
 
-// A command substitution runs a command of its own inside the segment, so it is never light.
-const SUBSTITUTION = /\$\(|`/
-
 function isHeavy(seg: string, light: RegExp[], heavy: RegExp[]): boolean {
-  const isLight = !SUBSTITUTION.test(seg) && light.some(r => r.test(seg))
-  return !isLight && heavy.some(r => r.test(seg))
+  return !light.some(r => r.test(seg)) && heavy.some(r => r.test(seg))
 }
 
 // Light wins over heavy for the same segment; the command is heavy when any segment is.
