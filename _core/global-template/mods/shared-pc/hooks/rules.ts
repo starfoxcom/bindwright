@@ -27,8 +27,9 @@ export const RULES: RuleList & { projects: Record<string, RuleList> } = {
   light: [
     String.raw`^(git|gh)\b`,
     // Commands that only read or list files stay light whatever path they name, unless they run a
-    // command of their own through $(...) or backticks (\x60).
-    String.raw`^(grep|rg|cat|head|tail|less|wc|ls|Get-Content|Select-String)\b(?!.*(\$\(|\x60))`,
+    // command of their own anywhere in the segment, a quoted line break included: $(...) (also split
+    // by a backslash and line break), backticks (\x60), <(...) or >(...).
+    String.raw`^(grep|rg|cat|head|tail|less|wc|ls|Get-Content|Select-String)\b(?![\s\S]*(\$(\\\r?\n)*\(|\x60|[<>]\())`,
     String.raw`(^|\s)--(version|help)\b`,
     String.raw`^(flutter|dart)\s+test\s+\S+_test\.dart\s*$`,
     String.raw`^(flutter|dart)\s+analyze\s+\S+\.dart\s*$`,
