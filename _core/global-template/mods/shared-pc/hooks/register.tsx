@@ -597,6 +597,7 @@ async function gate($: Engine, command: string, run: () => Promise<any>, signal:
     // An Esc can land after the waiter took the seat: giving up frees that seat too, not just the line.
     if (signal.aborted || !reply.granted) {
       await change($, ['abandon', ctx.me, ticket])
+      if (reply.overrun && !signal.aborted) return { deny: overrunRefusal(reply.overrun.tasks, ctx.turnMs) }
       return { deny: 'shared-pc: left the line for the PC before getting the seat. Nothing ran.' }
     }
     countedOn = reply.seat?.since

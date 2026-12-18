@@ -371,6 +371,25 @@ test('a session whose late task runs off the seat keeps its place in line, and t
   assert.deepStrictEqual(s.line.map(e => e.session), ['a'])
 })
 
+test('a waiter whose session runs past its turn leaves the line with the refusal, never polls until Esc', async () => {
+  const sb = sandbox({ SHARED_PC_TURN_MS: '300' })
+  ;['a', 'b'].forEach(id => sb.register(id))
+  sb.run('claim', 'a', 'bench', '--tickets')
+  sb.run('claim', 'b', 'test', '--tickets')
+  await new Promise(r => setTimeout(r, 400))
+  assert.strictEqual(sb.run('status', 'b').mine, 'seat')
+  const longTurn = sb.state()
+  longTurn.seat.turnEnds = Date.now() + 60_000
+  fs.writeFileSync(path.join(sb.dir, 'state.json'), JSON.stringify(longTurn))
+  const { ticket } = sb.run('claim', 'a', 'bench 2', '--tickets')
+  sb.run('done', 'a', 'task-9')
+  const polled = sb.run('poll', 'a', ticket)
+  assert.strictEqual(polled.granted, false)
+  assert.strictEqual(polled.overrun.reason, 'late')
+  assert.strictEqual(polled.mine, 'none')
+  assert.deepStrictEqual(sb.state().line, [])
+})
+
 test('a background task started after its seat passed takes the PC when it is free', async () => {
   const sb = sandbox({ SHARED_PC_TURN_MS: '300' })
   sb.register('a')
