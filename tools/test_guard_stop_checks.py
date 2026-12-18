@@ -85,7 +85,8 @@ class StopChecksTest(unittest.TestCase):
         self.assertNotIn(b"lint report line", done.stderr)
 
     def test_skipped_lines_leave_no_command_and_exit_0(self):
-        self.write_config(["", "   ", "# lint", "{{LINT_COMMAND}}", "npm run {{TEST_COMMAND}}"])
+        # A byte order mark, as some Windows editors write, must not hide the first `#`.
+        self.write_config(["\ufeff# header", "", "   ", "{{LINT_COMMAND}}", "npm run {{TEST_COMMAND}}"])
         done = self.run_hook(stop_event(self.project))
         self.assertEqual(done.returncode, 0)
         self.assertEqual(done.stderr, b"")
@@ -137,15 +138,18 @@ class TimeoutTest(unittest.TestCase):
             sys.dont_write_bytecode = writes_bytecode
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
-        sleeper = "[sys.executable, '-c', 'import time; time.sleep(60)']"
+        sleeper = "[sys.executable, '-c', 'import time; time.sleep(5)']"
         command = ('%s -c "import subprocess, sys, time; child = subprocess.Popen(%s); '
-                   "open('child.pid', 'w').write(str(child.pid)); time.sleep(60)\"" % (PYTHON, sleeper))
+                   "open('child.pid', 'w').write(str(child.pid)); time.sleep(5)\"" % (PYTHON, sleeper))
         started = time.monotonic()
         code, _ = hook.run_command(command, folder, 3)
         self.assertIsNone(code)
         self.assertLess(time.monotonic() - started, 30)
         if os.name == "nt":
-            return  # Windows has no process group to kill; cloud sessions run on Linux
+            # Windows has no process group to kill, and cloud sessions run on Linux; wait out the
+            # two 5 s sleeps so the temp folder can be removed.
+            time.sleep(6)
+            return
         with open(os.path.join(folder, "child.pid"), encoding="utf-8") as handle:
             child = int(handle.read())
         for _ in range(50):

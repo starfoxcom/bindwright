@@ -50,7 +50,7 @@ def usable_commands(folder):
     """The file's command lines, skipping blank lines, `#` lines and unfilled placeholders; empty
     when the file is missing."""
     try:
-        with open(os.path.join(folder, CONFIG), encoding="utf-8", errors="replace") as handle:
+        with open(os.path.join(folder, CONFIG), encoding="utf-8-sig", errors="replace") as handle:
             lines = handle.read().splitlines()
     except OSError:
         return []
@@ -180,7 +180,7 @@ def stop(event):
 
 def main():
     try:
-        return stop(json.loads(sys.stdin.buffer.read().decode("utf-8", "replace")))
+        return stop(json.loads(sys.stdin.buffer.read().decode("utf-8-sig", "replace")))
     except Exception:  # a failing hook must never trap the session
         return 0
 
