@@ -26,6 +26,7 @@ import {
   parseFreshStart,
   parseGrowth,
 } from './freshstart'
+import { awayPart, awaySince, isDrawnAnywhere } from './away'
 import { withStaleState } from './kept'
 import type { SharedPlan } from './plan'
 import { parseSharedPlan, planPart, SHARED_PLAN_FILE, sharedPlanText, wakePart } from './plan'
@@ -109,8 +110,9 @@ function markSent(line: FactsLine, at: number): void {
   if (line.account) live.account = line.account
 }
 
-// While the compaction is still finishing, the engine's fill can be the one from before it.
-async function factsLine($: EngineInterface, isCompacting = false): Promise<FactsLine> {
+// While the compaction is still finishing, the engine's fill can be the one from before it. `origin` is the
+// prompt's origin kind, on the line a prompt carries.
+async function factsLine($: EngineInterface, isCompacting = false, origin?: string): Promise<FactsLine> {
   const now = await $.clock.now()
   const time = formatLocal(now, live.zone)
   try {
@@ -122,11 +124,14 @@ async function factsLine($: EngineInterface, isCompacting = false): Promise<Fact
     // A login record that cannot be read is no account change, and never costs the line.
     const login = readAccount($).catch(() => undefined)
     const nextWake = $.state.get(usageGuardWake).then(held => held.value, () => undefined)
-    const [wakeHeld, signedIn] = await Promise.all([nextWake, login])
+    const leftAt = awaySince($, live.zone.offsetMinutes)
+    const drawn = isDrawnAnywhere($)
+    const [wakeHeld, signedIn, since, isDrawn] = await Promise.all([nextWake, login, leftAt, drawn])
     const seen = nextAccount(live.account, signedIn)
     const account = accountText(seen.account, seen.isSwitched)
     const wake = wakePart(now, live.zone.offsetMinutes, wakeHeld)
-    const text = `${time} | ${ctx.text}${plan.text}${account}${wake}`
+    const away = awayPart(isDrawn ? since : undefined, origin)
+    const text = `${time} | ${ctx.text}${plan.text}${account}${wake}${away}`
     return { text, isPartial: !ctx.isKnown || !plan.isOwn, ctx: ctx.text, account: seen.account }
   } catch {
     return { text: `${time} | ctx unreadable`, isPartial: true }
@@ -659,7 +664,7 @@ export const register: Register = (on, options) => {
     })
     void refreshBudgets($)
     await loadSharedPlan($)
-    const line = await factsLine($)
+    const line = await factsLine($, false, e.origin?.kind)
     markSent(line, await $.clock.now())
     const fact =
       `[session-facts] ${line.text} | ` + 'base every time-of-day reference and every State line figure on THIS line'

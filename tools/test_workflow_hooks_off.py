@@ -8,7 +8,11 @@ import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WORKFLOWS = sorted(glob.glob(os.path.join(ROOT, ".github", "workflows", "claude*.yml")))
+TEMPLATES = os.path.join(ROOT, "_core", "project-template", ".github", "workflows")
+WORKFLOWS = sorted(
+    glob.glob(os.path.join(ROOT, ".github", "workflows", "claude*.yml"))
+    + glob.glob(os.path.join(TEMPLATES, "claude*.yml.template"))
+)
 PROBED_EVENTS = ("post-checkout", "reference-transaction", "post-index-change", "pre-commit",
                  "commit-msg", "post-commit", "post-merge")
 

@@ -43,6 +43,9 @@ export type Mirror = {
   carriedUpdatedAt?: number
   // Set once the carried-over note reached the model; kept on disk so a hot reload never repeats it.
   isCarryNoted?: boolean
+  // Set once this list's open tasks were announced to the Claude app's task panel; kept on disk so a hot
+  // reload never repeats it.
+  isAnnounced?: boolean
   // Marks a clean end (session.end). The running stamp lives in its own `<session>.alive` file.
   endedAt?: number
   // Set on a finished session's list once a newer session carried its leftovers: they are shown
@@ -214,7 +217,25 @@ function link(
   return isChanged
 }
 
+// The task id a call's `announce` metadata names, written as the note prints it or bare: "3", 3 and "#3"
+// all name task 3. Undefined when the call carries no `announce`, so it is not a re-announce.
+export function announceId(raw: unknown): string | undefined {
+  const metadata = metadataOf(raw)
+  if (!metadata || !('announce' in metadata)) return undefined
+  return String(metadata.announce ?? '').trim().replace(/^#/, '')
+}
+
+// A re-announce changes nothing in the list: it answers with the open task it names, and one that names
+// no open task creates nothing either, since the call says the task is not new.
+function announcedTask(mirror: Mirror, id: string): unknown {
+  const task = openTasks(mirror).find(item => item.id === id)
+  if (task) return { task: { id: task.id, subject: task.subject } }
+  return { error: `Task #${id} is not open, so there is nothing to announce, and no task was created.` }
+}
+
 function createTask(mirror: Mirror, args: TaskArgs, turn: number, now: number): unknown {
+  const announce = announceId(args.metadata)
+  if (announce !== undefined) return announcedTask(mirror, announce)
   const highest = Math.max(0, ...mirror.tasks.map(task => Number(task.id) || 0))
   const id = String(Math.max(mirror.nextId ?? 1, highest + 1))
   mirror.nextId = Number(id) + 1
@@ -268,10 +289,27 @@ function changedFields(mirror: Mirror, task: MirrorTask, args: TaskArgs): string
 
 const STATUSES = new Set(['pending', 'in_progress', 'completed', 'deleted'])
 
+// A re-announced status changes nothing in the list, so a hold stays: the answer replays the task's own
+// status as a change from pending, the state the Claude app's panel gave the task it was just told about.
+// One that names a finished task or another status than the task's own is refused, as it would claim a
+// change that never happened.
+function announcedUpdate(task: MirrorTask, args: TaskArgs): unknown {
+  if (task.status === 'completed' || (args.status !== undefined && args.status !== task.status)) {
+    const error =
+      args.status === undefined
+        ? `task #${task.id} is completed, so there is nothing to announce`
+        : `task #${task.id} is ${task.status}, so an announce cannot set it to ${args.status}`
+    return { success: false, taskId: task.id, updatedFields: [], error }
+  }
+  const statusChange = task.status === 'pending' ? undefined : { from: 'pending', to: task.status }
+  return { success: true, taskId: task.id, updatedFields: statusChange ? ['status'] : [], statusChange }
+}
+
 function updateTask(mirror: Mirror, args: TaskArgs, turn: number, now: number): unknown {
   const id = String(args.taskId ?? '')
   const task = findTask(mirror, id)
   if (!task) return { success: false, taskId: id, updatedFields: [], error: 'Task not found' }
+  if (announceId(args.metadata) !== undefined) return announcedUpdate(task, args)
   const from = task.status
   // The engine's own tool refuses any other status; a reply claiming a change that never happened would
   // leave the model believing a task finished while every view still shows it open.
@@ -320,6 +358,21 @@ export function openListText(mirror: Mirror, turn: number): string | null {
         : `pending ${label(task)}`,
   )
   return `[tasks] Open: ${parts.join('; ')}. Mark each task completed the moment it is done; keep one in progress.`
+}
+
+// Sent once when the Claude app connects: its task panel only shows tasks it saw created, so each open
+// task is announced again. Null when no task is open, so there is nothing to announce.
+export function announceText(mirror: Mirror): string | null {
+  const open = openTasks(mirror)
+  if (open.length === 0) return null
+  const list = open.map(task => `${label(task)} (${task.hold ? 'on hold' : task.status})`).join('; ')
+  return (
+    '[tasks] Remote Control is connected: the task panel of the Claude app shows only tasks it saw ' +
+    'created. Re-announce each open task with TaskCreate, with metadata {"announce": "<id>"}, its ' +
+    'description, and its subject, starting with "On hold: " for a task on hold that lacks it. Then ' +
+    'send TaskUpdate with status in_progress and the same metadata for each task in progress. An ' +
+    `announce changes nothing in the list. Open: ${list}.`
+  )
 }
 
 export function staleText(mirror: Mirror, turn: number): string | undefined {

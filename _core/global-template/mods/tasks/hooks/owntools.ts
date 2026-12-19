@@ -84,6 +84,12 @@ export async function hasListTool($: EngineInterface): Promise<boolean> {
   return Boolean(tools?.some(tool => tool.name === 'TaskCreate' || BUILT_IN_OF.has(tool.name)))
 }
 
+/** Whether the session offers the built-in TaskCreate, the only create the Claude app's task panel reads. */
+export async function hasBuiltInCreate($: EngineInterface): Promise<boolean> {
+  const tools = await $.tool.list().catch(() => undefined)
+  return Boolean(tools?.some(tool => tool.name === 'TaskCreate'))
+}
+
 // Whether the engine takes a tool's traits: Claude Code 2.1.334 or newer. An older or unreadable version registers
 // the tools without them, so the set stays whole.
 async function hasToolTraits($: EngineInterface): Promise<boolean> {

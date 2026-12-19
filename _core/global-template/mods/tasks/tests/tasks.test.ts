@@ -2,7 +2,8 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Mirror } from '../hooks/mirror'
-import { HELP, MKDIR_SCRIPT, SWEEP_SCRIPT } from '../hooks/register'
+import { HELP } from '../hooks/help'
+import { MKDIR_SCRIPT, SWEEP_SCRIPT } from '../hooks/register'
 
 const MIRROR_FILE = 'C:/Users/me/.claude/mods-data/tasks/sess-a.json'
 
@@ -647,3 +648,172 @@ test('the own list tools register without traits before Claude Code 2.1.334', as
   await $.session.start({ cwd: 'C:/Repos/x' } as never)
   expect(registered).toEqual(['taskmod_create', 'taskmod_update', 'taskmod_list', 'taskmod_get'])
 })
+
+async function endTurn($: Engine): Promise<void> {
+  await $.turn.complete({ turnId: 't', answer: '', durationMs: 1, isAborted: false, reason: 'done' } as never)
+}
+
+// The context a prompt from the given origin is sent with, joined.
+async function contextOf($: Engine, origin: string): Promise<string> {
+  const answer = (await $.prompt.submit({ text: 'hi', origin: { kind: origin } } as never)) as never as {
+    context?: string[]
+  }
+  return (answer.context ?? []).join(' ')
+}
+
+const ANNOUNCE_HITS: [string, unknown][] = [
+  ['the id', '1'],
+  ['the id as a number', 1],
+  ['the id as the note prints it', '#1'],
+]
+
+for (const [name, announce] of ANNOUNCE_HITS) {
+  test(`an announce naming an open task by ${name} returns it and changes nothing`, async ($, on) => {
+    const seen = world(on)
+    await $.session.start({ cwd: 'C:/Repos/x' } as never)
+    await turn($)
+    await create($, 'Port the mods')
+    const before = JSON.stringify(mirror(seen))
+    const made = (await $.tool.call({
+      tool: 'TaskCreate',
+      subject: 'Port the mods',
+      description: 'Port the mods',
+      metadata: { announce },
+    } as never)) as never as { result: unknown }
+    expect(made.result).toEqual({ task: { id: '1', subject: 'Port the mods' } })
+    expect(JSON.stringify(mirror(seen))).toBe(before)
+  })
+}
+
+const ANNOUNCE_MISSES: [string, string, boolean][] = [
+  ['an id no task has', '9', false],
+  ['a task already completed', '1', true],
+]
+
+for (const [name, announce, isDone] of ANNOUNCE_MISSES) {
+  test(`an announce of ${name} is refused and creates nothing`, async ($, on) => {
+    const seen = world(on)
+    await $.session.start({ cwd: 'C:/Repos/x' } as never)
+    await turn($)
+    await create($, 'Port the mods')
+    if (isDone) await update($, '1', 'completed')
+    const before = JSON.stringify(mirror(seen))
+    const made = (await $.tool.call({
+      tool: 'TaskCreate',
+      subject: 'Next step',
+      description: 'Next step',
+      metadata: { announce },
+    } as never)) as never as { deny?: string }
+    expect(made.deny).toContain('no task was created')
+    expect(JSON.stringify(mirror(seen))).toBe(before)
+  })
+}
+
+test('an announced status keeps the hold of a task in progress and changes nothing', async ($, on) => {
+  const seen = world(on)
+  await $.session.start({ cwd: 'C:/Repos/x' } as never)
+  await turn($)
+  await create($, 'Port the mods')
+  await update($, '1', 'in_progress')
+  await $.tool.call({ tool: 'TaskUpdate', taskId: '1', metadata: { hold: 'a reply' } } as never)
+  const before = JSON.stringify(mirror(seen))
+  const sent = (await $.tool.call({
+    tool: 'TaskUpdate',
+    taskId: '1',
+    status: 'in_progress',
+    metadata: { announce: '1' },
+  } as never)) as never as { result: { statusChange?: unknown } }
+  expect(sent.result.statusChange).toEqual({ from: 'pending', to: 'in_progress' })
+  expect(JSON.stringify(mirror(seen))).toBe(before)
+})
+
+// The session offers the built-in TaskCreate, whose calls the Claude app's task panel reads.
+function offerTaskCreate(on: On): void {
+  on('tool.list', () => ({ value: [{ name: 'TaskCreate' }] }) as never)
+}
+
+test('the first bridge prompt between turns re-announces the open tasks once', async ($, on) => {
+  const seen = world(on)
+  offerTaskCreate(on)
+  await $.session.start({ cwd: 'C:/Repos/x' } as never)
+  await turn($)
+  await create($, 'Port the mods')
+  await endTurn($)
+  expect(await contextOf($, 'bridge')).toContain('[tasks] Remote Control is connected:')
+  expect(mirror(seen).isAnnounced).toBe(true)
+  expect(await contextOf($, 'bridge')).not.toContain('Remote Control is connected')
+})
+
+const RELOADED_ANNOUNCES: [string, boolean][] = [
+  ['already announced keeps it from repeating', true],
+  ['not announced yet still gets it', false],
+]
+
+for (const [name, isAnnounced] of RELOADED_ANNOUNCES) {
+  test(`after a hot reload, a list ${name}`, async ($, on) => {
+    const seen = world(on)
+    offerTaskCreate(on)
+    // This session's own list, as a reloaded module finds it (no session.start).
+    const own = { session: 'sess-a', root: 'c:/repos/x', updatedAt: 5, turn: 2, tasks: [OPEN_TASK] }
+    seen.files.set(MIRROR_FILE, JSON.stringify({ ...own, isAnnounced }))
+    const context = await contextOf($, 'bridge')
+    expect(context.includes('Remote Control is connected')).toBe(!isAnnounced)
+  })
+}
+
+const ANNOUNCE_REFUSALS: [string, string, string | undefined, string][] = [
+  ['another status than the task has', 'in_progress', 'completed', 'cannot set it to completed'],
+  ['a task already completed', 'completed', 'in_progress', 'cannot set it to in_progress'],
+  ['a task already completed, with no status', 'completed', undefined, 'there is nothing to announce'],
+]
+
+for (const [name, status, sent, error] of ANNOUNCE_REFUSALS) {
+  test(`an announced status naming ${name} is refused and changes nothing`, async ($, on) => {
+    const seen = world(on)
+    await $.session.start({ cwd: 'C:/Repos/x' } as never)
+    await turn($)
+    await create($, 'Port the mods')
+    await update($, '1', status)
+    const before = JSON.stringify(mirror(seen))
+    const call = { tool: 'TaskUpdate', taskId: '1', status: sent, metadata: { announce: '1' } }
+    const answer = (await $.tool.call(call as never)) as never as { result: { success: boolean; error: string } }
+    expect(answer.result.success).toBe(false)
+    expect(answer.result.error).toContain(error)
+    expect(JSON.stringify(mirror(seen))).toBe(before)
+  })
+}
+
+test('the announce note lists each open task with its status or hold', async ($, on) => {
+  world(on)
+  offerTaskCreate(on)
+  await $.session.start({ cwd: 'C:/Repos/x' } as never)
+  await turn($)
+  await create($, 'Port the mods')
+  await create($, 'Write the tests')
+  await create($, 'Check the phone')
+  await update($, '2', 'in_progress')
+  await update($, '3', 'in_progress')
+  await $.tool.call({ tool: 'TaskUpdate', taskId: '3', metadata: { hold: 'the user' } } as never)
+  await endTurn($)
+  expect(await contextOf($, 'bridge')).toContain(
+    '#1 "Port the mods" (pending); #2 "Write the tests" (in_progress); #3 "Check the phone" (on hold)',
+  )
+})
+
+const NO_ANNOUNCE_ROWS: [string, string, boolean, boolean][] = [
+  ['a composer prompt with open tasks', 'composer', true, true],
+  ['a bridge prompt with no open task', 'bridge', false, true],
+  ['a bridge prompt in a session without the built-in TaskCreate', 'bridge', true, false],
+]
+
+for (const [name, origin, hasOpenTask, isCreateOffered] of NO_ANNOUNCE_ROWS) {
+  test(`${name} adds no announce note`, async ($, on) => {
+    world(on)
+    if (isCreateOffered) offerTaskCreate(on)
+    await $.session.start({ cwd: 'C:/Repos/x' } as never)
+    await turn($)
+    if (hasOpenTask) await create($, 'Port the mods')
+    await endTurn($)
+    expect(await contextOf($, origin)).not.toContain('Remote Control is connected')
+  })
+}

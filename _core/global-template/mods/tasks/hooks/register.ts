@@ -7,16 +7,18 @@ import {
   hasEngineWake, hasPendingWake, hasScheduledWake, isPast, isPauseHolding, keepGoingText, MAX_IDLE_PROMPTS,
   mentionsCompaction, silentWatches, workable,
 } from './keepgoing'
-import { builtInName, hasListTool, registerOwnTools } from './owntools'
+import { builtInName, hasBuiltInCreate, hasListTool, registerOwnTools } from './owntools'
 import {
   commitRefusal, EDIT_TOOLS, editNote, isAmend, isCommit, noteCommitted, noteListChanged, resetReview,
   commitFolder, isPlainGitSequence,
 } from './review'
 import { givenDir, applyFile, register as settings, SETTINGS_PANE } from './settings'
 import { PANE, phoneText } from './view'
+import { COMMAND, HELP, HINT, HOLD_HELP } from './help'
 import type { EngineTask, Mirror, TaskArgs } from './mirror'
 import {
   ALIVE_EVERY_MS,
+  announceText,
   answerTool,
   carriedText,
   importEngineTasks,
@@ -38,22 +40,7 @@ import {
 // also allows one task in progress at a time, names stale tasks instead of the
 // engine's generic reminder, and asks for a list when a turn grows without one.
 
-export const HOLD_HELP =
-  'To put a task ON HOLD while it waits on a decision or another task, set status "pending" and ' +
-  'metadata {"hold": "<what it waits on>"}; clear it with metadata {"hold": null} (starting or ' +
-  'completing the task clears it too).'
-
 const KEEP_TASKS = 50
-const COMMAND = 'task-list'
-const HINT = '[help | settings | set | phone]'
-export const HELP = [
-  '/task-list: keeps the task list honest and shows it in the band above the prompt.',
-  '  /task-list           open the task list',
-  '  /task-list settings  open the settings pane',
-  '  /task-list set       change a setting: set <name> <value>; alone, list them',
-  '  /task-list phone     the same as text, for phone chats',
-  '  /task-list help      this list',
-].join('\n')
 const SWEEP_DAYS = 14
 // A list with nothing left to carry over (handed over, or no open task) goes sooner.
 const DONE_SWEEP_DAYS = 7
@@ -108,6 +95,8 @@ const live: {
   suspect?: { stamp: string; since: number }
   // The session the carry-over last ran for: a /clear changes the session with no session.start.
   carriedFor?: string
+  // A prompt came over Remote Control, so the Claude app is connected.
+  isBridgeSeen: boolean
 } = {
   turn: 0,
   hasEngineWake: false,
@@ -126,6 +115,7 @@ const live: {
   compactAt: compactLine(DEFAULT_COMPACT_AT_PERCENT),
   idlePrompts: 0,
   personPrompts: 0,
+  isBridgeSeen: false,
 }
 
 // The engine's fs makes no missing folders, so the data folder is made through node, once per load.
@@ -607,6 +597,7 @@ function registerPrompts(on: On): void {
       live.idlePrompts = 0
       live.personPrompts += 1
       live.compactedFor = undefined
+      if (e.origin?.kind === 'bridge') live.isBridgeSeen = true
     }
     if (live.isTurnRunning) return next(e)
     await carryOverOnce($)
@@ -621,6 +612,12 @@ function registerPrompts(on: On): void {
     const note = live.afterCompact ? openListText(mirror, live.turn) : staleText(mirror, live.turn)
     live.afterCompact = false
     if (note) notes.push(note)
+    if (live.isBridgeSeen && !mirror.isAnnounced && (await hasBuiltInCreate($))) {
+      mirror.isAnnounced = true
+      await saveMirror($, mirror)
+      const announce = announceText(mirror)
+      if (announce) notes.push(announce)
+    }
     if (notes.length === 0) return next(e)
     return next({ ...e, context: [...(e.context ?? []), ...notes] })
   })
@@ -648,7 +645,8 @@ async function answerTaskCall($: EngineInterface, tool: string, args: TaskArgs, 
     noteListChanged()
     await saveMirror($, mirror)
   }
-  return { result: isStandIn ? JSON.stringify(output) : output }
+  const refusal = tool === 'TaskCreate' ? (output as { error?: string }).error : undefined
+  return refusal ? { deny: refusal } : { result: isStandIn ? JSON.stringify(output) : output }
 }
 
 // The command a shell call runs, or '' for any other tool.
