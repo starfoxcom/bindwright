@@ -2,7 +2,8 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Mirror } from '../hooks/mirror'
-import { HELP, MKDIR_SCRIPT, SWEEP_SCRIPT } from '../hooks/register'
+import { HELP } from '../hooks/help'
+import { MKDIR_SCRIPT, SWEEP_SCRIPT } from '../hooks/register'
 
 const MIRROR_FILE = 'C:/Users/me/.claude/mods-data/tasks/sess-a.json'
 
@@ -647,3 +648,92 @@ test('the own list tools register without traits before Claude Code 2.1.334', as
   await $.session.start({ cwd: 'C:/Repos/x' } as never)
   expect(registered).toEqual(['taskmod_create', 'taskmod_update', 'taskmod_list', 'taskmod_get'])
 })
+
+async function endTurn($: Engine): Promise<void> {
+  await $.turn.complete({ turnId: 't', answer: '', durationMs: 1, isAborted: false, reason: 'done' } as never)
+}
+
+// The context a prompt from the given origin is sent with, joined.
+async function contextOf($: Engine, origin: string): Promise<string> {
+  const answer = (await $.prompt.submit({ text: 'hi', origin: { kind: origin } } as never)) as never as {
+    context?: string[]
+  }
+  return (answer.context ?? []).join(' ')
+}
+
+test('an announce of an open task returns its id and changes nothing', async ($, on) => {
+  const seen = world(on)
+  await $.session.start({ cwd: 'C:/Repos/x' } as never)
+  await turn($)
+  await create($, 'Port the mods')
+  const before = JSON.stringify(mirror(seen))
+  const made = (await $.tool.call({
+    tool: 'TaskCreate',
+    subject: 'Port the mods',
+    description: 'Port the mods',
+    metadata: { announce: '1' },
+  } as never)) as never as { result: unknown }
+  expect(made.result).toEqual({ task: { id: '1', subject: 'Port the mods' } })
+  expect(JSON.stringify(mirror(seen))).toBe(before)
+})
+
+const ANNOUNCE_MISSES: [string, string, boolean][] = [
+  ['an id no task has', '9', false],
+  ['a task already completed', '1', true],
+]
+
+for (const [name, announce, isDone] of ANNOUNCE_MISSES) {
+  test(`an announce of ${name} creates a new task and stores no announce key`, async ($, on) => {
+    const seen = world(on)
+    await $.session.start({ cwd: 'C:/Repos/x' } as never)
+    await turn($)
+    await create($, 'Port the mods')
+    if (isDone) await update($, '1', 'completed')
+    const made = (await $.tool.call({
+      tool: 'TaskCreate',
+      subject: 'Next step',
+      description: 'Next step',
+      metadata: { announce },
+    } as never)) as never as { result: { task: { id: string } } }
+    expect(made.result.task.id).toBe('2')
+    expect(mirror(seen).tasks.map(task => task.id)).toEqual(['1', '2'])
+    expect(JSON.stringify(mirror(seen))).not.toContain('announce')
+  })
+}
+
+test('the first bridge prompt between turns re-announces the open tasks once', async ($, on) => {
+  world(on)
+  await $.session.start({ cwd: 'C:/Repos/x' } as never)
+  await turn($)
+  await create($, 'Port the mods')
+  await endTurn($)
+  expect(await contextOf($, 'bridge')).toContain('[tasks] Remote Control is connected:')
+  expect(await contextOf($, 'bridge')).not.toContain('Remote Control is connected')
+})
+
+test('the announce note lists each open task with its status', async ($, on) => {
+  world(on)
+  await $.session.start({ cwd: 'C:/Repos/x' } as never)
+  await turn($)
+  await create($, 'Port the mods')
+  await create($, 'Write the tests')
+  await update($, '2', 'in_progress')
+  await endTurn($)
+  expect(await contextOf($, 'bridge')).toContain('#1 "Port the mods" (pending); #2 "Write the tests" (in_progress)')
+})
+
+const NO_ANNOUNCE_ROWS: [string, string, boolean][] = [
+  ['a composer prompt with open tasks', 'composer', true],
+  ['a bridge prompt with no open task', 'bridge', false],
+]
+
+for (const [name, origin, hasOpenTask] of NO_ANNOUNCE_ROWS) {
+  test(`${name} adds no announce note`, async ($, on) => {
+    world(on)
+    await $.session.start({ cwd: 'C:/Repos/x' } as never)
+    await turn($)
+    if (hasOpenTask) await create($, 'Port the mods')
+    await endTurn($)
+    expect(await contextOf($, origin)).not.toContain('Remote Control is connected')
+  })
+}

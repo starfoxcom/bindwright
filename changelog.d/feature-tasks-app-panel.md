@@ -1,0 +1,3 @@
+### Added
+
+- **`tasks` 1.14.0 brings the Claude app's task panel up to date over Remote Control** (#2078). The app draws its task panel only from the task calls it sees while connected, so tasks made before you opened the session on your phone never showed there, and a held task looked like one nobody had started. On the first prompt you send from the app, the mod now asks the session to announce each open task again under its own number, which adds nothing to the list, and its hold help asks for subjects that start with `On hold: ` while a task waits, so the phone shows the same list, states and holds as the computer.
