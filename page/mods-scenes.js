@@ -205,7 +205,7 @@ export const SCENES = {
     ["band", [temp("temp 23.4 GB · cleaning…")]],
     ["wait", 1200],
     ["out", "mods.scene.temp-sweep.cleaned", "okt"],
-    ["band", []],
+    ["band", [temp("temp 14.3 GB")]],
     ["wait", 2000],
   ],
   "session-facts": [

@@ -188,7 +188,7 @@ async function startOnce($: Engine): Promise<void> {
 }
 
 const HELP = [
-  "/temp-sweep: the temp folder's size above the prompt, with a clean-now button past the warning.",
+  "/temp-sweep: the temp folder's size above the prompt, with a clean-now button when something can be freed.",
   '  /temp-sweep           the last reading as text',
   '  /temp-sweep settings  open the settings pane',
   '  /temp-sweep set       change a setting: set <name> <value>; alone, list them',
