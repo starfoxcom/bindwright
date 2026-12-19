@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-import { isDocEdit, jsonStrings, type Listed, listedText, RECORD, readAt } from './bind-reads'
+import { isDocEdit, isKeptText, jsonStrings, type Listed, RECORD, readAt } from './bind-reads'
 import { gatedBranches } from './nothing-new'
 
 // Whether a PR lands files a bind record holds back for a later PR: the update wrote each one's exact text there, and
@@ -22,19 +22,6 @@ async function heldPaths($: EngineInterface, repo: string, recordTip: string): P
   return paths && new Set(paths)
 }
 
-// Whether the head's file the PR lists holds exactly the text the record at `recordTip` holds back for its path.
-async function isHeldText(
-  $: EngineInterface,
-  repo: string,
-  recordTip: string,
-  headTip: string,
-  file: Listed,
-): Promise<boolean> {
-  const held = await readAt($, repo, RECORD, recordTip, `.held[${JSON.stringify(file.paths[0])}] | tojson`)
-  const [heldText] = (held === undefined ? undefined : jsonStrings([held])) ?? []
-  return heldText !== undefined && (await listedText($, repo, headTip, file)) === heldText
-}
-
 // Whether `listed` holds at least one file the record at `recordTip` holds back, each such file changed to exactly the
 // held text, and every other file is a Markdown doc edited in place.
 async function holdsEveryFile(
@@ -49,7 +36,7 @@ async function holdsEveryFile(
   const heldFiles = listed.filter(({ paths }) => held.has(paths[0]!))
   if (heldFiles.length === 0 || !listed.every(file => heldFiles.includes(file) || isDocEdit(file))) return false
   for (const file of heldFiles) {
-    if (!(await isHeldText($, repo, recordTip, headTip, file))) return false
+    if (!(await isKeptText($, repo, { key: 'held', recordTip, headTip }, file))) return false
   }
   return true
 }

@@ -15,8 +15,11 @@ export const NO_ROOT_TEXT =
 /** What the sweep script prints: a reading without the time it was taken. */
 export type Sweep = Omit<TempReading, 'at'>
 
-export function gigabytes(bytes: number): string {
-  return (bytes / GIB).toFixed(1)
+const MIB = 1024 ** 2
+
+/** A size with its unit: GB to one decimal from 1 GB up, whole MB below it. */
+export function sizeText(bytes: number): string {
+  return bytes >= GIB ? `${(bytes / GIB).toFixed(1)} GB` : `${Math.round(bytes / MIB)} MB`
 }
 
 function isSweep(value: unknown): value is Sweep {
@@ -77,17 +80,17 @@ export function rowView(
   isCleaning: boolean,
 ): { text: string; canClean: boolean } | null {
   if (!reading || reading.root === null || reading.totalBytes < warnBytes) return null
-  const temp = `🗑 temp ${gigabytes(reading.totalBytes)} GB`
+  const temp = `🗑 temp ${sizeText(reading.totalBytes)}`
   if (isCleaning) return { text: `${temp} · cleaning…`, canClean: false }
   if (reading.freeableBytes === 0) return { text: temp, canClean: false }
-  return { text: `${temp} · ${gigabytes(reading.freeableBytes)} GB can be freed`, canClean: true }
+  return { text: `${temp} · ${sizeText(reading.freeableBytes)} can be freed`, canClean: true }
 }
 
 /** The command's text for the last reading. */
 export function readingText(reading: TempReading | null): string {
   if (!reading) return NO_READING_TEXT
   if (reading.root === null) return NO_ROOT_TEXT
-  const temp = `temp ${gigabytes(reading.totalBytes)} GB`
+  const temp = `temp ${sizeText(reading.totalBytes)}`
   if (reading.freeableBytes === 0) return temp
-  return `${temp} · ${gigabytes(reading.freeableBytes)} GB can be freed`
+  return `${temp} · ${sizeText(reading.freeableBytes)} can be freed`
 }
