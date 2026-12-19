@@ -125,7 +125,10 @@ async function factsLine($: EngineInterface, isCompacting = false, origin?: stri
     const login = readAccount($).catch(() => undefined)
     const nextWake = $.state.get(usageGuardWake).then(held => held.value, () => undefined)
     const leftAt = awaySince($, live.zone.offsetMinutes)
-    const drawnOn = $.session.surfaces().catch(() => undefined)
+    // On a build without the call it throws inside the `then`, so it reads as unreadable, not lost.
+    const drawnOn = Promise.resolve()
+      .then(() => $.session.surfaces())
+      .catch(() => undefined)
     const [wakeHeld, signedIn, since, surfaces] = await Promise.all([nextWake, login, leftAt, drawnOn])
     const seen = nextAccount(live.account, signedIn)
     const account = accountText(seen.account, seen.isSwitched)
