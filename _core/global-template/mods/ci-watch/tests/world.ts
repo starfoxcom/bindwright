@@ -104,7 +104,7 @@ export type Seen = {
   patchPicks?: string[][]
   // The helper pin's version and the bind record GitHub holds at each commit id; a commit without one has no file.
   pins?: Record<string, string>
-  records?: Record<string, { version: string; paths: string[] }>
+  records?: Record<string, { version: string; paths: string[]; texts?: Record<string, string> }>
   /** Whether the `.bindwright` folder listing fails, as a GitHub outage would. */
   isBindwrightFolderDown?: boolean
   /** The whole helper.json at each commit id, for the read that takes it as JSON (a commit without one has none). */
@@ -569,12 +569,18 @@ function helperAnswer(seen: Seen, sha: string, args: string): string | undefined
   return args.includes('tojson') ? undefined : seen.pins?.[sha]
 }
 
-// The bind record at a commit: its version, its paths one JSON string a line, or what it holds back.
+// The bind record at a commit: its version, its paths one JSON string a line, the text it keeps for the path the jq
+// names (null, as jq prints a missing key, where it keeps none), or what it holds back.
 function recordAnswer(seen: Seen, sha: string, args: string): string | undefined {
   if (args.includes('.held')) return heldAnswer(seen, sha, args)
   const record = seen.records?.[sha]
   if (record === undefined) return undefined
   if (args.includes('keys[]')) return record.paths.map(path => JSON.stringify(path)).join('\n')
+  const quoted = /\.files\[("(?:[^"\\]|\\.)*")\] \| tojson/.exec(args)?.[1]
+  if (quoted !== undefined) {
+    const text = Object.entries(record.texts ?? {}).find(([name]) => name === JSON.parse(quoted))?.[1]
+    return text === undefined ? 'null' : JSON.stringify(text)
+  }
   return record.version
 }
 

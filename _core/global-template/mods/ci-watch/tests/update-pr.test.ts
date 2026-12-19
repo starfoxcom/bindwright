@@ -36,6 +36,18 @@ const withDoc = (lines: string[], status?: string, workflowPatch = SWAP): Partia
   ]),
   records: { ...records('7.25.0', '7.25.2'), [DEVELOP_SHA]: { version: '7.25.0', paths: [...RULES, WORKFLOW] } },
 })
+// A file the update adds, which the base's record does not name yet, at the head text given; the head's record keeps
+// the release's text for it unless `isKept` is false.
+const ADDED = '.claude/hooks/stop-checks.py'
+const ADDED_TEXT = 'print("checks")\n'
+const withAdded = (headText: string, isKept = true): Partial<Seen> => ({
+  ...withFiles([{ path: ADDED, status: 'added' }]),
+  records: {
+    ...records('7.25.0', '7.25.2'),
+    [HEAD_SHA]: { version: '7.25.2', paths: [...RULES, ADDED], texts: isKept ? { [ADDED]: ADDED_TEXT } : {} },
+  },
+  headFiles: { [ADDED]: headText },
+})
 // Two actions whose refs chain: one moves v1 to v2, the other v2 to v3.
 const CHAINED = '@@ -4,2 +4,2 @@\n-  - uses: a/x@v1\n-  - uses: b/x@v2\n+  - uses: a/x@v2\n+  - uses: b/x@v3'
 const DOC_SWAP = ['-Runs `a/review@v1.0.1`, pinned at v1.0.1.', '+Runs `a/review@v1.0.2`, pinned at v1.0.2.']
@@ -185,6 +197,22 @@ const UPDATE_ROWS: UpdateRow[] = [
   {
     name: 'a file only the head record names is refused, since the PR writes that record',
     state: { ...withFiles(['src/app.js']), records: records('7.25.0', '7.25.2', [...RULES, 'src/app.js']) },
+    refused: true,
+  },
+  {
+    name: 'a file the update adds with the text the head record keeps opens',
+    state: withAdded(ADDED_TEXT),
+    refused: false,
+  },
+  {
+    name: 'an added file changed after the update wrote it is refused, and the refusal names it',
+    state: withAdded(ADDED_TEXT.replace('checks', 'checkz')),
+    refused: true,
+    names: ADDED,
+  },
+  {
+    name: 'an added file the head record keeps no text for is refused',
+    state: withAdded(ADDED_TEXT, false),
     refused: true,
   },
   { name: 'a rename from a path no record names is refused', state: withFiles([[RULES[0]!, 'x.md']]), refused: true },
