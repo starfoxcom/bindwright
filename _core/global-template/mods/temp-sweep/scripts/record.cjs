@@ -1,12 +1,15 @@
-// Records of the temp-sweep mod, under its data folder in the config folder: the log of every folder a
-// clean removed or left (deleted.jsonl), and the list of idle folders the next clean would remove
-// (pending.json). Both are written by the host-side sweep and never read back by the sandbox.
+// Records of the temp-sweep mod, under its data folder in the config folder: the log of each folder a
+// clean removes (deleted.jsonl, moved aside to deleted.1.jsonl once it passes MAX_LOG_BYTES), and the list
+// of idle folders the next clean would remove (pending.json). Both are written by the host-side sweep and
+// never read back by the sandbox. A removal writes an `event: 'deleting'` line before it and a `result`
+// line after it.
 'use strict'
 
 const fs = require('fs')
 const path = require('path')
 
 const LOG = path.join('mods-data', 'temp-sweep', 'deleted.jsonl')
+const ROTATED = path.join('mods-data', 'temp-sweep', 'deleted.1.jsonl')
 const PENDING = path.join('mods-data', 'temp-sweep', 'pending.json')
 const MAX_LOG_BYTES = 1024 * 1024
 const LARGEST = 5
@@ -57,44 +60,36 @@ function canLog(configDir) {
   }
 }
 
-// The newest whole lines of the text that fit in half the log's maximum size, in their original order.
-function newestLines(text) {
-  const budget = MAX_LOG_BYTES / 2
-  const kept = []
-  let bytes = 0
-  const lines = text.split('\n').filter(line => line !== '')
-  for (let i = lines.length - 1; i >= 0; i--) {
-    bytes += Buffer.byteLength(lines[i]) + 1
-    if (bytes > budget) break
-    kept.push(lines[i])
+// Moves the log aside once it is past its maximum size, replacing the copy moved aside before. A rename
+// keeps any line another sweep appends meanwhile, in the moved file or in the new log.
+function rotateLog(configDir) {
+  const file = path.join(configDir, LOG)
+  try {
+    if (fs.statSync(file).size > MAX_LOG_BYTES) fs.renameSync(file, path.join(configDir, ROTATED))
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err
   }
-  return kept.reverse().map(line => `${line}\n`).join('')
 }
 
-// Keeps the log below its maximum size by dropping its oldest lines when it grows past it.
-function trimLog(file) {
-  if (fs.statSync(file).size <= MAX_LOG_BYTES) return
-  replaceFile(file, newestLines(fs.readFileSync(file, 'utf8')))
-}
-
-// Appends one entry to the log, stamped with `now` (epoch ms). Throws when the log is a link or cannot be
-// written.
+// Appends one entry to the log, stamped with `now` (epoch ms). Throws when the log is a link, cannot be
+// moved aside or cannot be written.
 function appendLog(configDir, line, now) {
   const file = path.join(configDir, LOG)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   if (isSymbolicLink(file)) throw new Error('the temp-sweep log is a link')
-  if (fs.existsSync(file)) trimLog(file)
+  rotateLog(configDir)
   fs.appendFileSync(file, `${JSON.stringify({ at: new Date(now).toISOString(), ...line })}\n`)
 }
 
-// Replaces the pending list with the given folders. Returns false, and writes nothing, when the list is a
-// link or cannot be written.
-function writePending(configDir, entries, now, idleDays) {
+// Replaces the pending list with the given folders. `complete` is false when the list may leave out idle
+// folders, as when the scan stopped early or read unsure. Returns false, and writes nothing, when the list
+// is a link or cannot be written.
+function writePending(configDir, entries, now, idleDays, complete) {
   try {
     const file = path.join(configDir, PENDING)
     if (isSymbolicLink(file)) return false
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    const pending = { at: new Date(now).toISOString(), idleDays, folders: entries }
+    const pending = { at: new Date(now).toISOString(), idleDays, complete, folders: entries }
     replaceFile(file, `${JSON.stringify(pending, null, 2)}\n`)
     return true
   } catch {
@@ -104,6 +99,7 @@ function writePending(configDir, entries, now, idleDays) {
 
 module.exports = {
   LOG,
+  ROTATED,
   PENDING,
   MAX_LOG_BYTES,
   LARGEST,

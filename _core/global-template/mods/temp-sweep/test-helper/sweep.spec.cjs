@@ -14,7 +14,7 @@ const PROCESSES = path.join(__dirname, '..', 'scripts', 'processes.cjs')
 const { parsePsProcesses, parseWindowsProcesses } = require(PROCESSES)
 const NO_PROCESSES = path.join(__dirname, 'no-processes.cjs')
 const RECORD = path.join(__dirname, '..', 'scripts', 'record.cjs')
-const { LOG, PENDING, MAX_LOG_BYTES, appendLog } = require(RECORD)
+const { LOG, ROTATED, PENDING, MAX_LOG_BYTES, appendLog } = require(RECORD)
 const DAY_MS = 24 * 60 * 60 * 1000
 const IDLE_DAYS = 3
 // The session the sweep runs for: its own folder is always live and never removed.
@@ -221,19 +221,36 @@ test('a process that starts after a folder was judged keeps it when the clean re
   writeTranscript(fx, CLOSED, 5)
   liveRecord(fx, LIVE, process.pid, msAgo(6))
   const closed = [{ dir, transcriptMtime: msAgo(5) }]
-  cleanFolders(closed, fx.sessions, OWN, msAgo(IDLE_DAYS), [], IDLE_DAYS)
+  cleanFolders({
+    closed,
+    sessionsDir: fx.sessions,
+    sessionId: OWN,
+    cutoff: msAgo(IDLE_DAYS),
+    processes: [],
+    idleDays: IDLE_DAYS,
+  })
   assert.strictEqual(fs.existsSync(dir), true)
 })
 
-test('a clean past its deadline stops before the next folder and keeps it', t => {
+test('a clean past its deadline stops before the next folder, keeps it, and marks the pending list incomplete', t => {
   const fx = fixture(t)
   const dir = path.join(fx.root, 'proj', CLOSED)
   writeSession(dir, 5)
   const closed = [{ dir, transcriptMtime: msAgo(5) }]
   const pastDeadline = Date.now() - 1
-  const result = cleanFolders(closed, fx.sessions, OWN, msAgo(IDLE_DAYS), [], IDLE_DAYS, pastDeadline)
+  const result = cleanFolders({
+    closed,
+    sessionsDir: fx.sessions,
+    sessionId: OWN,
+    cutoff: msAgo(IDLE_DAYS),
+    processes: [],
+    idleDays: IDLE_DAYS,
+    deadline: pastDeadline,
+  })
   assert.deepStrictEqual(result, { freedBytes: 0, leftBytes: 0 })
   assert.strictEqual(fs.existsSync(dir), true)
+  const pending = JSON.parse(fs.readFileSync(path.join(fx.base, PENDING), 'utf8'))
+  assert.strictEqual(pending.complete, false)
 })
 
 test('a measure past its time budget throws OutOfTime instead of reporting part of a walk', t => {
@@ -254,8 +271,8 @@ const NO_PROJECTS_FOLDER = [
   ['a projects folder that is missing', () => undefined],
   ['a projects path that is a file', fx => fs.writeFileSync(path.join(fx.base, 'projects'), 'x')],
 ]
-// chmod cannot take read access away on Windows, nor from root.
-const CAN_UNREAD = process.platform !== 'win32' && process.getuid?.() !== 0
+// chmod cannot take access away on Windows, nor from root, so the tests that need it are skipped there.
+const CHMOD_WORKS = process.platform !== 'win32' && process.getuid?.() !== 0
 
 test('a linked project folder deletes nothing, since it may hold the newer transcript', t => {
   const fx = fixture(t)
@@ -272,7 +289,7 @@ test('a linked project folder deletes nothing, since it may hold the newer trans
 })
 
 const UNREAD_NAME = 'an unreadable project folder deletes nothing, since it may hold the newer transcript'
-test(UNREAD_NAME, { skip: !CAN_UNREAD }, t => {
+test(UNREAD_NAME, { skip: !CHMOD_WORKS }, t => {
   const fx = fixture(t)
   const dir = path.join(fx.root, 'proj', CLOSED)
   writeSession(dir, 5)
@@ -658,15 +675,16 @@ for (const [name, processes, isKept] of LISTED_PROCESSES) {
   })
 }
 
-test('a clean appends one log line per removed folder, with its session, size and largest files', t => {
+test('a clean logs each removed folder before and after the removal, with its session, size and largest files', t => {
   const fx = fixture(t)
   const dir = path.join(fx.root, 'proj', CLOSED)
   writeSession(dir, 5)
   writeTranscript(fx, CLOSED, 5)
   sweep(fx, 'clean')
   const lines = fs.readFileSync(path.join(fx.base, LOG), 'utf8').trim().split(/\r?\n/)
-  assert.strictEqual(lines.length, 1)
-  const entry = JSON.parse(lines[0])
+  assert.strictEqual(lines.length, 2)
+  assert.strictEqual(JSON.parse(lines[0]).event, 'deleting')
+  const entry = JSON.parse(lines[1])
   assert.strictEqual(entry.result, 'deleted')
   assert.strictEqual(entry.session, CLOSED)
   assert.strictEqual(entry.project, 'my-project')
@@ -690,6 +708,7 @@ test('a measure lists the idle closed folder as pending, not the live ones, and 
   sweep(fx, 'measure')
   const pending = JSON.parse(fs.readFileSync(path.join(fx.base, PENDING), 'utf8'))
   assert.strictEqual(pending.idleDays, IDLE_DAYS)
+  assert.strictEqual(pending.complete, true)
   assert.deepStrictEqual(pending.folders.map(folder => folder.session), [CLOSED])
   assert.strictEqual(pending.folders[0].project, 'my-project')
   assert.strictEqual(pending.folders[0].bytes, SESSION_BYTES)
@@ -700,7 +719,7 @@ test('a measure lists the idle closed folder as pending, not the live ones, and 
   assert.deepStrictEqual(listing(fx.root), before)
 })
 
-test('a clean whose log is a link deletes nothing', t => {
+test('a clean whose log is a link deletes nothing and reports the idle folder as still freeable', t => {
   const fx = fixture(t)
   const dir = path.join(fx.root, 'proj', CLOSED)
   writeSession(dir, 5)
@@ -711,21 +730,145 @@ test('a clean whose log is a link deletes nothing', t => {
   const elsewhere = path.join(fx.base, 'elsewhere.jsonl')
   fs.renameSync(log, elsewhere)
   fs.symlinkSync(elsewhere, log, 'file')
-  assert.strictEqual(sweep(fx, 'clean').freedBytes, 0)
+  const result = sweep(fx, 'clean')
+  assert.strictEqual(result.freedBytes, 0)
+  assert.strictEqual(result.freeableBytes, SESSION_BYTES)
+  assert.strictEqual(typeof result.note, 'string')
   assert.strictEqual(fs.existsSync(dir), true)
 })
 
-test('a log past its maximum size keeps its newest lines, then the new entry is appended', t => {
+test('a removal whose intent line cannot be logged deletes nothing and keeps the folder freeable', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5)
+  const log = path.join(fx.base, LOG)
+  fs.mkdirSync(path.dirname(log), { recursive: true })
+  fs.writeFileSync(log, 'x'.repeat(MAX_LOG_BYTES + 1))
+  // The log is moved aside before a line is appended to it, so a folder in the way of that move stops
+  // the intent line while the log can still be appended to.
+  fs.mkdirSync(path.join(fx.base, ROTATED))
+  const result = sweep(fx, 'clean')
+  assert.strictEqual(result.freedBytes, 0)
+  assert.strictEqual(result.freeableBytes, SESSION_BYTES)
+  assert.strictEqual(fs.existsSync(dir), true)
+})
+
+// Makes fs.rmSync delete the chat file of the folder, then fail as a file locked by another program does, so
+// the rest of the folder stays. Returns the function that puts the real rmSync back.
+function failRemovalPartway(dir) {
+  const realRmSync = fs.rmSync
+  fs.rmSync = () => {
+    fs.unlinkSync(path.join(dir, 'chat.jsonl'))
+    throw Object.assign(new Error('the folder is in use'), { code: 'EBUSY' })
+  }
+  return () => {
+    fs.rmSync = realRmSync
+  }
+}
+
+test('a removal that fails part way logs partial, with the bytes still in the folder', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  const restore = failRemovalPartway(dir)
+  let result
+  try {
+    result = cleanFolders({
+      closed: [{ dir, transcriptMtime: msAgo(5) }],
+      sessionsDir: fx.sessions,
+      sessionId: OWN,
+      cutoff: msAgo(IDLE_DAYS),
+      processes: [],
+      idleDays: IDLE_DAYS,
+    })
+  } finally {
+    restore()
+  }
+  assert.deepStrictEqual(result, { freedBytes: 60, leftBytes: 10 })
+  const lines = fs.readFileSync(path.join(fx.base, LOG), 'utf8').trim().split(/\r?\n/)
+  const [intent, outcome] = lines.map(line => JSON.parse(line))
+  assert.strictEqual(intent.event, 'deleting')
+  assert.strictEqual(intent.bytes, SESSION_BYTES)
+  assert.strictEqual(outcome.result, 'partial')
+  assert.strictEqual(outcome.bytes, 10)
+  assert.deepStrictEqual(outcome.largest, [{ path: 'sub/tool.txt', bytes: 10 }])
+  const pending = JSON.parse(fs.readFileSync(path.join(fx.base, PENDING), 'utf8'))
+  assert.strictEqual(pending.folders[0].bytes, 10)
+  assert.strictEqual(pending.complete, true)
+})
+
+test('a removal that fails and leaves a folder it cannot read logs it as left, whole', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  const realRmSync = fs.rmSync
+  const realReaddirSync = fs.readdirSync
+  fs.rmSync = () => {
+    fs.readdirSync = (target, ...rest) => {
+      if (target === dir) throw Object.assign(new Error('access denied'), { code: 'EACCES' })
+      return realReaddirSync(target, ...rest)
+    }
+    throw Object.assign(new Error('access denied'), { code: 'EPERM' })
+  }
+  let result
+  try {
+    result = cleanFolders({
+      closed: [{ dir, transcriptMtime: msAgo(5) }],
+      sessionsDir: fx.sessions,
+      sessionId: OWN,
+      cutoff: msAgo(IDLE_DAYS),
+      processes: [],
+      idleDays: IDLE_DAYS,
+    })
+  } finally {
+    fs.rmSync = realRmSync
+    fs.readdirSync = realReaddirSync
+  }
+  assert.deepStrictEqual(result, { freedBytes: 0, leftBytes: SESSION_BYTES })
+  const lines = fs.readFileSync(path.join(fx.base, LOG), 'utf8').trim().split(/\r?\n/)
+  assert.strictEqual(JSON.parse(lines[1]).result, 'left')
+  assert.strictEqual(JSON.parse(lines[1]).bytes, SESSION_BYTES)
+})
+
+test('a measure that reads unsure writes the pending list as incomplete, with no folders', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  writeTranscript(fx, CLOSED, 5)
+  // The test runner's own pid is alive, so its unreadable record makes the live read unsure.
+  writeRecord(fx, process.pid, 'not a session record')
+  sweep(fx, 'measure')
+  const pending = JSON.parse(fs.readFileSync(path.join(fx.base, PENDING), 'utf8'))
+  assert.strictEqual(pending.complete, false)
+  assert.deepStrictEqual(pending.folders, [])
+})
+
+test('a log past its maximum size is moved to deleted.1.jsonl, replacing the older copy, and a new log starts', t => {
+  const fx = fixture(t)
+  const log = path.join(fx.base, LOG)
+  const rotated = path.join(fx.base, ROTATED)
+  fs.mkdirSync(path.dirname(log), { recursive: true })
+  fs.writeFileSync(rotated, 'an older rotation\n')
+  const pad = 'x'.repeat(80)
+  const oldLines = Array.from({ length: 20000 }, (_, n) => JSON.stringify({ n, pad }))
+  const oldText = `${oldLines.join('\n')}\n`
+  fs.writeFileSync(log, oldText)
+  assert.ok(fs.statSync(log).size > MAX_LOG_BYTES)
+  appendLog(fx.base, { result: 'deleted' }, Date.now())
+  assert.strictEqual(fs.readFileSync(rotated, 'utf8'), oldText)
+  const lines = fs.readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  assert.deepStrictEqual(lines.map(line => line.result), ['deleted'])
+})
+
+test('a log under its maximum size is appended to, not moved aside', t => {
   const fx = fixture(t)
   const log = path.join(fx.base, LOG)
   fs.mkdirSync(path.dirname(log), { recursive: true })
-  const pad = 'x'.repeat(80)
-  const oldLines = Array.from({ length: 20000 }, (_, n) => JSON.stringify({ n, pad }))
-  fs.writeFileSync(log, `${oldLines.join('\n')}\n`)
-  assert.ok(fs.statSync(log).size > MAX_LOG_BYTES)
+  fs.writeFileSync(log, 'kept\n')
   appendLog(fx.base, { result: 'deleted' }, Date.now())
-  const lines = fs.readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line))
-  assert.ok(fs.statSync(log).size <= MAX_LOG_BYTES)
-  assert.strictEqual(lines.at(-1).result, 'deleted')
-  assert.strictEqual(lines.at(-2).n, 19999)
+  assert.strictEqual(fs.existsSync(path.join(fx.base, ROTATED)), false)
+  const lines = fs.readFileSync(log, 'utf8').trim().split('\n')
+  assert.strictEqual(lines[0], 'kept')
+  assert.strictEqual(JSON.parse(lines[1]).result, 'deleted')
 })

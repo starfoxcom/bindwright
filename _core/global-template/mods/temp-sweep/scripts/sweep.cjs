@@ -5,8 +5,9 @@
 // A clean deletes folder by folder and reports the bytes still freeable after it, and totalBytes after
 // the bytes it freed. A run past its time budget stops walking and exits 3 with no line, a clean
 // keeping what it already deleted.
-// A clean logs each folder it removes or leaves to mods-data/temp-sweep/deleted.jsonl (record.cjs).
-// A measure and a clean write the idle folders still to go to mods-data/temp-sweep/pending.json.
+// A clean logs each folder before and after it removes it, to mods-data/temp-sweep/deleted.jsonl (record.cjs).
+// A measure and a clean write the idle folders still to go to mods-data/temp-sweep/pending.json, marked
+// complete only when no idle folder was left out of it.
 'use strict'
 
 const crypto = require('crypto')
@@ -14,7 +15,7 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { listClaudeProcesses: listProcesses } = require('./processes.cjs')
-const { appendLog, canLog, describe, keepLargest, writePending } = require('./record.cjs')
+const { LARGEST, appendLog, canLog, describe, keepLargest, writePending } = require('./record.cjs')
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const SHORT_ID = /^[0-9]{12}$/
@@ -261,10 +262,10 @@ function isLive(folder, live) {
 
 // Bytes and the newest mtime of everything under a path, without following links: a link counts as
 // its own size. An entry that cannot be read is skipped for size and marks its tree as recent, so
-// a folder with one is never deleted. Also the largest files, by path under the target. Throws
-// OutOfTime once the deadline (epoch ms) has passed.
-function scanTree(target, deadline = Infinity) {
-  const scan = { bytes: 0, newest: 0, largest: [], root: target, deadline }
+// a folder with one is never deleted. With `withLargest`, also the largest files, by path under the
+// target. Throws OutOfTime once the deadline (epoch ms) has passed.
+function scanTree(target, { deadline = Infinity, withLargest = false } = {}) {
+  const scan = { bytes: 0, newest: 0, largest: [], withLargest, root: target, deadline }
   walk(target, scan)
   return { bytes: scan.bytes, newest: scan.newest, largest: scan.largest }
 }
@@ -272,6 +273,11 @@ function scanTree(target, deadline = Infinity) {
 // The path of a file under the scanned root, with forward slashes.
 function relativePath(root, file) {
   return path.relative(root, file).split(path.sep).join('/')
+}
+
+// Whether a file of this size belongs in the largest list: the list has room, or the file beats its smallest entry.
+function entersLargest(list, bytes) {
+  return list.length < LARGEST || bytes > list[list.length - 1].bytes
 }
 
 function walk(target, scan) {
@@ -286,8 +292,10 @@ function walk(target, scan) {
   scan.newest = Math.max(scan.newest, stat.mtimeMs)
   if (!stat.isDirectory()) {
     scan.bytes += stat.size
-    const entry = { path: relativePath(scan.root, target), bytes: stat.size }
-    scan.largest = keepLargest(scan.largest, entry)
+    if (scan.withLargest && entersLargest(scan.largest, stat.size)) {
+      const entry = { path: relativePath(scan.root, target), bytes: stat.size }
+      scan.largest = keepLargest(scan.largest, entry)
+    }
     return
   }
   let names
@@ -327,25 +335,71 @@ function closedFolders(folders, live, cutoff, own) {
 // The closed folders in which nothing is newer than the cutoff, with their bytes.
 function idleFolders(closed, cutoff, deadline) {
   return closed
-    .map(folder => ({ ...folder, ...scanTree(folder.dir, deadline) }))
+    .map(folder => ({ ...folder, ...scanTree(folder.dir, { deadline, withLargest: true }) }))
     .filter(folder => folder.newest < cutoff)
 }
 
-function removeFolder(dir) {
+// Removes a folder and measures what is left in it. rmSync deletes what it can before it throws, so the
+// rescan, not the scan taken before, says how much is still there. A leftover the rescan cannot fully
+// read counts as the whole folder left, since its unread part has no size.
+function removeFolder(dir, scan) {
   try {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 2 })
+  } catch {
+    // The rescan below says what is left.
+  }
+  if (!fs.existsSync(dir)) return { bytes: 0, newest: scan.newest, largest: [], isGone: true }
+  const left = scanTree(dir, { withLargest: true })
+  return { ...(left.newest === Infinity ? scan : left), isGone: false }
+}
+
+// The result a removal logs: 'deleted' when the folder is gone, 'partial' when some bytes went, 'left'
+// when none did.
+function outcomeOf(scan, left) {
+  if (left.isGone) return 'deleted'
+  return left.bytes < scan.bytes ? 'partial' : 'left'
+}
+
+// Logs one line, returning false instead of throwing when the log cannot take it.
+function tryLog(configDir, line) {
+  try {
+    appendLog(configDir, line, Date.now())
     return true
   } catch {
     return false
   }
 }
 
+// Removes a scanned folder and logs what is left of it. Returns false when that line cannot be written,
+// which stops the run with the folder's removal already logged as its intent.
+function recordOutcome(folder, scan, configDir, run) {
+  const left = removeFolder(folder.dir, scan)
+  const result = outcomeOf(scan, left)
+  const shown = result === 'deleted' ? scan : left
+  run.freedBytes += Math.max(0, scan.bytes - left.bytes)
+  if (!left.isGone) {
+    run.leftBytes += left.bytes
+    run.left.push(describe(folder, left))
+  }
+  return tryLog(configDir, { result, ...describe(folder, shown) })
+}
+
+// The report of a clean that deletes nothing more because the log cannot be written: the idle folders still
+// there are freeable, so the row keeps its clean button, and the note says why.
+const LOG_REFUSED = 'the temp-sweep log cannot be written, so nothing more was deleted'
+
+function refusedClean(closed, cutoff, deadline) {
+  const leftBytes = sum(idleFolders(closed, cutoff, deadline))
+  return { freedBytes: 0, leftBytes, note: LOG_REFUSED }
+}
+
 // Walks and removes each closed folder in turn, while it is still closed and idle, so a run cut short
 // keeps what it freed. The records are read again before each one, so a session resumed or a process
-// started meanwhile keeps its folder; an unsure read or the deadline stops the run. Each folder tried
-// is logged, and the ones left go to the pending list. A run whose log cannot be written deletes
+// started meanwhile keeps its folder; an unsure read or the deadline stops the run. Each removal is logged
+// before it, as its intent, and after it, as its outcome. The folders left go to the pending list, which is
+// marked complete only when the run judged every closed folder. A run whose log cannot be written deletes
 // nothing.
-function cleanFolders(
+function cleanFolders({
   closed,
   sessionsDir,
   sessionId,
@@ -353,46 +407,44 @@ function cleanFolders(
   processes,
   idleDays,
   deadline = Infinity,
-) {
+  isSure = true,
+}) {
   const configDir = path.dirname(sessionsDir)
-  if (!canLog(configDir)) return { freedBytes: 0, leftBytes: 0 }
-  const run = { freedBytes: 0, leftBytes: 0, left: [] }
+  if (!canLog(configDir)) return refusedClean(closed, cutoff, deadline)
+  const run = { freedBytes: 0, leftBytes: 0, left: [], complete: isSure }
   try {
     for (const folder of closed) {
       const live = readLive(sessionsDir, sessionId, processes)
-      if (live.isUnsure) break
+      if (live.isUnsure) {
+        run.complete = false
+        break
+      }
       if (isLive(folder, live) || !isBeforeLiveStart(folder, live)) continue
-      const scan = scanTree(folder.dir, deadline)
+      const scan = scanTree(folder.dir, { deadline, withLargest: true })
       if (scan.newest >= cutoff) continue
-      if (!recordRemoval(folder, scan, configDir, run)) break
+      if (!tryLog(configDir, { event: 'deleting', ...describe(folder, scan) })) {
+        return { ...refusedClean(closed, cutoff, deadline), freedBytes: run.freedBytes }
+      }
+      if (!recordOutcome(folder, scan, configDir, run)) {
+        run.complete = false
+        break
+      }
     }
   } catch (err) {
     if (!(err instanceof OutOfTime)) throw err
+    run.complete = false
   }
-  writePending(configDir, run.left, Date.now(), idleDays)
+  writePending(configDir, run.left, Date.now(), idleDays, run.complete)
   return { freedBytes: run.freedBytes, leftBytes: run.leftBytes }
 }
 
-// Removes a scanned folder and logs the attempt as 'deleted' or 'left'. Returns false when the log
-// cannot be written, which stops the run.
-function recordRemoval(folder, scan, configDir, run) {
-  const removed = removeFolder(folder.dir)
-  const entry = describe(folder, scan)
-  if (removed) {
-    run.freedBytes += scan.bytes
-  } else {
-    run.leftBytes += scan.bytes
-    run.left.push(entry)
-  }
-  try {
-    appendLog(configDir, { result: removed ? 'deleted' : 'left', ...entry }, Date.now())
-    return true
-  } catch {
-    return false
-  }
-}
-
 const sum = folders => folders.reduce((total, folder) => total + folder.bytes, 0)
+
+// Whether the closed folders were judged on a sure read: an unsure live read, or a transcript index or
+// journal that could not be read, leaves some closed folders unseen.
+function isSureRead(live, own) {
+  return !live.isUnsure && own.transcripts !== undefined && own.journal !== undefined
+}
 
 // One measure or clean of the temp root that holds this session's folder. `host` holds the environment,
 // the OS temp folder, the user id and `listProcesses`, the running Claude Code processes.
@@ -406,25 +458,25 @@ function sweepOnce(mode, sessionId, sessionsDir, idleDays, host, now) {
   const live = readLive(sessionsDir, sessionId, processes)
   const cutoff = now - idleDays * DAY_MS
   const own = { transcripts: transcriptIndex(sessionsDir), journal }
-  const closed = live.isUnsure ? [] : closedFolders(found.folders, live, cutoff, own)
+  const isSure = isSureRead(live, own)
+  const closed = isSure ? closedFolders(found.folders, live, cutoff, own) : []
   const configDir = path.dirname(sessionsDir)
   if (mode === 'measure') {
     const idle = idleFolders(closed, cutoff, deadline)
-    writePending(configDir, idle.map(folder => describe(folder, folder)), now, idleDays)
+    writePending(configDir, idle.map(folder => describe(folder, folder)), now, idleDays, isSure)
     const freeableBytes = sum(idle)
-    return { root: found.root, totalBytes: scanTree(found.root, deadline).bytes, freeableBytes, freedBytes: 0 }
+    const totalBytes = scanTree(found.root, { deadline }).bytes
+    return { root: found.root, totalBytes, freeableBytes, freedBytes: 0 }
   }
-  const { freedBytes, leftBytes } = cleanFolders(
-    closed,
-    sessionsDir,
-    sessionId,
-    cutoff,
-    processes,
-    idleDays,
-    deadline,
-  )
-  const totalBytes = scanTree(found.root, deadline).bytes
-  return { root: found.root, totalBytes, freeableBytes: leftBytes, freedBytes }
+  const cleaned = cleanFolders({ closed, sessionsDir, sessionId, cutoff, processes, idleDays, deadline, isSure })
+  const totalBytes = scanTree(found.root, { deadline }).bytes
+  return {
+    root: found.root,
+    totalBytes,
+    freeableBytes: cleaned.leftBytes,
+    freedBytes: cleaned.freedBytes,
+    note: cleaned.note,
+  }
 }
 
 module.exports = {
