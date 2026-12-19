@@ -1,0 +1,3 @@
+### Security
+
+- **The review workflows run every git call with git hooks off (#2066).** A hook in a self-hosted runner's own git config, a hooks folder or a hook defined in config, could run inside a pull request's tree while the job's tokens were in reach, since only two commands of each workflow switched hooks off. Both workflows now set `core.hooksPath` to `/dev/null` and `hook.<event>.enabled` to false for every hook event in a workflow-wide `env:` block, which reaches every step, every action and the reviewer's own git calls. The switch for hooks defined in config exists from Git 2.55: Git 2.54 runs such hooks but cannot switch them off, so keep a runner on 2.54 free of them.
