@@ -3,9 +3,9 @@ import type { EngineInterface } from 'claude-code'
 import {
   isAfter,
   isDocEdit,
+  isKeptText,
   jsonLines,
   jsonStrings,
-  listedText,
   PIN,
   pinAt,
   RECORD,
@@ -178,9 +178,7 @@ const isBindStateEdit = (file: ChangedFile) =>
 // Whether a file the PR adds holds exactly the text the head's bind record keeps for its path, as the update wrote it.
 async function isRecordText($: EngineInterface, repo: string, headTip: string, file: ChangedFile): Promise<boolean> {
   if (file.status !== 'added' || file.paths.length !== 1) return false
-  const kept = await readAt($, repo, RECORD, headTip, `.files[${JSON.stringify(file.paths[0])}] | tojson`)
-  const [keptText] = (kept === undefined ? undefined : jsonStrings([kept])) ?? []
-  return keptText !== undefined && (await listedText($, repo, headTip, file)) === keptText
+  return isKeptText($, repo, { key: 'files', recordTip: headTip, headTip }, file)
 }
 
 // The paths the PR changes that keep the research: each one neither the head's record nor the base's names, except a
