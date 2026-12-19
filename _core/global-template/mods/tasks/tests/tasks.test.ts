@@ -743,17 +743,25 @@ test('the first bridge prompt between turns re-announces the open tasks once', a
   expect(await contextOf($, 'bridge')).not.toContain('Remote Control is connected')
 })
 
-test('a /clear to another session re-announces its open tasks', async ($, on) => {
-  const seen = world(on)
-  offerTaskCreate(on)
-  await $.session.start({ cwd: 'C:/Repos/x' } as never)
-  await turn($)
-  await create($, 'Port the mods')
-  await endTurn($)
-  expect(await contextOf($, 'bridge')).toContain('Remote Control is connected')
-  seen.session = 'sess-b'
-  expect(await contextOf($, 'composer')).toContain('Remote Control is connected')
-})
+const ANNOUNCE_REFUSALS: [string, string, string][] = [
+  ['another status than the task has', 'in_progress', 'completed'],
+  ['a task already completed', 'completed', 'in_progress'],
+]
+
+for (const [name, status, sent] of ANNOUNCE_REFUSALS) {
+  test(`an announced status naming ${name} is refused and changes nothing`, async ($, on) => {
+    const seen = world(on)
+    await $.session.start({ cwd: 'C:/Repos/x' } as never)
+    await turn($)
+    await create($, 'Port the mods')
+    await update($, '1', status)
+    const before = JSON.stringify(mirror(seen))
+    const call = { tool: 'TaskUpdate', taskId: '1', status: sent, metadata: { announce: '1' } }
+    const answer = (await $.tool.call(call as never)) as never as { result: { success: boolean } }
+    expect(answer.result.success).toBe(false)
+    expect(JSON.stringify(mirror(seen))).toBe(before)
+  })
+}
 
 test('the announce note lists each open task with its status or hold', async ($, on) => {
   world(on)

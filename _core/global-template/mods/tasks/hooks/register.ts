@@ -97,8 +97,6 @@ const live: {
   carriedFor?: string
   // A prompt came over Remote Control, so the Claude app is connected.
   isBridgeSeen: boolean
-  // The session whose open tasks the Claude app's task panel was last told of; a /clear tells it again.
-  announcedFor?: string
 } = {
   turn: 0,
   hasEngineWake: false,
@@ -614,8 +612,9 @@ function registerPrompts(on: On): void {
     const note = live.afterCompact ? openListText(mirror, live.turn) : staleText(mirror, live.turn)
     live.afterCompact = false
     if (note) notes.push(note)
-    if (live.isBridgeSeen && live.announcedFor !== live.carriedFor && (await hasBuiltInCreate($))) {
-      live.announcedFor = live.carriedFor
+    if (live.isBridgeSeen && !mirror.isAnnounced && (await hasBuiltInCreate($))) {
+      mirror.isAnnounced = true
+      await saveMirror($, mirror)
       const announce = announceText(mirror)
       if (announce) notes.push(announce)
     }

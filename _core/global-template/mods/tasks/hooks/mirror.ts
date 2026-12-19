@@ -43,6 +43,9 @@ export type Mirror = {
   carriedUpdatedAt?: number
   // Set once the carried-over note reached the model; kept on disk so a hot reload never repeats it.
   isCarryNoted?: boolean
+  // Set once this list's open tasks were announced to the Claude app's task panel; kept on disk so a hot
+  // reload never repeats it.
+  isAnnounced?: boolean
   // Marks a clean end (session.end). The running stamp lives in its own `<session>.alive` file.
   endedAt?: number
   // Set on a finished session's list once a newer session carried its leftovers: they are shown
@@ -288,7 +291,13 @@ const STATUSES = new Set(['pending', 'in_progress', 'completed', 'deleted'])
 
 // A re-announced status changes nothing in the list, so a hold stays: the answer replays the task's own
 // status as a change from pending, the state the Claude app's panel gave the task it was just told about.
-function announcedUpdate(task: MirrorTask): unknown {
+// One that names a finished task or another status than the task's own is refused, as it would claim a
+// change that never happened.
+function announcedUpdate(task: MirrorTask, args: TaskArgs): unknown {
+  if (task.status === 'completed' || (args.status !== undefined && args.status !== task.status)) {
+    const error = `task #${task.id} is ${task.status}, so an announce cannot set it to ${args.status}`
+    return { success: false, taskId: task.id, updatedFields: [], error }
+  }
   const statusChange = task.status === 'pending' ? undefined : { from: 'pending', to: task.status }
   return { success: true, taskId: task.id, updatedFields: statusChange ? ['status'] : [], statusChange }
 }
@@ -297,7 +306,7 @@ function updateTask(mirror: Mirror, args: TaskArgs, turn: number, now: number): 
   const id = String(args.taskId ?? '')
   const task = findTask(mirror, id)
   if (!task) return { success: false, taskId: id, updatedFields: [], error: 'Task not found' }
-  if (announceId(args.metadata) !== undefined) return announcedUpdate(task)
+  if (announceId(args.metadata) !== undefined) return announcedUpdate(task, args)
   const from = task.status
   // The engine's own tool refuses any other status; a reply claiming a change that never happened would
   // leave the model believing a task finished while every view still shows it open.
