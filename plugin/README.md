@@ -24,6 +24,7 @@ Then open a session in your project's folder and run `/bindwright:setup`. The fi
 - `/bindwright:export` records which extras the team expects; `/bindwright:join` brings a teammate's machine in line after cloning.
 - `/bindwright:local-runners` checks your computer and the repo's CI, recommends how many local CI runners to set up (or none), and installs the ones you pick.
 - `/bindwright:review-trial` compares models for the repo's AI review on its own merged pull requests, within what your plan includes, shows the cost before anything runs, and recommends whether to change the review settings.
+- `/bindwright:away` tells every Claude Code session on this computer that you have stepped away: each one finishes the work it can do without you, holds what needs you, and closes itself at a good stopping point instead of working on without end. `/bindwright:back` ends it and sums up what merged, what is held and which sessions closed. Through the `session-facts` mod, every prompt also says whether it came from your phone.
 
 When a session starts with `/start-session`, a notice says at most once a day when the repo or the plugin is behind.
 
