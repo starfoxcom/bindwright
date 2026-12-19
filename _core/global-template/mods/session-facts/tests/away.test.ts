@@ -27,9 +27,16 @@ for (const [name, since, origin, part] of PARTS) {
 }
 
 // A session at 15:00 in Mazatlan whose away file holds `world.away`; `world.line` is the last facts line.
-function factsWorld(on: On): { away?: string; line: string; surfaces: string[] } {
-  const world: { away?: string; line: string; surfaces: string[] } = { line: '', surfaces: ['terminal'] }
-  on('session.surfaces', () => ({ value: world.surfaces as never }))
+// `surfaces` is what the engine answers for the attached surfaces; REFUSED makes the call fail.
+const REFUSED = 'refused'
+type FactsWorld = { away?: string; line: string; surfaces: unknown }
+
+function factsWorld(on: On): FactsWorld {
+  const world: FactsWorld = { line: '', surfaces: ['terminal'] }
+  on('session.surfaces', () => {
+    if (world.surfaces === REFUSED) throw new Error('unknown call')
+    return { value: world.surfaces as never }
+  })
   mock.clock(on, { now: THREE_PM_MAZATLAN })
   mock.env(on, { USERPROFILE: 'C:\\Users\\me' })
   const zone = { exitCode: 0, stdout: '420 America/Mazatlan\n', stderr: '' }
@@ -51,19 +58,23 @@ function factsWorld(on: On): { away?: string; line: string; surfaces: string[] }
 }
 
 // A `-p` run or an SDK session draws on no surface; a Desktop session starts the same way, not
-// interactive, and draws on the app once it attaches.
-const SURFACE_ROWS = [
+// interactive, and draws on the app once it attaches. An answer that cannot be read keeps the rules.
+const SURFACE_ROWS: [string, unknown, boolean][] = [
   ['a session no app or terminal draws, as a -p run', [], false],
   ['a Desktop session once the app attaches', ['desktop'], true],
-] as const
+  ['a session whose surfaces cannot be read', REFUSED, true],
+  ['a session whose surfaces answer null', null, true],
+  ['a session whose surfaces answer is not a list', { length: 0 }, true],
+]
 
 for (const [name, surfaces, hasRules] of SURFACE_ROWS) {
-  test(`${name} ${hasRules ? 'gets' : 'never gets'} the away rules, and the origin either way`, async ($, on) => {
+  test(`${name} ${hasRules ? 'gets' : 'never gets'} the away rules, and the rest of the line`, async ($, on) => {
     const world = factsWorld(on)
     world.away = JSON.stringify({ since: '2026-12-19T21:01:00Z' })
-    world.surfaces = [...surfaces]
+    world.surfaces = surfaces
     await $.session.start({ cwd: 'C:/repo', surface: null, isInteractive: false } as never)
     await $.prompt.submit({ text: 'next', origin: { kind: 'bridge' } } as never)
+    expect(world.line).not.toContain('ctx unreadable')
     expect(world.line).toContain(' | via phone')
     expect(world.line.includes('away since')).toBe(hasRules)
   })

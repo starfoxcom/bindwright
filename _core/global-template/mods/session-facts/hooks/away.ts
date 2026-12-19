@@ -32,6 +32,18 @@ export async function awaySince($: EngineInterface, offsetMinutes: number): Prom
   }
 }
 
+// Whether a person may be at this session: a `-p` run or an SDK session draws on no surface. Only an
+// empty list says no; a build without the call, a failed read or an answer that is not a list say yes,
+// so a person's session never loses the away rules to it.
+export async function isDrawnAnywhere($: EngineInterface): Promise<boolean> {
+  try {
+    const surfaces: unknown = await $.session.surfaces()
+    return !Array.isArray(surfaces) || surfaces.length > 0
+  } catch {
+    return true
+  }
+}
+
 // The facts line's away and origin fields. `origin` is the prompt's `e.origin.kind`, undefined on a line
 // that rides on a tool result.
 export function awayPart(since: string | undefined, origin: string | undefined): string {

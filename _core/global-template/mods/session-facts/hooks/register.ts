@@ -26,7 +26,7 @@ import {
   parseFreshStart,
   parseGrowth,
 } from './freshstart'
-import { awayPart, awaySince } from './away'
+import { awayPart, awaySince, isDrawnAnywhere } from './away'
 import { withStaleState } from './kept'
 import type { SharedPlan } from './plan'
 import { parseSharedPlan, planPart, SHARED_PLAN_FILE, sharedPlanText, wakePart } from './plan'
@@ -125,17 +125,11 @@ async function factsLine($: EngineInterface, isCompacting = false, origin?: stri
     const login = readAccount($).catch(() => undefined)
     const nextWake = $.state.get(usageGuardWake).then(held => held.value, () => undefined)
     const leftAt = awaySince($, live.zone.offsetMinutes)
-    // On a build without the call it throws inside the `then`, so it reads as unreadable, not lost.
-    const drawnOn = Promise.resolve()
-      .then(() => $.session.surfaces())
-      .catch(() => undefined)
-    const [wakeHeld, signedIn, since, surfaces] = await Promise.all([nextWake, login, leftAt, drawnOn])
+    const drawn = isDrawnAnywhere($)
+    const [wakeHeld, signedIn, since, isDrawn] = await Promise.all([nextWake, login, leftAt, drawn])
     const seen = nextAccount(live.account, signedIn)
     const account = accountText(seen.account, seen.isSwitched)
     const wake = wakePart(now, live.zone.offsetMinutes, wakeHeld)
-    // The away rules are for the sessions a person works in: a `-p` run or an SDK session draws nowhere.
-    // A list that cannot be read keeps them, so a person's session never loses them to it.
-    const isDrawn = surfaces === undefined || surfaces.length > 0
     const away = awayPart(isDrawn ? since : undefined, origin)
     const text = `${time} | ${ctx.text}${plan.text}${account}${wake}${away}`
     return { text, isPartial: !ctx.isKnown || !plan.isOwn, ctx: ctx.text, account: seen.account }
