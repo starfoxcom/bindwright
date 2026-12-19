@@ -5,6 +5,7 @@ import {
   isDocEdit,
   jsonLines,
   jsonStrings,
+  listedText,
   PIN,
   pinAt,
   RECORD,
@@ -24,9 +25,10 @@ import { landsPublishedPin, releaseDigests } from './pin-pr'
 // to the version the base's pin names, or to a published release when the base has no pin, and every path the PR
 // changes is the bind record or a file the base's record names, a Markdown doc or the bind's answers or owned list
 // (.bindwright/project.json, .bindwright/owned) edited in place, or a project file whose only change swaps a workflow
-// pin that a recorded workflow file of the same PR swaps, as when a doc names it. The base requires a pull request, so
-// its files went through one; the head holds the base's tip. Any answer that is not a clean yes is no, so an update
-// that adds a file keeps the research.
+// pin that a recorded workflow file of the same PR swaps, as when a doc names it, or a file it adds with exactly the
+// text the head's record keeps for it, as the release wrote it. The base requires a pull request, so its files went
+// through one; the head holds the base's tip. Any answer that is not a clean yes is no, so an update that adds a file
+// of its own, or changes an added file after the update wrote it, keeps the research.
 
 // GitHub's compare lists at most this many files, so a list this long may be cut.
 const MAX_FILES = 300
@@ -173,13 +175,21 @@ const BIND_STATE = new Set(['.bindwright/project.json', '.bindwright/owned'])
 const isBindStateEdit = (file: ChangedFile) =>
   file.status === 'modified' && file.paths.every(path => BIND_STATE.has(path))
 
+// Whether a file the PR adds holds exactly the text the head's bind record keeps for its path, as the update wrote it.
+async function isRecordText($: EngineInterface, repo: string, headTip: string, file: ChangedFile): Promise<boolean> {
+  if (file.status !== 'added' || file.paths.length !== 1) return false
+  const kept = await readAt($, repo, RECORD, headTip, `.files[${JSON.stringify(file.paths[0])}] | tojson`)
+  const [keptText] = (kept === undefined ? undefined : jsonStrings([kept])) ?? []
+  return keptText !== undefined && (await listedText($, repo, headTip, file)) === keptText
+}
+
 // The paths the PR changes that keep the research: each one neither the head's record nor the base's names, except a
-// Markdown doc edited in place, the bind's answers or owned list edited in place, and a file whose only change swaps
-// a pin its workflow files swap.
+// Markdown doc edited in place, the bind's answers or owned list edited in place, a file whose only change swaps a pin
+// its workflow files swap, and a file added with the text the head's record keeps for it.
 async function keptPaths(
   $: EngineInterface,
   repo: string,
-  compare: string,
+  { compare, headTip }: { compare: string; headTip: string },
   listed: readonly ChangedFile[],
   recorded: ReadonlySet<string>,
 ): Promise<string[]> {
@@ -193,7 +203,9 @@ async function keptPaths(
     ? await withPatches($, compare, listed, file => mayBeSwap(file) || isPinSource(file))
     : listed
   const swaps = files === undefined ? new Map<string, string>() : pinSwaps(files, recorded)
-  const kept = (files ?? listed).filter(file => isOutside(file) && !(mayBeSwap(file) && onlySwapsPins(file, swaps)))
+  const outside = (files ?? listed).filter(file => isOutside(file) && !(mayBeSwap(file) && onlySwapsPins(file, swaps)))
+  const kept: ChangedFile[] = []
+  for (const file of outside) if (!(await isRecordText($, repo, headTip, file))) kept.push(file)
   return kept.flatMap(file => file.paths.filter(path => !isRecorded(path)))
 }
 
@@ -208,7 +220,7 @@ async function restOfUpdate(
 ): Promise<string[] | undefined> {
   if (!(await landsRecord($, repo, baseTip, headTip))) return undefined
   const recorded = await recordedPaths($, repo, baseTip)
-  return recorded === undefined ? undefined : keptPaths($, repo, compare, listed, recorded)
+  return recorded === undefined ? undefined : keptPaths($, repo, { compare, headTip }, listed, recorded)
 }
 
 /**
