@@ -295,7 +295,10 @@ const STATUSES = new Set(['pending', 'in_progress', 'completed', 'deleted'])
 // change that never happened.
 function announcedUpdate(task: MirrorTask, args: TaskArgs): unknown {
   if (task.status === 'completed' || (args.status !== undefined && args.status !== task.status)) {
-    const error = `task #${task.id} is ${task.status}, so an announce cannot set it to ${args.status}`
+    const error =
+      args.status === undefined
+        ? `task #${task.id} is completed, so there is nothing to announce`
+        : `task #${task.id} is ${task.status}, so an announce cannot set it to ${args.status}`
     return { success: false, taskId: task.id, updatedFields: [], error }
   }
   const statusChange = task.status === 'pending' ? undefined : { from: 'pending', to: task.status }

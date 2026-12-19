@@ -733,22 +733,41 @@ function offerTaskCreate(on: On): void {
 }
 
 test('the first bridge prompt between turns re-announces the open tasks once', async ($, on) => {
-  world(on)
+  const seen = world(on)
   offerTaskCreate(on)
   await $.session.start({ cwd: 'C:/Repos/x' } as never)
   await turn($)
   await create($, 'Port the mods')
   await endTurn($)
   expect(await contextOf($, 'bridge')).toContain('[tasks] Remote Control is connected:')
+  expect(mirror(seen).isAnnounced).toBe(true)
   expect(await contextOf($, 'bridge')).not.toContain('Remote Control is connected')
 })
 
-const ANNOUNCE_REFUSALS: [string, string, string][] = [
-  ['another status than the task has', 'in_progress', 'completed'],
-  ['a task already completed', 'completed', 'in_progress'],
+const RELOADED_ANNOUNCES: [string, boolean][] = [
+  ['already announced keeps it from repeating', true],
+  ['not announced yet still gets it', false],
 ]
 
-for (const [name, status, sent] of ANNOUNCE_REFUSALS) {
+for (const [name, isAnnounced] of RELOADED_ANNOUNCES) {
+  test(`after a hot reload, a list ${name}`, async ($, on) => {
+    const seen = world(on)
+    offerTaskCreate(on)
+    // This session's own list, as a reloaded module finds it (no session.start).
+    const own = { session: 'sess-a', root: 'c:/repos/x', updatedAt: 5, turn: 2, tasks: [OPEN_TASK] }
+    seen.files.set(MIRROR_FILE, JSON.stringify({ ...own, isAnnounced }))
+    const context = await contextOf($, 'bridge')
+    expect(context.includes('Remote Control is connected')).toBe(!isAnnounced)
+  })
+}
+
+const ANNOUNCE_REFUSALS: [string, string, string | undefined, string][] = [
+  ['another status than the task has', 'in_progress', 'completed', 'cannot set it to completed'],
+  ['a task already completed', 'completed', 'in_progress', 'cannot set it to in_progress'],
+  ['a task already completed, with no status', 'completed', undefined, 'there is nothing to announce'],
+]
+
+for (const [name, status, sent, error] of ANNOUNCE_REFUSALS) {
   test(`an announced status naming ${name} is refused and changes nothing`, async ($, on) => {
     const seen = world(on)
     await $.session.start({ cwd: 'C:/Repos/x' } as never)
@@ -757,8 +776,9 @@ for (const [name, status, sent] of ANNOUNCE_REFUSALS) {
     await update($, '1', status)
     const before = JSON.stringify(mirror(seen))
     const call = { tool: 'TaskUpdate', taskId: '1', status: sent, metadata: { announce: '1' } }
-    const answer = (await $.tool.call(call as never)) as never as { result: { success: boolean } }
+    const answer = (await $.tool.call(call as never)) as never as { result: { success: boolean; error: string } }
     expect(answer.result.success).toBe(false)
+    expect(answer.result.error).toContain(error)
     expect(JSON.stringify(mirror(seen))).toBe(before)
   })
 }
