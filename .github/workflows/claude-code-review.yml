@@ -62,7 +62,8 @@ concurrency:
 # Every git call in every job runs with hooks off, so a hook in the runner's own git
 # config never runs inside a PR's tree with the job's tokens in reach: core.hooksPath
 # covers the hooks folder, and hook.<event>.enabled covers hooks defined in git config
-# (Git 2.54 and later; older Git ignores the key).
+# from Git 2.55. Git 2.54 runs hooks defined in config but has no switch for them, so
+# keep a runner on 2.54 free of them; older Git ignores the key.
 env:
   GIT_CONFIG_COUNT: "14"
   GIT_CONFIG_KEY_0: core.hooksPath
