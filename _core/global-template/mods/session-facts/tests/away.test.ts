@@ -1,0 +1,77 @@
+import { expect, mock, test } from 'claude-code/testing'
+import { awayPart } from '../hooks/away'
+
+// While ~/.bindwright/away.json exists the facts line says the user is away and since when, and a prompt
+// typed at the computer then asks whether they are back. A prompt from the Remote Control bridge says so.
+
+const THREE_PM_MAZATLAN = Date.UTC(2026, 11, 19, 22, 0, 0)
+const AWAY = 'C:/Users/me/.bindwright/away.json'
+const AWAY_SINCE = ' | away since 14:01: follow the rules in ~/.bindwright/away.json'
+
+const PARTS: [string, string | undefined, string | undefined, string][] = [
+  ['nothing at the computer while present', undefined, 'composer', ''],
+  ['the phone while present', undefined, 'bridge', ' | via phone'],
+  ['a tool result while present', undefined, undefined, ''],
+  ['a tool result while away', '14:01', undefined, AWAY_SINCE],
+  ['the phone while away', '14:01', 'bridge', `${AWAY_SINCE} | via phone`],
+  [
+    'the computer while away asks about /bindwright:back',
+    '14:01',
+    'composer',
+    `${AWAY_SINCE} | typed at the computer: ask whether to run /bindwright:back`,
+  ],
+  ['a task notification while away', '14:01', 'task-notification', AWAY_SINCE],
+]
+for (const [name, since, origin, part] of PARTS) {
+  test(`away part: ${name}`, () => {
+    expect(awayPart(since, origin)).toBe(part)
+  })
+}
+
+test('the facts line carries the away field in local time and the prompt origin', async ($, on) => {
+  mock.clock(on, { now: THREE_PM_MAZATLAN })
+  mock.env(on, { USERPROFILE: 'C:\\Users\\me' })
+  const zone = { exitCode: 0, stdout: '420 America/Mazatlan\n', stderr: '' }
+  on('process.run', () => ({ value: { ...zone, isStdoutTruncated: false, isStderrTruncated: false } }))
+  const context = { tokens: 1_000, window: 1_000_000 }
+  on('session.usage', () => ({ value: { startedAt: 0, context, rateLimits: [] } }))
+  let away: string | undefined
+  on('fs.read', ($, e) => {
+    if (e.path.replaceAll('\\', '/') !== AWAY || away === undefined) throw new Error('ENOENT')
+    return { value: away }
+  })
+  on('fs.write', () => ({ value: undefined }))
+  on('session.start', ($, e) => ({ cwd: e.cwd }))
+  on('command.register', ($, e) => ({ value: { command: e.name } as never }))
+  let line = ''
+  on('prompt.submit', ($, e) => {
+    line = e.context?.[0] ?? ''
+    return { text: e.text, context: e.context }
+  })
+  const prompt = (kind: string) => $.prompt.submit({ text: 'next', origin: { kind } } as never)
+
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  await prompt('composer')
+  expect(line).not.toContain('away')
+  expect(line).not.toContain('via phone')
+
+  await prompt('bridge')
+  expect(line).toContain(' | via phone')
+
+  away = JSON.stringify({ since: '2026-12-19T21:01:00Z', note: '', rules: [] })
+  await prompt('bridge')
+  expect(line).toContain(`${AWAY_SINCE} | via phone`)
+
+  await prompt('composer')
+  expect(line).toContain(`${AWAY_SINCE} | typed at the computer: ask whether to run /bindwright:back`)
+
+  for (const unreadable of ['away', JSON.stringify({ since: 'later' })]) {
+    away = unreadable
+    await prompt('composer')
+    expect(line).not.toContain('away since')
+  }
+
+  away = undefined
+  await prompt('composer')
+  expect(line).not.toContain('away since')
+})
