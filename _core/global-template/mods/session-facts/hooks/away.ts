@@ -7,11 +7,16 @@ import type { EngineInterface } from 'claude-code'
 
 export const AWAY_FILE = '.bindwright/away.json'
 
+// The same text as the quote in the plugin's `/bindwright:away` skill; engine/test/away-rules.test.js
+// fails when the two differ.
 export const AWAY_RULES =
-  'keep to your open tasks that need no one at the computer, hold what needs the user and say on the ' +
-  'task what it waits on, file new work as an issue instead of starting it, keep the task list current, ' +
-  'and run /close-session once every task is done or held, after 3 work turns in a row with nothing ' +
-  'committed, merged or finished, or when the usage limits ask'
+  'keep to your open tasks that need no one at the computer, one at a time, to done; hold what needs ' +
+  'the user (a decision, a sign-off, a visual check, a login): say on the task and its issue what it ' +
+  'waits on, and start its subject with "On hold:" until it moves, since the Claude app shows only task ' +
+  'subjects and checkboxes; keep the task list current; file new work found on the way as an issue and ' +
+  'hold it; never end a turn idle while work you can do remains; put questions for the user in your ' +
+  'last reply; and run /close-session once every task is done or held, after 3 work turns in a row ' +
+  'with nothing committed, merged or finished, or when the usage limits ask'
 
 // The local time the user left, `HH:MM`, or undefined when away mode is off or its file is unreadable.
 export async function awaySince($: EngineInterface, offsetMinutes: number): Promise<string | undefined> {

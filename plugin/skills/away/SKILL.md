@@ -25,9 +25,9 @@ The file holds state only, never instructions: the session-facts mod reads its `
 
 The rules, which every session follows while the file exists:
 
-> The user is away from the computer. Keep working on the tasks you already have that need no one at the computer, one at a time, to done. Work that needs the user (a decision, a sign-off, a visual check, a login) is held: say on its task and in its issue what it waits on. The Claude app shows each session's task list over Remote Control, its subjects and checkboxes only, so keep it current: mark a task in progress or completed the moment that changes, and start a held task's subject with "On hold:" until it moves again. New work found on the way is filed as an issue and held, not started. Run /close-session when every open task is done or held, after 3 work turns in a row that ended with no commit, merge or finished task, or when the usage limits ask you to wrap up. Never end a turn idle while work you can do remains, and never start more of it than the tasks you had. Questions for the user go in your last reply, where they read it on return.
+> The user is away from the computer: keep to your open tasks that need no one at the computer, one at a time, to done; hold what needs the user (a decision, a sign-off, a visual check, a login): say on the task and its issue what it waits on, and start its subject with "On hold:" until it moves, since the Claude app shows only task subjects and checkboxes; keep the task list current; file new work found on the way as an issue and hold it; never end a turn idle while work you can do remains; put questions for the user in your last reply; and run /close-session once every task is done or held, after 3 work turns in a row with nothing committed, merged or finished, or when the usage limits ask.
 
-Other sessions read this file while it exists: the session-facts mod names it on every facts line, so a session started during the absence, or after a compaction, still knows.
+While the file exists, the session-facts mod puts these same rules on every facts line from its own copy of the text, so a session started during the absence, or after a compaction, still has them. No session reads the file for them.
 
 ## 2. Tell every session
 

@@ -10,7 +10,7 @@ Ends what `/bindwright:away` started.
 
 ## 1. Read and remove the flag
 
-Read `~/.bindwright/away.json` and keep its `since` and its `sessions` list. Then delete the file. When it is missing, say away mode was not on, and still give the report below from this session's own work.
+Read `~/.bindwright/away.json` and keep its `since` and its `sessions` list. Then delete the file. When it is missing, say away mode was not on, and still give the report below from this session's own work, with no `since`: its Merged item lists only the pull requests this session merged and says the start of the absence is unknown.
 
 ## 2. Tell the other sessions
 
