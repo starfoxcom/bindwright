@@ -15,9 +15,10 @@ import {
 } from './reading'
 import { applyFile, givenDir, register as settings, SETTINGS_PANE } from './settings'
 
-// The temp folder's size above the prompt once it passes warnGB, with a button that removes the temp
-// folders of closed sessions idle for idleDays. Every measure and clean runs in the background through
-// scripts/sweep.cjs, since the mod's sandbox cannot delete files; the row only shows the last reading.
+// The temp folder's size above the prompt once it reaches warnGB (0, the default, shows it at any size),
+// with a button that removes the temp folders of closed sessions idle for idleDays. Every measure and clean
+// runs in the background through scripts/sweep.cjs, since the mod's sandbox cannot delete files; the row only
+// shows the last reading.
 
 const NAME = 'temp-sweep'
 const SWEEP_SCRIPT = 'scripts/sweep.cjs'
@@ -34,7 +35,7 @@ type ScriptMode = Mode | 'journal'
 
 const live = {
   idleDays: 3,
-  warnGB: 20,
+  warnGB: 0,
   /** The module's one start (the first clean, then the timer), awaited by the hooks that need it. */
   started: undefined as Promise<void> | undefined,
   /** This session's last reading, for when the shared store cannot be read or written. */
@@ -50,10 +51,10 @@ const live = {
   journaled: undefined as string | undefined,
 }
 
-// A setting that is not a number keeps its default; the minimum is 1.
-function atLeastOne(value: unknown, fallback: number): number {
+// A setting that is not a number keeps its default; a smaller one is raised to `minimum`.
+function atLeast(minimum: number, value: unknown, fallback: number): number {
   const number = Number(value ?? fallback)
-  return Number.isFinite(number) ? Math.max(1, number) : fallback
+  return Number.isFinite(number) ? Math.max(minimum, number) : fallback
 }
 
 // The Claude Code config folder: CLAUDE_CONFIG_DIR when set, else the user's .claude folder.
@@ -240,8 +241,8 @@ function drawRow(ui: Ui, $: Engine, row: { text: string; canClean: boolean }) {
 export const register: Register = (on, options) => {
   // The settings come from the mod's own file over the loaded options, read again as it changes.
   settings(on, options, values => {
-    live.idleDays = atLeastOne(values.idleDays, 3)
-    live.warnGB = atLeastOne(values.warnGB, 20)
+    live.idleDays = atLeast(1, values.idleDays, 3)
+    live.warnGB = atLeast(0, values.warnGB, 0)
   })
 
   on('session.start', async ($, e, next) => {

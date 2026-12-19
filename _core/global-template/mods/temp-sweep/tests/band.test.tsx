@@ -43,6 +43,19 @@ test('the row shows only at or past the warning size, with the root and a readin
   }
 })
 
+test('with no warning size the row shows at any size, in MB below 1 GB', () => {
+  const MIB = 1024 ** 2
+  const cases: [name: string, reading: TempReading, text: string][] = [
+    ['an empty temp space', { ...SHOWN, totalBytes: 0, freeableBytes: 0 }, '🗑 temp 0 MB'],
+    ['a few MB', { ...SHOWN, totalBytes: 12.4 * MIB, freeableBytes: 3.6 * MIB }, '🗑 temp 12 MB · 4 MB can be freed'],
+    ['one step under 1 GB', { ...SHOWN, totalBytes: GIB - 1, freeableBytes: 0 }, '🗑 temp 1024 MB'],
+    ['exactly 1 GB', { ...SHOWN, totalBytes: GIB, freeableBytes: 0 }, '🗑 temp 1.0 GB'],
+  ]
+  for (const [name, reading, text] of cases) {
+    expect([name, rowView(reading, 0, false)?.text ?? null]).toEqual([name, text])
+  }
+})
+
 test('the row has its clean button only when something can be freed and no clean runs', () => {
   const cases: [name: string, reading: TempReading, isCleaning: boolean, view: unknown][] = [
     ['freeable, idle', SHOWN, false, { text: '🗑 temp 30.0 GB · 9.1 GB can be freed', canClean: true }],
@@ -169,10 +182,10 @@ for (const surface of ['terminal', 'desktop'] as const) {
   })
 }
 
-test('the row is hidden under the warning size and when there is no temp root', async ($, on) => {
-  await startWith($, on, { root: ROOT, totalBytes: 19 * GIB, freeableBytes: 9.1 * GIB })
+test('the row shows a small temp space by default', async ($, on) => {
+  await startWith($, on, { root: ROOT, totalBytes: 12 * 1024 ** 2, freeableBytes: 0 })
   const small = await $.ui.mount({ plugin: 'temp-sweep', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
-  expect(await small.find({ key: 'temp-sweep-row' })).toBeUndefined()
+  expect(await small.find({ type: 'Text', text: /🗑 temp 12 MB/ })).toBeDefined()
   expect(await small.find({ key: 'beneath' })).toBeDefined()
 })
 

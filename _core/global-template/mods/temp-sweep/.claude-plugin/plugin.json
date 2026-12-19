@@ -1,6 +1,6 @@
 {
   "name": "temp-sweep",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Deletes the temp folders of closed Claude Code sessions that have been idle for a while, and shows the temp space above the prompt once it passes a size, with a clean-now button.",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -13,8 +13,8 @@
     "warnGB": {
       "type": "number",
       "title": "Warn above (GB)",
-      "description": "The temp space shows above the prompt once it reaches this size, with how much a clean would free. At least 1.",
-      "default": 20
+      "description": "The temp space shows above the prompt once it reaches this size, with how much a clean would free. 0 shows it at any size.",
+      "default": 0
     }
   }
 }
