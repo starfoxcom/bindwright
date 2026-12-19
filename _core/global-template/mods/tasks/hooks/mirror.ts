@@ -214,35 +214,32 @@ function link(
   return isChanged
 }
 
-// The open task a TaskCreate names in its `announce` metadata, if any: a re-announce of it creates nothing.
-function announcedTask(mirror: Mirror, raw: unknown): MirrorTask | undefined {
-  const announce = metadataOf(raw)?.announce
-  if (typeof announce !== 'string') return undefined
-  return openTasks(mirror).find(task => task.id === announce)
+// The task id a call's `announce` metadata names, written as the note prints it or bare: "3", 3 and "#3"
+// all name task 3. Undefined when the call carries no `announce`, so it is not a re-announce.
+export function announceId(raw: unknown): string | undefined {
+  const metadata = metadataOf(raw)
+  if (!metadata || !('announce' in metadata)) return undefined
+  return String(metadata.announce ?? '').trim().replace(/^#/, '')
 }
 
-// The metadata a new task keeps: the `announce` key only marks a re-announce, so it is dropped.
-function storedMetadata(raw: unknown): unknown {
-  const metadata = metadataOf(raw)
-  if (!metadata || !('announce' in metadata)) return raw
-  const kept = { ...metadata }
-  delete kept.announce
-  return kept
+// A re-announce changes nothing in the list: it answers with the open task it names, and one that names
+// no open task creates nothing either, since the call says the task is not new.
+function announcedTask(mirror: Mirror, id: string): unknown {
+  const task = openTasks(mirror).find(item => item.id === id)
+  if (task) return { task: { id: task.id, subject: task.subject } }
+  return { error: `Task #${id} is not open, so there is nothing to announce, and no task was created.` }
 }
 
 function createTask(mirror: Mirror, args: TaskArgs, turn: number, now: number): unknown {
-  const announced = announcedTask(mirror, args.metadata)
-  if (announced) return { task: { id: announced.id, subject: announced.subject } }
+  const announce = announceId(args.metadata)
+  if (announce !== undefined) return announcedTask(mirror, announce)
   const highest = Math.max(0, ...mirror.tasks.map(task => Number(task.id) || 0))
   const id = String(Math.max(mirror.nextId ?? 1, highest + 1))
   mirror.nextId = Number(id) + 1
   applyCreate(mirror, id, String(args.subject ?? `Task #${id}`), args.activeForm, turn)
   const task = findTask(mirror, id) as MirrorTask
   if (args.description) task.description = String(args.description)
-  if (args.metadata !== undefined) {
-    const metadata = storedMetadata(args.metadata) as UpdateArgs['metadata']
-    applyUpdate(mirror, { taskId: id, metadata }, turn, now)
-  }
+  if (args.metadata !== undefined) applyUpdate(mirror, { taskId: id, metadata: args.metadata }, turn, now)
   return { task: { id, subject: task.subject } }
 }
 
@@ -289,10 +286,18 @@ function changedFields(mirror: Mirror, task: MirrorTask, args: TaskArgs): string
 
 const STATUSES = new Set(['pending', 'in_progress', 'completed', 'deleted'])
 
+// A re-announced status changes nothing in the list, so a hold stays: the answer replays the task's own
+// status as a change from pending, the state the Claude app's panel gave the task it was just told about.
+function announcedUpdate(task: MirrorTask): unknown {
+  const statusChange = task.status === 'pending' ? undefined : { from: 'pending', to: task.status }
+  return { success: true, taskId: task.id, updatedFields: statusChange ? ['status'] : [], statusChange }
+}
+
 function updateTask(mirror: Mirror, args: TaskArgs, turn: number, now: number): unknown {
   const id = String(args.taskId ?? '')
   const task = findTask(mirror, id)
   if (!task) return { success: false, taskId: id, updatedFields: [], error: 'Task not found' }
+  if (announceId(args.metadata) !== undefined) return announcedUpdate(task)
   const from = task.status
   // The engine's own tool refuses any other status; a reply claiming a change that never happened would
   // leave the model believing a task finished while every view still shows it open.
@@ -348,13 +353,13 @@ export function openListText(mirror: Mirror, turn: number): string | null {
 export function announceText(mirror: Mirror): string | null {
   const open = openTasks(mirror)
   if (open.length === 0) return null
-  const list = open.map(task => `${label(task)} (${task.status})`).join('; ')
+  const list = open.map(task => `${label(task)} (${task.hold ? 'on hold' : task.status})`).join('; ')
   return (
     '[tasks] Remote Control is connected: the task panel of the Claude app shows only tasks it saw ' +
-    'created. ' +
-    'Re-announce each open task with TaskCreate, using its subject and description and metadata ' +
-    '{"announce": "<id>"} (this creates nothing new), then set each in_progress task to in_progress ' +
-    `with TaskUpdate. Open: ${list}.`
+    'created. Re-announce each open task with TaskCreate, with metadata {"announce": "<id>"}, its ' +
+    'description, and its subject, starting with "On hold: " for a task on hold that lacks it. Then ' +
+    'send TaskUpdate with status in_progress and the same metadata for each task in progress. An ' +
+    `announce changes nothing in the list. Open: ${list}.`
   )
 }
 

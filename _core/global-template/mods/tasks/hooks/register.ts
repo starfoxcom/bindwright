@@ -7,7 +7,7 @@ import {
   hasEngineWake, hasPendingWake, hasScheduledWake, isPast, isPauseHolding, keepGoingText, MAX_IDLE_PROMPTS,
   mentionsCompaction, silentWatches, workable,
 } from './keepgoing'
-import { builtInName, hasListTool, registerOwnTools } from './owntools'
+import { builtInName, hasBuiltInCreate, hasListTool, registerOwnTools } from './owntools'
 import {
   commitRefusal, EDIT_TOOLS, editNote, isAmend, isCommit, noteCommitted, noteListChanged, resetReview,
   commitFolder, isPlainGitSequence,
@@ -97,8 +97,8 @@ const live: {
   carriedFor?: string
   // A prompt came over Remote Control, so the Claude app is connected.
   isBridgeSeen: boolean
-  // The open tasks were announced to the Claude app's task panel since the mod loaded.
-  isAppAnnounced: boolean
+  // The session whose open tasks the Claude app's task panel was last told of; a /clear tells it again.
+  announcedFor?: string
 } = {
   turn: 0,
   hasEngineWake: false,
@@ -118,7 +118,6 @@ const live: {
   idlePrompts: 0,
   personPrompts: 0,
   isBridgeSeen: false,
-  isAppAnnounced: false,
 }
 
 // The engine's fs makes no missing folders, so the data folder is made through node, once per load.
@@ -615,8 +614,8 @@ function registerPrompts(on: On): void {
     const note = live.afterCompact ? openListText(mirror, live.turn) : staleText(mirror, live.turn)
     live.afterCompact = false
     if (note) notes.push(note)
-    if (live.isBridgeSeen && !live.isAppAnnounced) {
-      live.isAppAnnounced = true
+    if (live.isBridgeSeen && live.announcedFor !== live.carriedFor && (await hasBuiltInCreate($))) {
+      live.announcedFor = live.carriedFor
       const announce = announceText(mirror)
       if (announce) notes.push(announce)
     }
@@ -647,7 +646,8 @@ async function answerTaskCall($: EngineInterface, tool: string, args: TaskArgs, 
     noteListChanged()
     await saveMirror($, mirror)
   }
-  return { result: isStandIn ? JSON.stringify(output) : output }
+  const refusal = tool === 'TaskCreate' ? (output as { error?: string }).error : undefined
+  return refusal ? { deny: refusal } : { result: isStandIn ? JSON.stringify(output) : output }
 }
 
 // The command a shell call runs, or '' for any other tool.

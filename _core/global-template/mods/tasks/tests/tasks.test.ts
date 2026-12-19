@@ -661,21 +661,29 @@ async function contextOf($: Engine, origin: string): Promise<string> {
   return (answer.context ?? []).join(' ')
 }
 
-test('an announce of an open task returns its id and changes nothing', async ($, on) => {
-  const seen = world(on)
-  await $.session.start({ cwd: 'C:/Repos/x' } as never)
-  await turn($)
-  await create($, 'Port the mods')
-  const before = JSON.stringify(mirror(seen))
-  const made = (await $.tool.call({
-    tool: 'TaskCreate',
-    subject: 'Port the mods',
-    description: 'Port the mods',
-    metadata: { announce: '1' },
-  } as never)) as never as { result: unknown }
-  expect(made.result).toEqual({ task: { id: '1', subject: 'Port the mods' } })
-  expect(JSON.stringify(mirror(seen))).toBe(before)
-})
+const ANNOUNCE_HITS: [string, unknown][] = [
+  ['the id', '1'],
+  ['the id as a number', 1],
+  ['the id as the note prints it', '#1'],
+]
+
+for (const [name, announce] of ANNOUNCE_HITS) {
+  test(`an announce naming an open task by ${name} returns it and changes nothing`, async ($, on) => {
+    const seen = world(on)
+    await $.session.start({ cwd: 'C:/Repos/x' } as never)
+    await turn($)
+    await create($, 'Port the mods')
+    const before = JSON.stringify(mirror(seen))
+    const made = (await $.tool.call({
+      tool: 'TaskCreate',
+      subject: 'Port the mods',
+      description: 'Port the mods',
+      metadata: { announce },
+    } as never)) as never as { result: unknown }
+    expect(made.result).toEqual({ task: { id: '1', subject: 'Port the mods' } })
+    expect(JSON.stringify(mirror(seen))).toBe(before)
+  })
+}
 
 const ANNOUNCE_MISSES: [string, string, boolean][] = [
   ['an id no task has', '9', false],
@@ -683,26 +691,50 @@ const ANNOUNCE_MISSES: [string, string, boolean][] = [
 ]
 
 for (const [name, announce, isDone] of ANNOUNCE_MISSES) {
-  test(`an announce of ${name} creates a new task and stores no announce key`, async ($, on) => {
+  test(`an announce of ${name} is refused and creates nothing`, async ($, on) => {
     const seen = world(on)
     await $.session.start({ cwd: 'C:/Repos/x' } as never)
     await turn($)
     await create($, 'Port the mods')
     if (isDone) await update($, '1', 'completed')
+    const before = JSON.stringify(mirror(seen))
     const made = (await $.tool.call({
       tool: 'TaskCreate',
       subject: 'Next step',
       description: 'Next step',
       metadata: { announce },
-    } as never)) as never as { result: { task: { id: string } } }
-    expect(made.result.task.id).toBe('2')
-    expect(mirror(seen).tasks.map(task => task.id)).toEqual(['1', '2'])
-    expect(JSON.stringify(mirror(seen))).not.toContain('announce')
+    } as never)) as never as { deny?: string }
+    expect(made.deny).toContain('no task was created')
+    expect(JSON.stringify(mirror(seen))).toBe(before)
   })
+}
+
+test('an announced status keeps the hold of a task in progress and changes nothing', async ($, on) => {
+  const seen = world(on)
+  await $.session.start({ cwd: 'C:/Repos/x' } as never)
+  await turn($)
+  await create($, 'Port the mods')
+  await update($, '1', 'in_progress')
+  await $.tool.call({ tool: 'TaskUpdate', taskId: '1', metadata: { hold: 'a reply' } } as never)
+  const before = JSON.stringify(mirror(seen))
+  const sent = (await $.tool.call({
+    tool: 'TaskUpdate',
+    taskId: '1',
+    status: 'in_progress',
+    metadata: { announce: '1' },
+  } as never)) as never as { result: { statusChange?: unknown } }
+  expect(sent.result.statusChange).toEqual({ from: 'pending', to: 'in_progress' })
+  expect(JSON.stringify(mirror(seen))).toBe(before)
+})
+
+// The session offers the built-in TaskCreate, whose calls the Claude app's task panel reads.
+function offerTaskCreate(on: On): void {
+  on('tool.list', () => ({ value: [{ name: 'TaskCreate' }] }) as never)
 }
 
 test('the first bridge prompt between turns re-announces the open tasks once', async ($, on) => {
   world(on)
+  offerTaskCreate(on)
   await $.session.start({ cwd: 'C:/Repos/x' } as never)
   await turn($)
   await create($, 'Port the mods')
@@ -711,25 +743,45 @@ test('the first bridge prompt between turns re-announces the open tasks once', a
   expect(await contextOf($, 'bridge')).not.toContain('Remote Control is connected')
 })
 
-test('the announce note lists each open task with its status', async ($, on) => {
+test('a /clear to another session re-announces its open tasks', async ($, on) => {
+  const seen = world(on)
+  offerTaskCreate(on)
+  await $.session.start({ cwd: 'C:/Repos/x' } as never)
+  await turn($)
+  await create($, 'Port the mods')
+  await endTurn($)
+  expect(await contextOf($, 'bridge')).toContain('Remote Control is connected')
+  seen.session = 'sess-b'
+  expect(await contextOf($, 'composer')).toContain('Remote Control is connected')
+})
+
+test('the announce note lists each open task with its status or hold', async ($, on) => {
   world(on)
+  offerTaskCreate(on)
   await $.session.start({ cwd: 'C:/Repos/x' } as never)
   await turn($)
   await create($, 'Port the mods')
   await create($, 'Write the tests')
+  await create($, 'Check the phone')
   await update($, '2', 'in_progress')
+  await update($, '3', 'in_progress')
+  await $.tool.call({ tool: 'TaskUpdate', taskId: '3', metadata: { hold: 'the user' } } as never)
   await endTurn($)
-  expect(await contextOf($, 'bridge')).toContain('#1 "Port the mods" (pending); #2 "Write the tests" (in_progress)')
+  expect(await contextOf($, 'bridge')).toContain(
+    '#1 "Port the mods" (pending); #2 "Write the tests" (in_progress); #3 "Check the phone" (on hold)',
+  )
 })
 
-const NO_ANNOUNCE_ROWS: [string, string, boolean][] = [
-  ['a composer prompt with open tasks', 'composer', true],
-  ['a bridge prompt with no open task', 'bridge', false],
+const NO_ANNOUNCE_ROWS: [string, string, boolean, boolean][] = [
+  ['a composer prompt with open tasks', 'composer', true, true],
+  ['a bridge prompt with no open task', 'bridge', false, true],
+  ['a bridge prompt in a session without the built-in TaskCreate', 'bridge', true, false],
 ]
 
-for (const [name, origin, hasOpenTask] of NO_ANNOUNCE_ROWS) {
+for (const [name, origin, hasOpenTask, isCreateOffered] of NO_ANNOUNCE_ROWS) {
   test(`${name} adds no announce note`, async ($, on) => {
     world(on)
+    if (isCreateOffered) offerTaskCreate(on)
     await $.session.start({ cwd: 'C:/Repos/x' } as never)
     await turn($)
     if (hasOpenTask) await create($, 'Port the mods')
