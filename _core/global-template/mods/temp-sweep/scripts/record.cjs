@@ -11,7 +11,9 @@ const path = require('path')
 const LOG = path.join('mods-data', 'temp-sweep', 'deleted.jsonl')
 const ROTATED = path.join('mods-data', 'temp-sweep', 'deleted.1.jsonl')
 const PENDING = path.join('mods-data', 'temp-sweep', 'pending.json')
+const LOCK = path.join('mods-data', 'temp-sweep', 'deleted.lock')
 const MAX_LOG_BYTES = 1024 * 1024
+const LOCK_STALE_MS = 60 * 1000
 const LARGEST = 5
 
 // The largest entries, biggest first, at most LARGEST of them.
@@ -40,11 +42,21 @@ function isSymbolicLink(file) {
   }
 }
 
-// Writes the text to a temp file beside the target, then renames it over the target.
+// Writes the text to a temp file beside the target, then renames it over the target. A failed write
+// or rename removes the temp file and rethrows.
 function replaceFile(file, text) {
   const temp = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(temp, text)
-  fs.renameSync(temp, file)
+  try {
+    fs.writeFileSync(temp, text)
+    fs.renameSync(temp, file)
+  } catch (err) {
+    try {
+      fs.unlinkSync(temp)
+    } catch {
+      // The temp file stays when it cannot be removed.
+    }
+    throw err
+  }
 }
 
 // Whether the log can be appended to: its folder is made, and the log is not a link.
@@ -60,14 +72,36 @@ function canLog(configDir) {
   }
 }
 
-// Moves the log aside once it is past its maximum size, replacing the copy moved aside before. A rename
-// keeps any line another sweep appends meanwhile, in the moved file or in the new log.
+// Removes a rotation lock older than LOCK_STALE_MS, left by a killed sweep. A fresh lock stays.
+function clearStaleLock(lock) {
+  try {
+    if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS) fs.unlinkSync(lock)
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err
+  }
+}
+
+// Moves the log aside once it is past its maximum size, replacing the copy moved aside before. The
+// lock lets one sweep rotate at a time: the size is checked again under it, so a sweep that waited
+// finds the new, small log. A sweep that finds the lock taken skips the rotation, and a later run
+// rotates. A rename keeps any line another sweep appends meanwhile, in the moved file or in the new
+// log.
 function rotateLog(configDir) {
   const file = path.join(configDir, LOG)
+  const lock = path.join(configDir, LOCK)
+  try {
+    fs.writeFileSync(lock, '', { flag: 'wx' })
+  } catch (err) {
+    if (err.code !== 'EEXIST') throw err
+    clearStaleLock(lock)
+    return
+  }
   try {
     if (fs.statSync(file).size > MAX_LOG_BYTES) fs.renameSync(file, path.join(configDir, ROTATED))
   } catch (err) {
     if (err.code !== 'ENOENT') throw err
+  } finally {
+    fs.unlinkSync(lock)
   }
 }
 
@@ -101,6 +135,7 @@ module.exports = {
   LOG,
   ROTATED,
   PENDING,
+  LOCK,
   MAX_LOG_BYTES,
   LARGEST,
   keepLargest,

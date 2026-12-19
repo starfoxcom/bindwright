@@ -14,7 +14,7 @@ const PROCESSES = path.join(__dirname, '..', 'scripts', 'processes.cjs')
 const { parsePsProcesses, parseWindowsProcesses } = require(PROCESSES)
 const NO_PROCESSES = path.join(__dirname, 'no-processes.cjs')
 const RECORD = path.join(__dirname, '..', 'scripts', 'record.cjs')
-const { LOG, ROTATED, PENDING, MAX_LOG_BYTES, appendLog } = require(RECORD)
+const { LOG, ROTATED, PENDING, LOCK, MAX_LOG_BYTES, appendLog, writePending } = require(RECORD)
 const DAY_MS = 24 * 60 * 60 * 1000
 const IDLE_DAYS = 3
 // The session the sweep runs for: its own folder is always live and never removed.
@@ -733,8 +733,10 @@ test('a clean whose log is a link deletes nothing and reports the idle folder as
   const result = sweep(fx, 'clean')
   assert.strictEqual(result.freedBytes, 0)
   assert.strictEqual(result.freeableBytes, SESSION_BYTES)
-  assert.strictEqual(typeof result.note, 'string')
   assert.strictEqual(fs.existsSync(dir), true)
+  const pending = JSON.parse(fs.readFileSync(path.join(fx.base, PENDING), 'utf8'))
+  assert.strictEqual(pending.complete, false)
+  assert.deepStrictEqual(pending.folders.map(folder => folder.session), [CLOSED])
 })
 
 test('a removal whose intent line cannot be logged deletes nothing and keeps the folder freeable', t => {
@@ -752,14 +754,22 @@ test('a removal whose intent line cannot be logged deletes nothing and keeps the
   assert.strictEqual(result.freedBytes, 0)
   assert.strictEqual(result.freeableBytes, SESSION_BYTES)
   assert.strictEqual(fs.existsSync(dir), true)
+  const pending = JSON.parse(fs.readFileSync(path.join(fx.base, PENDING), 'utf8'))
+  assert.strictEqual(pending.complete, false)
+  assert.deepStrictEqual(pending.folders.map(folder => folder.session), [CLOSED])
 })
 
-// Makes fs.rmSync delete the chat file of the folder, then fail as a file locked by another program does, so
-// the rest of the folder stays. Returns the function that puts the real rmSync back.
-function failRemovalPartway(dir) {
+// Makes fs.rmSync delete the chat file of the folder, then fail as a file locked by another program
+// does, so the rest of the folder stays. With `keptDays`, the folder's own mtime is then set that many
+// days back, as when nothing was written into it. Returns the function that puts the real rmSync back.
+function failRemovalPartway(dir, keptDays) {
   const realRmSync = fs.rmSync
   fs.rmSync = () => {
     fs.unlinkSync(path.join(dir, 'chat.jsonl'))
+    if (keptDays !== undefined) {
+      const at = (Date.now() - keptDays * DAY_MS) / 1000
+      fs.utimesSync(dir, at, at)
+    }
     throw Object.assign(new Error('the folder is in use'), { code: 'EBUSY' })
   }
   return () => {
@@ -767,15 +777,12 @@ function failRemovalPartway(dir) {
   }
 }
 
-test('a removal that fails part way logs partial, with the bytes still in the folder', t => {
-  const fx = fixture(t)
-  const dir = path.join(fx.root, 'proj', CLOSED)
-  writeSession(dir, 5)
-  const restore = failRemovalPartway(dir)
-  let result
+// Runs a clean of the closed folder CLOSED, whose transcript is 5 days old, with the removal failing.
+function cleanPartway(fx, dir, keptDays) {
+  const restore = failRemovalPartway(dir, keptDays)
   try {
-    result = cleanFolders({
-      closed: [{ dir, transcriptMtime: msAgo(5) }],
+    return cleanFolders({
+      closed: [{ dir, id: CLOSED, transcriptMtime: msAgo(5) }],
       sessionsDir: fx.sessions,
       sessionId: OWN,
       cutoff: msAgo(IDLE_DAYS),
@@ -785,6 +792,13 @@ test('a removal that fails part way logs partial, with the bytes still in the fo
   } finally {
     restore()
   }
+}
+
+test('a removal that fails part way logs partial, with the bytes still in the folder', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  const result = cleanPartway(fx, dir)
   assert.deepStrictEqual(result, { freedBytes: 60, leftBytes: 10 })
   const lines = fs.readFileSync(path.join(fx.base, LOG), 'utf8').trim().split(/\r?\n/)
   const [intent, outcome] = lines.map(line => JSON.parse(line))
@@ -793,8 +807,21 @@ test('a removal that fails part way logs partial, with the bytes still in the fo
   assert.strictEqual(outcome.result, 'partial')
   assert.strictEqual(outcome.bytes, 10)
   assert.deepStrictEqual(outcome.largest, [{ path: 'sub/tool.txt', bytes: 10 }])
+  // The removal wrote into the folder, so its newest write is now and the next clean skips it.
   const pending = JSON.parse(fs.readFileSync(path.join(fx.base, PENDING), 'utf8'))
-  assert.strictEqual(pending.folders[0].bytes, 10)
+  assert.deepStrictEqual(pending.folders, [])
+  assert.strictEqual(pending.complete, true)
+})
+
+test('a folder left part way whose newest write is before the cutoff is listed as pending', t => {
+  const fx = fixture(t)
+  const dir = path.join(fx.root, 'proj', CLOSED)
+  writeSession(dir, 5)
+  const result = cleanPartway(fx, dir, 5)
+  assert.deepStrictEqual(result, { freedBytes: 60, leftBytes: 10 })
+  const pending = JSON.parse(fs.readFileSync(path.join(fx.base, PENDING), 'utf8'))
+  const listed = pending.folders.map(folder => [folder.session, folder.bytes])
+  assert.deepStrictEqual(listed, [[CLOSED, 10]])
   assert.strictEqual(pending.complete, true)
 })
 
@@ -829,6 +856,9 @@ test('a removal that fails and leaves a folder it cannot read logs it as left, w
   const lines = fs.readFileSync(path.join(fx.base, LOG), 'utf8').trim().split(/\r?\n/)
   assert.strictEqual(JSON.parse(lines[1]).result, 'left')
   assert.strictEqual(JSON.parse(lines[1]).bytes, SESSION_BYTES)
+  // Its rescan cannot be read, so the next clean would not remove it and it is not pending.
+  const pending = JSON.parse(fs.readFileSync(path.join(fx.base, PENDING), 'utf8'))
+  assert.deepStrictEqual(pending.folders, [])
 })
 
 test('a measure that reads unsure writes the pending list as incomplete, with no folders', t => {
@@ -871,4 +901,65 @@ test('a log under its maximum size is appended to, not moved aside', t => {
   const lines = fs.readFileSync(log, 'utf8').trim().split('\n')
   assert.strictEqual(lines[0], 'kept')
   assert.strictEqual(JSON.parse(lines[1]).result, 'deleted')
+})
+
+// Writes a log one byte past its maximum size, ending in a line break, and returns the log's path.
+function writeOversizedLog(fx) {
+  const log = path.join(fx.base, LOG)
+  fs.mkdirSync(path.dirname(log), { recursive: true })
+  fs.writeFileSync(log, `${'x'.repeat(MAX_LOG_BYTES)}\n`)
+  return log
+}
+
+test('a log past its maximum with a fresh rotation lock is not moved aside, but gets the line', t => {
+  const fx = fixture(t)
+  const log = writeOversizedLog(fx)
+  const lock = path.join(fx.base, LOCK)
+  fs.writeFileSync(lock, '')
+  appendLog(fx.base, { result: 'deleted' }, Date.now())
+  assert.strictEqual(fs.existsSync(path.join(fx.base, ROTATED)), false)
+  const lines = fs.readFileSync(log, 'utf8').trim().split('\n')
+  assert.strictEqual(JSON.parse(lines[lines.length - 1]).result, 'deleted')
+  assert.strictEqual(fs.existsSync(lock), true)
+})
+
+test('a stale rotation lock is removed, and the log is not moved aside on that run', t => {
+  const fx = fixture(t)
+  writeOversizedLog(fx)
+  const lock = path.join(fx.base, LOCK)
+  fs.writeFileSync(lock, '')
+  const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000)
+  fs.utimesSync(lock, twoMinutesAgo, twoMinutesAgo)
+  appendLog(fx.base, { result: 'deleted' }, Date.now())
+  assert.strictEqual(fs.existsSync(lock), false)
+  assert.strictEqual(fs.existsSync(path.join(fx.base, ROTATED)), false)
+})
+
+test('two appends past the maximum move only the first log aside', t => {
+  const fx = fixture(t)
+  const log = writeOversizedLog(fx)
+  const oldText = fs.readFileSync(log, 'utf8')
+  appendLog(fx.base, { result: 'deleted' }, Date.now())
+  appendLog(fx.base, { result: 'left' }, Date.now())
+  assert.strictEqual(fs.readFileSync(path.join(fx.base, ROTATED), 'utf8'), oldText)
+  const lines = fs.readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  assert.deepStrictEqual(lines.map(line => line.result), ['deleted', 'left'])
+})
+
+test('a pending list whose rename fails returns false and leaves no temp file behind', t => {
+  const fx = fixture(t)
+  const realRenameSync = fs.renameSync
+  fs.renameSync = () => {
+    fs.renameSync = realRenameSync
+    throw Object.assign(new Error('the file is in use'), { code: 'EBUSY' })
+  }
+  let written
+  try {
+    written = writePending(fx.base, [], Date.now(), IDLE_DAYS, true)
+  } finally {
+    fs.renameSync = realRenameSync
+  }
+  assert.strictEqual(written, false)
+  const folder = path.dirname(path.join(fx.base, PENDING))
+  assert.deepStrictEqual(fs.readdirSync(folder).filter(name => name.endsWith('.tmp')), [])
 })
