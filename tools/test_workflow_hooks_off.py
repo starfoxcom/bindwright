@@ -28,6 +28,12 @@ def workflow_env(path):
     return env
 
 
+def git_version():
+    """The (major, minor) of the git on PATH, from `git version 2.56.0.windows.4` and the like."""
+    found = subprocess.run(["git", "--version"], capture_output=True, text=True, check=True)
+    return tuple(int(part) for part in found.stdout.split()[2].split(".")[:2])
+
+
 class WorkflowHooksOff(unittest.TestCase):
     def setUp(self):
         self.runs = 0
@@ -83,6 +89,9 @@ class WorkflowHooksOff(unittest.TestCase):
         self.assertIn("folder", fired, "the hooks-folder probe must fire without the workflow's settings")
         if "config" not in fired:
             self.skipTest("this git does not run hooks defined in git config (Git 2.54 and later)")
+        if git_version() < (2, 55):
+            self.skipTest("this git runs hooks defined in git config but cannot switch them off "
+                          "(hook.<event>.enabled is Git 2.55 and later)")
         self.assertTrue(WORKFLOWS)
         for path in WORKFLOWS:
             with self.subTest(workflow=os.path.basename(path)):
