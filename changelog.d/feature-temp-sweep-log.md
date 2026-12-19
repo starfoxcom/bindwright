@@ -1,0 +1,3 @@
+### Added
+
+- **temp-sweep keeps a record of what it deletes and of what its next clean would delete (temp-sweep 1.2.0, #2070).** Each folder a clean removes, or fails to remove, adds a line to `deleted.jsonl` in the mod's data folder: when, the session and project it belonged to, its size, when anything in it was last written, and its five largest files, so it shows afterwards what went and what kind of data it was. The log keeps its newest lines within 1 MiB, and a clean that cannot write it deletes nothing. Each measure, every 30 minutes, rewrites `pending.json` with the folders the next clean would remove and the same details, so they can be checked before they go.

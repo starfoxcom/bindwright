@@ -5,6 +5,8 @@
 // A clean deletes folder by folder and reports the bytes still freeable after it, and totalBytes after
 // the bytes it freed. A run past its time budget stops walking and exits 3 with no line, a clean
 // keeping what it already deleted.
+// A clean logs each folder it removes or leaves to mods-data/temp-sweep/deleted.jsonl (record.cjs).
+// A measure and a clean write the idle folders still to go to mods-data/temp-sweep/pending.json.
 'use strict'
 
 const crypto = require('crypto')
@@ -12,6 +14,7 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { listClaudeProcesses: listProcesses } = require('./processes.cjs')
+const { appendLog, canLog, describe, keepLargest, writePending } = require('./record.cjs')
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const SHORT_ID = /^[0-9]{12}$/
@@ -123,8 +126,11 @@ function isLinkOrMissing(target) {
   }
 }
 
-function keepNewest(map, key, mtime) {
-  map.set(key, Math.max(map.get(key) ?? 0, mtime))
+// Stores the mtime of a transcript under its key when it is the newest seen, with its project.
+function keepNewest(mtimes, projects, key, mtime, project) {
+  if (mtime < (mtimes.get(key) ?? -Infinity)) return
+  mtimes.set(key, mtime)
+  projects.set(key, project)
 }
 
 // The newest mtime of each transcript in the config folder's projects folder, by session id and by short
@@ -137,7 +143,12 @@ function transcriptIndex(sessionsDir) {
   if (isLinkOrMissing(projectsDir)) return undefined
   const projects = entriesOf(projectsDir)
   if (!projects) return undefined
-  const index = { byId: new Map(), byShort: new Map() }
+  const index = {
+    byId: new Map(),
+    byShort: new Map(),
+    projectById: new Map(),
+    projectByShort: new Map(),
+  }
   if (projects.some(entry => entry.isSymbolicLink())) return undefined
   for (const project of projects.filter(entry => entry.isDirectory())) {
     const projectDir = path.join(projectsDir, project.name)
@@ -149,8 +160,8 @@ function transcriptIndex(sessionsDir) {
       if (!match || !file.isFile()) continue
       const mtime = mtimeOf(path.join(projectDir, file.name))
       if (mtime === undefined) return undefined
-      keepNewest(index.byId, match[1], mtime)
-      keepNewest(index.byShort, shortName(match[1]), mtime)
+      keepNewest(index.byId, index.projectById, match[1], mtime, project.name)
+      keepNewest(index.byShort, index.projectByShort, shortName(match[1]), mtime, project.name)
     }
   }
   return index
@@ -180,9 +191,9 @@ function journalSessions(sessionsDir, sessionId) {
   }
 }
 
-// The newest transcript mtime of the session a folder belongs to; undefined when none is in the index.
-function transcriptMtime(folder, transcripts) {
-  return folder.id !== undefined ? transcripts.byId.get(folder.id) : transcripts.byShort.get(folder.short)
+// The entry a folder's session has in a transcript map: by session id, or by short name in s/.
+function entryOf(folder, byId, byShort) {
+  return folder.id !== undefined ? byId.get(folder.id) : byShort.get(folder.short)
 }
 
 // The parsed session record in a file, or undefined when it cannot be read as JSON.
@@ -250,11 +261,17 @@ function isLive(folder, live) {
 
 // Bytes and the newest mtime of everything under a path, without following links: a link counts as
 // its own size. An entry that cannot be read is skipped for size and marks its tree as recent, so
-// a folder with one is never deleted. Throws OutOfTime once the deadline (epoch ms) has passed.
+// a folder with one is never deleted. Also the largest files, by path under the target. Throws
+// OutOfTime once the deadline (epoch ms) has passed.
 function scanTree(target, deadline = Infinity) {
-  const scan = { bytes: 0, newest: 0, deadline }
+  const scan = { bytes: 0, newest: 0, largest: [], root: target, deadline }
   walk(target, scan)
-  return { bytes: scan.bytes, newest: scan.newest }
+  return { bytes: scan.bytes, newest: scan.newest, largest: scan.largest }
+}
+
+// The path of a file under the scanned root, with forward slashes.
+function relativePath(root, file) {
+  return path.relative(root, file).split(path.sep).join('/')
 }
 
 function walk(target, scan) {
@@ -269,6 +286,8 @@ function walk(target, scan) {
   scan.newest = Math.max(scan.newest, stat.mtimeMs)
   if (!stat.isDirectory()) {
     scan.bytes += stat.size
+    const entry = { path: relativePath(scan.root, target), bytes: stat.size }
+    scan.largest = keepLargest(scan.largest, entry)
     return
   }
   let names
@@ -296,7 +315,11 @@ function closedFolders(folders, live, cutoff, own) {
   return folders
     .filter(folder => isLive(folder, own.journal))
     .filter(folder => !isLive(folder, live))
-    .map(folder => ({ ...folder, transcriptMtime: transcriptMtime(folder, transcripts) }))
+    .map(folder => ({
+      ...folder,
+      transcriptMtime: entryOf(folder, transcripts.byId, transcripts.byShort),
+      project: entryOf(folder, transcripts.projectById, transcripts.projectByShort),
+    }))
     .filter(folder => folder.transcriptMtime !== undefined && folder.transcriptMtime < cutoff)
     .filter(folder => isBeforeLiveStart(folder, live))
 }
@@ -319,26 +342,54 @@ function removeFolder(dir) {
 
 // Walks and removes each closed folder in turn, while it is still closed and idle, so a run cut short
 // keeps what it freed. The records are read again before each one, so a session resumed or a process
-// started meanwhile keeps its folder; an unsure read or the deadline stops the run.
-function cleanFolders(closed, sessionsDir, sessionId, cutoff, processes, deadline = Infinity) {
-  let freedBytes = 0
-  let leftBytes = 0
-  for (const folder of closed) {
-    const live = readLive(sessionsDir, sessionId, processes)
-    if (live.isUnsure) return { freedBytes, leftBytes: 0 }
-    if (isLive(folder, live) || !isBeforeLiveStart(folder, live)) continue
-    let scan
-    try {
-      scan = scanTree(folder.dir, deadline)
-    } catch (err) {
-      if (err instanceof OutOfTime) return { freedBytes, leftBytes }
-      throw err
+// started meanwhile keeps its folder; an unsure read or the deadline stops the run. Each folder tried
+// is logged, and the ones left go to the pending list. A run whose log cannot be written deletes
+// nothing.
+function cleanFolders(
+  closed,
+  sessionsDir,
+  sessionId,
+  cutoff,
+  processes,
+  idleDays,
+  deadline = Infinity,
+) {
+  const configDir = path.dirname(sessionsDir)
+  if (!canLog(configDir)) return { freedBytes: 0, leftBytes: 0 }
+  const run = { freedBytes: 0, leftBytes: 0, left: [] }
+  try {
+    for (const folder of closed) {
+      const live = readLive(sessionsDir, sessionId, processes)
+      if (live.isUnsure) break
+      if (isLive(folder, live) || !isBeforeLiveStart(folder, live)) continue
+      const scan = scanTree(folder.dir, deadline)
+      if (scan.newest >= cutoff) continue
+      if (!recordRemoval(folder, scan, configDir, run)) break
     }
-    if (scan.newest >= cutoff) continue
-    if (removeFolder(folder.dir)) freedBytes += scan.bytes
-    else leftBytes += scan.bytes
+  } catch (err) {
+    if (!(err instanceof OutOfTime)) throw err
   }
-  return { freedBytes, leftBytes }
+  writePending(configDir, run.left, Date.now(), idleDays)
+  return { freedBytes: run.freedBytes, leftBytes: run.leftBytes }
+}
+
+// Removes a scanned folder and logs the attempt as 'deleted' or 'left'. Returns false when the log
+// cannot be written, which stops the run.
+function recordRemoval(folder, scan, configDir, run) {
+  const removed = removeFolder(folder.dir)
+  const entry = describe(folder, scan)
+  if (removed) {
+    run.freedBytes += scan.bytes
+  } else {
+    run.leftBytes += scan.bytes
+    run.left.push(entry)
+  }
+  try {
+    appendLog(configDir, { result: removed ? 'deleted' : 'left', ...entry }, Date.now())
+    return true
+  } catch {
+    return false
+  }
 }
 
 const sum = folders => folders.reduce((total, folder) => total + folder.bytes, 0)
@@ -356,11 +407,22 @@ function sweepOnce(mode, sessionId, sessionsDir, idleDays, host, now) {
   const cutoff = now - idleDays * DAY_MS
   const own = { transcripts: transcriptIndex(sessionsDir), journal }
   const closed = live.isUnsure ? [] : closedFolders(found.folders, live, cutoff, own)
+  const configDir = path.dirname(sessionsDir)
   if (mode === 'measure') {
-    const freeableBytes = sum(idleFolders(closed, cutoff, deadline))
+    const idle = idleFolders(closed, cutoff, deadline)
+    writePending(configDir, idle.map(folder => describe(folder, folder)), now, idleDays)
+    const freeableBytes = sum(idle)
     return { root: found.root, totalBytes: scanTree(found.root, deadline).bytes, freeableBytes, freedBytes: 0 }
   }
-  const { freedBytes, leftBytes } = cleanFolders(closed, sessionsDir, sessionId, cutoff, processes, deadline)
+  const { freedBytes, leftBytes } = cleanFolders(
+    closed,
+    sessionsDir,
+    sessionId,
+    cutoff,
+    processes,
+    idleDays,
+    deadline,
+  )
   const totalBytes = scanTree(found.root, deadline).bytes
   return { root: found.root, totalBytes, freeableBytes: leftBytes, freedBytes }
 }
