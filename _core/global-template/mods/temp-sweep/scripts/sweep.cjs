@@ -402,8 +402,8 @@ function refusedClean({ closed, cutoff, deadline, configDir, idleDays }) {
 // keeps what it freed. The records are read again before each one, so a session resumed or a process
 // started meanwhile keeps its folder; an unsure read or the deadline stops the run. Each removal is logged
 // before it, as its intent, and after it, as its outcome. The folders left go to the pending list, which
-// is marked complete only when the run judged every closed folder. A run whose log cannot be written
-// deletes nothing and lists the idle folders as still to go.
+// is marked complete only when the run judged every closed folder. A run whose log cannot be written,
+// before or after a removal, deletes nothing more and lists the idle folders still there as to go.
 function cleanFolders({
   closed,
   sessionsDir,
@@ -428,12 +428,11 @@ function cleanFolders({
       if (isLive(folder, live) || !isBeforeLiveStart(folder, live)) continue
       const scan = scanTree(folder.dir, { deadline, withLargest: true })
       if (scan.newest >= cutoff) continue
-      if (!tryLog(configDir, { event: 'deleting', ...describe(folder, scan) })) {
+      const isLogged =
+        tryLog(configDir, { event: 'deleting', ...describe(folder, scan) }) &&
+        recordOutcome({ folder, scan, configDir, cutoff, run })
+      if (!isLogged) {
         run.refused = true
-        break
-      }
-      if (!recordOutcome({ folder, scan, configDir, cutoff, run })) {
-        run.complete = false
         break
       }
     }

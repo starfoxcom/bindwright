@@ -759,6 +759,44 @@ test('a removal whose intent line cannot be logged deletes nothing and keeps the
   assert.deepStrictEqual(pending.folders.map(folder => folder.session), [CLOSED])
 })
 
+test('a removal whose result line cannot be logged keeps the idle folders after it freeable', t => {
+  const fx = fixture(t)
+  const second = '33333333-4444-4555-8666-777777777777'
+  const first = path.join(fx.root, 'proj', CLOSED)
+  const next = path.join(fx.root, 'proj', second)
+  writeSession(first, 5)
+  writeSession(next, 5)
+  // The first removal runs, then a folder takes the log's place, so its result line cannot be written.
+  const realRmSync = fs.rmSync
+  fs.rmSync = (...args) => {
+    realRmSync(...args)
+    const log = path.join(fx.base, LOG)
+    fs.unlinkSync(log)
+    fs.mkdirSync(log)
+  }
+  let result
+  try {
+    result = cleanFolders({
+      closed: [
+        { dir: first, id: CLOSED, transcriptMtime: msAgo(5) },
+        { dir: next, id: second, transcriptMtime: msAgo(5) },
+      ],
+      sessionsDir: fx.sessions,
+      sessionId: OWN,
+      cutoff: msAgo(IDLE_DAYS),
+      processes: [],
+      idleDays: IDLE_DAYS,
+    })
+  } finally {
+    fs.rmSync = realRmSync
+  }
+  assert.deepStrictEqual(result, { freedBytes: SESSION_BYTES, leftBytes: SESSION_BYTES })
+  assert.strictEqual(fs.existsSync(next), true)
+  const pending = JSON.parse(fs.readFileSync(path.join(fx.base, PENDING), 'utf8'))
+  assert.strictEqual(pending.complete, false)
+  assert.deepStrictEqual(pending.folders.map(folder => folder.session), [second])
+})
+
 // Makes fs.rmSync delete the chat file of the folder, then fail as a file locked by another program
 // does, so the rest of the folder stays. With `keptDays`, the folder's own mtime is then set that many
 // days back, as when nothing was written into it. Returns the function that puts the real rmSync back.
