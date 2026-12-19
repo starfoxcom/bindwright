@@ -8,6 +8,20 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.21.2] — 2026-12-19
+
+### Fixed
+
+- **Both review prompts say a pipe in backticks still ends a table cell.** The prompts said a 🔴 or `Blocking` is safe inside inline backticks on the same line. The gate splits a table row on every unescaped pipe the way GitHub draws it, code spans included, so a clean review that put a code span holding a pipe and then a 🔴 at the start of the next cell was blocked. Both prompts now say so and keep 🔴 out of table rows. Own docs to check: `inside inline backticks on the same line`.
+- **Both review prompts say a line right after a table is one of its rows.** The gate reads a table as running up to the next blank line, so on a line written straight under a table a pipe inside backticks still ends a cell, and a 🔴 opening the next cell blocks, as in a code span such as `x | 🔴 race`; the same line after a blank line passes. The prompts said to keep 🔴 out of table rows but not that such a line is one, so a clean review that wrote it there was blocked. Both prompts now say so. Own docs to check: `keep 🔴 out of table rows`.
+- **The routine review reads the base branch by its full name.** The restore, every pre-screen diff and the reviewer's own `git diff` instruction use `refs/remotes/origin/<base>`, since a tag named `origin/<base>` resolves before the remote branch. Own docs to check: `origin/$BASE_REF`, `origin/$BASE...HEAD`, `second try without hooks`.
+- **The cloud stop checks leave out commands that cannot run on Linux.** Setup no longer puts a lint, type check or test command that runs only on Windows or macOS into `.claude/stop-checks.txt`, where a cloud session, which runs on Linux, would fail it on every turn; it leaves a comment saying why instead. Setup also lists any setup or code generation step the checks need before them, keeps the list within the hook's 30 minutes, and the project's `CLAUDE.md` now says a command added later goes in that file too.
+- **An update that adds a file opens its pull request without a research round when the file holds the release's text (ci-watch 1.16.3, #2044).** When an update adds a file the base's bind record does not name yet, such as a new hook, ci-watch now checks it against the text the update's own bind record keeps for it, and when the two match it treats the file like the rest of the update, so the pull request opens at once instead of asking for five web lookups first. An added file the project changed after the update wrote it still asks for them.
+
+### Security
+
+- **The reviews restore the base branch's config without running git hooks.** Before the paid first attempt, both review workflows copy the base branch's `.claude`, `CLAUDE.md`, `.husky` and other config paths into a working copy of the PR. Git hooks ran while that copy was built and on the first checkout of each path, so on a runner whose git config points `core.hooksPath` at a folder the PR controls, the PR's hook ran with the API key in its environment. Both now run without hooks, and the retry that ran without them is gone. Paths are listed with `ls-tree -r`, so a base path that holds an empty tree is skipped as the official action skips it.
+
 ## [v8.21.1] — 2026-12-18
 
 ### Fixed
