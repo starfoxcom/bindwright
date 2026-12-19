@@ -499,7 +499,7 @@ export default {
   "mods.tasks.text": "Mantiene honesta la lista de tareas y la lleva a través de cada compactación.",
   "mods.tasks.value": "Activado",
   "mods.temp-sweep.title": "<code>temp-sweep</code>",
-  "mods.temp-sweep.text": "Borra las carpetas temporales viejas de sesiones cerradas y avisa si el temporal crece.",
+  "mods.temp-sweep.text": "Borra los temporales viejos de sesiones cerradas y muestra cuánto ocupa el temporal.",
   "mods.temp-sweep.value": "Activado",
   "mods.usage-guard.title": "<code>usage-guard</code>",
   "mods.usage-guard.text": "Guarda el trabajo cerca de un límite del plan y sigue cuando se reinicia.",

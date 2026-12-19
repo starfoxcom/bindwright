@@ -387,7 +387,7 @@ export const MODS_ROWS = [
   { id: "tasks", text: "Keeps the task list honest and carries it across compactions.", value: "On" },
   {
     id: "temp-sweep",
-    text: "Deletes the old temp folders of closed sessions and warns when temp space grows.",
+    text: "Deletes the old temp folders of closed sessions and shows how big the temp space is.",
     value: "On",
   },
   { id: "usage-guard", text: "Saves work near a plan limit and resumes after it resets.", value: "On" },

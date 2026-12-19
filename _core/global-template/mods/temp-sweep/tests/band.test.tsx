@@ -27,8 +27,8 @@ const ROW_TEXT = /^🗑 temp 30\.0 GB · 9\.1 GB can be freed$/
 const SESSION = '0f8c2b3a-1d4e-4f5a-9b6c-7d8e9f0a1b2c'
 // The id the session takes after /clear.
 const CLEARED = '7a6b5c4d-3e2f-4a1b-8c9d-0e1f2a3b4c5d'
-// The manifest's field for the idle days, so a saved value is kept only when it is declared.
-const IDLE_FIELD = { idleDays: { type: 'number' } }
+// The manifest's fields, so a saved value is kept only when it is declared.
+const FIELDS = { idleDays: { type: 'number' }, warnGB: { type: 'number' } }
 
 test('the row shows only at or past the warning size, with the root and a reading', () => {
   const cases: [name: string, reading: TempReading | null, text: string | null][] = [
@@ -40,6 +40,19 @@ test('the row shows only at or past the warning size, with the root and a readin
   ]
   for (const [name, reading, text] of cases) {
     expect([name, rowView(reading, WARN, false)?.text ?? null]).toEqual([name, text])
+  }
+})
+
+test('with no warning size the row shows at any size, in MB below 1 GB', () => {
+  const MIB = 1024 ** 2
+  const cases: [name: string, reading: TempReading, text: string][] = [
+    ['an empty temp space', { ...SHOWN, totalBytes: 0, freeableBytes: 0 }, '🗑 temp 0 MB'],
+    ['a few MB', { ...SHOWN, totalBytes: 12.4 * MIB, freeableBytes: 3.6 * MIB }, '🗑 temp 12 MB · 4 MB can be freed'],
+    ['one step under 1 GB', { ...SHOWN, totalBytes: GIB - 1, freeableBytes: 0 }, '🗑 temp 1024 MB'],
+    ['exactly 1 GB', { ...SHOWN, totalBytes: GIB, freeableBytes: 0 }, '🗑 temp 1.0 GB'],
+  ]
+  for (const [name, reading, text] of cases) {
+    expect([name, rowView(reading, 0, false)?.text ?? null]).toEqual([name, text])
   }
 })
 
@@ -124,7 +137,7 @@ function machine(on: On, state: Sweep, exitCode = 0, saved?: Record<string, unkn
   })
   on('fs.read', ($, e) => {
     const path = String(e.path).replace(/\\/g, '/')
-    if (path.endsWith('plugin.json')) return { value: JSON.stringify({ userConfig: IDLE_FIELD }) }
+    if (path.endsWith('plugin.json')) return { value: JSON.stringify({ userConfig: FIELDS }) }
     if (saved && path.endsWith('mods-data/temp-sweep/settings.json')) return { value: JSON.stringify(saved) }
     throw new Error('no such file')
   })
@@ -151,8 +164,8 @@ function machine(on: On, state: Sweep, exitCode = 0, saved?: Record<string, unkn
 
 const PROPS = { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 100 } as never
 
-async function startWith($: Engine, on: On, state: Sweep, exitCode = 0) {
-  const made = machine(on, state, exitCode)
+async function startWith($: Engine, on: On, state: Sweep, exitCode = 0, saved?: Record<string, unknown>) {
+  const made = machine(on, state, exitCode, saved)
   await $.session.start({ cwd: 'C:/Repos/x', surface: 'terminal', isInteractive: true })
   // The first clean runs in the background: it lands moments later.
   await made.clock.advance(1_000)
@@ -169,11 +182,17 @@ for (const surface of ['terminal', 'desktop'] as const) {
   })
 }
 
-test('the row is hidden under the warning size and when there is no temp root', async ($, on) => {
-  await startWith($, on, { root: ROOT, totalBytes: 19 * GIB, freeableBytes: 9.1 * GIB })
+test('the row shows a small temp space by default', async ($, on) => {
+  await startWith($, on, { root: ROOT, totalBytes: 12 * 1024 ** 2, freeableBytes: 0 })
   const small = await $.ui.mount({ plugin: 'temp-sweep', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
-  expect(await small.find({ key: 'temp-sweep-row' })).toBeUndefined()
+  expect(await small.find({ type: 'Text', text: /🗑 temp 12 MB/ })).toBeDefined()
   expect(await small.find({ key: 'beneath' })).toBeDefined()
+})
+
+test('a saved warning size hides the row under it', async ($, on) => {
+  await startWith($, on, { root: ROOT, totalBytes: 19 * GIB, freeableBytes: 0 }, 0, { warnGB: 20 })
+  const ui = await $.ui.mount({ plugin: 'temp-sweep', surface: 'terminal', component: 'AbovePrompt', props: PROPS })
+  expect(await ui.find({ key: 'temp-sweep-row' })).toBeUndefined()
 })
 
 test('the row is hidden when the sweep finds no temp root', async ($, on) => {
