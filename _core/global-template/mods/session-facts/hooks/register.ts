@@ -125,11 +125,15 @@ async function factsLine($: EngineInterface, isCompacting = false, origin?: stri
     const login = readAccount($).catch(() => undefined)
     const nextWake = $.state.get(usageGuardWake).then(held => held.value, () => undefined)
     const leftAt = awaySince($, live.zone.offsetMinutes)
-    const [wakeHeld, signedIn, since] = await Promise.all([nextWake, login, leftAt])
+    const drawnOn = $.session.surfaces().catch(() => undefined)
+    const [wakeHeld, signedIn, since, surfaces] = await Promise.all([nextWake, login, leftAt, drawnOn])
     const seen = nextAccount(live.account, signedIn)
     const account = accountText(seen.account, seen.isSwitched)
     const wake = wakePart(now, live.zone.offsetMinutes, wakeHeld)
-    const away = awayPart(live.isHeadless ? undefined : since, origin)
+    // The away rules are for the sessions a person works in: a `-p` run or an SDK session draws nowhere.
+    // A list that cannot be read keeps them, so a person's session never loses them to it.
+    const isDrawn = surfaces === undefined || surfaces.length > 0
+    const away = awayPart(isDrawn ? since : undefined, origin)
     const text = `${time} | ${ctx.text}${plan.text}${account}${wake}${away}`
     return { text, isPartial: !ctx.isKnown || !plan.isOwn, ctx: ctx.text, account: seen.account }
   } catch {
@@ -176,10 +180,6 @@ const live: {
   lastResponseAt?: number
   // A response came in this process (the remembered `lastResponseAt` may be from before it).
   hasReplied: boolean
-  // The session started with no person at the prompt (a `-p` run or the SDK), so the away rules,
-  // meant for the interactive sessions `/bindwright:away` tells, stay off its line. Unknown after a
-  // hot reload, which counts as interactive.
-  isHeadless?: boolean
   // The main conversation's last compaction.
   compaction?: Compaction
   planWarnAt: number
@@ -603,7 +603,6 @@ export const register: Register = (on, options) => {
   })
 
   on('session.start', async ($, e, next) => {
-    live.isHeadless = e.isInteractive === false
     const description = 'The budgets row and the facts line on every prompt'
     await $.command.register({ name: 'session-facts', description, argumentHint: HINT }).catch(() => undefined)
     await setUp($)

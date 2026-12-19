@@ -27,8 +27,9 @@ for (const [name, since, origin, part] of PARTS) {
 }
 
 // A session at 15:00 in Mazatlan whose away file holds `world.away`; `world.line` is the last facts line.
-function factsWorld(on: On): { away?: string; line: string } {
-  const world: { away?: string; line: string } = { line: '' }
+function factsWorld(on: On): { away?: string; line: string; surfaces: string[] } {
+  const world: { away?: string; line: string; surfaces: string[] } = { line: '', surfaces: ['terminal'] }
+  on('session.surfaces', () => ({ value: world.surfaces as never }))
   mock.clock(on, { now: THREE_PM_MAZATLAN })
   mock.env(on, { USERPROFILE: 'C:\\Users\\me' })
   const zone = { exitCode: 0, stdout: '420 America/Mazatlan\n', stderr: '' }
@@ -49,14 +50,24 @@ function factsWorld(on: On): { away?: string; line: string } {
   return world
 }
 
-test('a session with no person at the prompt gets the origin but never the away rules', async ($, on) => {
-  const world = factsWorld(on)
-  world.away = JSON.stringify({ since: '2026-12-19T21:01:00Z' })
-  await $.session.start({ cwd: 'C:/repo', surface: null, isInteractive: false } as never)
-  await $.prompt.submit({ text: 'next', origin: { kind: 'bridge' } } as never)
-  expect(world.line).toContain(' | via phone')
-  expect(world.line).not.toContain('away since')
-})
+// A `-p` run or an SDK session draws on no surface; a Desktop session starts the same way, not
+// interactive, and draws on the app once it attaches.
+const SURFACE_ROWS = [
+  ['a session no app or terminal draws, as a -p run', [], false],
+  ['a Desktop session once the app attaches', ['desktop'], true],
+] as const
+
+for (const [name, surfaces, hasRules] of SURFACE_ROWS) {
+  test(`${name} ${hasRules ? 'gets' : 'never gets'} the away rules, and the origin either way`, async ($, on) => {
+    const world = factsWorld(on)
+    world.away = JSON.stringify({ since: '2026-12-19T21:01:00Z' })
+    world.surfaces = [...surfaces]
+    await $.session.start({ cwd: 'C:/repo', surface: null, isInteractive: false } as never)
+    await $.prompt.submit({ text: 'next', origin: { kind: 'bridge' } } as never)
+    expect(world.line).toContain(' | via phone')
+    expect(world.line.includes('away since')).toBe(hasRules)
+  })
+}
 
 test('the facts line carries the away field in local time and the prompt origin', async ($, on) => {
   const world = factsWorld(on)
