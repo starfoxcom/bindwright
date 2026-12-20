@@ -39,7 +39,15 @@
 }
 .entries details[open] summary::after { transform: translateY(3px) rotate(-135deg); }
 .entries details > :not(summary) { margin-top: 8px; color: var(--text-2); }
-.entries details ul, .entries details ol { padding-left: 20px; }
+
+/* A section that is not a plain list of entries (migration steps, grouped notes) shows whole. */
+.section-text {
+  margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 15px; color: var(--text-2);
+}
+.section-text > * + *, .release li > * + * { margin-top: 8px; }
+.release-summary + .release-summary { margin-top: 10px; }
+.section-text ul, .section-text ol, .entries ul, .entries ol { padding-left: 20px; }
+.release hr { margin: 16px 0; border: 0; border-top: 1px solid var(--rule); }
 
 /* Code reads as code at a glance: a quiet chip in the settings pills' tone, rounded on every line it wraps to. */
 .release code {
