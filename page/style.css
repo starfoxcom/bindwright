@@ -46,6 +46,11 @@ a { color: inherit; }
 }
 .skip:focus { top: 16px; }
 
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
 header {
   display: flex; justify-content: space-between; align-items: center; gap: 16px;
   max-width: 1360px; margin: 0 auto; padding: 22px 40px;

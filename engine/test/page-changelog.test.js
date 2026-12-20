@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inlineHtml, parseChangelog } from "../../tools/page_changelog.mjs";
+import { fillChangelog, inlineHtml, parseChangelog } from "../../tools/page_changelog.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -82,6 +82,52 @@ test("reads every release the real CHANGELOG.md holds", () => {
     assert.match(release.date ?? "", /^\d{4}-\d{2}-\d{2}$/, `${release.version} has a date`);
     assert.ok(release.sections.some((s) => s.entries.length > 0), `${release.version} has entries`);
   }
+});
+
+test("the changelog page on disk is the one tools/page_languages.mjs writes", () => {
+  const html = readFileSync(join(root, "page", "changelog", "index.html"), "utf8").replace(/\r\n/g, "\n");
+  const releases = parseChangelog(readFileSync(join(root, "CHANGELOG.md"), "utf8"));
+  assert.equal(html, fillChangelog(html, releases), "run node tools/page_languages.mjs");
+});
+
+const SHAPES = [
+  "## [v1.0.0] — 2026-11-01",
+  "",
+  "### Migration",
+  "",
+  "- **Run the update.** Then:",
+  "  1. Answer the questions.",
+  "  2. Commit the result.",
+].join("\n");
+
+const PAGE = "<main>\n    <!-- changelog:releases -->\n    <p>old</p>\n    <!-- /changelog:releases -->\n</main>";
+
+const RENDER_ROWS = [
+  { name: "a release links to its own anchor", markdown: SAMPLE,
+    expected: '<article class="release" id="v2.1.0">\n      <h3><a href="#v2.1.0">v2.1.0</a></h3>' },
+  { name: "a release shows its date", markdown: SAMPLE, expected: '<time datetime="2026-12-19">2026-12-19</time>' },
+  { name: "the issue numbers the text opens with join the headline, the rest folds behind it",
+    markdown: SAMPLE, expected: "<summary>Away mode (#12)</summary>\n"
+      + "          <p>One command when you step away. It reaches every session.</p>" },
+  { name: "an entry with no text is a plain item", markdown: SAMPLE, expected: "<li>A fix.</li>" },
+  { name: "a known section heading is translated", markdown: SAMPLE,
+    expected: '<h4 data-t="changelog.section.added">Added</h4>' },
+  { name: "any other heading stays in English", markdown: SHAPES, expected: '<h4 lang="en">Migration</h4>' },
+  { name: "numbered lines become a numbered list", markdown: SHAPES,
+    expected: "<ol>\n            <li>Answer the questions.</li>\n"
+      + "            <li>Commit the result.</li>\n          </ol>" },
+];
+
+for (const row of RENDER_ROWS) {
+  test(`render: ${row.name}`, () => {
+    const html = fillChangelog(PAGE, parseChangelog(row.markdown));
+    assert.ok(html.includes(row.expected), html);
+    assert.ok(!html.includes("<p>old</p>"));
+  });
+}
+
+test("a page without the changelog:releases markers is refused", () => {
+  assert.throws(() => fillChangelog("<main></main>", []), /no changelog:releases markers/);
 });
 
 const INLINE_ROWS = [

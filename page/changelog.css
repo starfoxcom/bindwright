@@ -1,0 +1,6 @@
+/* The changelog page. Colours and type come from the tokens on :root in style.css. */
+
+.changelog-intro { margin-top: 36px; }
+
+/* A long path or command in an entry wraps instead of pushing the page sideways on a phone. */
+.release code { overflow-wrap: anywhere; }

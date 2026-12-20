@@ -84,3 +84,78 @@ export function inlineHtml(markdown) {
         SAFE_URL.test(url) ? `<a href="${url}">${label}</a>` : label);
   }).join("");
 }
+
+// Headings the page translates; any other heading shows as written, in English.
+const TRANSLATED_HEADINGS = new Set(["Added", "Changed", "Fixed", "Removed", "Security", "Breaking"]);
+const LIST_LINE = /^(?:([-*])|\d+\.) (.*)$/;
+
+// An entry's text as HTML blocks: each run of list lines becomes a list, any other run a paragraph.
+function blocksHtml(text, pad) {
+  const blocks = [];
+  for (const line of text.split("\n").filter(Boolean)) {
+    const item = LIST_LINE.exec(line);
+    const kind = item ? (item[1] ? "ul" : "ol") : "p";
+    const content = item ? item[2] : line;
+    const last = blocks.at(-1);
+    if (last?.kind === kind) last.lines.push(content);
+    else blocks.push({ kind, lines: [content] });
+  }
+  return blocks.map(({ kind, lines }) => {
+    if (kind === "p") return `${pad}<p>${inlineHtml(lines.join(" "))}</p>`;
+    const items = lines.map((line) => `${pad}  <li>${inlineHtml(line)}</li>`);
+    return [`${pad}<${kind}>`, ...items, `${pad}</${kind}>`].join("\n");
+  });
+}
+
+// The issue numbers an entry's text opens with, "(#12)." or "(#12, #13).", belong to its headline.
+const LEADING_REFS = /^\((#\d+(?:,\s*#\d+)*)\)\.?\s*/;
+
+// An entry is its headline, with the rest of its text folded behind it when there is any.
+function entryHtml(entry) {
+  const refs = LEADING_REFS.exec(entry.text);
+  const headline = refs ? `${entry.headline} (${refs[1]})` : entry.headline;
+  const text = refs ? entry.text.slice(refs[0].length) : entry.text;
+  const pad = "        ";
+  if (!text) return `${pad}<li>${inlineHtml(headline)}</li>`;
+  return [
+    `${pad}<li><details>`,
+    `${pad}  <summary>${inlineHtml(headline)}</summary>`,
+    ...blocksHtml(text, `${pad}  `),
+    `${pad}</details></li>`,
+  ].join("\n");
+}
+
+function sectionHtml({ heading, entries }) {
+  const label = TRANSLATED_HEADINGS.has(heading)
+    ? ` data-t="changelog.section.${heading.toLowerCase()}"`
+    : ' lang="en"';
+  return [
+    `      <h4${label}>${inlineHtml(heading)}</h4>`,
+    '      <ul class="entries" lang="en">',
+    ...entries.map(entryHtml),
+    "      </ul>",
+  ].join("\n");
+}
+
+// One release, with its version as both its anchor and the link to it.
+function releaseHtml({ version, date, title, summary, sections }) {
+  const lines = [
+    `    <article class="release" id="${version}">`,
+    `      <h3><a href="#${version}">${version}</a></h3>`,
+  ];
+  if (date) lines.push(`      <p class="release-date"><time datetime="${date}">${date}</time></p>`);
+  if (title) lines.push(`      <p class="release-title" lang="en">${inlineHtml(title)}</p>`);
+  if (summary) lines.push(`      <p class="release-summary" lang="en">${inlineHtml(summary)}</p>`);
+  lines.push(...sections.map(sectionHtml), "    </article>");
+  return lines.join("\n");
+}
+
+const RELEASES = /([ \t]*<!-- changelog:releases -->\n)[\s\S]*?([ \t]*<!-- \/changelog:releases -->)/;
+
+// The changelog page with its releases filled in between the changelog:releases markers.
+// The markers keep their own lines, so a second run rewrites the same text.
+export function fillChangelog(html, releases) {
+  if (!RELEASES.test(html)) throw new Error("no changelog:releases markers in the page");
+  const body = releases.map(releaseHtml).join("\n");
+  return html.replace(RELEASES, (match, open, close) => `${open}${body}\n${close}`);
+}
