@@ -1,3 +1,0 @@
-### Added
-
-- **The page has a changelog (#2082).** A new "Changelog" link in the page's menu, "Novedades" in Spanish, opens every Bindwright release, newest first. Each release shows its version, which links to itself, its date, a line counting its changes by kind ("4 new features, 1 security fix") and a one-sentence description, and each change unfolds from its one-line headline. The Spanish page translates the headings and counts and keeps the entries in English. The release step rebuilds the page from `CHANGELOG.md`, so it never falls behind, and every release in the file now opens with its one-sentence description.
