@@ -8,6 +8,14 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.24.0] — 2026-12-20
+
+v8.24.0 adds a changelog to the page, listing every release with a one-sentence description and its changes.
+
+### Added
+
+- **The page has a changelog (#2082).** A new "Changelog" link in the page's menu, "Novedades" in Spanish, opens every Bindwright release, newest first. Each release shows its version, which links to itself, its date, a line counting its changes by kind ("4 new features, 1 security fix") and a one-sentence description, and each change unfolds from its one-line headline. The Spanish page translates the headings and counts and keeps the entries in English. The release step rebuilds the page from `CHANGELOG.md`, so it never falls behind, and every release in the file now opens with its one-sentence description.
+
 ## [v8.23.0] — 2026-12-19
 
 v8.23.0 adds `/bindwright:away` and `/bindwright:back` for stepping away from the computer, fills the Claude app's task panel over Remote Control, keeps a record of what temp-sweep deletes, and switches git hooks off across the review workflows.
