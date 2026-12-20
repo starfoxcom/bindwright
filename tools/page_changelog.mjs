@@ -3,6 +3,8 @@
 // `headline` is an entry's bold lead (or its whole first line when it has none) and `text`
 // the rest of the entry. Both stay Markdown; inlineHtml turns one line of it into HTML.
 
+import english from "../page/i18n/en.js";
+
 const RELEASE = /^## \[(v[\d.]+)\]\s*(?:[—-]\s*(\d{4}-\d{2}-\d{2}))?\s*(?:[—-]\s*(.+))?$/;
 const SECTION = /^### (.+)$/;
 const ENTRY = /^[-*] (.*)$/;
@@ -85,8 +87,24 @@ export function inlineHtml(markdown) {
   }).join("");
 }
 
-// Headings the page translates; any other heading shows as written, in English.
-const TRANSLATED_HEADINGS = new Set(["Added", "Changed", "Fixed", "Removed", "Security", "Breaking"]);
+// The headings the page translates and counts, in the order a release's count line lists them.
+// Their words live in page/i18n/en.js beside the other texts the Spanish page translates.
+// Any other heading shows as written, in English.
+const COUNTED = ["Breaking", "Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"];
+
+// A release's count line, "2 new features, 1 fix", or null when it has no counted section.
+function countsHtml(sections) {
+  const totals = new Map();
+  for (const { heading, entries } of sections) {
+    if (COUNTED.includes(heading)) totals.set(heading, (totals.get(heading) ?? 0) + entries.length);
+  }
+  const parts = COUNTED.filter((heading) => totals.get(heading) > 0).map((heading) => {
+    const count = totals.get(heading);
+    const key = `changelog.count.${heading.toLowerCase()}.${count === 1 ? "one" : "other"}`;
+    return `${count} <span data-t="${key}">${english[key]}</span>`;
+  });
+  return parts.length ? `      <p class="release-counts">${parts.join(", ")}</p>` : null;
+}
 const LIST_LINE = /^(?:([-*])|\d+\.) (.*)$/;
 
 // An entry's text as HTML blocks: each run of list lines becomes a list, any other run a paragraph.
@@ -126,7 +144,7 @@ function entryHtml(entry) {
 }
 
 function sectionHtml({ heading, entries }) {
-  const label = TRANSLATED_HEADINGS.has(heading)
+  const label = COUNTED.includes(heading)
     ? ` data-t="changelog.section.${heading.toLowerCase()}"`
     : ' lang="en"';
   return [
@@ -144,6 +162,8 @@ function releaseHtml({ version, date, title, summary, sections }) {
     `      <h3><a href="#${version}">${version}</a></h3>`,
   ];
   if (date) lines.push(`      <p class="release-date"><time datetime="${date}">${date}</time></p>`);
+  const counts = countsHtml(sections);
+  if (counts) lines.push(counts);
   if (title) lines.push(`      <p class="release-title" lang="en">${inlineHtml(title)}</p>`);
   if (summary) lines.push(`      <p class="release-summary" lang="en">${inlineHtml(summary)}</p>`);
   lines.push(...sections.map(sectionHtml), "    </article>");

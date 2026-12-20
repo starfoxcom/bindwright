@@ -110,6 +110,11 @@ const RENDER_ROWS = [
     markdown: SAMPLE, expected: "<summary>Away mode (#12)</summary>\n"
       + "          <p>One command when you step away. It reaches every session.</p>" },
   { name: "an entry with no text is a plain item", markdown: SAMPLE, expected: "<li>A fix.</li>" },
+  { name: "a release counts its entries by kind, one and several", markdown: SAMPLE,
+    expected: '<p class="release-counts">2 <span data-t="changelog.count.added.other">new features</span>, '
+      + '1 <span data-t="changelog.count.fixed.one">fix</span></p>' },
+  { name: "a release with no counted section has no count line", markdown: SHAPES.replace("Migration", "Notes"),
+    absent: "release-counts" },
   { name: "a known section heading is translated", markdown: SAMPLE,
     expected: '<h4 data-t="changelog.section.added">Added</h4>' },
   { name: "any other heading stays in English", markdown: SHAPES, expected: '<h4 lang="en">Migration</h4>' },
@@ -121,7 +126,8 @@ const RENDER_ROWS = [
 for (const row of RENDER_ROWS) {
   test(`render: ${row.name}`, () => {
     const html = fillChangelog(PAGE, parseChangelog(row.markdown));
-    assert.ok(html.includes(row.expected), html);
+    if (row.expected) assert.ok(html.includes(row.expected), html);
+    if (row.absent) assert.ok(!html.includes(row.absent), html);
     assert.ok(!html.includes("<p>old</p>"));
   });
 }
