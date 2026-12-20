@@ -18,8 +18,10 @@ from propose import parse_plain_object
 STAGING = ".bindwright/incoming/"
 ANSWERS = ".bindwright/project.json"
 PRISTINE = ".bindwright/pristine.json"
-BEFORE = "bindwright-pristine-before.json"  # in git's folder: the record the last update replaced
+BEFORE = "bindwright-pristine-before.json"  # in git's folder: the bases the last update decided against
 AFTER = "bindwright-pristine-after.json"  # and the one it wrote, which the live-check hook reads
+DONE = "bindwright-pristine-after.done"  # the ignored paths AFTER describes; see update.js
+SETTLED = ["added", "updated", "merged"]
 
 # What can happen to a file; update.js explains each one.
 OUTCOMES = [
@@ -335,11 +337,12 @@ def run_update(root, bind_with, version, state_json):
     answers, saved = read(ANSWERS), read(PRISTINE)
     if answers is None or saved is None:
         raise ValueError("%s or %s is missing: this repo was not set up with /bindwright:setup" % (ANSWERS, PRISTINE))
-    pristine = json.loads(saved)
-    bad = [p for p in pristine["files"] if not _safe(p)]
+    recorded = json.loads(saved)
+    bad = [p for p in recorded["files"] if not _safe(p)]
     if bad:
         raise ValueError("Refusing paths outside the repo in %s: %s" % (PRISTINE, ", ".join(bad)))
-    rendered = bind_with(expand_answers(json.loads(answers)), pristine["year"])
+    rendered = bind_with(expand_answers(json.loads(answers)), recorded["year"])
+    pristine, taken = _with_local_bases(root, recorded, repo_files(rendered))
     owned = owned_patterns(read(OWNED) or "")
     plan = plan_update(rendered, pristine, read, owned, git_merge, version)
 
@@ -361,9 +364,13 @@ def run_update(root, bind_with, version, state_json):
             files[path] = pristine["files"][base]
         else:
             files.pop(path, None)
-    # Both records are saved first, so a failure to save one stops the update before any repo write.
+    # Both records are saved first, so a failure to save one stops the update before any repo write,
+    # and the done mark goes before them, so AFTER is never read as the files' base before they hold it.
+    # BEFORE holds the bases this update decided against, the clone's own for a git-ignored file.
     record = state_json(plan["pristine"])
-    for name, text in ((BEFORE, saved), (AFTER, record)):
+    settled = _settled_files(root, plan, taken, read)
+    forget_local_record(root)
+    for name, text in ((BEFORE, state_json(pristine)), (AFTER, record)):
         path = _git_file(root, name)
         if path is not None:
             with open(path, "w", encoding="utf-8", newline="") as fh:
@@ -376,12 +383,19 @@ def run_update(root, bind_with, version, state_json):
     for path in plan["remove"]:
         _remove_moved(at(path))
     _put(root, PRISTINE, record)
+    _mark_local_record_done(root, settled)
     out = {o: plan[o] for o in OUTCOMES}
     out.update(renamed=plan["renamed"], owned_changed=plan["owned_changed"], skipped=skipped,
                missing=missing_report(root, _written_files(plan), repo_files(rendered)),
                unlinked=unlinked_report(root, plan["added"], repo_files(rendered), pristine["files"]),
                stale=stale_report(root, plan, repo_files(rendered), pristine["files"]))
     return out
+
+
+def _settled_files(root, plan, taken, read):
+    """See settledFiles in update.js: the git-ignored files this update settled."""
+    vouched = [p for p in plan["unchanged"] if p in taken or read(p) == plan["pristine"]["files"][p]]
+    return _git_ignored(root, [path for outcome in SETTLED for path in plan[outcome]] + vouched)
 
 
 def _written_files(plan):
@@ -420,6 +434,93 @@ def _git_file(root, name):
     return path if os.path.isabs(path) else os.path.join(root, path)
 
 
+def _local_bases(root):
+    """See localBases in update.js: the bases the last finished update in this clone settled, or None."""
+    settled = _settled_paths(root)
+    path = _git_file(root, AFTER)
+    if settled is None or path is None:
+        return None
+    what = "the record the last update wrote"
+    try:
+        with open(path, "rb") as fh:
+            record = _record_of(fh.read().decode("utf-8").replace("\r\n", "\n"), what)
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    return {p: record["files"][p] for p in settled if isinstance(record["files"].get(p), str)}
+
+
+def forget_local_record(root):
+    """See forgetLocalRecord in update.js: updates decide against the branch's record until one finishes."""
+    path = _git_file(root, DONE)
+    if path is not None and os.path.lexists(path):
+        os.remove(path)
+
+
+def _mark_local_record_done(root, settled):
+    path = _git_file(root, DONE)
+    if path is not None:
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(json.dumps(sorted(settled, key=_code_units), ensure_ascii=False, separators=(",", ":")))
+
+
+def _settled_paths(root):
+    """See settledPaths in update.js: the paths the done mark lists, or None."""
+    path = _git_file(root, DONE)
+    if path is None or not os.path.isfile(path) or os.path.islink(path):
+        return None
+    try:
+        with open(path, "rb") as fh:
+            settled = json.loads(fh.read().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    return settled if isinstance(settled, list) and all(isinstance(p, str) for p in settled) else None
+
+
+def _unsettle(root, paths):
+    """See unsettle in update.js: takes `paths` off the done mark's list."""
+    settled = _settled_paths(root)
+    if settled is None:
+        forget_local_record(root)
+        return
+    kept = [p for p in settled if p not in paths]
+    if len(kept) < len(settled):
+        _mark_local_record_done(root, kept)
+
+
+def _git_ignored(root, paths):
+    """See gitIgnored in update.js: the paths among `paths` that git ignores; none when the check fails."""
+    if not paths:
+        return []
+    try:
+        run = subprocess.run(["git", "-C", root, "check-ignore", "-z", "--stdin"],
+                             input="".join(p + "\0" for p in paths).encode("utf-8"),
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
+        return []
+    if run.returncode != 0:
+        return []
+    return [p for p in run.stdout.decode("utf-8").split("\0") if p]
+
+
+def _with_local_bases(root, pristine, theirs):
+    """See withLocalBases in update.js: the record with each git-ignored file's base from this clone's
+    last update, and the paths whose base it took.
+    """
+    local = _local_bases(root)
+    if local is None:
+        return pristine, []
+    named = [p for p in local
+             if _safe(p) and (p in pristine["files"] or p in theirs)
+             and os.path.exists(os.path.join(root, *p.split("/")))]
+    ignored = _git_ignored(root, named)
+    if not ignored:
+        return pristine, []
+    files = dict(pristine["files"])
+    for path in ignored:
+        files[path] = local[path]
+    return dict(pristine, files={p: files[p] for p in sorted(files, key=_code_units)}), ignored
+
+
 def keep_base(root, paths, state_json):
     """See keepBase in update.js: bases go back to the ones the last update used, and the text they replace is held."""
     bad = [p for p in paths if not _safe(p)]
@@ -428,7 +529,7 @@ def keep_base(root, paths, state_json):
     current = _reader(root)(PRISTINE)
     if current is None:
         raise ValueError("%s is missing: this repo was not set up with /bindwright:setup" % PRISTINE)
-    what = "the record the last update replaced"
+    what = "the record of the bases the last update used"
     saved = _git_file(root, BEFORE)
     previous = None if saved is None else read_state(saved, what)
     if previous is None:
@@ -466,5 +567,8 @@ def keep_base(root, paths, state_json):
     else:
         state.pop("held", None)
     refuse_links(root, [PRISTINE])
+    # The record the last update wrote keeps the newer bases, which would undo the hold of a
+    # git-ignored file.
+    _unsettle(root, paths)
     _put(root, PRISTINE, state_json(state))
     return result

@@ -79,6 +79,11 @@ const FIXED_HEADER_OVER_CONTENT =
   "<h1>Site name</h1></header>" +
   "<main><p>Content that starts under the header.</p></main>";
 
+const WRAPPED_CODE_SPANS =
+  '<p style="width:180px">Run <code>first</code> then ' +
+  "<code>a code span long enough to wrap onto the next line</code> " +
+  "and <code>third</code> after it.</p>";
+
 function runCheck(body) {
   const folder = mkdtempSync(join(tmpdir(), "layout-check-page-"));
   try {
@@ -146,6 +151,11 @@ test("two overlapping text boxes fail as overlap", { skip: SKIP }, () => {
   const run = runCheck(OVERLAPPING_BOXES);
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.match(run.stdout, /^390px overlap: .+ and .+$/m);
+});
+
+test("code spans in a paragraph where one wraps onto a second line pass", { skip: SKIP }, () => {
+  const run = runCheck(WRAPPED_CODE_SPANS);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
 });
 
 test("a 2000 px wide element fails as sideways scroll", { skip: SKIP }, () => {

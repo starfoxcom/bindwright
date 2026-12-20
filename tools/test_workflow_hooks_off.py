@@ -13,8 +13,10 @@ WORKFLOWS = sorted(
     glob.glob(os.path.join(ROOT, ".github", "workflows", "claude*.yml"))
     + glob.glob(os.path.join(TEMPLATES, "claude*.yml.template"))
 )
-PROBED_EVENTS = ("post-checkout", "reference-transaction", "post-index-change", "pre-commit",
-                 "commit-msg", "post-commit", "post-merge")
+# The client-side events a review job's git work can fire: one probe hook defined in config each.
+PROBED_EVENTS = ("pre-commit", "pre-merge-commit", "prepare-commit-msg", "commit-msg",
+                 "post-commit", "pre-rebase", "post-checkout", "post-merge", "pre-push",
+                 "reference-transaction", "pre-auto-gc", "post-rewrite", "post-index-change")
 
 
 def workflow_env(path):
@@ -54,8 +56,9 @@ class WorkflowHooksOff(unittest.TestCase):
         config = os.path.join(self.root, "runner.gitconfig")
         with open(config, "w") as f:
             f.write(f"[core]\n\thooksPath = {hooks.replace(os.sep, '/')}\n")
-            f.write('[hook "probe"]\n' + "".join(f"\tevent = {e}\n" for e in PROBED_EVENTS))
-            f.write(f'\tcommand = echo config >> "{self.marker}"\n')
+            for event in PROBED_EVENTS:
+                f.write(f'[hook "probe-{event}"]\n\tevent = {event}\n'
+                        f'\tcommand = echo {event} >> "{self.marker}"\n')
         self.runner = dict(os.environ, GIT_CONFIG_GLOBAL=config, GIT_CONFIG_NOSYSTEM="1",
                            GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
                            GIT_COMMITTER_EMAIL="t@t")
@@ -63,7 +66,16 @@ class WorkflowHooksOff(unittest.TestCase):
                     ("COUNT", "KEY", "VALUE")]:
             del self.runner[key]
         self.git("init", "-q", "-b", "main")
+        # gc --auto runs, and fires pre-auto-gc, once the repo holds more than one pack.
+        self.git("config", "gc.autoPackLimit", "1")
+        self.git("config", "gc.autoDetach", "false")
         self.git("commit", "-q", "--allow-empty", "-m", "base")
+        self.remote = os.path.join(self.root, "remote.git")
+        self.git("init", "-q", "--bare", self.remote)
+        # The push target stands in for the forge. Git clears GIT_CONFIG_* for the receiving end
+        # of a push to a local path, so the probes are switched off in its own config instead.
+        for event in PROBED_EVENTS:
+            self.git("-C", self.remote, "config", f"hook.probe-{event}.enabled", "false")
 
     def git(self, *args, env=None):
         subprocess.run(["git", *args], cwd=self.repo, env=env or self.runner, check=True,
@@ -77,22 +89,41 @@ class WorkflowHooksOff(unittest.TestCase):
         os.remove(self.marker)
         return fired
 
+    def commit_file(self, name, env, *flags):
+        with open(os.path.join(self.repo, name), "w") as f:
+            f.write(name)
+        self.git("add", name, env=env)
+        self.git("commit", "-q", *flags, "-m", name, env=env)
+
     def exercise(self, env):
-        """The git work a review job does on a PR's tree: a worktree, checkouts, a commit, a merge."""
+        """Git work that fires every probed event: a worktree, checkouts, commits, an amend, a
+        rebase, a merge, a push and an automatic gc."""
         self.runs += 1
+        side = f"side-{self.runs}"
         tree = os.path.join(self.root, f"tree-{self.runs}")
         self.git("worktree", "add", "-q", "--detach", tree, "HEAD", env=env)
-        self.git("checkout", "-q", "-b", f"side-{self.runs}", env=env)
-        self.git("commit", "-q", "--allow-empty", "-m", "side", env=env)
+        self.git("checkout", "-q", "-b", side, env=env)
+        self.commit_file(f"{side}.txt", env)
+        self.commit_file(f"{side}.txt", env, "--amend")
         self.git("checkout", "-q", "main", env=env)
-        self.git("merge", "-q", "--no-ff", "--no-edit", "-", env=env)
+        self.commit_file(f"main-{self.runs}.txt", env)
+        self.git("repack", "-q", env=env)
+        self.git("checkout", "-q", side, env=env)
+        self.git("rebase", "-q", "main", env=env)
+        self.git("checkout", "-q", "main", env=env)
+        self.git("merge", "-q", "--no-ff", "--no-edit", side, env=env)
+        self.git("repack", "-q", env=env)
+        self.git("push", "-q", self.remote, f"HEAD:refs/heads/{side}", env=env)
+        self.git("gc", "--auto", "--quiet", env=env)
 
     def test_no_hook_of_the_runner_fires_under_a_review_workflow(self):
         self.exercise(self.runner)
         fired = self.fired()
         self.assertIn("folder", fired, "the hooks-folder probe must fire without the workflow's settings")
-        if "config" not in fired:
+        if not set(PROBED_EVENTS) & set(fired):
             self.skipTest("this git does not run hooks defined in git config (Git 2.54 and later)")
+        self.assertEqual(sorted(set(PROBED_EVENTS) - set(fired)), [],
+                         "every probed event must fire without the workflow's settings")
         if git_version() < (2, 55):
             self.skipTest("this git runs hooks defined in git config but cannot switch them off "
                           "(hook.<event>.enabled is Git 2.55 and later)")
@@ -104,6 +135,109 @@ class WorkflowHooksOff(unittest.TestCase):
                 self.assertEqual(count, sum(1 for k in settings if k.startswith("GIT_CONFIG_KEY_")))
                 self.exercise(dict(self.runner, **settings))
                 self.assertEqual(self.fired(), [])
+
+
+LIVE = [path for path in WORKFLOWS if path.endswith(".yml")]
+STEP = "- name: Keep git hooks off in the checkout's own config"
+
+
+def hooks_off_steps(path):
+    """The `run:` script of each step that writes the hook switches into the checkout's own config."""
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    scripts = []
+    for i, line in enumerate(lines):
+        if line.strip() != STEP:
+            continue
+        run = next(j for j in range(i + 1, len(lines)) if lines[j].strip() == "run: |")
+        indent = len(lines[run + 1]) - len(lines[run + 1].lstrip())
+        body = []
+        for text in lines[run + 1:]:
+            if text.strip() and len(text) - len(text.lstrip()) < indent:
+                break
+            body.append(text[indent:])
+        scripts.append("\n".join(body) + "\n")
+    return scripts
+
+
+class CheckoutConfigHooksOff(WorkflowHooksOff):
+    """Git calls that drop the workflow-wide block (the review action's commit wrappers, steps
+    under env -i) still run no hook once the step has written the switches into the checkout's
+    config. The templates bind to the live files byte for byte (engine/test/gate.test.js), so each
+    distinct copy of the step in the live files is run once."""
+
+    prefix = ()
+    # True: the runner's hooks sit in ~/.config/git/config, and the step's XDG_CONFIG_HOME points elsewhere.
+    xdg = False
+    # The workflow-wide block is the parent class's test; not run again here.
+    test_no_hook_of_the_runner_fires_under_a_review_workflow = None
+
+    def setUp(self):
+        super().setUp()
+        self.home = os.path.join(self.root, "home")
+        user = os.path.join(self.home, *((".config", "git", "config") if self.xdg else (".gitconfig",)))
+        os.makedirs(os.path.dirname(user))
+        shutil.copy(self.runner["GIT_CONFIG_GLOBAL"], user)
+        self.step_env = {"RUNNER_TEMP": self.root.replace("\\", "/")}
+        if self.xdg:
+            empty = os.path.join(self.root, "empty-config")
+            os.makedirs(empty)
+            self.step_env["XDG_CONFIG_HOME"] = empty.replace("\\", "/")
+        with open(user, "a") as f:
+            # A parallel key under an event's name turns that event's switch into a per-hook one.
+            f.write('[hook "pre-commit"]\n\tparallel = true\n')
+            f.write("[user]\n\tname = t\n\temail = t@t\n")
+        scrubbed = {k: v for k, v in os.environ.items()
+                    if (not k.startswith("GIT_") or k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_")))
+                    and k != "XDG_CONFIG_HOME"}
+        self.wrapper = dict(scrubbed, HOME=self.home)
+        self.cleared = {"PATH": os.environ["PATH"], "HOME": self.home, "LANG": "C.UTF-8"}
+        if "SYSTEMROOT" in os.environ:
+            self.cleared["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+
+    def git(self, *args, env=None):
+        done = subprocess.run(["git", *self.prefix, *args], cwd=self.repo, env=env or self.runner,
+                              capture_output=True, text=True)
+        if done.returncode:
+            raise AssertionError(f"git {' '.join(args)}: {done.stderr}")
+
+    def run_step(self, script):
+        step = os.path.join(self.root, "step.sh")
+        with open(step, "w", newline="\n") as f:
+            f.write(script)
+        ran = subprocess.run([shutil.which("bash"), step.replace("\\", "/")], cwd=self.repo,
+                             capture_output=True, text=True, env=dict(self.wrapper, **self.step_env))
+        self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+
+    def test_the_checkout_config_keeps_hooks_off_without_the_workflow_block(self):
+        # The review action's wrappers pass these two and nothing that switches hooks off.
+        self.prefix = ("-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit")
+        self.exercise(self.wrapper)
+        fired = set(self.fired())
+        if not set(PROBED_EVENTS) & fired:
+            self.skipTest("this git does not run hooks defined in git config (Git 2.54 and later)")
+        self.assertEqual(sorted((set(PROBED_EVENTS) | {"folder"}) - fired), [],
+                         "every probe must fire without the checkout's switches")
+        if git_version() < (2, 55):
+            self.skipTest("hook.<event>.enabled is Git 2.55 and later")
+        scripts = sorted({script for path in LIVE for script in hooks_off_steps(path)})
+        self.assertTrue(scripts, "the live workflows hold the step")
+        state = os.path.join(self.repo, ".git", "config")
+        with open(state, "rb") as f:
+            pristine = f.read()
+        for number, script in enumerate(scripts):
+            for name, env, prefix in (("wrapper", self.wrapper, self.prefix), ("env -i", self.cleared, ())):
+                with self.subTest(step=number, run=name):
+                    with open(state, "wb") as f:
+                        f.write(pristine)
+                    self.run_step(script)
+                    self.prefix = prefix
+                    self.exercise(env)
+                    self.assertEqual(self.fired(), [])
+
+
+class XdgConfigHooksOff(CheckoutConfigHooksOff):
+    xdg = True
 
 
 if __name__ == "__main__":
