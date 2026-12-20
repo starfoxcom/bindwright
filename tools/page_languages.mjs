@@ -1,6 +1,6 @@
-// Stamps each English page's footer with the release in VERSION, then writes each translated
-// page from its English page and the language's dictionary, and the sitemap that lists every
-// page in every language:
+// Stamps each English page's footer with the release in VERSION and fills the changelog page
+// from CHANGELOG.md, then writes each translated page from its English page and the language's
+// dictionary, and the sitemap that lists every page in every language:
 //   node tools/page_languages.mjs
 // engine/test/page-languages.test.js fails while a written page is stale.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -9,16 +9,20 @@ import { fileURLToPath } from "node:url";
 import { DICTIONARIES } from "../page/i18n/index.js";
 import { LANGUAGES, PAGES } from "../page/i18n/languages.js";
 import { renderLanguage, sitemap, stampVersion } from "../page/i18n/render.js";
+import { fillChangelog, parseChangelog } from "./page_changelog.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const page = join(root, "page");
 const version = readFileSync(join(root, "VERSION"), "utf8").trim().replace(/^v+/, "");
+const releases = parseChangelog(readFileSync(join(root, "CHANGELOG.md"), "utf8"));
 const english = {};
 for (const { file } of PAGES) {
   const path = join(page, file);
   const text = readFileSync(path, "utf8");
   const crlf = text.includes("\r\n");
-  english[file] = stampVersion(text.replace(/\r\n/g, "\n"), version);
+  const lf = text.replace(/\r\n/g, "\n");
+  const filled = file === "changelog/index.html" ? fillChangelog(lf, releases) : lf;
+  english[file] = stampVersion(filled, version);
   const out = crlf ? english[file].replace(/\n/g, "\r\n") : english[file];
   if (out !== text) {
     writeFileSync(path, out);

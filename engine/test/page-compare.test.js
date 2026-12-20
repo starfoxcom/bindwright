@@ -64,16 +64,28 @@ test("every row has a moment, a without and a with text, each translated", () =>
   }
 });
 
-test("every English page links the compare page between the settings and GitHub links", () => {
-  const hrefs = { "index.html": "compare/", "settings/index.html": "../compare/", "compare/index.html": "./" };
+// The pages the site menu links by key, each with the file it is and the link every page gives it.
+const MENU_PAGES = [
+  { key: "compare", file: "compare/index.html",
+    hrefs: { "index.html": "compare/", "settings/index.html": "../compare/", "compare/index.html": "./",
+      "changelog/index.html": "../compare/" } },
+  { key: "changelog", file: "changelog/index.html",
+    hrefs: { "index.html": "changelog/", "settings/index.html": "../changelog/",
+      "compare/index.html": "../changelog/", "changelog/index.html": "./" } },
+];
+
+test("every English page's menu runs settings, compare, changelog, GitHub, and marks the open page", () => {
   for (const { file } of PAGES) {
     const nav = siteNav(read(file));
     const keys = pageKeys(nav);
-    const at = (key) => keys.indexOf(key);
-    assert.ok(at("nav.settings") < at("nav.compare") && at("nav.compare") < at("nav.github"), file);
-    const link = nav.match(/<a ([^>]*)data-t="nav\.compare"/)?.[1] ?? "";
-    assert.ok(link.includes(`href="${hrefs[file]}"`), file);
-    assert.equal(link.includes('aria-current="page"'), file === "compare/index.html", file);
+    const order = ["nav.settings", "nav.compare", "nav.changelog", "nav.github"].map((key) => keys.indexOf(key));
+    assert.deepEqual(order, [...order].sort((a, b) => a - b), file);
+    assert.ok(!order.includes(-1), file);
+    for (const target of MENU_PAGES) {
+      const link = nav.match(new RegExp(`<a ([^>]*)data-t="nav\\.${target.key}"`))?.[1] ?? "";
+      assert.ok(link.includes(`href="${target.hrefs[file]}"`), `${file} links ${target.key}`);
+      assert.equal(link.includes('aria-current="page"'), file === target.file, `${file} marks ${target.key}`);
+    }
   }
 });
 
