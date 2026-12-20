@@ -57,6 +57,52 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
   <section id="releases" aria-labelledby="releases-title">
     <h2 id="releases-title" class="visually-hidden" data-t="changelog.releases">Versiones</h2>
     <!-- changelog:releases -->
+    <article class="release" id="v8.25.0">
+      <div class="release-head">
+        <h3><a href="#v8.25.0">v8.25.0</a></h3>
+        <p class="release-date"><time datetime="2026-12-20">2026-12-20</time></p>
+        <p class="release-counts">1 <span data-t="changelog.count.added.one">función nueva</span>, 1 <span data-t="changelog.count.changed.one">cambio</span>, 3 <span data-t="changelog.count.fixed.other">correcciones</span>, 1 <span data-t="changelog.count.security.one">corrección de seguridad</span></p>
+      </div>
+      <div class="release-body">
+        <p class="release-summary" lang="en">v8.25.0 stops updates on older branches from reporting false conflicts on git-ignored files, has /bindwright:update make the paired edits a project's own rules ask for, keeps git hooks off in each review checkout's own config, and lets the changelog compile write the release description.</p>
+        <h4 data-t="changelog.section.added">Nuevo</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>The changelog compile writes the release's one-sentence description (#2088).</strong></summary>
+            <p><code>changelog_compile.py</code> takes <code>--description &quot;&lt;one sentence&gt;&quot;</code> and writes it as the first paragraph under the new dated heading, so a release no longer needs a hand edit after the compile to say what it gives users. It refuses an empty or multi-line description without writing anything, and a release without the option compiles as before. <code>releases.md</code> names the option.</p>
+          </details></li>
+        </ul>
+        <h4 data-t="changelog.section.changed">Cambios</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong><code>/bindwright:update</code> now looks for project rules that pair a change with another edit.</strong></summary>
+            <p>When a project's own rules ask for an edit elsewhere whenever certain files change, such as a CI doc that must change with any workflow edit, or a <code>LINT.IfChange</code> block names another file, the update lists each rule that a file it changed matches and makes that edit in its PR on a yes, so a review holding the project to the rule no longer blocks the update's PR for a missing edit.</p>
+          </details></li>
+        </ul>
+        <h4 data-t="changelog.section.fixed">Correcciones</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>The changelog compile names the right line when it refuses an entry under <code>[Unreleased]</code> (#1930).</strong></summary>
+            <p>An unknown heading or a stray line left under <code>[Unreleased]</code> in <code>CHANGELOG.md</code> was reported by its place inside that section, such as &quot;line 1&quot;, so the line it named was the file's title. It now names the line in <code>CHANGELOG.md</code> where the problem sits. Fragments in <code>changelog.d/</code> were already reported by their own lines.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The layout check no longer reports wrapped inline text as overlapping.</strong></summary>
+            <p>An inline element that wraps onto a second line, such as a long code span in a paragraph, was measured as one box covering every line it sits on, so any other inline element on those lines read as an overlap. The check now measures each line of an element on its own and reports an overlap only where two of those lines meet; on the changelog page that removes 30 false findings and leaves none.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>An update on an older branch no longer reports a false conflict on files git ignores.</strong></summary>
+            <p>A file git ignores, such as <code>.claude/settings.local.json</code>, stays as it is when the branch changes, so it already holds what the clone's last update wrote. An update now takes that file's base from the record that update kept in git's folder, instead of from the older record a branch cut before it carries, so a hotfix branch's update no longer stages a copy under <code>.bindwright/incoming/</code> for a file with nothing to merge. The clone's record counts only for the files its update settled (added, updated or merged, or left unchanged while the file held today's text or was decided on the clone's own base), which a list it writes after its last file names, so a record from an update that stopped part way or from an earlier release, and a file left in conflict, are never taken from it. A file held back for a later PR comes off that list, and the hold puts back the base the update really used; setup removes the list, and an ignored file the repo no longer holds, which git removes when it leaves a branch that tracks the file, is not taken from it either. The branch's record is then used as before.</p>
+          </details></li>
+        </ul>
+        <h4 data-t="changelog.section.security">Seguridad</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>The review jobs keep git hooks off in each PR checkout's own git config too (#2084).</strong></summary>
+            <p>The workflow-wide switches did not reach every git call: steps that clear the environment and the review action's own git wrappers drop them, and a hook the runner's git config defines under an event's name could narrow an event's switch. Each job that checks out a PR now writes the hook switches into that checkout's own config, with one more for every hook the runner's config names, read both from the job's settings and from the user's own config folder. A hook in the runner's config therefore never runs inside a PR's tree while the job's tokens are in reach.</p>
+          </details></li>
+        </ul>
+      </div>
+    </article>
     <article class="release" id="v8.24.0">
       <div class="release-head">
         <h3><a href="#v8.24.0">v8.24.0</a></h3>
@@ -4754,7 +4800,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
 </main>
 <footer>
   <p data-t="footer.note">Bindwright funciona con Claude Code. No está hecho ni respaldado por Anthropic, ni afiliado a ella.</p>
-  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.24.0" data-version>8.24.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
+  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.25.0" data-version>8.25.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
 </footer>
 </body>
 </html>
