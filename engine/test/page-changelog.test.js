@@ -80,6 +80,7 @@ test("reads every release the real CHANGELOG.md holds", () => {
   assert.equal(releases[0].version, `v${version.replace(/^v/, "")}`);
   for (const release of releases) {
     assert.match(release.date ?? "", /^\d{4}-\d{2}-\d{2}$/, `${release.version} has a date`);
+    assert.ok(release.summary, `${release.version} has a one-sentence description under its heading`);
     assert.ok(release.sections.some((s) => s.entries.length > 0), `${release.version} has entries`);
   }
 });

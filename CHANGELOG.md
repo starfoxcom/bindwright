@@ -10,6 +10,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.23.0] — 2026-12-19
 
+v8.23.0 adds `/bindwright:away` and `/bindwright:back` for stepping away from the computer, fills the Claude app's task panel over Remote Control, keeps a record of what temp-sweep deletes, and switches git hooks off across the review workflows.
+
 ### Added
 
 - **`/bindwright:away` and `/bindwright:back`: one command when you step away from the computer** (#2073). `/bindwright:away`, with an optional note, tells every Claude Code session on this computer that you left. Each session keeps to the tasks it already has, holds work that needs you and starts that task's name with "On hold:", keeps its task list current, since the Claude app shows it as the session's progress over Remote Control, files new work it finds on the way as an issue instead of starting it, and runs `/close-session` once every task is done or held, after three work turns in a row with nothing finished, or when the usage limits ask, so an unattended session neither stops early nor works on without end. `/bindwright:back` ends it and sums up what merged while you were away, what is held for you and which sessions closed. Both run only when you type them.
@@ -22,6 +24,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 - **The review workflows switch git hooks off workflow-wide (#2066).** A hook in a self-hosted runner's own git config, a hooks folder or a hook defined in config, could run inside a pull request's tree while the job's tokens were in reach, since only two commands of each workflow switched hooks off. Both workflows now set, in a workflow-wide `env:` block that reaches every step that keeps the job's environment, every action and the reviewer's own git calls, `core.hooksPath` to `/dev/null`, which keeps every hook in a hooks folder from running, and `hook.<event>.enabled` to false for 13 events: `pre-commit`, `pre-merge-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit`, `pre-rebase`, `post-checkout`, `post-merge`, `pre-push`, `reference-transaction`, `pre-auto-gc`, `post-rewrite` and `post-index-change`, the ones a commit, checkout, merge, rebase, push, garbage collection or index update fires. Git switches hooks defined in config off one event at a time, so a hook defined in config for any other event git defines (`git help hooks` lists them all) stays on; these workflows run no command that fires one, and a project that lets its reviewer run more should keep such hooks off its runner. The project's own pre-screen checks and the template check start from an empty environment, so the block does not reach a git call they make (#2074). The switch for hooks defined in config exists from Git 2.55: Git 2.54 runs such hooks but cannot switch them off, so keep a runner on 2.54 free of them.
 
 ## [v8.22.0] — 2026-12-19
+
+v8.22.0 shows the temp-sweep row at any size, fixes how the reviews read tables and the base branch, leaves commands that cannot run on Linux out of the cloud stop checks, and restores the review config without running git hooks.
 
 ### Changed
 
@@ -41,11 +45,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.21.1] — 2026-12-18
 
+v8.21.1 fixes the review gate's reading of tables inside blockquotes and list items.
+
 ### Fixed
 
 - **The review gate reads tables inside blockquotes and list items (#2037).** A table quoted with `>` or inside a list item was read only by the older table rule, which takes a pipe inside backticks as part of the code span, so a 🔴 opening a cell after such a pipe passed there. Now the gate also reads each line with one, two and up to 16 of its leading quote and list markers dropped, lets the header row be any of those readings, and blocks on a 🔴 opening a table cell in any of them. Each reading only adds rows, so nothing the gate blocked before passes now. A table nested past 16 markers, or one whose body rows need a different number of markers dropped than its delimiter row, can still be missed.
 
 ## [v8.21.0] — 2026-12-18
+
+v8.21.0 gets cloud sessions ready to work, with the project's checks run before each turn ends, offers Claude Code's Bash sandbox in setup, tightens the shipped allow lists, and fixes several review gate and deep review misses.
 
 ### Added
 
@@ -74,6 +82,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.20.0] — 2026-12-17
 
+v8.20.0 makes the shared PC seat a hard 15-minute turn and fixes the commit message check, the review gate's reading of blocking reviews, and setup's branch pushes.
+
 ### Changed
 
 - **The shared PC seat is a hard 15-minute turn, background tasks included (shared-pc 1.3.0).** A seat's turn starts when it is granted. Once it is over and another session waits, the seat passes at once, whatever the holder still runs, so a long background job no longer keeps everyone else waiting. When a background task was still running as its seat passed, or started after its seat had passed, its session is woken once with a prompt to stop the task or split the work into pieces that each fit one turn, and its heavy commands and holds are refused until that task ends (its notice, `TaskStop`, or releasing the PC). A hold taken while nobody waited keeps its own end, itself at most 15 minutes away; one asked while others wait ends no later than the turn they wait on, and a hold over work that still runs ends back as that work. The band turns yellow once the turn is over, instead of after 30 minutes.
@@ -92,11 +102,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.19.2] — 2026-12-17
 
+v8.19.2 makes Lefthook's commit message check refuse a backslash in the scope, like the other three hook managers.
+
 ### Fixed
 
 - **Lefthook's commit message check refuses a backslash in the scope, like the other three hook managers.** Its rule wrote the scope's characters as `[a-z0-9_\-]`, and inside brackets a backslash is a plain character, so lefthook alone passed a subject such as `fix(a\b): x`.
 
 ## [v8.19.1] — 2026-12-17
+
+v8.19.1 fixes the commit message check, upgrades an old lefthook on Windows, and always asks how many Claude accounts the reviews run on.
 
 ### Fixed
 
@@ -105,6 +119,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 - **Setup asks how many Claude accounts the reviews run on, even with the recommended answers.** Picking "Recommended for everything" used to take one account without asking, so someone with two or more accounts got the token command for one. The count has no safe default, so setup now always asks it when the reviews use the subscription.
 
 ## [v8.19.0] — 2026-12-16
+
+v8.19.0 lets the close-session check count a renamed hand-off and offers the newer project kinds to a project saved as other.
 
 ### Changed
 
@@ -116,17 +132,23 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.18.0] — 2026-12-16
 
+v8.18.0 adds five more project kinds to the review counts, with help picking one.
+
 ### Added
 
 - **Five more project kinds for the review counts, and help picking one (#1950).** Setup's counts question now offers mod or add-on, desktop app, data or ML project, embedded project and research project beside the first six, and the community page names each one in English and Spanish. Answering "other" makes the agent read the project and suggest the two or three kinds that fit best; when none does, the person's own words are kept as a label in `counts.json` on their computer and never sent, since the page shows kinds only.
 
 ## [v8.17.1] — 2026-12-16
 
+v8.17.1 lets an update that saves a new answer open its pull request without a research round.
+
 ### Fixed
 
 - **An update that saves a new answer opens its pull request without a research round (ci-watch 1.16.1, #1946).** When an update also changes the project's saved answers or its list of owned files, as keeping no changelog does, ci-watch now treats those two files like the rest of the update, so the pull request opens at once instead of asking for five web lookups first. A file the update adds under `.bindwright/` still asks for them.
 
 ## [v8.17.0] — 2026-12-16
+
+v8.17.0 lets ci-watch watch workflow runs, lets a project keep no changelog, lets the review trial test a draft review guide, and names the project each runner set serves.
 
 ### Added
 
@@ -145,6 +167,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.16.0] — 2026-12-15
 
+v8.16.0 marks review counts that come from local review rounds and moves each pull request's changelog entry into a file of its own.
+
 ### Changed
 
 - **The anonymous review counts say when they come from local review rounds.** A project with local review on now marks its sends as local, so the page can tell its counts apart from CI-reviewed ones. Nothing else in a send changes, and a project with CI reviews sends exactly what it did before.
@@ -152,6 +176,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 - **Each pull request writes its changelog entry in a file of its own.** Projects that version their releases now get a `changelog.d/` folder and a fold script, `.github/scripts/changelog_compile.py`, so two pull requests open at once no longer conflict in `CHANGELOG.md`. A release runs the script before it bumps the version: it folds every fragment, and any entry still under `[Unreleased]`, into the dated section, in the heading style the project's last release used. An update keeps `CHANGELOG.md` as it is. Projects whose assistant files stay on one computer, and projects that live only on this computer, keep adding entries under `[Unreleased]`.
 
 ## [v8.15.0] — 2026-12-14
+
+v8.15.0 counts local review rounds for projects with no CI review and fixes a few local-only setup and size check misses.
 
 ### Added
 
@@ -165,6 +191,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.14.2] — 2026-12-14
 
+v8.14.2 makes the layout check find every browser it started, keeps temp-sweep off folders still in use, and pins the review action at v1.0.296.
+
 ### Fixed
 
 - **The layout check finds the browsers it started on every `ps`, and under any terminal width (#1901).** On macOS and Linux it listed processes with both columns in one `-o`, which a `ps` that follows POSIX reads as a single column, and without `-ww`, so an exported `COLUMNS` cut each command line short; either way it could miss a browser it left running and its profile folder. Each column now has its own `-o`, and the command line is read in full.
@@ -176,11 +204,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.14.1] — 2026-12-11
 
+v8.14.1 stops a hand-off PR in a project with AI review off from waiting for research.
+
 ### Fixed
 
 - **A hand-off PR in a project with AI review off no longer waits for research (ci-watch 1.15.1, #1892).** A PR of only Markdown, images and fonts opens without the five lookups when the review gate would pass it without a review, but the check read the gate's own settings to decide, so in a project with no review gate at all every session hand-off or docs fix had to do the lookups first. A base branch that holds none of the gate's files now counts the same files as passing, outside the paths a review always covers (`.claude/`, `CLAUDE.md`, `AGENTS.md` and the like), which still need the lookups. A base that holds only some of the gate's files, or that GitHub cannot read, still needs them.
 
 ## [v8.14.0] — 2026-12-11
+
+v8.14.0 gives ci-watch an event log of each watch and wake, and fixes a settled PR that could lose its wake for good.
 
 ### Added
 
@@ -192,6 +224,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.13.0] — 2026-12-10
 
+v8.13.0 adds temp-sweep, a mod that keeps Claude Code's session temp space from piling up, and deletes a PR's branch when it closes without merging.
+
 ### Added
 
 - **A new computer-wide mod, `temp-sweep`, keeps Claude Code's session temp space from piling up (temp-sweep 1.0.0, #1881).** Claude Code keeps a temp folder per session and removes its scratchpad only with the session's transcript, after `cleanupPeriodDays`, so the space can grow by gigabytes a day. At each session start the mod deletes, in the background, the temp folders of closed sessions in which nothing was written for 3 days (`idleDays`). It deletes only a folder it can tie to a session of this config folder whose transcript was not written for those days either and is older than the start of the oldest Claude Code process still running, so a running session keeps its folder when Claude Code's record of its process names it or it was written after that start, which covers `/clear`, and a folder of another config folder is kept. It deletes only for sessions this config folder ran, from a journal the mod keeps itself of every session id it runs under, the new one after `/clear` included. A clean deletes folder by folder within a 4-minute budget, and a failed one is not retried until the next session start. It deletes nothing while a running session's record or a transcripts folder cannot be read, or no running process has a record, and it never uses a temp root that is a link or, on Linux and macOS, that another user owns. It looks for the temp root where each system keeps it (`<temp>/claude` on Windows, `/tmp/claude-<uid>` on Linux and macOS). A row above the prompt shows once the temp space passes 20 GB (`warnGB`), with how much a cleanup would free now and a "clean now" button. `/bindwright:setup global` offers it, and it is recommended on.
@@ -202,12 +236,16 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.12.1] — 2026-12-07
 
+v8.12.1 stops two kinds of small pull request from waiting for five web lookups.
+
 ### Fixed
 
 - **A plugin marketplace PR that only moves one plugin to its next release no longer waits for five web lookups.** Pinning a new release in a marketplace repo, such as the three-line change after each Bindwright release, carries no design of its own, yet opening it waited for the research. Now it opens without the lookups when the marketplace file is the only change, exactly one plugin entry moves its version, archive URL and SHA-256 to a later release of the same repo at its standard archive name, nothing else in the file changes, and the base branch requires a pull request (ci-watch 1.13.6, #1835).
 - **A Bindwright update PR that also fixes the project's own docs no longer waits for five web lookups.** The update asks the session to correct docs that describe what the release changed, such as a script's behaviour or a workflow pin, before the first push, but any file the release did not write made the PR wait for research. Now a Markdown file edited in place rides along in the update PR without the lookups; a new, renamed or removed Markdown file, any other kind of file, and a PR that is not an update still wait (ci-watch 1.13.5, #1801).
 
 ## [v8.12.0] — 2026-12-07
+
+v8.12.0 moves each pull request's changelog entry into a file under `changelog.d/` and fixes the release checks and the plugin directory listing.
 
 ### Changed
 
@@ -222,11 +260,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.11.0] — 2026-12-07
 
+v8.11.0 installs the helper only from `/bindwright:setup` and `/bindwright:update`, and leaves plugin auto-update off unless you say yes.
+
 ### Changed
 
 - **Only `/bindwright:setup` and `/bindwright:update` install Bindwright's helper, and plugin auto-update is off unless you say yes.** The plugin directory refused v8.10.3, since its policy allows a download only as a one-time set-up step the user starts, with the version and checksum pinned, and no code that swaps itself in after review. Every other command that needs a missing or older helper, the doctor's fix included, now tells you to run setup or update instead of installing it. Setup asks about Claude Code's auto-update for the wrights marketplace on every run with no saved answer, with no as the default, and `/bindwright:update` asks a computer set up before setup asked it; a computer that already saved a yes, which earlier setups did without asking, keeps auto-update on until `/bindwright:setup global` asks again. The update notice stays on, so you still hear about new versions. Setup installs lefthook 2.3.2 (Homebrew gives the formula's current version) and pre-commit 4.7.0, the husky and simple-git-hooks commit checks activate with husky 9.1.7 and simple-git-hooks 2.14.0, and the README names each download and where it comes from.
 
 ## [v8.10.3] — 2026-12-07
+
+v8.10.3 drops a file mention the plugin directory refuses.
 
 ### Fixed
 
@@ -234,17 +276,23 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.10.2] — 2026-12-07
 
+v8.10.2 gets the plugin passing the plugin directory's check again.
+
 ### Fixed
 
 - **The plugin passes the plugin directory's check again.** The directory refused v8.10.1 for organizations that are not Verified, since the `paths:` example in `/bindwright:code-style` was one glob with a brace list of about 60 extensions, which the directory's validator does not expand and so could not check in full. The skill now names the extensions in plain text and has the session write one `"**/*.<ext>"` line per extension, so the profile it writes loads for the same files as before. The directory check the packer runs on every pack now refuses a shell brace list in any shipped text file, so the next one stops before a release instead of at the directory.
 
 ## [v8.10.1] — 2026-12-07
 
+v8.10.1 stops a release cut in another repository from meeting this repository's version check.
+
 ### Fixed
 
 - **A release cut in another repository from a session no longer meets this repository's version check.** The version-check hook read every `git tag`, `gh release create` and release PR against the session's own `VERSION` and changelog, so releasing another project from the same session, as after `cd <other repo> &&` or with `git -C <other repo>`, was refused for versions that repository never claimed. Now a Bash command whose text is nothing but `git` commands joined by `&&` or `;`, each with a `-C` that names an absolute folder of another git repository, runs unread. Its words must be plain printable ASCII, with no `$`, quoted `"` or `\`, wrapper, loop or other shell structure in them, since a variable such as `GIT_DIR` set on the way would point git back at this repository, and none may start another git or gh command, as `git -C <other repo> bisect run git tag ...` would. The folder must be one literal absolute path with no `.` or `..` part, with a drive on Windows, and in Git Bash a drive path (`/c/...`) is read as its drive. Any other spelling keeps the check, as do another worktree of the same repository and every PowerShell command, since the words PowerShell hands a native program can split differently from the ones it parsed. A `cd` is never read as a move, since a subshell, pipeline or function around it would change where it applies, so a release after `cd <other repo> &&` still meets this check: run it as `git -C <other repo>` instead. A `gh` command naming another repository with `-R` is still read here, tracked in #1836 (#1833).
 
 ## [v8.10.0] — 2026-12-07
+
+v8.10.0 shows where a turn's end may compact the session, installs the helper only when you run a Bindwright command, and compacts a session that waits on CI.
 
 ### Changed
 
@@ -259,6 +307,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.9.0] — 2026-12-06
 
+v8.9.0 tells a session when a newer Bindwright or FindWright is out and states the FindWright versions Bindwright works with.
+
 ### Added
 
 - **A session that starts while a newer Bindwright or FindWright is out now says so.** A new hook, on by default wherever a plugin from the wrights marketplace is installed, compares each one with the version the marketplace pins and shows one line naming both versions and how to update, at most once a day per version, whether or not plugin auto-update is on. It asks the network at most once a day, in a background copy of itself, so a session start never waits on it, and stays quiet offline. `/bindwright:update` installs it on computers set up before it; `/bindwright:setup global` turns it off.
@@ -272,6 +322,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.8.0] — 2026-12-06
 
+v8.8.0 makes the tasks mod's compaction point a setting and shows it in the ctx row.
+
 ### Added
 
 - **The tasks mod's compaction line is a setting, `compactAtPercent`, now 85% by default.** A turn that ends with the context at that share of the auto-compaction point or past it compacts the session between turns, where no turn's work is cut off, then the model is prompted to carry on. The line was a fixed 75%; across 58 sessions that compacted, turns ended early only from 90%, and one turn in twenty adds more than 13% of the point, so 85% lets most turns end before Claude Code's own compaction at the limit. Change it in `/task-list settings`, or `0` to turn it off (tasks 1.11.0, #1803).
@@ -283,11 +335,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.7.4] — 2026-12-04
 
+v8.7.4 stops a look-alike file path from passing for the bind record.
+
 ### Fixed
 
 - **A file at `b/.bindwright/pristine.json` no longer passes for the bind record.** On a runner whose git config turns diff prefixes off, that file's diff header is the same as the record's, so its added lines skipped the escalation pattern scan. Now, when a PR changes that path, the review gate scans every added line, the record's included (#1797).
 
 ## [v8.7.3] — 2026-12-04
+
+v8.7.3 treats classic branch protection as requiring a pull request and keeps update PRs that only move the bind record out of deep review.
 
 ### Fixed
 
@@ -296,17 +352,23 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.7.2] — 2026-12-04
 
+v8.7.2 reads `git -C <folder> push` like a push from that folder.
+
 ### Fixed
 
 - **`git -C <folder> push` is now read like `cd <folder> && git push`.** The research gate counted any push written with `-C` as new work on every open PR, so pushing another repo's clone waited for five web lookups while a PR was open, although the same push after a `cd` went on. Now one `-C <absolute path>` between `git` and `push` names the push's folder, as git itself runs it: the session's own folder is dry-run and compared, and another clone is read by where its push addresses send. A relative path, a second `-C`, any other option before `push`, or a `cd` beside it keeps the strict reading (ci-watch 1.13.2, #1787).
 
 ## [v8.7.1] — 2026-12-04
 
+v8.7.1 reads a push or `gh pr create` after a `cd` into the current folder like the same command without it.
+
 ### Fixed
 
 - **A push or `gh pr create` written after `cd <the folder the shell is in> &&` is now read like the same command without the `cd`.** The research gate counted such a push as new work on every open PR without comparing it, so a tag push during a release (`cd <repo> && git push origin v8.7.0`) waited for five web lookups while the cascade PR was open, although a tag changes no PR's diff. The same `cd` kept a later PR of a Bindwright update or a cascade from its exemptions. Now a first `cd` to an absolute path that is the session's own folder moves nowhere, so the push is dry-run and compared, and a tag push goes on. On Windows a Git Bash drive path, either slash and the drive letter's case all match; the rest of the path must match exactly. A `cd` into any other folder, or one joined by `;`, keeps the strict reading (ci-watch 1.13.1, #1783).
 
 ## [v8.7.0] — 2026-12-04
+
+v8.7.0 lets an update's later PRs skip the first round's research and brings a mod update to the sessions already running.
 
 ### Changed
 
@@ -318,11 +380,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.6.0] — 2026-12-04
 
+v8.6.0 lets a PR of only Markdown, images and fonts open without the first round's research.
+
 ### Changed
 
 - **A PR of only Markdown, images and fonts now opens without the first round's research,** when the command names `--repo`, `--head` and `--base`. The research gate refused a session hand-off PR because it had a commit of its own, so every session close needed five unrelated web lookups. A PR opens this way when every file it changes, both sides of a rename, is one the review gate passes without a review: the instruction files (`.claude/`, `CLAUDE.md`, `AGENTS.md`, `REVIEW.md`), the gate's scripts and guide, the review workflow and the project's own always-reviewed paths still keep the research, and so does a later push that changes such a PR's work. So does a base branch without the gate's own script and settings, and a file name with anything but letters, digits, `.`, `_`, `-` and `/`. The shipped `review-tiers.md` names the case beside the cascade (ci-watch 1.12.0, #1773).
 
 ## [v8.5.2] — 2026-12-03
+
+v8.5.2 keeps Bindwright's own files out of a project's code count and checks the review guide's checklist only when the guide has one.
 
 ### Fixed
 
@@ -331,17 +397,23 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.5.1] — 2026-12-03
 
+v8.5.1 makes the context fill in the State line match the budgets row at the end of the turn.
+
 ### Fixed
 
 - **The context fill in a reply's State line now matches the budgets row at the end of the turn instead of the start.** During a turn session-facts handed Claude a newer facts line only once the last one was 10 minutes old, so a short turn with many tool calls wrote the fill from the start of the turn: one turn grew from 206k to 212k tokens and its State line read 56% while the row read 58%. A newer line now rides on the next tool result of the turn whenever the context text it shows has changed, at most once per batch of tool calls run together, and the 10-minute refresh still keeps the time current. The State line can still trail the row by what the turn's last tool result and the reply itself add (session-facts 1.6.1, #1760).
 
 ## [v8.5.0] — 2026-12-03
 
+v8.5.0 has the two local reviewers hand off, with the points the routine reviewer could not settle going to the deep reviewer.
+
 ### Changed
 
 - **The two local reviewers now hand off: the routine reviewer runs first, and the points it could not settle go to the deep reviewer as focus points.** This holds for a PR that edits the review workflow, where that includes what the routine reviewer would escalate, and for projects reviewed locally without CI, where the routine reviewer lists those points as questions apart from its findings and its verdict, so a question the routine review leaves open is settled by the deep review instead of being lost. The deep review still covers the whole diff.
 
 ## [v8.4.0] — 2026-12-03
+
+v8.4.0 adds a REVIEW.md that gives a local `/code-review` and hosted Code Review the same bar as the CI review gate.
 
 ### Added
 
@@ -353,6 +425,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.3.0] — 2026-12-03
 
+v8.3.0 tells Claude Code which mod tools only read, and stops ci-watch asking for research before pushes that bring no new work.
+
 ### Changed
 
 - **compact-handoff's `recall` and the tasks mod's own `taskmod_list` and `taskmod_get` now tell Claude Code they only read,** so a call to one runs beside other read-only calls, such as a few `Read` calls in the same reply, instead of waiting for them. They register as read-only and safe to run side by side (`isReadOnly`, `isConcurrencySafe`, from Claude Code 2.1.334), as the built-in `TaskList` and `TaskGet` already are. The permission check is unchanged, since Claude Code still treats a mod's tool as one that writes (compact-handoff 1.1.0, tasks 1.10.0).
@@ -363,6 +437,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.2.1] — 2026-12-03
 
+v8.2.1 keeps usage-guard from losing a change to the shared pause and stops an old copy of ci-watch from taking a session back.
+
 ### Fixed
 
 - **usage-guard no longer loses a change another session made to the shared pause at the same moment.** A session read the shared pause file, decided, and wrote the whole file back, so a pause another session had just extended to a later reset could be marked done or cancelled at its old reset, and a person's answer to a closed session's saved work or missed resume could wipe an answer or a new resume written in between. On Claude Code 2.1.334 or later every write of the pause file and the early-reset fence now lands only while the file still holds what was read, and is read and tried again otherwise; keeping or dropping saved work that changed meanwhile says so and changes nothing, and a resume set again meanwhile is no longer cleared (usage-guard 1.4.1).
@@ -370,11 +446,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.2.0] — 2026-12-03
 
+v8.2.0 stops a session from stopping near the compaction point because its context is full.
+
 ### Changed
 
 - **A session no longer stops near the compaction point because its context is full.** Sessions that had finished every task on their list, or put the rest on hold, still ended turns at 90% or more of the compaction point with work left, in words such as "context is at 96%, so this is a good place to stop", which neither the keep-going prompt nor the check for a reply that stops on the compaction catches. Now a turn that ends at 75% or more of the point, with no task left that needs no one, nothing coming to wake the session and auto-compaction on, compacts the session whatever its reply says, and a prompt tells the session a full context is no reason to stop and to carry on the step it left open, or to say in one line what waits on a person (tasks 1.9.0).
 
 ## [v8.1.0] — 2026-12-03
+
+v8.1.0 bases the prompt-cache countdown and idle compaction on the cache figures Claude Code reports.
 
 ### Changed
 
@@ -386,11 +466,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.0.1] — 2026-12-02
 
+v8.0.1 names the default branch in the update's branch check as where a later workflow file lands.
+
 ### Fixed
 
 - **The update's branch check names the default branch as where a later workflow file lands.** Under gitflow, `/bindwright:update` checks the branch against both `develop` and `main`, and gave as the reason that a workflow file it ships later lands on `main`. Its own later step sends that file to the default branch first, which in a project whose default is `develop` is `develop`, with no hotfix or cascade. The check itself was right either way; the reason now says the default branch, and the question it asks about a branch cut from `main` applies only where `main` is the default.
 
 ## [v8.0.0] — 2026-12-02
+
+v8.0.0 skips the subscription reviews on pull requests from forks, and fixes cancelled reviews and ci-watch on a reused branch name.
 
 ### Breaking
 
@@ -408,6 +492,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.28.0] — 2026-12-02
 
+v7.28.0 says in setup that the review API key pays first and what that can cost, and counts the context percentage to the compaction point.
+
 ### Changed
 
 - **Setup says the review API key pays first, and what that can cost.** The setup question on how the reviews are paid for said that once the key's credits ran out the reviews would cost the plan's usage again, which reads as if the key were a bonus that runs dry. Credits bought in the Console keep the key paying for every review at API prices until they are spent, and with auto-reload on the key never runs dry, so the subscription never takes over. The question, the token script's `--api-key` option and the gate setup's secrets check now say that every review's first run goes to the key, before the subscription, while its organization has credit, and to set a monthly spend limit in the Claude Console first, on the organization or on a workspace of the key's own, since the default workspace cannot have one; the token script says it before it asks for the key. The reviews spend in the same order as before.
@@ -417,6 +503,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 - **The context percentage counts to the compaction point, as its bar does.** The budgets row and the facts line filled the context bar against the point where the session compacts but printed the percentage against the whole window, so with a 500k window that compacts near 467k the two disagreed (at 250k the bar was half full and the text said 50% when the session was 54% of the way to its compaction) and the text topped out near 94%, never 100%. Read on the phone, where the bar has no color, a session at "84%" looked to have a sixth of its room left when it had about a tenth. Both now come from one figure, so 100% is where the session compacts; the full window stands in only when the compaction point is unknown. session-facts 1.5.3.
 
 ## [v7.27.0] — 2026-12-02
+
+v7.27.0 makes a push of new work to an open PR wait for research, as opening it does.
 
 ### Changed
 
@@ -428,6 +516,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.26.4] — 2026-12-01
 
+v7.26.4 fixes a split update's PR body path on Windows and stops an update on a branch whose bind record is older than the project's.
+
 ### Fixed
 
 - **The rest of a split update opens with a Windows path to its PR body.** The ci-watch mod reads a `gh pr create` word by word to see whether it may open without new research, and it counted any backslash inside double quotes as a shell escape, so `--body-file "C:\Users\me\body.md"` fell outside what it reads and the PR waited for lookups it did not need. A backslash the shell keeps as it stands now reads as part of the word, and the refusal for a command that names its head but is not read as one plain step now says so. ci-watch 1.10.2.
@@ -435,17 +525,23 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.26.3] — 2026-12-01
 
+v7.26.3 leaves alone a hand-off file the project's own session steps keep.
+
 ### Fixed
 
 - **An update leaves alone a hand-off file the project's own session steps keep.** Under GitHub tracking, `/bindwright:update` said `/start-session` no longer reads a `*-CONTEXT_*.md` file at the repo root and offered to turn it into issues and delete it, though a project can keep one on purpose through `.bindwright/session-steps.md`. The offer now skips a file those steps name, by its name or a `-CONTEXT_` pattern that matches it.
 
 ## [v7.26.2] — 2026-12-01
 
+v7.26.2 stops an update on a branch behind the branch its PR targets.
+
 ### Fixed
 
 - **An update stops on a branch behind the branch its PR targets.** `/bindwright:update` compared the checked-out branch only with its own upstream, so a feature branch cut before the project was set up read as current, and the next check, finding no bind record there, said to run `/bindwright:setup` on a project that is already bound. It now also compares the branch with the remote copies of the branches an update can land on, the default branch and, under gitflow, both `develop` and `main`, and stops when it is behind all of them; when the record is missing here but one of them holds it, it says the branch predates the setup and to switch.
 
 ## [v7.26.1] — 2026-12-01
+
+v7.26.1 stops an update on a branch behind its upstream and clears up a few split update and task list messages.
 
 ### Fixed
 
@@ -455,6 +551,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 - **A commit that failed no longer spends the task list's change.** The tasks mod holds a commit until the task list has changed since the last one, and it counted a commit as made whenever the shell call that ran it exited cleanly. A call that runs another command after the commit, such as `git commit ...; git log`, exits with that last command's status, so a commit refused by a hook or with nothing staged still spent the change and the retry was held for a list update that had already been made. tasks 1.8.1 keeps the change when the call was only plain git steps that move no HEAD besides the commit (`add`, `diff`, `log`, `mv`, `restore`, `rm`, `show`, `status`), finished in the foreground and left HEAD in the session's folder where it was; any other call, such as one with `git -C`, a `cd`, a `$`, a checkout or a background step, still counts the commit on a clean exit.
 
 ## [v7.26.0] — 2026-12-01
+
+v7.26.0 opens the second PR of a split update without a second round of research.
 
 ### Changed
 
@@ -466,12 +564,16 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.25.2] — 2026-12-01
 
+v7.25.2 lists the project's docs that describe a script an update changed, with hidden folders shown.
+
 ### Fixed
 
 - **An update lists the project's docs that describe a script it changed.** `/bindwright:update` searched the project's docs only for a workflow's old pins, jobs, steps and permissions, so a doc explaining how one of Bindwright's scripts works went stale unseen when the script's behaviour changed under the same names. For each script under `.github/scripts/` or `.github/review-checks/` the update changes, the skill now searches the project's docs for the script's file name and the name the release notes give it, and lists each hit beside what the releases changed in it.
 - **The update skill lists staged copies so hidden folders show.** Most staged paths sit under `.claude/` or `.github/`, so a plain listing of `.bindwright/incoming/` looked empty; the skill now names a listing that shows them.
 
 ## [v7.25.1] — 2026-12-01
+
+v7.25.1 fixes the cascade recipe and says how to put the helper pin on its own PR's branch.
 
 ### Fixed
 
@@ -480,11 +582,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.25.0] — 2026-12-01
 
+v7.25.0 opens a cascade PR without the research round.
+
 ### Changed
 
 - **A cascade PR opens without the research round (ci-watch 1.9.0).** ci-watch asked for five web lookups before every `gh pr create`, cascades included. It now lets a PR open without them when the command names it with `--repo` and `--head` and GitHub shows that branch brings nothing of its own: every commit is already on a branch of the repo whose rules require a pull request, and every merge is the one git makes by itself (git 2.45 or newer rebuilds it). The exemption covers the opening; commits pushed after it, as after any PR opens, are not checked (#1657). A repo whose rulesets require no pull request gets no exemption. A PR with any commit of its own, a hand-edited merge, a command that is more than one plain `gh pr create`, a head or repo flag in any other spelling (`--head=x`, `-H`, `-R`, a repeat), or anything GitHub or git cannot confirm still waits for the research, and `review-tiers.md` says the same.
 
 ## [v7.24.0] — 2026-12-01
+
+v7.24.0 shows what an update changed in the files a project owns, lists the docs that still name a workflow's old parts, and fixes a long list of update, size check and review gate misses.
 
 ### Changed
 
@@ -506,6 +612,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 - **The live-check hook knows an update's workflow text on a branch cut before the update merged.** A split update's PRs into `main` keep `main`'s older bind record, so the hook read the new workflow lines as the project's own writes and asked for a `Live check:` line. Each update now also keeps the record it writes in git's folder (`bindwright-pristine-after.json`, beside the one it replaced), and the hook counts that record's lines as Bindwright's on every branch.
 
 ## [v7.23.0] — 2026-11-30
+
+v7.23.0 suggests a fresh session when one runs long, reads every deep review through four lenses, compacts and carries on near the limit, and hardens the review jobs on self-hosted runners.
 
 ### Added
 
@@ -534,6 +642,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 - **The deep review's answer check runs only from its own files.** The check's script and the gate reader it calls are written before the review attempts run, so a process an attempt left running could rewrite either before the check killed it, and the check would run the rewritten code. The job now takes each file's SHA-256 right after writing it, and every answer check compares both before it runs; when either changed, it names the file and does not run, so that attempt counts as returning no review.
 
 ## [v7.22.0] — 2026-11-30
+
+v7.22.0 names one next wake per session, stops asking for a commit on a clean tree, and fixes a long run of review workflow, usage pause and ci-watch misses.
 
 ### Changed
 
@@ -569,6 +679,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.21.7] — 2026-11-27
 
+v7.21.7 fixes review gate statuses that nothing cleared and picks the review accounts before any review runs.
+
 ### Fixed
 
 - **A missing gate file no longer leaves a failure status nothing clears.** When the routine review cannot check out the gate's own files, it set a failed Review gate status on any failed lookup, even in a repo whose gate never writes statuses, so a re-run stayed blocked until the next push. It now tries the lookup three times and skips the status only when the commit has none; a lookup that never answers still fails closed.
@@ -579,6 +691,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.21.6] — 2026-11-27
 
+v7.21.6 lets an update's early PR move to a newer release cleanly and stops the live-check hook on time when gh hangs.
+
 ### Fixed
 
 - **An update's early PR moves to a newer release without a clash.** When an update lands in two PRs, the early one (the workflow edit into the default branch) keeps that branch's record of the files, so running the update again on it after a newer release read the files it already carried as the project's own edits and reported them as conflicts. `/bindwright:update` now says to put those files back to the base branch's copies first, so the second run updates them cleanly.
@@ -586,17 +700,23 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.21.5] — 2026-11-27
 
+v7.21.5 makes the deep review workflow's comments stand on their own.
+
 ### Fixed
 
 - **The deep review workflow's comments stand on their own.** Its comments sent the reader to the routine review workflow for the account ceiling variable and for how the review's account is picked, but an update lands the deep review workflow before the routine one, so for a while they pointed at text the repo did not have yet. They now describe the extra account tokens, the ceiling variable and the account pick themselves, with no pointer into the other workflow.
 
 ## [v7.21.4] — 2026-11-27
 
+v7.21.4 gives the deep review the list of Bindwright template files a PR changes.
+
 ### Fixed
 
 - **The deep review gets the list of Bindwright template files a PR changes.** Only the routine review read the pre-screen's template check, so the deep review blocked on findings in Bindwright's own template text that the routine review sends upstream. The deep review now runs the same check from the base branch on GitHub's merge commit for the PR, reads its list in its brief, and files findings in those files under "Upstream: Bindwright template text" instead of the verdict.
 
 ## [v7.21.3] — 2026-11-27
+
+v7.21.3 has every guard trust the same PATH folders, taken from the folder the session runs in.
 
 ### Fixed
 
@@ -605,6 +725,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.21.2] — 2026-11-27
 
+v7.21.2 makes the guards skip a program inside a session folder that is not a repo, and fixes a size check misread.
+
 ### Fixed
 
 - **Every guard skips a program found inside a session folder that is not a repo.** The release and attribution guards still ran a `git` or `node` from a folder inside such a session folder, which the tool-rules guard already skipped. All four guards now share one rule for which folder a repo could ship programs in, and a test keeps that rule the same in each copy.
@@ -612,12 +734,16 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.21.1] — 2026-11-26
 
+v7.21.1 finds git and gh again in a session started at the home folder and stops a global hook install from refusing every command.
+
 ### Fixed
 
 - **The tool-rules guard finds git and gh again in a session started at the home folder.** Its search for the repo a program could come from took the session folder itself as that repo, the home folder included, so with a dotfiles repo at home it skipped every program folder under home (`~/.local/bin`, nvm, a Homebrew in home) and its commit checks found no git. A home folder now never counts, as the other guards already read it.
 - **Installing a global hook can no longer leave every shell command refused.** `home.py install-hook` took any `--python` value, so a run that passed `find-python`'s whole JSON line wrote it as the hook's command, and a guard set to block on failure then refused every Bash and PowerShell call on the computer. It now refuses a `--python` that names no file, and setup and update say to pass only the path in that line's `python` field.
 
 ## [v7.21.0] — 2026-11-26
+
+v7.21.0 stops telling a session to stop or hand off near the compaction, and wakes a session whose CI wake never comes.
 
 ### Changed
 
@@ -628,6 +754,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 - **A session no longer sits idle when the CI wake it waits on never comes.** The tasks mod held its keep-going prompt back while ci-watch's file still listed an unsettled watch, so a watch whose poller had stopped kept a session idle for hours with work left. ci-watch (1.8.1) now stamps each watch with the time of its last poll and its poll interval, and the tasks mod (1.6.0) counts a watch as a coming wake only while it was polled in the last 10 minutes (three intervals when ci-watch polls slower), or, for a watch saved before the stamp, started within 65 minutes. A watch that reads silent is first only suspected, since the computer may have slept or the session just resumed before ci-watch polled again: it counts as gone once the same silence outlasts a 5-minute look. While a CI wake is still coming, the idle session looks again every 5 minutes; any new turn cancels that look, also one a reloaded copy of the mod sees, and a plan-limit pause never starts one.
 
 ## [v7.20.0] — 2026-11-26
+
+v7.20.0 gives each mod its own version, makes test fakes refuse what the real service refuses, puts research before every review round, and uses GitHub's issue statuses.
 
 ### Added
 
@@ -651,6 +779,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.19.1] — 2026-11-25
 
+v7.19.1 fixes the review gate's setup and `/bindwright:update` around default branches and the helper pin.
+
 ### Fixed
 
 - **The review gate's setup checks `main` too when `develop` is the default branch.** With no `--branch` names it took only the default branch then, so the session start's plain `--check` never looked at `main`'s ruleset or merge methods. It now adds `main` when it exists, the way it adds `develop` when `main` is the default.
@@ -658,6 +788,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 - **`/bindwright:update` says to land the helper pin in its own PR first.** The review's check that sends findings in Bindwright's own text upstream trusts only the pin on the PR's base, so on an update PR it recognised none of the new release's files, and a finding in one of them blocked the project's merge. The update now says to merge `.bindwright/helper.json` first, then the rest.
 
 ## [v7.19.0] — 2026-11-25
+
+v7.19.0 gives each branch the merge methods its PRs need and offers the code types the size rule misses.
 
 ### Fixed
 
@@ -668,6 +800,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 - **`/bindwright:update` offers the code types the size rule misses.** A project set up from the size rule's own shorter file list could leave out Vue, Svelte, `.mts`, MQL5, shell and other code it tracks, so the rule never loaded for those files and an update never revisited the list. The update now compares the rule's list with the code types the repo tracks, offers to add the missing ones, and, when the size check is there, says how many new breaches they bring and offers to record them in the baseline or fix them first, so the next PR does not fail on files it did not touch.
 
 ## [v7.18.0] — 2026-11-25
+
+v7.18.0 loads less text at session start, adds tool-rules notes for risky git habits, warns when scratch folders grow huge, and offers to clean up leftover browser profiles.
 
 ### Added
 
@@ -707,11 +841,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.17.1] — 2026-11-24
 
+v7.17.1 has the deep review read review-workflow.md too.
+
 ### Fixed
 
 - **The deep review reads `review-workflow.md` too.** The deep review prompt named only `review-tiers.md` as the project's review rules, so the steps that moved into `review-workflow.md` in v7.17.0 (how a PR that edits the review workflow merges, the first setup PR, a broken gate) never reached the deep reviewer. It now reads both when the project has them; `/bindwright:update` brings the change.
 
 ## [v7.17.0] — 2026-11-24
+
+v7.17.0 has `/bindwright:doctor` add up the instructions Claude Code loads at session start, and trims the review and git rules.
 
 ### Added
 
@@ -728,12 +866,16 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.16.1] — 2026-11-23
 
+v7.16.1 lists the project docs that still name an old action pin, searching with FindWright when it is installed.
+
 ### Fixed
 
 - **The update lists project docs that still name an old action pin.** When an updated workflow moves a `uses:` pin, the update now searches the repo's other tracked files for the old pin and lists each hit for the user to update, the way it already lists docs that name the old Bindwright version. A project that records its CI setup in a doc found the stale pin only when the review flagged it after the push.
 - **The update's searches for an old version or pin use FindWright when it is installed.** They were written as `git grep`, which FindWright's search hook refuses in a repo it indexes, so a session had to find another way. The update now names FindWright's `search` tool first and keeps `git grep` for a repo without it.
 
 ## [v7.16.0] — 2026-11-23
+
+v7.16.0 runs the skill contracts step on one engine command.
 
 ### Added
 
@@ -745,12 +887,16 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.15.4] — 2026-11-23
 
+v7.15.4 keeps a held-back file from coming back as a conflict and lets only the pre-screen report decide which template files the verdict leaves out.
+
 ### Fixed
 
 - **A file held back for a later PR no longer comes back as a conflict when its template changes again.** The update holds a file back (an edit to the routine review workflow, which ships in a PR of its own) by putting its base back to the record from before that update. When the file had been held back and shipped once already, that update had compared it with the text it shipped, but holding it back again put the older base back, so the next run read the shipped text as the project's own edit and reported a conflict at every line the templates changed again. Holding back now puts back the base the update actually used.
 - **Only the pre-screen report decides which template files are left out of the verdict.** The review guide and the verdict rule leave findings in files the template-text check lists out of the verdict, but only the routine review gets that list, and neither text said what a review without it does. So the deep review could take a list from the comment that asks for it, which anyone who can comment writes. Both texts now say that only the report's own list counts, that a review without the report treats no file as listed, and that a list in a comment, the PR body or a commit counts for nothing.
 
 ## [v7.15.3] — 2026-11-23
+
+v7.15.3 fixes a template-text check misread and makes a no to the skill contracts stick.
 
 ### Fixed
 
@@ -759,11 +905,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.15.2] — 2026-11-23
 
+v7.15.2 tells the update what to do with an owned template the project does not keep.
+
 ### Fixed
 
 - **The update knows what to do with an owned template the project does not keep.** A project can list a template file in `.bindwright/owned` without keeping it, since another of its files covers the same topic. When that template changed, the update staged its new text but only said to compare it with the project's copy, which does not exist. It now says to find the file that covers the topic and carry the changes there on a yes, or to say they have no home, and to delete the staged copy either way.
 
 ## [v7.15.1] — 2026-11-23
+
+v7.15.1 counts a review round that passed but never merged as red and keeps upstream findings from turning the verdict red.
 
 ### Fixed
 
@@ -774,17 +924,23 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.15.0] — 2026-11-23
 
+v7.15.0 adds a question form to the issue forms setup writes.
+
 ### Added
 
 - **A question form among the issue forms setup writes.** The new-issue page offered a "Question / discussion" link to the project's Discussions page, which a new GitHub repo has turned off, so with blank issues off a question had nowhere to go. Setup now writes a short question form instead, and the forms link no page outside the repo. A project that already has the old link keeps it until the update offers the change.
 
 ## [v7.14.1] — 2026-11-22
 
+v7.14.1 has the review gate's settings file name every value that is not the gate's default.
+
 ### Fixed
 
 - **The review gate's settings file names every value that is not the gate's default.** Its header named only the check folder, so a project that turned off the attribution scan or automatic deep reviews was told every other line kept the default. The header now names those two as well when setup turns them off, and the settings test checks it for both answers.
 
 ## [v7.14.0] — 2026-11-22
+
+v7.14.0 lets the review tell Bindwright's own text apart from the project's.
 
 ### Added
 
@@ -796,11 +952,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.13.3] — 2026-11-22
 
+v7.13.3 keeps an existing helper pin current on update.
+
 ### Fixed
 
 - **`/bindwright:update` keeps an existing helper pin current.** It moved `.bindwright/helper.json` only when the repo had its own copy of the attribution guard hook, so a repo whose guard lives in the home folder kept an old pin while its record moved on, although its review workflows read that pin on every run. The update now also moves a pin the repo already has.
 
 ## [v7.13.2] — 2026-11-22
+
+v7.13.2 stops counting a review cancelled during triage as a red round.
 
 ### Fixed
 
@@ -809,6 +969,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.13.1] — 2026-11-22
 
+v7.13.1 fixes two edge cases in how the global hooks folder is found.
+
 ### Fixed
 
 - **A `~/.claude/hooks` folder that is itself a link is left alone.** When the whole hooks folder links into a dotfiles repo, `home.py hook-status` reported every hook in it as not linked, so `/bindwright:update` recorded them and the helper then refreshed them through the link. Such a folder now counts as linked: `hook-status` says so, `adopt-hook` refuses it and the helper writes nothing through it.
@@ -816,11 +978,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.13.0] — 2026-11-22
 
+v7.13.0 brings the global hooks installed before their record current on update.
+
 ### Added
 
 - **`/bindwright:update` brings the global hooks installed before their record current.** The helper refreshes each hook in `~/.claude/hooks/` that setup recorded, but one installed before that record existed was never refreshed, so an early setup kept its attribution guard and push guard from that day. `home.py hook-status DIR` lists each shipped hook the settings run from `~/.claude/hooks/`, whether it is recorded, whether its files match the shipped ones and whether any is a link. An unrecorded hook that matches is recorded without a question by the new `home.py adopt-hook FILE`, which leaves its settings entry as it is; one that differs is reinstalled with setup's flags on a yes; a linked one stays. From then on the helper keeps each recorded hook current.
 
 ## [v7.12.0] — 2026-11-22
+
+v7.12.0 brings the installed mods current on update and looks up five solutions at every step back.
 
 ### Added
 
@@ -836,11 +1002,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.11.6] — 2026-11-22
 
+v7.11.6 says in the deep review's log where a review goes when its credits run cannot start.
+
 ### Fixed
 
 - **The deep review's run log says where a review goes when its credits run cannot start.** When the review app's token exchange returned no token, the warning said the deep review ran on the subscription, but with the API key set the next attempts run on the key. It now says the review runs on the action's attempts, as the warning for a failed Claude Code install already did, and the comments beside it name the deep workflow's own "Pick the fallback's account" step. Only the wording changed. A repo takes it with `/bindwright:update`.
 
 ## [v7.11.5] — 2026-11-22
+
+v7.11.5 runs a review's main model on a later account when the repo has neither the API key nor the first account's token.
 
 ### Fixed
 
@@ -848,11 +1018,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.11.4] — 2026-11-22
 
+v7.11.4 merges a JSON file whose keys the repo reordered.
+
 ### Fixed
 
 - **An update merges a JSON file whose keys the repo reordered.** When a repo keeps the keys of `.claude/settings.json` in another order than the templates (its `hooks` block last, say), the line merge read the moved block as deleted, so every change to the hooks came back as a conflict, and taking the templates' side wrote the `hooks` key twice. When the line merge clashes on a `.json` file whose three versions are JSON objects, the update now merges them key by key: the repo's key order and indentation stay, keys only the templates add go at the end of their object, and a key both sides changed differently is still a conflict. So is a file with a kept section the merge would change, a key repeated within its object, an indent past 10 characters, or text the merge proposals already leave to a hand merge, since the two engines would not read or reprint it alike: a number that is not a whole number between -(2^53 - 1) and 2^53 - 1, an all-digit key, half of a surrogate pair, or nesting past 64 levels.
 
 ## [v7.11.3] — 2026-11-22
+
+v7.11.3 makes the attribution guard read a command on a busy computer instead of letting it through.
 
 ### Fixed
 
@@ -860,12 +1034,16 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.11.2] — 2026-11-22
 
+v7.11.2 names the backup's account in the Review gate summary and merges a held-back file cleanly on the next update.
+
 ### Fixed
 
 - **The `Review gate` summary names the account the backup ran on.** With the API key and only later accounts' tokens, when the step that picks the backup's account fails, the backup runs on the first account that has a token, but its label said plain "(backup)", which reads as account 1. The step that picks who pays now records that first account, and the backup's token and its label in both review tiers read the same one.
 - **A file held back from an update merges cleanly on the next one.** When an update leaves a file out of its PR with `--keep-base` (the review workflow, which ships in a PR of its own), the record now also keeps the text it held back. Once the repo holds exactly that text, the next update takes it as the file's base, so the file updates instead of coming back as a conflict made of template changes alone.
 
 ## [v7.11.1] — 2026-11-22
+
+v7.11.1 fixes review account picking when a repo has the API key and only later accounts' tokens.
 
 ### Fixed
 
@@ -875,6 +1053,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 - **`setup-review-gate.sh --check`** takes the API key with only later accounts' tokens as a complete setup, instead of reporting `CLAUDE_CODE_OAUTH_TOKEN` missing.
 
 ## [v7.11.0] — 2026-11-22
+
+v7.11.0 asks in setup how the AI reviews are paid for and lets them run on an API key alone.
 
 ### Added
 
@@ -887,17 +1067,23 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.10.2] — 2026-11-22
 
+v7.10.2 stops reading a subshell inside a subshell as arithmetic.
+
 ### Fixed
 
 - **A subshell inside a subshell is no longer read as arithmetic.** The command reader the ci-watch and tasks mods share took every `((` as the start of arithmetic and hid what followed it, so in `((cd sub); git commit -m x)` the commit was not held, and in `((cd sub); git push)` no watch started. It now reads `((` the way bash does: as arithmetic only when the parenthesis that closes the second `(` is followed straight away by another `)`.
 
 ## [v7.10.1] — 2026-11-22
 
+v7.10.1 stops a here-doc written `<<\EOF` from hiding the commands after it.
+
 ### Fixed
 
 - **A here-doc written `<<\EOF` no longer hides the commands after it.** The command reader the ci-watch and tasks mods share did not take `<<\EOF` as a here-doc, so an apostrophe in its body, such as "don't", read as an open quote and hid every later `git commit` and `git push`: the commit was not held and no watch started. A shift such as `(( a<<b ))` inside a quoted `$(...)` no longer opens a here-doc that is not there.
 
 ## [v7.10.0] — 2026-11-22
+
+v7.10.0 holds a commit until the task list is current.
 
 ### Added
 
@@ -909,6 +1095,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.9.0] — 2026-11-22
 
+v7.9.0 writes PR bodies that read like a person explaining the change, and reads Windows drive paths in the attribution guard.
+
 ### Changed
 
 - **PR bodies read like a person explaining the change.** `git.md` § Pull requests, the PR template and the contributing guide no longer ask for 1-3 bullets: a body gives the outcome first in a few plain sentences, says what the change does before naming a file or function, keeps lists for steps and checks, and drops hedges, em dashes and hype, in a professional tone. The reply style points PR bodies at that section (#1160).
@@ -919,6 +1107,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 - **A WSL `bash` started from PowerShell can name its body file as `/mnt/p/...`.** The guard looked for that path on the current drive and refused the call; it now also reads it as drive P, where WSL finds it (#1166).
 
 ## [v7.8.0] — 2026-11-21
+
+v7.8.0 stops a session from writing repository secrets and lets the review-token sweep reach your organizations' repositories.
 
 ### Added
 
@@ -932,12 +1122,16 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.7.1] — 2026-11-21
 
+v7.7.1 fixes a helper install race and a CI review that waited for input until its timeout.
+
 ### Fixed
 
 - **A Python-only helper install no longer races another session's.** With Python and no Node, setup and update installed the helper with a plain `pip install`, so two sessions updating at once could write into the same folder together. The Python engine now has `home.py helper-install`, which takes the same install lock the Node helper uses, checks the download against the plugin's pin, and answers ready, busy or error, as the Node install does.
 - **A CI review no longer sits until its timeout waiting for input.** The review workflows started the Claude Code CLI with its standard input left open, so a run could wait on input that never came and hold the job until it timed out. Both review workflows and the account check now start the CLI with its input closed (#1133).
 
 ## [v7.7.0] — 2026-11-21
+
+v7.7.0 notices a background run that goes quiet and dates each memory entry with its source.
 
 ### Added
 
@@ -954,11 +1148,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.6.1] — 2026-11-21
 
+v7.6.1 still pauses another account's window when it runs hot after an early reset.
+
 ### Fixed
 
 - **After an early reset, another account's window still pauses when it runs hot.** An early reset fenced the paused window and every older one for any login, so after a `/login` to another account whose window reset earlier, that account could not pause in it. The fence is now kept per account: the account that reset early still drops its stale readings, and every other account drops only a stale reading of that exact window.
 
 ## [v7.6.0] — 2026-11-20
+
+v7.6.0 runs the AI reviews on up to 5 Claude accounts and names the account each session runs on.
 
 ### Added
 
@@ -977,11 +1175,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.5.0] — 2026-11-18
 
+v7.5.0 says in setup's plan what FindWright's own setup does next.
+
 ### Changed
 
 - **Setup's plan says what FindWright's own setup does next.** With FindWright as the code-search tool, the plan names its plugin and then its own setup, which checks what FindWright still needs on the computer and in the project, shows its own plan of it and asks before it changes anything (FindWright 2.3.0 and later), so nothing FindWright installs rides on a yes that did not list it.
 
 ## [v7.4.0] — 2026-11-18
+
+v7.4.0 has sessions take turns when they update or install the helper at once.
 
 ### Changed
 
@@ -992,6 +1194,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 - **Two sessions installing the helper at once no longer delete each other's download.** Setup's helper install, which `/bindwright:update` and the other commands run too, downloaded the release file to the same path in every run and deleted it after installing, so a second session installing at the same moment could find its checked file gone and fail. Each run now downloads into a folder of its own and removes it on every way out, a failed download included.
 
 ## [v7.3.0] — 2026-11-18
+
+v7.3.0 shows setup's whole plan before it changes anything, offers the recommended answers in one go, and sets up FindWright in the same run.
 
 ### Added
 
@@ -1010,6 +1214,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.2.0] — 2026-11-18
 
+v7.2.0 brings every wrights plugin and helper current in one `/bindwright:update`, with plugin auto-update on by default.
+
 ### Added
 
 - **One `/bindwright:update` brings every wrights plugin and helper current.** A plugin update left both helpers behind, and FindWright's waited for `/findwright:update`, a command a Bindwright user has no reason to know. The update now starts by refreshing the wrights marketplace and, on one yes, updating each installed wrights plugin that has a newer version, asking for a reload and a second run when Bindwright itself moved. After Bindwright's own helper, it runs FindWright's own update from FindWright's installed plugin, which decides for itself what is behind.
@@ -1026,6 +1232,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.1.0] — 2026-11-17
 
+v7.1.0 lets an update hold a file back for a later PR and keeps the review workflows clear of what the runner or an earlier job left behind.
+
 ### Added
 
 - **`/bindwright:update` can hold a file back for a later PR without losing its change.** An update that changed the routine review workflow had to ship it in a PR of its own, but the record of what the update wrote already listed the new text, so the next update read the old copy as a local edit and kept it. The engine's new `--keep-base` puts a held-back file's record back to the one the update replaced, and the update skill runs it for every file left out of the commit, the workflows whose new action pins wait for a second PR included.
@@ -1040,11 +1248,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v7.0.0] — 2026-11-17
 
+v7.0.0 ships the plugin only through the wrights marketplace.
+
 ### Breaking
 
 - **Bindwright's own marketplace is gone: the plugin ships only through the wrights marketplace.** This repo no longer lists the plugin in `.claude-plugin/marketplace.json`, so an install added with `/plugin marketplace add starfoxcom/bindwright` stops getting updates. Move it with `/plugin marketplace remove bindwright`, then `/plugin marketplace add starfoxcom/wrights` and `/plugin install bindwright@wrights`. An install from `starfoxcom/wrights` or the plugin directory needs nothing.
 
 ## [v6.0.0] — 2026-11-17
+
+v6.0.0 needs CLI 2.1.295 or later and adds a verify skill, a version check for releases, a tool-rules guard and the rebuild after a 10th red round in a row.
 
 ### Breaking
 
@@ -1095,11 +1307,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v5.3.1] — 2026-11-15
 
+v5.3.1 stops the layout check from counting toward locking your Windows account.
+
 ### Fixed
 
 - **The layout check no longer counts toward locking your Windows account.** On Windows, Chrome and Edge started with a new profile check whether the account's password is blank by signing in with an empty one, and Windows logs that as a failed sign-in. The layout check starts the browser with a new profile on every run, so each run cost one failed sign-in, and ten in ten minutes lock the account under Windows' default policy. Each new profile now carries the answer the browser caches, so it skips the check: a run makes no failed sign-in.
 
 ## [v5.3.0] — 2026-11-15
+
+v5.3.0 lets the tasks mod bring its own task tools where Claude Code offers none.
 
 ### Added
 
@@ -1107,11 +1323,15 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v5.2.1] — 2026-11-15
 
+v5.2.1 turns on the task tools the tasks mod answers when it is installed.
+
 ### Fixed
 
 - **Installing the tasks mod turns on the task tools it answers.** Claude Code hides its task tools on current models unless `CLAUDE_CODE_ENABLE_TODO_TOOLS` is set, and the tasks mod answers those tools, so without the setting it did nothing. Installing the mod now sets it, and the mods question says so first. Where an earlier setup installed the mod, `/bindwright:update` names the line to add. Removing the mod leaves it, since it only turns on Claude Code's own task tools.
 
 ## [v5.2.0] — 2026-11-15
+
+v5.2.0 offers to move an old hand-off file into issues, makes the reply style sound more like a person, and stacks the mod rows in one fixed order.
 
 ### Added
 
@@ -1132,12 +1352,16 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v5.1.0] — 2026-11-14
 
+v5.1.0 makes the review gate wait for the deep review a blocked routine review asked for.
+
 ### Changed
 
 - **The review gate waits for the deep review a blocked routine review asked for.** When the routine review blocks and calls for a deep review, the `Review gate` check stays in progress ("Blocked by the routine review; deep review in progress") until the deep verdict lands, then fails. A CI watcher now wakes once with both verdicts, so every finding is fixed in one round instead of two.
 - **The tasks mod keeps a turn going near the compaction.** When the context is close to the auto-compaction point, a task on the list needs no one and nothing else will wake the session, the mod refuses the turn's end once, so the work goes on instead of stopping on a step the turn announced. A turn that still ends gets the usual prompt to carry on; to stop on purpose, put the open tasks on hold.
 
 ## [v5.0.1] — 2026-11-14
+
+v5.0.1 fixes three ways the attribution guard misread a command.
 
 ### Fixed
 
@@ -1146,6 +1370,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 - **A PowerShell cmdlet's parameter is no longer read as a body file.** In a command that also wrote to GitHub, `Stop-Process -Force`, `Start-Process -FilePath` or `Get-Date -Format` was read as git's `-F` with a file named `orce`, `ilePath` or `ormat`, and refused. A native program (`curl.exe -Fbody=@file`) is still read as before.
 
 ## [v5.0.0] — 2026-11-14
+
+v5.0.0 moves FindWright into a plugin of its own, reads Bash commands with a real parser, installs Bindwright from the wrights marketplace, and needs Node 18 or later for the attribution guard.
 
 ### Breaking
 
@@ -1182,6 +1408,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v4.0.0] — 2026-11-12
 
+v4.0.0 has the attribution guard read commands with a real shell parser and renames `/bindwright:runners` to `/bindwright:local-runners`.
+
 ### Breaking
 
 - **The attribution guard reads commands with a real shell parser** (#821). Bindwright's helper now carries tree-sitter's bash and PowerShell grammars (`helper/parsers/`, copied unchanged with their versions and checksums), and the guard reads each command's body flags as the shell reads them: every command's, a wrapper's (`env`, `sudo`, `xargs`) included, except a text tool's (`awk -F,`, `cut -d@`, `grep -F word`), git's in a read such as `git log -F` (any other subcommand, an alias included, is read as a write) and gh's `--template`. Quoted text, here-docs and the value of `-m`, `--body` or `--title` are text, not flags, so the hand-rolled quote and stage scan, which nested quotes, PowerShell's `--%` and typographic quotes could mislead into skipping a real body file, is gone. A relative body file is read in the start folder and in every folder a `cd`, `pushd`, `Set-Location` or `git -C` in the command names, each reached from the folders named before it, since a `cd` may run in a child shell or fail. One after a folder change the guard cannot place (`cd -`, a target built at run time, a folder this computer cannot find) is refused, and so is a body file named by text built at run time (`"$HOME/body.md"`). A command the parser is unsure of (a program built at run time such as `$GIT`, a bash array, the text after PowerShell's `--%`, syntax it cannot read) gets the strict read described next, so flag-like text in its message (`$GIT commit -m "--file=x"`) is refused there too. **Act on it:** the parser runs on Node 18 or later. Without Node, or before `/bindwright:update` installs the new helper, the guard uses the strict read: every file flag in the command text, a text tool's and one inside quoted text or a here-doc included, so `git tag --list | awk -F.` is refused there, and a relative body file after any `cd`, `pushd`, `Set-Location` or `git -C` is refused, so name body files by absolute path there. Install Node 18 or later on a Python-only computer.
@@ -1198,6 +1426,8 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 - The weekly pin check lists an action whose commit id has text glued after it (`o/r@<id>#x`), since YAML reads that as one ref that is not the commit.
 
 ## [v3.6.0] — 2026-11-12
+
+v3.6.0 sizes releases by a written rule, has the deep review look up each new action pin on GitHub, and lists the project's files that still name its old Bindwright version.
 
 ### Added
 
