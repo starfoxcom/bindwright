@@ -1,3 +1,0 @@
-### Security
-
-- **The review jobs keep git hooks off in each PR checkout's own git config too (#2084).** The workflow-wide switches did not reach every git call: steps that clear the environment and the review action's own git wrappers drop them, and a hook the runner's git config defines under an event's name could narrow an event's switch. Each job that checks out a PR now writes the hook switches into that checkout's own config, with one more for every hook the runner's config names, read both from the job's settings and from the user's own config folder. A hook in the runner's config therefore never runs inside a PR's tree while the job's tokens are in reach.

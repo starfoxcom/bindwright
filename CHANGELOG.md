@@ -8,6 +8,28 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.25.0] — 2026-12-20
+
+v8.25.0 stops updates on older branches from reporting false conflicts on git-ignored files, has /bindwright:update make the paired edits a project's own rules ask for, keeps git hooks off in each review checkout's own config, and lets the changelog compile write the release description.
+
+### Added
+
+- **The changelog compile writes the release's one-sentence description (#2088).** `changelog_compile.py` takes `--description "<one sentence>"` and writes it as the first paragraph under the new dated heading, so a release no longer needs a hand edit after the compile to say what it gives users. It refuses an empty or multi-line description without writing anything, and a release without the option compiles as before. `releases.md` names the option.
+
+### Changed
+
+- **`/bindwright:update` now looks for project rules that pair a change with another edit.** When a project's own rules ask for an edit elsewhere whenever certain files change, such as a CI doc that must change with any workflow edit, or a `LINT.IfChange` block names another file, the update lists each rule that a file it changed matches and makes that edit in its PR on a yes, so a review holding the project to the rule no longer blocks the update's PR for a missing edit.
+
+### Fixed
+
+- **The changelog compile names the right line when it refuses an entry under `[Unreleased]` (#1930).** An unknown heading or a stray line left under `[Unreleased]` in `CHANGELOG.md` was reported by its place inside that section, such as "line 1", so the line it named was the file's title. It now names the line in `CHANGELOG.md` where the problem sits. Fragments in `changelog.d/` were already reported by their own lines.
+- **The layout check no longer reports wrapped inline text as overlapping.** An inline element that wraps onto a second line, such as a long code span in a paragraph, was measured as one box covering every line it sits on, so any other inline element on those lines read as an overlap. The check now measures each line of an element on its own and reports an overlap only where two of those lines meet; on the changelog page that removes 30 false findings and leaves none.
+- **An update on an older branch no longer reports a false conflict on files git ignores.** A file git ignores, such as `.claude/settings.local.json`, stays as it is when the branch changes, so it already holds what the clone's last update wrote. An update now takes that file's base from the record that update kept in git's folder, instead of from the older record a branch cut before it carries, so a hotfix branch's update no longer stages a copy under `.bindwright/incoming/` for a file with nothing to merge. The clone's record counts only for the files its update settled (added, updated or merged, or left unchanged while the file held today's text or was decided on the clone's own base), which a list it writes after its last file names, so a record from an update that stopped part way or from an earlier release, and a file left in conflict, are never taken from it. A file held back for a later PR comes off that list, and the hold puts back the base the update really used; setup removes the list, and an ignored file the repo no longer holds, which git removes when it leaves a branch that tracks the file, is not taken from it either. The branch's record is then used as before.
+
+### Security
+
+- **The review jobs keep git hooks off in each PR checkout's own git config too (#2084).** The workflow-wide switches did not reach every git call: steps that clear the environment and the review action's own git wrappers drop them, and a hook the runner's git config defines under an event's name could narrow an event's switch. Each job that checks out a PR now writes the hook switches into that checkout's own config, with one more for every hook the runner's config names, read both from the job's settings and from the user's own config folder. A hook in the runner's config therefore never runs inside a PR's tree while the job's tokens are in reach.
+
 ## [v8.24.0] — 2026-12-20
 
 v8.24.0 adds a changelog to the page, listing every release with a one-sentence description and its changes.
