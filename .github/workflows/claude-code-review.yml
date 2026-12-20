@@ -63,7 +63,10 @@ concurrency:
 # config never runs inside a PR's tree with the job's tokens in reach: core.hooksPath
 # covers the hooks folder, and hook.<event>.enabled covers hooks defined in git config
 # from Git 2.55. Git 2.54 runs hooks defined in config but has no switch for them, so
-# keep a runner on 2.54 free of them; older Git ignores the key.
+# keep a runner on 2.54 free of them; Git before 2.54 runs none, and Git before 2.31
+# ignores this whole block. The events are the client-side ones a job's git work can
+# fire. Steps that run under env -i, and the review action's own git, drop this block,
+# so each job with one writes the same switches into its checkout's own config.
 env:
   GIT_CONFIG_COUNT: "14"
   GIT_CONFIG_KEY_0: core.hooksPath
@@ -470,6 +473,24 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # As in Auto review: the checks run under env -i.
+      - name: Keep git hooks off in the checkout's own config
+        if: needs.init-gate.outputs.prescreen_dir != ''
+        run: |
+          git config --local core.hooksPath /dev/null
+          git config --local core.fsmonitor false
+          for event in pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit \
+              pre-rebase post-checkout post-merge pre-push reference-transaction pre-auto-gc \
+              post-rewrite post-index-change; do
+            git config --local "hook.$event.enabled" false
+          done
+          names=$(mktemp "$RUNNER_TEMP/hook-names.XXXXXX")
+          git config --name-only -z --get-regexp '^hook\..+\.(command|event)$' > "$names" || [ $? -eq 1 ]
+          while IFS= read -r -d '' key; do
+            git config --local "${key%.*}.enabled" false
+          done < "$names"
+          rm -f "$names"
+
       # As in Auto review: the PR's .gitattributes must not change the bytes.
       - name: Override the PR's git attributes
         if: needs.init-gate.outputs.prescreen_dir != ''
@@ -639,6 +660,24 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # As in Auto review: the check runs under env -i.
+      - name: Keep git hooks off in the checkout's own config
+        if: needs.init-gate.outputs.prescreen_dir != ''
+        run: |
+          git config --local core.hooksPath /dev/null
+          git config --local core.fsmonitor false
+          for event in pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit \
+              pre-rebase post-checkout post-merge pre-push reference-transaction pre-auto-gc \
+              post-rewrite post-index-change; do
+            git config --local "hook.$event.enabled" false
+          done
+          names=$(mktemp "$RUNNER_TEMP/hook-names.XXXXXX")
+          git config --name-only -z --get-regexp '^hook\..+\.(command|event)$' > "$names" || [ $? -eq 1 ]
+          while IFS= read -r -d '' key; do
+            git config --local "${key%.*}.enabled" false
+          done < "$names"
+          rm -f "$names"
 
       # As in Auto review: the PR's .gitattributes must not change the bytes.
       - name: Override the PR's git attributes
@@ -936,6 +975,27 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # The review action's git wrappers clear every GIT_* variable, so the
+      # workflow-wide block never reaches the reviewer's git. This repo's own
+      # config does, and it outranks the runner's: the hooks folder, fsmonitor,
+      # each event, and each hook the runner's config names, since a hook
+      # named after an event takes that event's switch as its own.
+      - name: Keep git hooks off in the checkout's own config
+        run: |
+          git config --local core.hooksPath /dev/null
+          git config --local core.fsmonitor false
+          for event in pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit \
+              pre-rebase post-checkout post-merge pre-push reference-transaction pre-auto-gc \
+              post-rewrite post-index-change; do
+            git config --local "hook.$event.enabled" false
+          done
+          names=$(mktemp "$RUNNER_TEMP/hook-names.XXXXXX")
+          git config --name-only -z --get-regexp '^hook\..+\.(command|event)$' > "$names" || [ $? -eq 1 ]
+          while IFS= read -r -d '' key; do
+            git config --local "${key%.*}.enabled" false
+          done < "$names"
+          rm -f "$names"
 
       # The PR's own .gitattributes must not change what the pre-screen and
       # the reviewer read: `-diff` or `binary` shows a file as "Binary files
