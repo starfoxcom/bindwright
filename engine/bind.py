@@ -40,7 +40,7 @@ from model import (
 from render import render_template, fill_placeholders
 from setupcode import decode_setup_code, SetupCodeError, MAX_DEPTH, _depth, _not_json
 from apply import apply_files, ApplyError
-from update import keep_base, mark_local_record_stale, run_update
+from update import forget_local_record, keep_base, run_update
 from layers import run_settings
 from audit import run_audit
 from share import export_setup, remember_choices
@@ -338,7 +338,7 @@ def _single(argv, run):
         return result
     try:
         # A new bind's files and record replace what the last update in this clone wrote.
-        mark_local_record_stale(folder)
+        forget_local_record(folder)
         return apply_files(result["files"], folder, adopt)
     except (ApplyError, OSError) as e:
         return {"error": str(e)}

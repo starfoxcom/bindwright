@@ -21,10 +21,10 @@ import { missingReport, staleReport, unlinkedReport } from "./missing.js";
 const BEFORE = "bindwright-pristine-before.json";
 // The one holding the record the last update wrote, which the live-check hook reads on any branch.
 const AFTER = "bindwright-pristine-after.json";
-// Present while AFTER may not describe the files, as dpkg's half-configured state: from the first
-// repo write of an update to its last, and after keepBase or setup rewrote the bases. Only an
-// update that finishes removes it.
-const STALE = "bindwright-pristine-after.stale";
+// Present only while AFTER describes the files, as a store path counts as valid only once its build
+// succeeds: an update removes it before its first write and writes it after its last, and setup or
+// a held-back git-ignored file removes it. A record without it is never read as a base.
+const DONE = "bindwright-pristine-after.done";
 
 // The rendered repo files under the paths they belong at, as the pristine
 // render records them: staged ones without the staging prefix, and none of
@@ -401,9 +401,9 @@ export async function runUpdate(root, { bindWith, version }) {
     else delete plan.pristine.files[path];
   }
   // Both records are saved first, so a failure to save one stops the update before any repo write,
-  // and the marker before them, so AFTER is never read as the files' base before they hold it.
+  // and the done mark goes before them, so AFTER is never read as the files' base before they hold it.
   const record = stateJson(plan.pristine);
-  markLocalRecordStale(root);
+  forgetLocalRecord(root);
   const before = gitFile(root, BEFORE);
   if (before !== null) writeFileSync(before, saved);
   const after = gitFile(root, AFTER);
@@ -414,7 +414,7 @@ export async function runUpdate(root, { bindWith, version }) {
   }
   for (const path of plan.remove) removeMoved(root, path);
   put(root, PRISTINE, record);
-  clearStaleMark(root);
+  markLocalRecordDone(root);
   return {
     ...Object.fromEntries(OUTCOMES.map((o) => [o, plan[o]])),
     renamed: plan.renamed,
@@ -462,11 +462,12 @@ function gitFile(root, name) {
   }
 }
 
-// The record the last update in this clone wrote (AFTER), or null when there is none or it cannot
-// be read: the update then decides every file against the branch's record, as before clones kept one.
+// The record the last finished update in this clone wrote (AFTER), or null when there is none, it
+// lacks the done mark or it cannot be read: the update then decides every file against the
+// branch's record, as before clones kept one.
 function localRecord(root) {
   const path = gitFile(root, AFTER);
-  if (path === null || isStale(root)) return null;
+  if (path === null || !isLocalRecordDone(root)) return null;
   const what = "the record the last update wrote";
   try {
     return recordOf(decode(readFileSync(path), what).replace(/\r\n/g, "\n"), what);
@@ -476,23 +477,23 @@ function localRecord(root) {
 }
 
 /**
- * Marks the record the last update wrote as no longer describing the files, so updates decide
- * every file against the branch's record until one finishes. Setup calls it before it writes a
- * new bind. Does nothing outside a git repo.
+ * Removes the done mark of the record the last update wrote, so updates decide every file against
+ * the branch's record until one finishes. Setup calls it before it writes a new bind. Does nothing
+ * outside a git repo.
  */
-export function markLocalRecordStale(root) {
-  const path = gitFile(root, STALE);
+export function forgetLocalRecord(root) {
+  const path = gitFile(root, DONE);
+  if (path !== null) rmSync(path, { force: true });
+}
+
+function markLocalRecordDone(root) {
+  const path = gitFile(root, DONE);
   if (path !== null) writeFileSync(path, "");
 }
 
-function isStale(root) {
-  const path = gitFile(root, STALE);
-  return path !== null && lstatSync(path, { throwIfNoEntry: false }) !== undefined;
-}
-
-function clearStaleMark(root) {
-  const path = gitFile(root, STALE);
-  if (path !== null) rmSync(path, { force: true });
+function isLocalRecordDone(root) {
+  const path = gitFile(root, DONE);
+  return path !== null && lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
 }
 
 // The paths among `paths` that git ignores in the repo at `root`. A failed check names none, which
@@ -572,8 +573,9 @@ export function keepBase(root, paths) {
   if (held.size) state.held = sortedObject(held);
   else delete state.held;
   refuseLinks(root, [PRISTINE]);
-  // The record the last update wrote keeps the newer bases, which would undo the hold.
-  markLocalRecordStale(root);
+  // The record the last update wrote keeps the newer bases, which would undo the hold of a
+  // git-ignored file; a tracked file's base never comes from it.
+  if (gitIgnored(root, paths).length) forgetLocalRecord(root);
   put(root, PRISTINE, stateJson(state));
   return result;
 }

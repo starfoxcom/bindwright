@@ -1,7 +1,7 @@
 // /bindwright:update on a branch whose bind record is older than the record the clone's last update
 // kept in git's folder: a git-ignored file, which stays as it is across branches, takes its base from
-// that record, while a tracked file keeps the branch's. The clone's record is set aside whenever it
-// may not describe the files: an update that stopped part way, a base held back, a new setup.
+// that record, while a tracked file keeps the branch's. The clone's record counts only once an
+// update finishes, and is set aside when a git-ignored file's base is held back or setup runs again.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -12,7 +12,9 @@ import { python } from "./python.js";
 import { RULE, OTHER, needsPython, update, engines, older } from "./update-run.js";
 
 const AFTER = ".git/bindwright-pristine-after.json";
-const STALE = ".git/bindwright-pristine-after.stale";
+const DONE = ".git/bindwright-pristine-after.done";
+// A file its owner cannot write is still writable for root.
+const canLockFile = process.getuid?.() !== 0;
 
 const TITLE = "a git-ignored file takes its base from the clone's last update, a tracked one from the branch";
 
@@ -22,6 +24,7 @@ test(TITLE, needsPython, async () => {
   const { repo, out } = await update((r) => {
     r.write(".gitignore", `${OTHER}\n`);
     r.write(AFTER, JSON.stringify(r.pristine));
+    r.write(DONE, "");
     for (const path of [RULE, OTHER]) {
       r.pristine.files[path] = older(r.read(path));
       r.write(path, `${r.read(path)}Our own line.\n`);
@@ -49,15 +52,33 @@ const behind = (r) => {
 const CASES = [
   {
     name: "an update that stopped before the ignored file leaves it to the next one",
+    skip: !canLockFile && "needs a file its owner cannot write",
     change: behind,
     before(repo, run) {
       chmodSync(repo.at(RULE), 0o444);
       const stopped = run(["--update", repo.at("")]);
       chmodSync(repo.at(RULE), 0o644);
       assert.ok(stopped.error, "the update stops at the read-only file");
-      assert.notEqual(repo.peek(STALE), null, "the stopped update leaves the marker");
+      assert.equal(repo.peek(DONE), null, "the stopped update leaves no done mark");
     },
     expect: "updated",
+  },
+  {
+    name: "a tracked file's base held back leaves it in use for the ignored file",
+    // The branch's record is older for OTHER, which holds today's text plus an edit of ours.
+    change: behind,
+    before(repo, run) {
+      const rule = repo.read(RULE);
+      const other = repo.read(OTHER);
+      run(["--update", repo.at("")]);
+      repo.write(RULE, older(rule));
+      assert.deepEqual(run(["--keep-base", repo.at("")], JSON.stringify({ paths: [RULE] })).kept, [RULE]);
+      const record = JSON.parse(repo.read(PRISTINE));
+      record.files[OTHER] = older(other);
+      repo.write(PRISTINE, JSON.stringify(record));
+      repo.write(OTHER, `${other}Our own line.\n`);
+    },
+    expect: "unchanged",
   },
   {
     name: "a base held back for a later PR comes again",
@@ -91,8 +112,8 @@ const CASES = [
   },
 ];
 
-for (const { name, change, before, expect } of CASES) {
-  test(`the clone's record is set aside when ${name}`, needsPython, async () => {
+for (const { name, skip, change, before, expect } of CASES) {
+  test(`the clone's record: ${name}`, { skip: needsPython.skip || skip }, async () => {
     const outs = [];
     for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
       const repo = await makeRepo(change);
@@ -102,7 +123,7 @@ for (const { name, change, before, expect } of CASES) {
       const out = run(["--update", repo.at("")]);
       assert.ok(out[expect]?.includes(OTHER), `${cmd}: ${JSON.stringify(out)}`);
       assert.equal(repo.peek(STAGING + OTHER), null, `${cmd}: nothing staged for the ignored file`);
-      assert.equal(repo.peek(STALE), null, `${cmd}: a finished update removes the marker`);
+      assert.notEqual(repo.peek(DONE), null, `${cmd}: a finished update leaves the done mark`);
       outs.push([out, repo.read(OTHER)]);
       rmSync(repo.at(""), { recursive: true, force: true });
     }

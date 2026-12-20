@@ -28,7 +28,7 @@ import { bind } from "./bind.js";
 import { MAX_DEPTH, decodeSetupCode, depthOf } from "./setupcode.js";
 import { expandAnswers } from "./model.js";
 import { applyFiles } from "./apply.js";
-import { decode, keepBase, markLocalRecordStale, runUpdate } from "./update.js";
+import { decode, forgetLocalRecord, keepBase, runUpdate } from "./update.js";
 import { runSettings } from "./layers.js";
 import { runAudit } from "./audit.js";
 import { exportSetup, rememberChoices } from "./share.js";
@@ -102,7 +102,7 @@ async function run(argv) {
   const files = [...bound.entries()];
   if (folder === undefined) return { files };
   // A new bind's files and record replace what the last update in this clone wrote.
-  markLocalRecordStale(folder);
+  forgetLocalRecord(folder);
   return applyFiles(files, folder, { adopt });
 }
 

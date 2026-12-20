@@ -20,7 +20,7 @@ ANSWERS = ".bindwright/project.json"
 PRISTINE = ".bindwright/pristine.json"
 BEFORE = "bindwright-pristine-before.json"  # in git's folder: the record the last update replaced
 AFTER = "bindwright-pristine-after.json"  # and the one it wrote, which the live-check hook reads
-STALE = "bindwright-pristine-after.stale"  # present while AFTER may not describe the files; see update.js
+DONE = "bindwright-pristine-after.done"  # present only while AFTER describes the files; see update.js
 
 # What can happen to a file; update.js explains each one.
 OUTCOMES = [
@@ -364,9 +364,9 @@ def run_update(root, bind_with, version, state_json):
         else:
             files.pop(path, None)
     # Both records are saved first, so a failure to save one stops the update before any repo write,
-    # and the marker before them, so AFTER is never read as the files' base before they hold it.
+    # and the done mark goes before them, so AFTER is never read as the files' base before they hold it.
     record = state_json(plan["pristine"])
-    mark_local_record_stale(root)
+    forget_local_record(root)
     for name, text in ((BEFORE, saved), (AFTER, record)):
         path = _git_file(root, name)
         if path is not None:
@@ -380,8 +380,8 @@ def run_update(root, bind_with, version, state_json):
     for path in plan["remove"]:
         _remove_moved(at(path))
     _put(root, PRISTINE, record)
-    _clear_stale_mark(root)
-    out ={o: plan[o] for o in OUTCOMES}
+    _mark_local_record_done(root)
+    out = {o: plan[o] for o in OUTCOMES}
     out.update(renamed=plan["renamed"], owned_changed=plan["owned_changed"], skipped=skipped,
                missing=missing_report(root, _written_files(plan), repo_files(rendered)),
                unlinked=unlinked_report(root, plan["added"], repo_files(rendered), pristine["files"]),
@@ -426,9 +426,9 @@ def _git_file(root, name):
 
 
 def _local_record(root):
-    """See localRecord in update.js: the record the last update in this clone wrote, or None."""
+    """See localRecord in update.js: the record the last finished update in this clone wrote, or None."""
     path = _git_file(root, AFTER)
-    if path is None or _is_stale(root):
+    if path is None or not _is_local_record_done(root):
         return None
     what = "the record the last update wrote"
     try:
@@ -438,23 +438,23 @@ def _local_record(root):
         return None
 
 
-def mark_local_record_stale(root):
-    """See markLocalRecordStale in update.js: updates decide against the branch's record until one finishes."""
-    path = _git_file(root, STALE)
+def forget_local_record(root):
+    """See forgetLocalRecord in update.js: updates decide against the branch's record until one finishes."""
+    path = _git_file(root, DONE)
+    if path is not None and os.path.lexists(path):
+        os.remove(path)
+
+
+def _mark_local_record_done(root):
+    path = _git_file(root, DONE)
     if path is not None:
         with open(path, "w", encoding="utf-8") as fh:
             fh.write("")
 
 
-def _is_stale(root):
-    path = _git_file(root, STALE)
-    return path is not None and os.path.lexists(path)
-
-
-def _clear_stale_mark(root):
-    path = _git_file(root, STALE)
-    if path is not None and os.path.lexists(path):
-        os.remove(path)
+def _is_local_record_done(root):
+    path = _git_file(root, DONE)
+    return path is not None and os.path.isfile(path) and not os.path.islink(path)
 
 
 def _git_ignored(root, paths):
@@ -534,7 +534,9 @@ def keep_base(root, paths, state_json):
     else:
         state.pop("held", None)
     refuse_links(root, [PRISTINE])
-    # The record the last update wrote keeps the newer bases, which would undo the hold.
-    mark_local_record_stale(root)
+    # The record the last update wrote keeps the newer bases, which would undo the hold of a
+    # git-ignored file; a tracked file's base never comes from it.
+    if _git_ignored(root, paths):
+        forget_local_record(root)
     _put(root, PRISTINE, state_json(state))
     return result
