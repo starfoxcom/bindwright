@@ -53,7 +53,12 @@ const CASES = [
   {
     name: "an update that stopped before the ignored file leaves it to the next one",
     skip: !canLockFile && "needs a file its owner cannot write",
-    change: behind,
+    // An earlier update finished with this record, so its done mark is in place.
+    change(r) {
+      behind(r);
+      r.write(AFTER, JSON.stringify(r.pristine));
+      r.write(DONE, "");
+    },
     before(repo, run) {
       chmodSync(repo.at(RULE), 0o444);
       const stopped = run(["--update", repo.at("")]);
@@ -98,6 +103,7 @@ const CASES = [
       const earlier = structuredClone(r.pristine);
       earlier.files[OTHER] = older(r.read(OTHER));
       r.write(AFTER, JSON.stringify(earlier));
+      r.write(DONE, "");
       r.write(OTHER, `${r.read(OTHER)}Our own line.\n`);
     },
     before(repo, run) {
@@ -109,6 +115,19 @@ const CASES = [
       rmSync(repo.at(STAGING), { recursive: true, force: true });
     },
     expect: "unchanged",
+  },
+  {
+    name: "an ignored file git removed on a branch change is not used",
+    // The last update ran where OTHER is tracked; this branch ignores it and its record lacks it.
+    change(r) {
+      r.write(".gitignore", `${OTHER}\n`);
+      r.write(AFTER, JSON.stringify(r.pristine));
+      r.write(DONE, "");
+      delete r.pristine.files[OTHER];
+      rmSync(r.at(OTHER));
+    },
+    before() {},
+    expect: "added",
   },
 ];
 

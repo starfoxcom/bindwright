@@ -6,7 +6,7 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import {
-  lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync,
+  existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -508,12 +508,14 @@ function gitIgnored(root, paths) {
 // `pristine` with the base of each git-ignored file taken from the record the last update in this
 // clone wrote. An ignored file stays as it is when the branch changes, so it holds what that update
 // wrote, while a branch cut before it carries an older record. Only paths the branch's record or
-// today's render (`theirs`) names are taken.
+// today's render (`theirs`) names, and the repo holds, are taken: git removes an ignored file on
+// leaving a branch that tracks it, so a missing one did not stay.
 function withLocalBases(root, pristine, theirs) {
   const local = localRecord(root);
   if (local === null) return pristine;
   const named = Object.keys(local.files).filter((path) => typeof local.files[path] === "string"
-    && safe(path) && (Object.hasOwn(pristine.files, path) || theirs.has(path)));
+    && safe(path) && (Object.hasOwn(pristine.files, path) || theirs.has(path))
+    && existsSync(join(root, ...path.split("/"))));
   const ignored = gitIgnored(root, named);
   if (!ignored.length) return pristine;
   const files = new Map(Object.entries(pristine.files));

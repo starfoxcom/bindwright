@@ -478,7 +478,8 @@ def _with_local_bases(root, pristine, theirs):
     if local is None:
         return pristine
     named = [p for p, text in local["files"].items()
-             if isinstance(text, str) and _safe(p) and (p in pristine["files"] or p in theirs)]
+             if isinstance(text, str) and _safe(p) and (p in pristine["files"] or p in theirs)
+             and os.path.exists(os.path.join(root, *p.split("/")))]
     ignored = _git_ignored(root, named)
     if not ignored:
         return pristine
