@@ -103,8 +103,9 @@ function countsHtml(sections) {
     const key = `changelog.count.${heading.toLowerCase()}.${count === 1 ? "one" : "other"}`;
     return `${count} <span data-t="${key}">${english[key]}</span>`;
   });
-  return parts.length ? `      <p class="release-counts">${parts.join(", ")}</p>` : null;
+  return parts.length ? `        <p class="release-counts">${parts.join(", ")}</p>` : null;
 }
+
 const LIST_LINE = /^(?:([-*])|\d+\.) (.*)$/;
 
 // An entry's text as HTML blocks: each run of list lines becomes a list, any other run a paragraph.
@@ -133,7 +134,7 @@ function entryHtml(entry) {
   const refs = LEADING_REFS.exec(entry.text);
   const headline = refs ? `${entry.headline} (${refs[1]})` : entry.headline;
   const text = refs ? entry.text.slice(refs[0].length) : entry.text;
-  const pad = "        ";
+  const pad = "          ";
   if (!text) return `${pad}<li>${inlineHtml(headline)}</li>`;
   return [
     `${pad}<li><details>`,
@@ -148,26 +149,30 @@ function sectionHtml({ heading, entries }) {
     ? ` data-t="changelog.section.${heading.toLowerCase()}"`
     : ' lang="en"';
   return [
-    `      <h4${label}>${inlineHtml(heading)}</h4>`,
-    '      <ul class="entries" lang="en">',
+    `        <h4${label}>${inlineHtml(heading)}</h4>`,
+    '        <ul class="entries" lang="en">',
     ...entries.map(entryHtml),
-    "      </ul>",
+    "        </ul>",
   ].join("\n");
 }
 
-// One release, with its version as both its anchor and the link to it.
+// One release: its head (the version, which is also its anchor and the link to it, the date
+// and the count line) beside its body (the description and the sections).
 function releaseHtml({ version, date, title, summary, sections }) {
-  const lines = [
-    `    <article class="release" id="${version}">`,
-    `      <h3><a href="#${version}">${version}</a></h3>`,
-  ];
-  if (date) lines.push(`      <p class="release-date"><time datetime="${date}">${date}</time></p>`);
+  const head = [`        <h3><a href="#${version}">${version}</a></h3>`];
+  if (date) head.push(`        <p class="release-date"><time datetime="${date}">${date}</time></p>`);
   const counts = countsHtml(sections);
-  if (counts) lines.push(counts);
-  if (title) lines.push(`      <p class="release-title" lang="en">${inlineHtml(title)}</p>`);
-  if (summary) lines.push(`      <p class="release-summary" lang="en">${inlineHtml(summary)}</p>`);
-  lines.push(...sections.map(sectionHtml), "    </article>");
-  return lines.join("\n");
+  if (counts) head.push(counts);
+  const body = [];
+  if (title) body.push(`        <p class="release-title" lang="en">${inlineHtml(title)}</p>`);
+  if (summary) body.push(`        <p class="release-summary" lang="en">${inlineHtml(summary)}</p>`);
+  body.push(...sections.map(sectionHtml));
+  return [
+    `    <article class="release" id="${version}">`,
+    '      <div class="release-head">', ...head, "      </div>",
+    '      <div class="release-body">', ...body, "      </div>",
+    "    </article>",
+  ].join("\n");
 }
 
 const RELEASES = /([ \t]*<!-- changelog:releases -->\n)[\s\S]*?([ \t]*<!-- \/changelog:releases -->)/;

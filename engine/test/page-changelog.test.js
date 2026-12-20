@@ -105,11 +105,12 @@ const PAGE = "<main>\n    <!-- changelog:releases -->\n    <p>old</p>\n    <!-- 
 
 const RENDER_ROWS = [
   { name: "a release links to its own anchor", markdown: SAMPLE,
-    expected: '<article class="release" id="v2.1.0">\n      <h3><a href="#v2.1.0">v2.1.0</a></h3>' },
+    expected: '<article class="release" id="v2.1.0">\n      <div class="release-head">\n'
+      + '        <h3><a href="#v2.1.0">v2.1.0</a></h3>' },
   { name: "a release shows its date", markdown: SAMPLE, expected: '<time datetime="2026-12-19">2026-12-19</time>' },
   { name: "the issue numbers the text opens with join the headline, the rest folds behind it",
     markdown: SAMPLE, expected: "<summary>Away mode (#12)</summary>\n"
-      + "          <p>One command when you step away. It reaches every session.</p>" },
+      + "            <p>One command when you step away. It reaches every session.</p>" },
   { name: "an entry with no text is a plain item", markdown: SAMPLE, expected: "<li>A fix.</li>" },
   { name: "a release counts its entries by kind, one and several", markdown: SAMPLE,
     expected: '<p class="release-counts">2 <span data-t="changelog.count.added.other">new features</span>, '
@@ -120,8 +121,8 @@ const RENDER_ROWS = [
     expected: '<h4 data-t="changelog.section.added">Added</h4>' },
   { name: "any other heading stays in English", markdown: SHAPES, expected: '<h4 lang="en">Migration</h4>' },
   { name: "numbered lines become a numbered list", markdown: SHAPES,
-    expected: "<ol>\n            <li>Answer the questions.</li>\n"
-      + "            <li>Commit the result.</li>\n          </ol>" },
+    expected: "<ol>\n              <li>Answer the questions.</li>\n"
+      + "              <li>Commit the result.</li>\n            </ol>" },
 ];
 
 for (const row of RENDER_ROWS) {
