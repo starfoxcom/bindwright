@@ -17,7 +17,7 @@
 //   node engine/cli.js --propose-merge DIR -> the merge each staged file suggests, read only (propose.js)
 //   node engine/cli.js --local-exclude DIR < answers.json [--undo] -> the bind's files kept out of git (exclude.js)
 //   node engine/cli.js --releases-since DIR -> the plugin's releases since DIR's bound version (releases.js)
-//   node engine/cli.js --keep-base DIR < {"paths": [...]} -> their bases put back to the replaced record's (update.js)
+//   node engine/cli.js --keep-base DIR < {"paths": [...]} -> their bases put back to the last update's (update.js)
 // A failure gives {"error": message} and exit status 1.
 
 import { readFileSync } from "node:fs";
@@ -28,7 +28,7 @@ import { bind } from "./bind.js";
 import { MAX_DEPTH, decodeSetupCode, depthOf } from "./setupcode.js";
 import { expandAnswers } from "./model.js";
 import { applyFiles } from "./apply.js";
-import { decode, keepBase, runUpdate } from "./update.js";
+import { decode, forgetLocalRecord, keepBase, runUpdate } from "./update.js";
 import { runSettings } from "./layers.js";
 import { runAudit } from "./audit.js";
 import { exportSetup, rememberChoices } from "./share.js";
@@ -100,7 +100,10 @@ async function run(argv) {
     : decodeSetupCode(code));
   const bound = await bindAnswers(answers, year === undefined ? undefined : Number(year));
   const files = [...bound.entries()];
-  return folder === undefined ? { files } : applyFiles(files, folder, { adopt });
+  if (folder === undefined) return { files };
+  // A new bind's files and record replace what the last update in this clone wrote.
+  forgetLocalRecord(folder);
+  return applyFiles(files, folder, { adopt });
 }
 
 // The plan of a bind: the files as a Map of destination to text, from the answers.

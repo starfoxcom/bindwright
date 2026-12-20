@@ -1,11 +1,12 @@
 // /bindwright:update's engine step: a three-way merge of each repo file. The
-// base is the file as the last bind rendered it (.bindwright/pristine.json),
+// base is the file as the last bind rendered it (.bindwright/pristine.json, or
+// for a git-ignored file this clone's own record: see withLocalBases),
 // ours is the repo's copy, theirs is the same answers rendered from today's
 // templates. update.py is the Python twin; a test runs both on the same cases.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
-  lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync,
+  existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -16,10 +17,18 @@ import { expandAnswers } from "./model.js";
 import { parsePlainObject } from "./propose.js";
 import { missingReport, staleReport, unlinkedReport } from "./missing.js";
 
-// The file in git's folder that holds the pristine record the last update replaced.
+// The file in git's folder that holds the bases the last update decided against: the record it
+// replaced, with this clone's own base for a git-ignored file it took one for.
 const BEFORE = "bindwright-pristine-before.json";
 // The one holding the record the last update wrote, which the live-check hook reads on any branch.
 const AFTER = "bindwright-pristine-after.json";
+// The git-ignored paths whose text in AFTER the repo's copy holds, as a JSON list: as kubectl keeps
+// each object's last-applied configuration, an update lists only the files it settled, and only
+// once its last write is done. An update removes it before its first write, setup removes it, and
+// a base held back takes its path off. A record without it is never read as a base.
+const DONE = "bindwright-pristine-after.done";
+// The outcomes that write the text the new record holds, or a merge of it, to the repo's copy.
+const SETTLED = ["added", "updated", "merged"];
 
 // The rendered repo files under the paths they belong at, as the pristine
 // render records them: staged ones without the staging prefix, and none of
@@ -375,10 +384,11 @@ export async function runUpdate(root, { bindWith, version }) {
   if (answers === null || saved === null) {
     throw new Error(`${ANSWERS} or ${PRISTINE} is missing: this repo was not set up with /bindwright:setup`);
   }
-  const pristine = JSON.parse(saved);
-  const bad = Object.keys(pristine.files).filter((p) => !safe(p));
+  const recorded = JSON.parse(saved);
+  const bad = Object.keys(recorded.files).filter((p) => !safe(p));
   if (bad.length) throw new Error(`Refusing paths outside the repo in ${PRISTINE}: ${bad.join(", ")}`);
-  const rendered = await bindWith(expandAnswers(JSON.parse(answers)), { year: pristine.year, version });
+  const rendered = await bindWith(expandAnswers(JSON.parse(answers)), { year: recorded.year, version });
+  const { bases: pristine, taken } = withLocalBases(root, recorded, repoFiles(rendered));
   const owned = ownedPatterns(read(OWNED) ?? "");
   const plan = planUpdate(rendered, pristine, { readRepo: read, owned, merge: gitMerge, version });
   // Every check before the first write, so a refusal leaves the repo as it was.
@@ -394,10 +404,14 @@ export async function runUpdate(root, { bindWith, version }) {
     if (base in pristine.files) plan.pristine.files[path] = pristine.files[base];
     else delete plan.pristine.files[path];
   }
-  // Both records are saved first, so a failure to save one stops the update before any repo write.
+  // Both records are saved first, so a failure to save one stops the update before any repo write,
+  // and the done mark goes before them, so AFTER is never read as the files' base before they hold it.
+  // BEFORE holds the bases this update decided against, the clone's own for a git-ignored file.
   const record = stateJson(plan.pristine);
+  const settled = settledFiles(root, plan, taken, read);
+  forgetLocalRecord(root);
   const before = gitFile(root, BEFORE);
-  if (before !== null) writeFileSync(before, saved);
+  if (before !== null) writeFileSync(before, stateJson(pristine));
   const after = gitFile(root, AFTER);
   if (after !== null) writeFileSync(after, record);
   for (const [path, text] of plan.write) put(root, path, text);
@@ -406,6 +420,7 @@ export async function runUpdate(root, { bindWith, version }) {
   }
   for (const path of plan.remove) removeMoved(root, path);
   put(root, PRISTINE, record);
+  markLocalRecordDone(root, settled);
   return {
     ...Object.fromEntries(OUTCOMES.map((o) => [o, plan[o]])),
     renamed: plan.renamed,
@@ -415,6 +430,14 @@ export async function runUpdate(root, { bindWith, version }) {
     unlinked: unlinkedReport(root, plan.added, repoFiles(rendered), pristine.files),
     stale: staleReport(root, plan, repoFiles(rendered), pristine.files),
   };
+}
+
+// The git-ignored files this update settled, for the done mark. An unchanged file counts only when
+// its copy is today's text or its base was this clone's own (`taken`), since the branch's record
+// may not describe an ignored copy.
+function settledFiles(root, plan, taken, read) {
+  const vouched = (path) => taken.includes(path) || read(path) === plan.pristine.files[path];
+  return gitIgnored(root, [...SETTLED.flatMap((outcome) => plan[outcome]), ...plan.unchanged.filter(vouched)]);
 }
 
 // The files this update wrote with a new text (added, merged or updated), each with that text
@@ -453,6 +476,89 @@ function gitFile(root, name) {
   }
 }
 
+// The bases the last finished update in this clone settled, from its record (AFTER), by path; null
+// when there are none or either file cannot be read: the update then decides every file against
+// the branch's record, as before clones kept one.
+function localBases(root) {
+  const settled = settledPaths(root);
+  const path = gitFile(root, AFTER);
+  if (settled === null || path === null) return null;
+  const what = "the record the last update wrote";
+  let record;
+  try {
+    record = recordOf(decode(readFileSync(path), what).replace(/\r\n/g, "\n"), what);
+  } catch {
+    return null;
+  }
+  return new Map(settled.filter((p) => typeof record.files[p] === "string").map((p) => [p, record.files[p]]));
+}
+
+/**
+ * Removes the list of files the last update settled, so updates decide every file against the
+ * branch's record until one finishes. Setup calls it before it writes a new bind. Does nothing
+ * outside a git repo.
+ */
+export function forgetLocalRecord(root) {
+  const path = gitFile(root, DONE);
+  if (path !== null) rmSync(path, { force: true });
+}
+
+function markLocalRecordDone(root, settled) {
+  const path = gitFile(root, DONE);
+  if (path !== null) writeFileSync(path, JSON.stringify([...settled].sort()));
+}
+
+// The paths the done mark lists, or null when it is missing, not a plain file or not a list of
+// paths.
+function settledPaths(root) {
+  const path = gitFile(root, DONE);
+  if (path === null || lstatSync(path, { throwIfNoEntry: false })?.isFile() !== true) return null;
+  let settled;
+  try {
+    settled = JSON.parse(decode(readFileSync(path), "the done mark"));
+  } catch {
+    return null;
+  }
+  return Array.isArray(settled) && settled.every((p) => typeof p === "string") ? settled : null;
+}
+
+// Takes `paths` off the done mark's list, so the next update decides them against the branch's
+// record; a mark that cannot be read is removed.
+function unsettle(root, paths) {
+  const settled = settledPaths(root);
+  if (settled === null) return forgetLocalRecord(root);
+  const kept = settled.filter((p) => !paths.includes(p));
+  if (kept.length < settled.length) markLocalRecordDone(root, kept);
+}
+
+// The paths among `paths` that git ignores in the repo at `root`. A failed check names none, which
+// leaves every base as the branch's record has it.
+function gitIgnored(root, paths) {
+  if (!paths.length) return [];
+  const run = spawnSync("git", ["-C", root, "check-ignore", "-z", "--stdin"], { input: `${paths.join("\0")}\0` });
+  if (run.status !== 0) return [];
+  return decode(run.stdout, "git's answer").split("\0").filter(Boolean);
+}
+
+// `pristine` with the base of each git-ignored file taken from the bases the last update in this
+// clone settled. An ignored file stays as it is when the branch changes, so it holds what that
+// update left, while a branch cut before it carries an older record. Only paths the branch's
+// record or today's render (`theirs`) names, and the repo holds, are taken: git removes an ignored
+// file on leaving a branch that tracks it, so a missing one did not stay.
+// Returns the record as `bases` and the paths whose base it took as `taken`.
+function withLocalBases(root, pristine, theirs) {
+  const local = localBases(root);
+  if (local === null) return { bases: pristine, taken: [] };
+  const named = [...local.keys()].filter((path) => safe(path)
+    && (Object.hasOwn(pristine.files, path) || theirs.has(path))
+    && existsSync(join(root, ...path.split("/"))));
+  const ignored = gitIgnored(root, named);
+  if (!ignored.length) return { bases: pristine, taken: [] };
+  const files = new Map(Object.entries(pristine.files));
+  for (const path of ignored) files.set(path, local.get(path));
+  return { bases: { ...pristine, files: sortedObject(files) }, taken: ignored };
+}
+
 // An object with the map's keys in sorted order. defineProperty, since a plain assignment to
 // "__proto__" would set the prototype instead.
 function sortedObject(map) {
@@ -463,8 +569,8 @@ function sortedObject(map) {
   return object;
 }
 
-// Puts each path's base back to the one the last update decided it against (the replaced record's
-// base, or the text that record held when the repo still holds it), for files it changed that
+// Puts each path's base back to the one the last update decided it against (that update's base,
+// or the text its record held when the repo still holds it), for files it changed that
 // ship in a later PR: a base older than the file reads as unchanged on the next
 // update and moves on, while a base newer than the file would hide the change for good. A path
 // that record lacks loses its base, so the next update adds it again. The text each path had is
@@ -475,9 +581,9 @@ export function keepBase(root, paths) {
   const current = reader(root)(PRISTINE);
   if (current === null) throw new Error(`${PRISTINE} is missing: this repo was not set up with /bindwright:setup`);
   const saved = gitFile(root, BEFORE);
-  const previous = saved === null ? null : readState(saved, "the record the last update replaced");
+  const what = "the record of the bases the last update used";
+  const previous = saved === null ? null : readState(saved, what);
   if (previous === null) throw new Error("No record from before the last update: run /bindwright:update first");
-  const what = "the record the last update replaced";
   const before = recordOf(decode(previous, what).replace(/\r\n/g, "\n"), what);
   const read = reader(root);
   const state = recordOf(current, PRISTINE);
@@ -505,6 +611,9 @@ export function keepBase(root, paths) {
   if (held.size) state.held = sortedObject(held);
   else delete state.held;
   refuseLinks(root, [PRISTINE]);
+  // The record the last update wrote keeps the newer bases, which would undo the hold of a
+  // git-ignored file.
+  unsettle(root, paths);
   put(root, PRISTINE, stateJson(state));
   return result;
 }
