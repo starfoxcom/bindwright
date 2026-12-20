@@ -1,0 +1,74 @@
+/* The changelog page. Colours and type come from the tokens on :root in style.css. */
+
+.changelog-intro { margin-top: 36px; }
+
+#releases { margin-top: 56px; border-top: 1px solid var(--rule); }
+
+/* Each release is a row: its head (version, date, counts) stays beside its body while it scrolls. */
+.release {
+  display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr); gap: 12px 48px;
+  padding: 40px 0; border-bottom: 1px solid var(--rule);
+}
+.release-head { align-self: start; position: sticky; top: 24px; }
+.release h3 { font: 500 22px/1.2 "Fragment Mono", ui-monospace, monospace; letter-spacing: -0.01em; }
+.release h3 a { color: var(--accent); text-decoration: none; }
+.release h3 a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.release-date { margin-top: 6px; font-size: 14px; color: var(--text-2); }
+.release-counts { margin-top: 10px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+
+.release-body { max-width: 72ch; }
+.release-title { font-weight: 650; }
+.release-summary { font-size: 18px; line-height: 1.5; }
+.release-title + .release-summary { margin-top: 6px; }
+.release h4 {
+  margin-top: 28px; color: var(--text-2);
+  font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+}
+
+.entries { list-style: none; margin: 10px 0 0; padding: 0; }
+.entries > li { padding: 12px 0; border-top: 1px solid var(--rule); font-size: 15px; }
+/* The headline flows as text; the chevron sits apart from it at the right edge. */
+.entries summary { display: block; position: relative; padding-right: 32px; cursor: pointer; }
+.entries summary::-webkit-details-marker { display: none; }
+.entries summary:hover { color: var(--accent); }
+/* The same chevron as the home page's Show the files button: down when closed, up when open. */
+.entries summary::after {
+  content: ""; position: absolute; top: 0.55em; right: 6px; width: 6px; height: 6px;
+  border-right: 1.5px solid var(--text-2); border-bottom: 1.5px solid var(--text-2);
+  transform: rotate(45deg); transition: transform 150ms ease;
+}
+.entries details[open] summary::after { transform: translateY(3px) rotate(-135deg); }
+.entries details > :not(summary) { margin-top: 8px; color: var(--text-2); }
+
+/* A section that is not a plain list of entries (migration steps, grouped notes) shows whole. */
+.section-text {
+  margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 15px; color: var(--text-2);
+}
+.section-text > * + *, .release li > * + * { margin-top: 8px; }
+.release-summary + .release-summary { margin-top: 10px; }
+.section-text ul, .section-text ol, .entries ul, .entries ol { padding-left: 20px; }
+.release hr { margin: 16px 0; border: 0; border-top: 1px solid var(--rule); }
+
+/* Code reads as code at a glance: a quiet chip in the settings pills' tone, rounded on every line it wraps to. */
+.release code {
+  padding: 0.1em 0.38em; border-radius: 5px; background: var(--key);
+  font: 400 0.88em/1.4 "Fragment Mono", ui-monospace, monospace; overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.release-body a { color: var(--accent); text-underline-offset: 3px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .entries summary::after { transition: none; }
+}
+
+@media (max-width: 720px) {
+  #releases { margin-top: 40px; }
+  /* One column: the head becomes one wrapping line above the body. */
+  .release { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 28px 0; }
+  .release-head {
+    position: static; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 14px;
+  }
+  .release-date, .release-counts { margin-top: 0; }
+  .release-counts { flex-basis: 100%; margin-top: 4px; }
+  .release-summary { font-size: 16px; }
+}

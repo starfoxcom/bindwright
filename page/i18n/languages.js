@@ -14,4 +14,5 @@ export const PAGES = [
   { file: "index.html", path: "" },
   { file: "settings/index.html", path: "settings/" },
   { file: "compare/index.html", path: "compare/" },
+  { file: "changelog/index.html", path: "changelog/" },
 ];
