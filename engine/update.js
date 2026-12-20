@@ -17,7 +17,8 @@ import { expandAnswers } from "./model.js";
 import { parsePlainObject } from "./propose.js";
 import { missingReport, staleReport, unlinkedReport } from "./missing.js";
 
-// The file in git's folder that holds the pristine record the last update replaced.
+// The file in git's folder that holds the bases the last update decided against: the record it
+// replaced, with this clone's own base for a git-ignored file it took one for.
 const BEFORE = "bindwright-pristine-before.json";
 // The one holding the record the last update wrote, which the live-check hook reads on any branch.
 const AFTER = "bindwright-pristine-after.json";
@@ -568,8 +569,8 @@ function sortedObject(map) {
   return object;
 }
 
-// Puts each path's base back to the one the last update decided it against (the replaced record's
-// base, or the text that record held when the repo still holds it), for files it changed that
+// Puts each path's base back to the one the last update decided it against (that update's base,
+// or the text its record held when the repo still holds it), for files it changed that
 // ship in a later PR: a base older than the file reads as unchanged on the next
 // update and moves on, while a base newer than the file would hide the change for good. A path
 // that record lacks loses its base, so the next update adds it again. The text each path had is
@@ -580,9 +581,9 @@ export function keepBase(root, paths) {
   const current = reader(root)(PRISTINE);
   if (current === null) throw new Error(`${PRISTINE} is missing: this repo was not set up with /bindwright:setup`);
   const saved = gitFile(root, BEFORE);
-  const previous = saved === null ? null : readState(saved, "the record the last update replaced");
+  const what = "the record of the bases the last update used";
+  const previous = saved === null ? null : readState(saved, what);
   if (previous === null) throw new Error("No record from before the last update: run /bindwright:update first");
-  const what = "the record the last update replaced";
   const before = recordOf(decode(previous, what).replace(/\r\n/g, "\n"), what);
   const read = reader(root);
   const state = recordOf(current, PRISTINE);

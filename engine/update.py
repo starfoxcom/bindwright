@@ -18,7 +18,7 @@ from propose import parse_plain_object
 STAGING = ".bindwright/incoming/"
 ANSWERS = ".bindwright/project.json"
 PRISTINE = ".bindwright/pristine.json"
-BEFORE = "bindwright-pristine-before.json"  # in git's folder: the record the last update replaced
+BEFORE = "bindwright-pristine-before.json"  # in git's folder: the bases the last update decided against
 AFTER = "bindwright-pristine-after.json"  # and the one it wrote, which the live-check hook reads
 DONE = "bindwright-pristine-after.done"  # the ignored paths AFTER describes; see update.js
 SETTLED = ["added", "updated", "merged"]
@@ -529,7 +529,7 @@ def keep_base(root, paths, state_json):
     current = _reader(root)(PRISTINE)
     if current is None:
         raise ValueError("%s is missing: this repo was not set up with /bindwright:setup" % PRISTINE)
-    what = "the record the last update replaced"
+    what = "the record of the bases the last update used"
     saved = _git_file(root, BEFORE)
     previous = None if saved is None else read_state(saved, what)
     if previous is None:
