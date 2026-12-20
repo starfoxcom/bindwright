@@ -16,6 +16,7 @@ export function pageCheckScript() {
     selectorOf,
     overlapFindings,
     overlaps,
+    rectsMeet,
   ];
   const sources = parts.map((part) => part.toString()).join("\n");
   return `(async () => {\n${sources}\nreturn runLayoutCheck();\n})()`;
@@ -107,7 +108,9 @@ function overflowsItsBox(el) {
 function measure(el) {
   return {
     el,
-    rect: el.getBoundingClientRect(),
+    // One box per line: a wrapped inline element's bounding box spans every line it sits on,
+    // so it would cover the other inline elements on those lines.
+    rects: [...el.getClientRects()],
     // Headers and floating buttons sit over content on purpose, and so does their text.
     floating: floats(el),
     selector: selectorOf(el),
@@ -143,13 +146,17 @@ function overlapFindings(boxes) {
 }
 
 function overlaps(first, second) {
-  // Four pixels: subpixel rounding and touching edges are not overlaps.
-  const minimumPx = 4;
   if (first.floating || second.floating) return false;
   if (first.el.contains(second.el) || second.el.contains(first.el)) return false;
-  const right = Math.min(first.rect.right, second.rect.right);
-  const left = Math.max(first.rect.left, second.rect.left);
-  const bottom = Math.min(first.rect.bottom, second.rect.bottom);
-  const top = Math.max(first.rect.top, second.rect.top);
+  return first.rects.some((a) => second.rects.some((b) => rectsMeet(a, b)));
+}
+
+function rectsMeet(a, b) {
+  // Four pixels: subpixel rounding and touching edges are not overlaps.
+  const minimumPx = 4;
+  const right = Math.min(a.right, b.right);
+  const left = Math.max(a.left, b.left);
+  const bottom = Math.min(a.bottom, b.bottom);
+  const top = Math.max(a.top, b.top);
   return right - left > minimumPx && bottom - top > minimumPx;
 }

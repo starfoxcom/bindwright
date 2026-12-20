@@ -148,6 +148,15 @@ test("two overlapping text boxes fail as overlap", { skip: SKIP }, () => {
   assert.match(run.stdout, /^390px overlap: .+ and .+$/m);
 });
 
+test("code spans in a paragraph where one wraps onto a second line pass", { skip: SKIP }, () => {
+  const run = runCheck(
+    '<!doctype html><meta name="viewport" content="width=device-width"><p style="width:180px">' +
+    "Run <code>first</code> then <code>a code span long enough to wrap onto the next line</code> " +
+    "and <code>third</code> after it.</p>",
+  );
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+});
+
 test("a 2000 px wide element fails as sideways scroll", { skip: SKIP }, () => {
   const run = runCheck(WIDE_ELEMENT);
   assert.equal(run.status, 1, run.stdout + run.stderr);
