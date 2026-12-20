@@ -3,7 +3,7 @@
 // ours is the repo's copy, theirs is the same answers rendered from today's
 // templates. update.py is the Python twin; a test runs both on the same cases.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
@@ -375,10 +375,11 @@ export async function runUpdate(root, { bindWith, version }) {
   if (answers === null || saved === null) {
     throw new Error(`${ANSWERS} or ${PRISTINE} is missing: this repo was not set up with /bindwright:setup`);
   }
-  const pristine = JSON.parse(saved);
-  const bad = Object.keys(pristine.files).filter((p) => !safe(p));
+  const recorded = JSON.parse(saved);
+  const bad = Object.keys(recorded.files).filter((p) => !safe(p));
   if (bad.length) throw new Error(`Refusing paths outside the repo in ${PRISTINE}: ${bad.join(", ")}`);
-  const rendered = await bindWith(expandAnswers(JSON.parse(answers)), { year: pristine.year, version });
+  const rendered = await bindWith(expandAnswers(JSON.parse(answers)), { year: recorded.year, version });
+  const pristine = withLocalBases(root, recorded, repoFiles(rendered));
   const owned = ownedPatterns(read(OWNED) ?? "");
   const plan = planUpdate(rendered, pristine, { readRepo: read, owned, merge: gitMerge, version });
   // Every check before the first write, so a refusal leaves the repo as it was.
@@ -451,6 +452,44 @@ function gitFile(root, name) {
   } catch {
     return null;
   }
+}
+
+// The record the last update in this clone wrote (AFTER), or null when there is none or it cannot
+// be read: the update then decides every file against the branch's record, as before clones kept one.
+function localRecord(root) {
+  const path = gitFile(root, AFTER);
+  if (path === null) return null;
+  const what = "the record the last update wrote";
+  try {
+    return recordOf(decode(readFileSync(path), what).replace(/\r\n/g, "\n"), what);
+  } catch {
+    return null;
+  }
+}
+
+// The paths among `paths` that git ignores in the repo at `root`. A failed check names none, which
+// leaves every base as the branch's record has it.
+function gitIgnored(root, paths) {
+  if (!paths.length) return [];
+  const run = spawnSync("git", ["-C", root, "check-ignore", "-z", "--stdin"], { input: `${paths.join("\0")}\0` });
+  if (run.status !== 0) return [];
+  return decode(run.stdout, "git's answer").split("\0").filter(Boolean);
+}
+
+// `pristine` with the base of each git-ignored file taken from the record the last update in this
+// clone wrote. An ignored file stays as it is when the branch changes, so it holds what that update
+// wrote, while a branch cut before it carries an older record. Only paths the branch's record or
+// today's render (`theirs`) names are taken.
+function withLocalBases(root, pristine, theirs) {
+  const local = localRecord(root);
+  if (local === null) return pristine;
+  const named = Object.keys(local.files).filter((path) => typeof local.files[path] === "string"
+    && safe(path) && (Object.hasOwn(pristine.files, path) || theirs.has(path)));
+  const ignored = gitIgnored(root, named);
+  if (!ignored.length) return pristine;
+  const files = new Map(Object.entries(pristine.files));
+  for (const path of ignored) files.set(path, local.files[path]);
+  return { ...pristine, files: sortedObject(files) };
 }
 
 // An object with the map's keys in sorted order. defineProperty, since a plain assignment to

@@ -335,11 +335,12 @@ def run_update(root, bind_with, version, state_json):
     answers, saved = read(ANSWERS), read(PRISTINE)
     if answers is None or saved is None:
         raise ValueError("%s or %s is missing: this repo was not set up with /bindwright:setup" % (ANSWERS, PRISTINE))
-    pristine = json.loads(saved)
-    bad = [p for p in pristine["files"] if not _safe(p)]
+    recorded = json.loads(saved)
+    bad = [p for p in recorded["files"] if not _safe(p)]
     if bad:
         raise ValueError("Refusing paths outside the repo in %s: %s" % (PRISTINE, ", ".join(bad)))
-    rendered = bind_with(expand_answers(json.loads(answers)), pristine["year"])
+    rendered = bind_with(expand_answers(json.loads(answers)), recorded["year"])
+    pristine = _with_local_bases(root, recorded, repo_files(rendered))
     owned = owned_patterns(read(OWNED) or "")
     plan = plan_update(rendered, pristine, read, owned, git_merge, version)
 
@@ -418,6 +419,50 @@ def _git_file(root, name):
     except UnicodeDecodeError:
         return None
     return path if os.path.isabs(path) else os.path.join(root, path)
+
+
+def _local_record(root):
+    """See localRecord in update.js: the record the last update in this clone wrote, or None."""
+    path = _git_file(root, AFTER)
+    if path is None:
+        return None
+    what = "the record the last update wrote"
+    try:
+        with open(path, "rb") as fh:
+            return _record_of(fh.read().decode("utf-8").replace("\r\n", "\n"), what)
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+
+
+def _git_ignored(root, paths):
+    """See gitIgnored in update.js: the paths among `paths` that git ignores; none when the check fails."""
+    if not paths:
+        return []
+    try:
+        run = subprocess.run(["git", "-C", root, "check-ignore", "-z", "--stdin"],
+                             input="".join(p + "\0" for p in paths).encode("utf-8"),
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
+        return []
+    if run.returncode != 0:
+        return []
+    return [p for p in run.stdout.decode("utf-8").split("\0") if p]
+
+
+def _with_local_bases(root, pristine, theirs):
+    """See withLocalBases in update.js: each git-ignored file's base from this clone's last update."""
+    local = _local_record(root)
+    if local is None:
+        return pristine
+    named = [p for p, text in local["files"].items()
+             if isinstance(text, str) and _safe(p) and (p in pristine["files"] or p in theirs)]
+    ignored = _git_ignored(root, named)
+    if not ignored:
+        return pristine
+    files = dict(pristine["files"])
+    for path in ignored:
+        files[path] = local["files"][path]
+    return dict(pristine, files={p: files[p] for p in sorted(files, key=_code_units)})
 
 
 def keep_base(root, paths, state_json):
