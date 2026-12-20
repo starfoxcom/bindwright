@@ -356,6 +356,27 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # As in Auto review: a parallel key in the runner's config narrows the
+      # workflow-wide switch for an event, and the next step writes the index.
+      - name: Keep git hooks off in the checkout's own config
+        run: |
+          git config --local core.hooksPath /dev/null
+          git config --local core.fsmonitor false
+          for event in pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit \
+              pre-rebase post-checkout post-merge pre-push reference-transaction pre-auto-gc \
+              post-rewrite post-index-change; do
+            git config --local "hook.$event.enabled" false
+          done
+          names=$(mktemp "$RUNNER_TEMP/hook-names.XXXXXX")
+          {
+            git config --name-only -z --get-regexp '^hook\..+\.(command|event)$' || [ $? -eq 1 ]
+            env -u XDG_CONFIG_HOME git config --name-only -z --get-regexp '^hook\..+\.(command|event)$' || [ $? -eq 1 ]
+          } > "$names"
+          while IFS= read -r -d '' key; do
+            git config --local "${key%.*}.enabled" false
+          done < "$names"
+          rm -f "$names"
+
       # As in Auto review: the PR's .gitattributes must not change the bytes.
       - name: Override the PR's git attributes
         run: |
@@ -487,7 +508,10 @@ jobs:
             git config --local "hook.$event.enabled" false
           done
           names=$(mktemp "$RUNNER_TEMP/hook-names.XXXXXX")
-          git config --name-only -z --get-regexp '^hook\..+\.(command|event)$' > "$names" || [ $? -eq 1 ]
+          {
+            git config --name-only -z --get-regexp '^hook\..+\.(command|event)$' || [ $? -eq 1 ]
+            env -u XDG_CONFIG_HOME git config --name-only -z --get-regexp '^hook\..+\.(command|event)$' || [ $? -eq 1 ]
+          } > "$names"
           while IFS= read -r -d '' key; do
             git config --local "${key%.*}.enabled" false
           done < "$names"
@@ -675,7 +699,10 @@ jobs:
             git config --local "hook.$event.enabled" false
           done
           names=$(mktemp "$RUNNER_TEMP/hook-names.XXXXXX")
-          git config --name-only -z --get-regexp '^hook\..+\.(command|event)$' > "$names" || [ $? -eq 1 ]
+          {
+            git config --name-only -z --get-regexp '^hook\..+\.(command|event)$' || [ $? -eq 1 ]
+            env -u XDG_CONFIG_HOME git config --name-only -z --get-regexp '^hook\..+\.(command|event)$' || [ $? -eq 1 ]
+          } > "$names"
           while IFS= read -r -d '' key; do
             git config --local "${key%.*}.enabled" false
           done < "$names"
@@ -983,7 +1010,9 @@ jobs:
       # the runner's config narrows that event's switch to one hook. This
       # repo's own config reaches every git call in it and outranks the
       # runner's: the hooks folder, fsmonitor, each event, and each hook the
-      # runner's config names.
+      # runner's config names. The names are read twice, the second time with
+      # XDG_CONFIG_HOME unset as the commit wrappers run git, since the step
+      # above points it at an empty folder.
       - name: Keep git hooks off in the checkout's own config
         run: |
           git config --local core.hooksPath /dev/null
@@ -994,7 +1023,10 @@ jobs:
             git config --local "hook.$event.enabled" false
           done
           names=$(mktemp "$RUNNER_TEMP/hook-names.XXXXXX")
-          git config --name-only -z --get-regexp '^hook\..+\.(command|event)$' > "$names" || [ $? -eq 1 ]
+          {
+            git config --name-only -z --get-regexp '^hook\..+\.(command|event)$' || [ $? -eq 1 ]
+            env -u XDG_CONFIG_HOME git config --name-only -z --get-regexp '^hook\..+\.(command|event)$' || [ $? -eq 1 ]
+          } > "$names"
           while IFS= read -r -d '' key; do
             git config --local "${key%.*}.enabled" false
           done < "$names"
