@@ -69,13 +69,14 @@ def trim_blank_tail(entry):
         entry.pop()
 
 
-def parse_entries(lines, source):
+def parse_entries(lines, source, first_line=1):
     """The bullets under each heading as {heading: [bullet, ...]}. A bullet is its lines exactly as
     written, from its "- " line up to the next bullet or heading, blank lines and trailing spaces
-    inside it included, so a second paragraph, a code block or a hard break keeps its layout."""
+    inside it included, so a second paragraph, a code block or a hard break keeps its layout.
+    `first_line` is the line number of `lines[0]` in `source`, for the error messages."""
     entries = {}
     heading = entry = None
-    for number, line in enumerate(lines, 1):
+    for number, line in enumerate(lines, first_line):
         match = HEADING.fullmatch(line.rstrip())
         if match:
             heading = match.group(1)
@@ -210,7 +211,9 @@ def compile_release(root, version, date):
     newline, before, body, after = load_changelog(root)
     prose, unreleased = split_prose(body)
     fragments = read_fragments(root)
-    merged = merge(parse_entries(unreleased, CHANGELOG), fragments)
+    # The body starts on the line after the [Unreleased] heading, which follows `before`.
+    first_line = len(before) + 2 + len(body) - len(unreleased)
+    merged = merge(parse_entries(unreleased, CHANGELOG, first_line), fragments)
     if not any(merged.values()):
         raise CompileError("nothing to compile: no bullets under a ### heading")
     if has_section(before + body + after, version):

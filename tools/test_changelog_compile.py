@@ -163,6 +163,17 @@ class CompileChangelogTest(unittest.TestCase):
                 self.assertEqual(changelog, wanted)
                 self.assertEqual(files, sorted(leftover))
 
+    def test_refusal_names_the_changelog_line(self):
+        # HEAD fills lines 1-4, [Unreleased] is line 5, so the prose sits on 7 and ### Docs on 9.
+        with tempfile.TemporaryDirectory() as root:
+            write(os.path.join(root, "CHANGELOG.md"),
+                  HEAD + UNRELEASED + "Some prose.\n\n### Docs\n\n- Bad.\n\n" + OLD)
+            errors = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors):
+                code = compile_changelog.main(["v8.12.0", "2026-12-08", "--root", root])
+        self.assertEqual(code, 1)
+        self.assertIn("CHANGELOG.md line 9: unknown heading '### Docs'", errors.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
