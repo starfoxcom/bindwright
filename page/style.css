@@ -421,7 +421,7 @@ footer .version a:hover { color: var(--text); }
 @media (max-width: 560px) {
   /* The site links take a second row, so the language switch stays beside the mark. */
   header { flex-wrap: wrap; row-gap: 4px; }
-  header nav:first-of-type { order: 3; width: 100%; margin-left: 0; }
+  header nav:first-of-type { order: 3; width: 100%; margin-left: 0; flex-wrap: wrap; column-gap: 18px; row-gap: 0; }
 }
 
 @media (max-width: 900px) {

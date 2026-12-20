@@ -506,6 +506,13 @@ export default {
   "mods.usage-guard.value": "Activado",
 
   "nav.compare": "Comparar",
+  "nav.changelog": "Novedades",
+  "changelog.meta.title": "Novedades · Bindwright",
+  "changelog.meta.description": "Qué cambió en cada versión de Bindwright, de la más nueva a la más vieja.",
+  "changelog.skip": "Ir a las versiones",
+  "changelog.title": "Novedades",
+  "changelog.lede": "Cada versión de Bindwright, de la más nueva a la más vieja.",
+  "changelog.releases": "Versiones",
   "compare.meta.title": "Comparar · Bindwright",
   "compare.meta.description": "Cómo se ve un día de trabajo en Claude Code sin Bindwright y con él.",
   "compare.skip": "Ir a la comparación",

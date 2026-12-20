@@ -30,4 +30,14 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://starfoxcom.github.io/bindwright/page/compare/"/>
     <xhtml:link rel="alternate" hreflang="es" href="https://starfoxcom.github.io/bindwright/page/es/compare/"/>
   </url>
+  <url>
+    <loc>https://starfoxcom.github.io/bindwright/page/changelog/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://starfoxcom.github.io/bindwright/page/changelog/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://starfoxcom.github.io/bindwright/page/es/changelog/"/>
+  </url>
+  <url>
+    <loc>https://starfoxcom.github.io/bindwright/page/es/changelog/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://starfoxcom.github.io/bindwright/page/changelog/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://starfoxcom.github.io/bindwright/page/es/changelog/"/>
+  </url>
 </urlset>

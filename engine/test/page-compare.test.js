@@ -65,7 +65,8 @@ test("every row has a moment, a without and a with text, each translated", () =>
 });
 
 test("every English page links the compare page between the settings and GitHub links", () => {
-  const hrefs = { "index.html": "compare/", "settings/index.html": "../compare/", "compare/index.html": "./" };
+  const hrefs = { "index.html": "compare/", "settings/index.html": "../compare/", "compare/index.html": "./",
+    "changelog/index.html": "../compare/" };
   for (const { file } of PAGES) {
     const nav = siteNav(read(file));
     const keys = pageKeys(nav);
