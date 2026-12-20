@@ -166,6 +166,39 @@ const CASES = [
     },
     expect: "conflict",
   },
+  {
+    name: "an ignored file the branch's record already called current is not vouched for",
+    // The update to today's text ran in another clone: the record has it, this copy does not.
+    change(r) {
+      r.write(".gitignore", `${OTHER}\n`);
+      r.write(OTHER, older(r.read(OTHER)));
+    },
+    before(repo, run) {
+      const copy = repo.read(OTHER);
+      assert.ok(run(["--update", repo.at("")]).unchanged.includes(OTHER));
+      const record = JSON.parse(repo.read(PRISTINE));
+      record.files[OTHER] = copy;
+      repo.write(PRISTINE, JSON.stringify(record));
+    },
+    expect: "updated",
+  },
+  {
+    name: "an ignored file decided on the clone's base stays listed for the next update",
+    // As the first test: OTHER holds today's text plus our line, the branch's record is older.
+    change(r) {
+      r.write(".gitignore", `${OTHER}\n`);
+      r.write(AFTER, JSON.stringify(r.pristine));
+      r.write(DONE, JSON.stringify([OTHER]));
+      r.pristine.files[OTHER] = older(r.read(OTHER));
+      r.write(OTHER, `${r.read(OTHER)}Our own line.\n`);
+    },
+    before(repo, run) {
+      const record = repo.read(PRISTINE);
+      assert.ok(run(["--update", repo.at("")]).unchanged.includes(OTHER));
+      repo.write(PRISTINE, record);
+    },
+    expect: "unchanged",
+  },
 ];
 
 for (const { name, skip, change, before, expect } of CASES) {

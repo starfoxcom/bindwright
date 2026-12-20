@@ -26,8 +26,8 @@ const AFTER = "bindwright-pristine-after.json";
 // once its last write is done. An update removes it before its first write, setup removes it, and
 // a base held back takes its path off. A record without it is never read as a base.
 const DONE = "bindwright-pristine-after.done";
-// The outcomes that leave the repo's copy at, or edited from, the text the new record holds.
-const SETTLED = ["added", "updated", "merged", "unchanged"];
+// The outcomes that write the text the new record holds, or a merge of it, to the repo's copy.
+const SETTLED = ["added", "updated", "merged"];
 
 // The rendered repo files under the paths they belong at, as the pristine
 // render records them: staged ones without the staging prefix, and none of
@@ -387,7 +387,7 @@ export async function runUpdate(root, { bindWith, version }) {
   const bad = Object.keys(recorded.files).filter((p) => !safe(p));
   if (bad.length) throw new Error(`Refusing paths outside the repo in ${PRISTINE}: ${bad.join(", ")}`);
   const rendered = await bindWith(expandAnswers(JSON.parse(answers)), { year: recorded.year, version });
-  const pristine = withLocalBases(root, recorded, repoFiles(rendered));
+  const { bases: pristine, taken } = withLocalBases(root, recorded, repoFiles(rendered));
   const owned = ownedPatterns(read(OWNED) ?? "");
   const plan = planUpdate(rendered, pristine, { readRepo: read, owned, merge: gitMerge, version });
   // Every check before the first write, so a refusal leaves the repo as it was.
@@ -407,7 +407,7 @@ export async function runUpdate(root, { bindWith, version }) {
   // and the done mark goes before them, so AFTER is never read as the files' base before they hold it.
   // BEFORE holds the bases this update decided against, the clone's own for a git-ignored file.
   const record = stateJson(plan.pristine);
-  const settled = gitIgnored(root, SETTLED.flatMap((outcome) => plan[outcome]));
+  const settled = settledFiles(root, plan, taken, read);
   forgetLocalRecord(root);
   const before = gitFile(root, BEFORE);
   if (before !== null) writeFileSync(before, stateJson(pristine));
@@ -429,6 +429,14 @@ export async function runUpdate(root, { bindWith, version }) {
     unlinked: unlinkedReport(root, plan.added, repoFiles(rendered), pristine.files),
     stale: staleReport(root, plan, repoFiles(rendered), pristine.files),
   };
+}
+
+// The git-ignored files this update settled, for the done mark. An unchanged file counts only when
+// its copy is today's text or its base was this clone's own (`taken`), since the branch's record
+// may not describe an ignored copy.
+function settledFiles(root, plan, taken, read) {
+  const vouched = (path) => taken.includes(path) || read(path) === plan.pristine.files[path];
+  return gitIgnored(root, [...SETTLED.flatMap((outcome) => plan[outcome]), ...plan.unchanged.filter(vouched)]);
 }
 
 // The files this update wrote with a new text (added, merged or updated), each with that text
@@ -536,17 +544,18 @@ function gitIgnored(root, paths) {
 // update left, while a branch cut before it carries an older record. Only paths the branch's
 // record or today's render (`theirs`) names, and the repo holds, are taken: git removes an ignored
 // file on leaving a branch that tracks it, so a missing one did not stay.
+// Returns the record as `bases` and the paths whose base it took as `taken`.
 function withLocalBases(root, pristine, theirs) {
   const local = localBases(root);
-  if (local === null) return pristine;
+  if (local === null) return { bases: pristine, taken: [] };
   const named = [...local.keys()].filter((path) => safe(path)
     && (Object.hasOwn(pristine.files, path) || theirs.has(path))
     && existsSync(join(root, ...path.split("/"))));
   const ignored = gitIgnored(root, named);
-  if (!ignored.length) return pristine;
+  if (!ignored.length) return { bases: pristine, taken: [] };
   const files = new Map(Object.entries(pristine.files));
   for (const path of ignored) files.set(path, local.get(path));
-  return { ...pristine, files: sortedObject(files) };
+  return { bases: { ...pristine, files: sortedObject(files) }, taken: ignored };
 }
 
 // An object with the map's keys in sorted order. defineProperty, since a plain assignment to

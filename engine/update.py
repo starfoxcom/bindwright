@@ -21,7 +21,7 @@ PRISTINE = ".bindwright/pristine.json"
 BEFORE = "bindwright-pristine-before.json"  # in git's folder: the record the last update replaced
 AFTER = "bindwright-pristine-after.json"  # and the one it wrote, which the live-check hook reads
 DONE = "bindwright-pristine-after.done"  # the ignored paths AFTER describes; see update.js
-SETTLED = ["added", "updated", "merged", "unchanged"]
+SETTLED = ["added", "updated", "merged"]
 
 # What can happen to a file; update.js explains each one.
 OUTCOMES = [
@@ -342,7 +342,7 @@ def run_update(root, bind_with, version, state_json):
     if bad:
         raise ValueError("Refusing paths outside the repo in %s: %s" % (PRISTINE, ", ".join(bad)))
     rendered = bind_with(expand_answers(json.loads(answers)), recorded["year"])
-    pristine = _with_local_bases(root, recorded, repo_files(rendered))
+    pristine, taken = _with_local_bases(root, recorded, repo_files(rendered))
     owned = owned_patterns(read(OWNED) or "")
     plan = plan_update(rendered, pristine, read, owned, git_merge, version)
 
@@ -368,7 +368,7 @@ def run_update(root, bind_with, version, state_json):
     # and the done mark goes before them, so AFTER is never read as the files' base before they hold it.
     # BEFORE holds the bases this update decided against, the clone's own for a git-ignored file.
     record = state_json(plan["pristine"])
-    settled = _git_ignored(root, [path for outcome in SETTLED for path in plan[outcome]])
+    settled = _settled_files(root, plan, taken, read)
     forget_local_record(root)
     for name, text in ((BEFORE, state_json(pristine)), (AFTER, record)):
         path = _git_file(root, name)
@@ -390,6 +390,12 @@ def run_update(root, bind_with, version, state_json):
                unlinked=unlinked_report(root, plan["added"], repo_files(rendered), pristine["files"]),
                stale=stale_report(root, plan, repo_files(rendered), pristine["files"]))
     return out
+
+
+def _settled_files(root, plan, taken, read):
+    """See settledFiles in update.js: the git-ignored files this update settled."""
+    vouched = [p for p in plan["unchanged"] if p in taken or read(p) == plan["pristine"]["files"][p]]
+    return _git_ignored(root, [path for outcome in SETTLED for path in plan[outcome]] + vouched)
 
 
 def _written_files(plan):
@@ -497,20 +503,22 @@ def _git_ignored(root, paths):
 
 
 def _with_local_bases(root, pristine, theirs):
-    """See withLocalBases in update.js: each git-ignored file's base from this clone's last update."""
+    """See withLocalBases in update.js: the record with each git-ignored file's base from this clone's
+    last update, and the paths whose base it took.
+    """
     local = _local_bases(root)
     if local is None:
-        return pristine
+        return pristine, []
     named = [p for p in local
              if _safe(p) and (p in pristine["files"] or p in theirs)
              and os.path.exists(os.path.join(root, *p.split("/")))]
     ignored = _git_ignored(root, named)
     if not ignored:
-        return pristine
+        return pristine, []
     files = dict(pristine["files"])
     for path in ignored:
         files[path] = local[path]
-    return dict(pristine, files={p: files[p] for p in sorted(files, key=_code_units)})
+    return dict(pristine, files={p: files[p] for p in sorted(files, key=_code_units)}), ignored
 
 
 def keep_base(root, paths, state_json):
