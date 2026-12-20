@@ -1,5 +1,6 @@
 // /bindwright:update's engine step: a three-way merge of each repo file. The
-// base is the file as the last bind rendered it (.bindwright/pristine.json),
+// base is the file as the last bind rendered it (.bindwright/pristine.json, or
+// for a git-ignored file this clone's own record: see withLocalBases),
 // ours is the repo's copy, theirs is the same answers rendered from today's
 // templates. update.py is the Python twin; a test runs both on the same cases.
 
@@ -20,6 +21,10 @@ import { missingReport, staleReport, unlinkedReport } from "./missing.js";
 const BEFORE = "bindwright-pristine-before.json";
 // The one holding the record the last update wrote, which the live-check hook reads on any branch.
 const AFTER = "bindwright-pristine-after.json";
+// Present while AFTER may not describe the files, as dpkg's half-configured state: from the first
+// repo write of an update to its last, and after keepBase or setup rewrote the bases. Only an
+// update that finishes removes it.
+const STALE = "bindwright-pristine-after.stale";
 
 // The rendered repo files under the paths they belong at, as the pristine
 // render records them: staged ones without the staging prefix, and none of
@@ -395,8 +400,10 @@ export async function runUpdate(root, { bindWith, version }) {
     if (base in pristine.files) plan.pristine.files[path] = pristine.files[base];
     else delete plan.pristine.files[path];
   }
-  // Both records are saved first, so a failure to save one stops the update before any repo write.
+  // Both records are saved first, so a failure to save one stops the update before any repo write,
+  // and the marker before them, so AFTER is never read as the files' base before they hold it.
   const record = stateJson(plan.pristine);
+  markLocalRecordStale(root);
   const before = gitFile(root, BEFORE);
   if (before !== null) writeFileSync(before, saved);
   const after = gitFile(root, AFTER);
@@ -407,6 +414,7 @@ export async function runUpdate(root, { bindWith, version }) {
   }
   for (const path of plan.remove) removeMoved(root, path);
   put(root, PRISTINE, record);
+  clearStaleMark(root);
   return {
     ...Object.fromEntries(OUTCOMES.map((o) => [o, plan[o]])),
     renamed: plan.renamed,
@@ -458,13 +466,33 @@ function gitFile(root, name) {
 // be read: the update then decides every file against the branch's record, as before clones kept one.
 function localRecord(root) {
   const path = gitFile(root, AFTER);
-  if (path === null) return null;
+  if (path === null || isStale(root)) return null;
   const what = "the record the last update wrote";
   try {
     return recordOf(decode(readFileSync(path), what).replace(/\r\n/g, "\n"), what);
   } catch {
     return null;
   }
+}
+
+/**
+ * Marks the record the last update wrote as no longer describing the files, so updates decide
+ * every file against the branch's record until one finishes. Setup calls it before it writes a
+ * new bind. Does nothing outside a git repo.
+ */
+export function markLocalRecordStale(root) {
+  const path = gitFile(root, STALE);
+  if (path !== null) writeFileSync(path, "");
+}
+
+function isStale(root) {
+  const path = gitFile(root, STALE);
+  return path !== null && lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+}
+
+function clearStaleMark(root) {
+  const path = gitFile(root, STALE);
+  if (path !== null) rmSync(path, { force: true });
 }
 
 // The paths among `paths` that git ignores in the repo at `root`. A failed check names none, which
@@ -544,6 +572,8 @@ export function keepBase(root, paths) {
   if (held.size) state.held = sortedObject(held);
   else delete state.held;
   refuseLinks(root, [PRISTINE]);
+  // The record the last update wrote keeps the newer bases, which would undo the hold.
+  markLocalRecordStale(root);
   put(root, PRISTINE, stateJson(state));
   return result;
 }

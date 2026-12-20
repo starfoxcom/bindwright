@@ -1,12 +1,18 @@
 // /bindwright:update on a branch whose bind record is older than the record the clone's last update
 // kept in git's folder: a git-ignored file, which stays as it is across branches, takes its base from
-// that record, while a tracked file keeps the branch's.
+// that record, while a tracked file keeps the branch's. The clone's record is set aside whenever it
+// may not describe the files: an update that stopped part way, a base held back, a new setup.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
-import { STAGING } from "./bound-repo.js";
-import { RULE, OTHER, needsPython, update, older } from "./update-run.js";
+import { chmodSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { PRISTINE, STAGING, makeRepo } from "./bound-repo.js";
+import { python } from "./python.js";
+import { RULE, OTHER, needsPython, update, engines, older } from "./update-run.js";
+
+const AFTER = ".git/bindwright-pristine-after.json";
+const STALE = ".git/bindwright-pristine-after.stale";
 
 const TITLE = "a git-ignored file takes its base from the clone's last update, a tracked one from the branch";
 
@@ -15,7 +21,7 @@ test(TITLE, needsPython, async () => {
   // Both files hold today's text plus an edit of the project's own; the branch's record is older.
   const { repo, out } = await update((r) => {
     r.write(".gitignore", `${OTHER}\n`);
-    r.write(".git/bindwright-pristine-after.json", JSON.stringify(r.pristine));
+    r.write(AFTER, JSON.stringify(r.pristine));
     for (const path of [RULE, OTHER]) {
       r.pristine.files[path] = older(r.read(path));
       r.write(path, `${r.read(path)}Our own line.\n`);
@@ -26,3 +32,80 @@ test(TITLE, needsPython, async () => {
   assert.ok(!out.unchanged.includes(RULE), "the tracked file is decided against the branch's record");
   rmSync(repo.at(""), { recursive: true, force: true });
 });
+
+// RULE and OTHER (ignored) hold an older text, recorded as their base, so an update brings both
+// to today's text; RULE is written before OTHER.
+const behind = (r) => {
+  r.write(".gitignore", `${OTHER}\n`);
+  for (const path of [RULE, OTHER]) {
+    const today = r.read(path);
+    r.pristine.files[path] = older(today);
+    r.write(path, older(today));
+  }
+};
+
+// Each case leaves the clone's record newer or older than the ignored file, then runs the update
+// that must still decide OTHER against the branch's record; `expect` is OTHER's outcome there.
+const CASES = [
+  {
+    name: "an update that stopped before the ignored file leaves it to the next one",
+    change: behind,
+    before(repo, run) {
+      chmodSync(repo.at(RULE), 0o444);
+      const stopped = run(["--update", repo.at("")]);
+      chmodSync(repo.at(RULE), 0o644);
+      assert.ok(stopped.error, "the update stops at the read-only file");
+      assert.notEqual(repo.peek(STALE), null, "the stopped update leaves the marker");
+    },
+    expect: "updated",
+  },
+  {
+    name: "a base held back for a later PR comes again",
+    change: behind,
+    before(repo, run) {
+      const today = repo.read(OTHER);
+      assert.ok(run(["--update", repo.at("")]).updated.includes(OTHER));
+      repo.write(OTHER, older(today));
+      assert.deepEqual(run(["--keep-base", repo.at("")], JSON.stringify({ paths: [OTHER] })).kept, [OTHER]);
+    },
+    expect: "updated",
+  },
+  {
+    name: "a setup run again replaces the clone's record",
+    change(r) {
+      r.write(".gitignore", `${OTHER}\n`);
+      const earlier = structuredClone(r.pristine);
+      earlier.files[OTHER] = older(r.read(OTHER));
+      r.write(AFTER, JSON.stringify(earlier));
+      r.write(OTHER, `${r.read(OTHER)}Our own line.\n`);
+    },
+    before(repo, run) {
+      const answers = repo.read(".bindwright/project.json");
+      rmSync(repo.at(PRISTINE));
+      const written = run(["--write", repo.at(""), "--year", "2026"], answers).written;
+      assert.ok(written.includes(PRISTINE), JSON.stringify(written));
+      // Setup's merge step settles the copies it staged for the files the repo already has.
+      rmSync(repo.at(STAGING), { recursive: true, force: true });
+    },
+    expect: "unchanged",
+  },
+];
+
+for (const { name, change, before, expect } of CASES) {
+  test(`the clone's record is set aside when ${name}`, needsPython, async () => {
+    const outs = [];
+    for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
+      const repo = await makeRepo(change);
+      const run = (flags, input) =>
+        JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
+      before(repo, run);
+      const out = run(["--update", repo.at("")]);
+      assert.ok(out[expect]?.includes(OTHER), `${cmd}: ${JSON.stringify(out)}`);
+      assert.equal(repo.peek(STAGING + OTHER), null, `${cmd}: nothing staged for the ignored file`);
+      assert.equal(repo.peek(STALE), null, `${cmd}: a finished update removes the marker`);
+      outs.push([out, repo.read(OTHER)]);
+      rmSync(repo.at(""), { recursive: true, force: true });
+    }
+    if (outs.length === 2) assert.deepEqual(outs[1], outs[0], "the two engines report and write alike");
+  });
+}
