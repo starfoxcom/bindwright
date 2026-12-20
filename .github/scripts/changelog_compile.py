@@ -1,6 +1,6 @@
 """Folds the changelog fragments in changelog.d/ into a release section of CHANGELOG.md.
 
-    python .github/scripts/changelog_compile.py <version> <date> [--root DIR]
+    python .github/scripts/changelog_compile.py <version> <date> [--root DIR] [--description TEXT]
 
 Run it from the repo root, or pass --root. <version> is the release version as the project
 writes it (1.4.0, v1.4.0, 2026.12.1), and <date> is YYYY-MM-DD. Every *.md file directly in
@@ -19,9 +19,14 @@ and out of the duplicate check, since version_check.py reads the heading without
 lines between the rule and that line, stays below the new release section with what follows. A
 "---" with entries after it is refused like any other line that is neither a heading nor a bullet.
 
+--description TEXT opens the section with TEXT, one line between blank lines under the heading,
+which the changelog page shows as the release's summary. It must read as a plain sentence, so a
+line that opens with Markdown block syntax (a heading, list, quote, table, HTML or code fence) is
+refused, since the readers of the section would take it for structure.
+
 Every fragment and the changelog are checked before anything is written. A refused run (a bad
-fragment, nothing to compile, a version already in the changelog) changes no file and deletes no
-fragment. Lines keep the changelog's CRLF or LF ending. Standard library only, Python 3.8+.
+fragment, a bad description, nothing to compile, a version already in the changelog) changes no
+file and deletes no fragment. Lines keep the changelog's CRLF or LF ending. Standard library only, Python 3.8+.
 """
 
 import argparse
@@ -36,6 +41,8 @@ HEADING = re.compile(r"### (\S.*)")
 SECTION = re.compile(r"## \[([^\]]+)\]")
 RELEASE = re.compile(r"## \[([^\]]+)\] (\S+) \d{4}-\d{2}-\d{2}")
 LEADING_V = re.compile(r"\Av(?=\d)")
+# What makes a Markdown line open a heading, list, quote, table, HTML block, rule or code fence.
+BLOCK_START = re.compile(r"[#>|<*+=_~-]|`{3}|\d+[.)](\s|$)")
 FRAGMENTS = "changelog.d"
 CHANGELOG = "CHANGELOG.md"
 README = "README.md"
@@ -216,6 +223,9 @@ def compile_release(root, version, date, description=None):
         description = description.strip()
         if not description or "\n" in description or "\r" in description:
             raise CompileError("the description must be one non-empty line")
+        if BLOCK_START.match(description):
+            raise CompileError("the description must read as a plain sentence, not open with "
+                               "Markdown block syntax: %s" % description[:20])
     newline, before, body, after = load_changelog(root)
     prose, unreleased = split_prose(body)
     fragments = read_fragments(root)

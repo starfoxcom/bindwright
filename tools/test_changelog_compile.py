@@ -169,7 +169,13 @@ class CompileChangelogTest(unittest.TestCase):
              HEAD + UNRELEASED + NEW + "Adds a page.\n\n### Added\n\n- New.\n\n" + OLD),
             ("empty refused, nothing changed", ["--description", "  "], 1, None),
             ("two lines refused, nothing changed", ["--description", "One.\nTwo."], 1, None),
+            ("a number opening a sentence kept", ["--description", "3 new commands."], 0,
+             HEAD + UNRELEASED + NEW + "3 new commands.\n\n### Added\n\n- New.\n\n" + OLD),
         ]
+        # Every Markdown block a line can open, which the section's readers would take for structure.
+        for opening in ("## [9.0.0] x", "### Added", "- x", "* x", "+ x", "1. x", "2) x", "> x",
+                        "| x |", "<b>x</b>", "```x", "~~~x", "---", "___", "=== x"):
+            rows.append(("block syntax refused: " + opening, ["--description=" + opening], 1, None))
         for name, extra, code, expected in rows:
             with self.subTest(name), tempfile.TemporaryDirectory() as root:
                 original = HEAD + UNRELEASED + OLD
