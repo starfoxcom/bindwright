@@ -195,9 +195,12 @@ def has_section(lines, version):
                for match in (SECTION.match(line) for line in lines))
 
 
-def release_section(tag, separator, date, merged):
-    """The new ## section: each heading that has bullets, in the fixed order."""
+def release_section(tag, separator, date, merged, description):
+    """The new ## section: the description when there is one, then each heading that has
+    bullets, in the fixed order."""
     lines = ["## [%s] %s %s" % (tag, separator, date)]
+    if description:
+        lines += ["", description]
     for heading in HEADINGS:
         if merged[heading]:
             lines += ["", "### " + heading, ""]
@@ -206,8 +209,13 @@ def release_section(tag, separator, date, merged):
     return lines
 
 
-def compile_release(root, version, date):
-    """Writes the release section into CHANGELOG.md, deletes the fragments, and says what it did."""
+def compile_release(root, version, date, description=None):
+    """Writes the release section into CHANGELOG.md, deletes the fragments, and says what it did.
+    `description`, when given, is one line that opens the section."""
+    if description is not None:
+        description = description.strip()
+        if not description or "\n" in description or "\r" in description:
+            raise CompileError("the description must be one non-empty line")
     newline, before, body, after = load_changelog(root)
     prose, unreleased = split_prose(body)
     fragments = read_fragments(root)
@@ -224,7 +232,7 @@ def compile_release(root, version, date):
     lines = before + [UNRELEASED, ""]
     if prose:
         lines += prose + [""]
-    lines += release_section(tag, separator, date, merged) + [""] + after
+    lines += release_section(tag, separator, date, merged, description) + [""] + after
     folder = os.path.join(root, FRAGMENTS)
     with open(os.path.join(root, CHANGELOG), "wb") as handle:
         handle.write("\n".join(lines).replace("\n", newline).encode("utf-8"))
@@ -240,6 +248,8 @@ def parse_args(argv):
     parser.add_argument("version", help="the release version, e.g. 1.4.0, v1.4.0 or 2026.12.1")
     parser.add_argument("date", help="the release date, YYYY-MM-DD")
     parser.add_argument("--root", default=".", help="the repo root (default: the current folder)")
+    parser.add_argument("--description",
+                        help="one sentence that opens the release section, written for users")
     return parser.parse_args(argv)
 
 
@@ -250,7 +260,7 @@ def main(argv=None):
               "like 2026-12-08", file=sys.stderr)
         return 2
     try:
-        print(compile_release(args.root, args.version, args.date))
+        print(compile_release(args.root, args.version, args.date, args.description))
     except CompileError as error:
         print("changelog_compile: %s" % error, file=sys.stderr)
         return 1
