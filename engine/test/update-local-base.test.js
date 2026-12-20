@@ -1,7 +1,7 @@
 // /bindwright:update on a branch whose bind record is older than the record the clone's last update
 // kept in git's folder: a git-ignored file, which stays as it is across branches, takes its base from
-// that record, while a tracked file keeps the branch's. The clone's record counts only once an
-// update finishes, and is set aside when a git-ignored file's base is held back or setup runs again.
+// that record, while a tracked file keeps the branch's. The clone's record counts only for the files
+// its finished update settled, less those held back since; setup sets it aside.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -24,7 +24,7 @@ test(TITLE, needsPython, async () => {
   const { repo, out } = await update((r) => {
     r.write(".gitignore", `${OTHER}\n`);
     r.write(AFTER, JSON.stringify(r.pristine));
-    r.write(DONE, "");
+    r.write(DONE, JSON.stringify([OTHER]));
     for (const path of [RULE, OTHER]) {
       r.pristine.files[path] = older(r.read(path));
       r.write(path, `${r.read(path)}Our own line.\n`);
@@ -57,7 +57,7 @@ const CASES = [
     change(r) {
       behind(r);
       r.write(AFTER, JSON.stringify(r.pristine));
-      r.write(DONE, "");
+      r.write(DONE, JSON.stringify([OTHER]));
     },
     before(repo, run) {
       chmodSync(repo.at(RULE), 0o444);
@@ -103,7 +103,7 @@ const CASES = [
       const earlier = structuredClone(r.pristine);
       earlier.files[OTHER] = older(r.read(OTHER));
       r.write(AFTER, JSON.stringify(earlier));
-      r.write(DONE, "");
+      r.write(DONE, JSON.stringify([OTHER]));
       r.write(OTHER, `${r.read(OTHER)}Our own line.\n`);
     },
     before(repo, run) {
@@ -122,12 +122,49 @@ const CASES = [
     change(r) {
       r.write(".gitignore", `${OTHER}\n`);
       r.write(AFTER, JSON.stringify(r.pristine));
-      r.write(DONE, "");
+      r.write(DONE, JSON.stringify([OTHER]));
       delete r.pristine.files[OTHER];
       rmSync(r.at(OTHER));
     },
     before() {},
     expect: "added",
+  },
+  {
+    name: "an ignored file held back against the clone's base comes again cleanly",
+    // OTHER holds the clone's base, one line short of today's; the branch's record ends in a line
+    // neither has, so a hold that put the branch's base back would end in a clash.
+    change(r) {
+      r.write(".gitignore", `${OTHER}\n`);
+      const clone = structuredClone(r.pristine);
+      clone.files[OTHER] = older(r.read(OTHER));
+      r.write(AFTER, JSON.stringify(clone));
+      r.write(DONE, JSON.stringify([OTHER]));
+      r.pristine.files[OTHER] = `${clone.files[OTHER]}An old line.\n`;
+      r.write(OTHER, clone.files[OTHER]);
+    },
+    before(repo, run) {
+      const base = repo.read(OTHER);
+      assert.ok(run(["--update", repo.at("")]).updated.includes(OTHER));
+      repo.write(OTHER, base);
+      assert.deepEqual(run(["--keep-base", repo.at("")], JSON.stringify({ paths: [OTHER] })).kept, [OTHER]);
+    },
+    expect: "updated",
+  },
+  {
+    name: "an ignored file left in conflict is decided again on a branch from the base",
+    change(r) {
+      r.write(".gitignore", `${OTHER}\n`);
+      const base = older(r.read(OTHER));
+      r.pristine.files[OTHER] = base;
+      r.write(OTHER, `${base}Our own line.\n`);
+    },
+    before(repo, run) {
+      const record = repo.read(PRISTINE);
+      assert.ok(run(["--update", repo.at("")]).conflict.includes(OTHER));
+      rmSync(repo.at(STAGING), { recursive: true, force: true });
+      repo.write(PRISTINE, record);
+    },
+    expect: "conflict",
   },
 ];
 
@@ -141,7 +178,8 @@ for (const { name, skip, change, before, expect } of CASES) {
       before(repo, run);
       const out = run(["--update", repo.at("")]);
       assert.ok(out[expect]?.includes(OTHER), `${cmd}: ${JSON.stringify(out)}`);
-      assert.equal(repo.peek(STAGING + OTHER), null, `${cmd}: nothing staged for the ignored file`);
+      const staged = repo.peek(STAGING + OTHER) !== null;
+      assert.equal(staged, expect === "conflict", `${cmd}: the ignored file is staged only for a clash`);
       assert.notEqual(repo.peek(DONE), null, `${cmd}: a finished update leaves the done mark`);
       outs.push([out, repo.read(OTHER)]);
       rmSync(repo.at(""), { recursive: true, force: true });

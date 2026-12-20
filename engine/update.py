@@ -20,7 +20,8 @@ ANSWERS = ".bindwright/project.json"
 PRISTINE = ".bindwright/pristine.json"
 BEFORE = "bindwright-pristine-before.json"  # in git's folder: the record the last update replaced
 AFTER = "bindwright-pristine-after.json"  # and the one it wrote, which the live-check hook reads
-DONE = "bindwright-pristine-after.done"  # present only while AFTER describes the files; see update.js
+DONE = "bindwright-pristine-after.done"  # the ignored paths AFTER describes; see update.js
+SETTLED = ["added", "updated", "merged", "unchanged"]
 
 # What can happen to a file; update.js explains each one.
 OUTCOMES = [
@@ -365,9 +366,11 @@ def run_update(root, bind_with, version, state_json):
             files.pop(path, None)
     # Both records are saved first, so a failure to save one stops the update before any repo write,
     # and the done mark goes before them, so AFTER is never read as the files' base before they hold it.
+    # BEFORE holds the bases this update decided against, the clone's own for a git-ignored file.
     record = state_json(plan["pristine"])
+    settled = _git_ignored(root, [path for outcome in SETTLED for path in plan[outcome]])
     forget_local_record(root)
-    for name, text in ((BEFORE, saved), (AFTER, record)):
+    for name, text in ((BEFORE, state_json(pristine)), (AFTER, record)):
         path = _git_file(root, name)
         if path is not None:
             with open(path, "w", encoding="utf-8", newline="") as fh:
@@ -380,7 +383,7 @@ def run_update(root, bind_with, version, state_json):
     for path in plan["remove"]:
         _remove_moved(at(path))
     _put(root, PRISTINE, record)
-    _mark_local_record_done(root)
+    _mark_local_record_done(root, settled)
     out = {o: plan[o] for o in OUTCOMES}
     out.update(renamed=plan["renamed"], owned_changed=plan["owned_changed"], skipped=skipped,
                missing=missing_report(root, _written_files(plan), repo_files(rendered)),
@@ -425,17 +428,19 @@ def _git_file(root, name):
     return path if os.path.isabs(path) else os.path.join(root, path)
 
 
-def _local_record(root):
-    """See localRecord in update.js: the record the last finished update in this clone wrote, or None."""
+def _local_bases(root):
+    """See localBases in update.js: the bases the last finished update in this clone settled, or None."""
+    settled = _settled_paths(root)
     path = _git_file(root, AFTER)
-    if path is None or not _is_local_record_done(root):
+    if settled is None or path is None:
         return None
     what = "the record the last update wrote"
     try:
         with open(path, "rb") as fh:
-            return _record_of(fh.read().decode("utf-8").replace("\r\n", "\n"), what)
+            record = _record_of(fh.read().decode("utf-8").replace("\r\n", "\n"), what)
     except (OSError, UnicodeDecodeError, ValueError):
         return None
+    return {p: record["files"][p] for p in settled if isinstance(record["files"].get(p), str)}
 
 
 def forget_local_record(root):
@@ -445,16 +450,35 @@ def forget_local_record(root):
         os.remove(path)
 
 
-def _mark_local_record_done(root):
+def _mark_local_record_done(root, settled):
     path = _git_file(root, DONE)
     if path is not None:
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write("")
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(json.dumps(sorted(settled, key=_code_units), ensure_ascii=False, separators=(",", ":")))
 
 
-def _is_local_record_done(root):
+def _settled_paths(root):
+    """See settledPaths in update.js: the paths the done mark lists, or None."""
     path = _git_file(root, DONE)
-    return path is not None and os.path.isfile(path) and not os.path.islink(path)
+    if path is None or not os.path.isfile(path) or os.path.islink(path):
+        return None
+    try:
+        with open(path, "rb") as fh:
+            settled = json.loads(fh.read().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    return settled if isinstance(settled, list) and all(isinstance(p, str) for p in settled) else None
+
+
+def _unsettle(root, paths):
+    """See unsettle in update.js: takes `paths` off the done mark's list."""
+    settled = _settled_paths(root)
+    if settled is None:
+        forget_local_record(root)
+        return
+    kept = [p for p in settled if p not in paths]
+    if len(kept) < len(settled):
+        _mark_local_record_done(root, kept)
 
 
 def _git_ignored(root, paths):
@@ -474,18 +498,18 @@ def _git_ignored(root, paths):
 
 def _with_local_bases(root, pristine, theirs):
     """See withLocalBases in update.js: each git-ignored file's base from this clone's last update."""
-    local = _local_record(root)
+    local = _local_bases(root)
     if local is None:
         return pristine
-    named = [p for p, text in local["files"].items()
-             if isinstance(text, str) and _safe(p) and (p in pristine["files"] or p in theirs)
+    named = [p for p in local
+             if _safe(p) and (p in pristine["files"] or p in theirs)
              and os.path.exists(os.path.join(root, *p.split("/")))]
     ignored = _git_ignored(root, named)
     if not ignored:
         return pristine
     files = dict(pristine["files"])
     for path in ignored:
-        files[path] = local["files"][path]
+        files[path] = local[path]
     return dict(pristine, files={p: files[p] for p in sorted(files, key=_code_units)})
 
 
@@ -536,8 +560,7 @@ def keep_base(root, paths, state_json):
         state.pop("held", None)
     refuse_links(root, [PRISTINE])
     # The record the last update wrote keeps the newer bases, which would undo the hold of a
-    # git-ignored file; a tracked file's base never comes from it.
-    if _git_ignored(root, paths):
-        forget_local_record(root)
+    # git-ignored file.
+    _unsettle(root, paths)
     _put(root, PRISTINE, state_json(state))
     return result
