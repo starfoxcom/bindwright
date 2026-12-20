@@ -68,8 +68,8 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
         <h4 data-t="changelog.section.added">Nuevo</h4>
         <ul class="entries" lang="en">
           <li><details>
-            <summary><strong><code>/bindwright:away</code> and <code>/bindwright:back</code>: one command when you step away from the computer</strong> (#2073). <code>/bindwright:away</code>, with an optional note, tells every Claude Code session on this computer that you left.</summary>
-            <p>Each session keeps to the tasks it already has, holds work that needs you and starts that task's name with &quot;On hold:&quot;, keeps its task list current, since the Claude app shows it as the session's progress over Remote Control, files new work it finds on the way as an issue instead of starting it, and runs <code>/close-session</code> once every task is done or held, after three work turns in a row with nothing finished, or when the usage limits ask, so an unattended session neither stops early nor works on without end. <code>/bindwright:back</code> ends it and sums up what merged while you were away, what is held for you and which sessions closed. Both run only when you type them.</p>
+            <summary><strong><code>/bindwright:away</code> and <code>/bindwright:back</code>: one command when you step away from the computer</strong> (#2073).</summary>
+            <p><code>/bindwright:away</code>, with an optional note, tells every Claude Code session on this computer that you left. Each session keeps to the tasks it already has, holds work that needs you and starts that task's name with &quot;On hold:&quot;, keeps its task list current, since the Claude app shows it as the session's progress over Remote Control, files new work it finds on the way as an issue instead of starting it, and runs <code>/close-session</code> once every task is done or held, after three work turns in a row with nothing finished, or when the usage limits ask, so an unattended session neither stops early nor works on without end. <code>/bindwright:back</code> ends it and sums up what merged while you were away, what is held for you and which sessions closed. Both run only when you type them.</p>
           </details></li>
           <li><details>
             <summary><strong><code>session-facts</code> 1.9.0 says where each prompt came from and whether you are away.</strong></summary>
@@ -217,7 +217,10 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
             <summary><strong>A gitflow project missing <code>develop</code> on GitHub gets it in auto mode too (#2012).</strong></summary>
             <p>The review gate script creates <code>develop</code> at the head of <code>main</code> when GitHub lacks it, but in auto mode the classifier refused to let the session run the script, since the project's deny rules refuse the session a push to <code>develop</code> and the script's create read as a way around them. So the project never got <code>develop</code>, and its later work had nowhere to cascade. Now the script's own report of a missing <code>develop</code> says the person runs it, as <code>! bash .github/scripts/setup-review-gate.sh</code>, which creates <code>develop</code> and protects both branches. The first setup PR's rule, <code>/bindwright:update</code> and <code>/bindwright:doctor</code> hand that line to the person instead of running it, and the session runs the <code>--check</code> afterwards. Every other run of the script stays the session's. Own docs to check: <code>the script creates it at the head of</code>.</p>
           </details></li>
-          <li>The merge rules for a PR reviewed locally, and for a gate repair, now say <code>--match-head-commit</code> needs the full 40-character SHA that <code>git rev-parse HEAD</code> prints. gh refuses a short one, so the first merge failed before the session retried with the full SHA.</li>
+          <li><details>
+            <summary>The merge rules for a PR reviewed locally, and for a gate repair, now say <code>--match-head-commit</code> needs the full 40-character SHA that <code>git rev-parse HEAD</code> prints.</summary>
+            <p>gh refuses a short one, so the first merge failed before the session retried with the full SHA.</p>
+          </details></li>
           <li><details>
             <summary>The review gate reads a review's tables the way GitHub draws them: in a real table (a header row above a delimiter row with as many cells), a row splits on every pipe a backslash does not escape, code spans included, so a 🔴 that opens a cell after a pipe inside backticks now blocks, as the 🔴 GitHub shows there.</summary>
             <p>A table row quoted in backticks on any other line still reads as one code span.</p>
@@ -3405,8 +3408,8 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
             <p>The review workflow's branch list no longer names a development branch the project does not have.</p>
           </details></li>
           <li><details>
-            <summary><strong>The merge waits on every required check</strong> (#803). <code>review-tiers.md</code> and <code>/close-session</code> merge once the <code>Review gate</code> is 🟢 and every other check the branch requires passes, not on the gate alone.</summary>
-            <p>The gate-recovery steps name each older check a project may require (<code>Evaluate review outcome</code>, and <code>Claude On-Demand</code> under <code>checks: two</code>), and put each back with the setup script's <code>--require</code>, confirmed with the same flags. A PR whose base branch changed starts no checks: the rule says to push a commit or close and reopen it.</p>
+            <summary><strong>The merge waits on every required check</strong> (#803).</summary>
+            <p><code>review-tiers.md</code> and <code>/close-session</code> merge once the <code>Review gate</code> is 🟢 and every other check the branch requires passes, not on the gate alone. The gate-recovery steps name each older check a project may require (<code>Evaluate review outcome</code>, and <code>Claude On-Demand</code> under <code>checks: two</code>), and put each back with the setup script's <code>--require</code>, confirmed with the same flags. A PR whose base branch changed starts no checks: the rule says to push a commit or close and reopen it.</p>
           </details></li>
         </ul>
         <h4 data-t="changelog.section.fixed">Correcciones</h4>
@@ -3419,14 +3422,20 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
             <summary><strong>Setup reads the repo's default branch</strong> (#799).</summary>
             <p>When GitHub's default branch is <code>develop</code>, the rules say so (<code>&quot;devIsDefault&quot;: true</code>); with a setup code it says when the code and the repo disagree.</p>
           </details></li>
-          <li><strong><code>/start-session</code> and <code>/close-session</code> spell out the merge-in and cascade steps</strong> (#799) instead of pointing at <code>git.md</code> sections an adopted project may not have. <code>/close-session</code> stages the session's files by name and leaves a file it did not change out of the commit, naming it in the last message.</li>
+          <li><details>
+            <summary><strong><code>/start-session</code> and <code>/close-session</code> spell out the merge-in and cascade steps</strong> (#799) instead of pointing at <code>git.md</code> sections an adopted project may not have.</summary>
+            <p><code>/close-session</code> stages the session's files by name and leaves a file it did not change out of the commit, naming it in the last message.</p>
+          </details></li>
           <li><strong>The first offline close keeps <code>.bindwright/pending-tracker.md</code> out of every commit</strong> (#799), as it does for the hand-off file.</li>
           <li>A slow mod test no longer fails the Windows runner at the default 5 s (#804).</li>
           <li><details>
             <summary><strong>The close-session search count judges a search by what it reads.</strong></summary>
             <p><code>research-adherence.py</code> takes a search's file filters (globs, types, <code>-Include</code>) when it has any, otherwise only the files and folders it names that exist on disk, and a folder by the files git tracks in it. A command with an option the script does not know is read as unsure and counts unless it runs outside the repo and names nothing inside it. Before, it scanned the whole command for doc words, so a pattern such as <code>&quot;mod.json&quot;</code>, an option value, a redirect or a comment could be read as a path or a doc, a negated glob (<code>!*.md</code>) as a doc search, and <code>docs/</code> as code; each left searches out of the count or counted docs as code (#791, #796).</p>
           </details></li>
-          <li><code>/close-session</code> states the three status-update triggers itself, since a project's <code>tracker.md</code> may defer them to another file, and runs an extra close step marked <em>after the hand-off</em> last, so a board check or a public mirror reads the session's final state. <code>clean-code.md</code>'s issue-link exception names the issue's title where a project check bans issue numbers in code (#791).</li>
+          <li><details>
+            <summary><code>/close-session</code> states the three status-update triggers itself, since a project's <code>tracker.md</code> may defer them to another file, and runs an extra close step marked <em>after the hand-off</em> last, so a board check or a public mirror reads the session's final state.</summary>
+            <p><code>clean-code.md</code>'s issue-link exception names the issue's title where a project check bans issue numbers in code (#791).</p>
+          </details></li>
         </ul>
       </div>
     </article>
@@ -3482,8 +3491,8 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
         <h4 data-t="changelog.section.added">Nuevo</h4>
         <ul class="entries" lang="en">
           <li><details>
-            <summary><strong>Mods can be turned off for one project, and setup has a project part of its own</strong> (#767). <code>ci-watch</code>, <code>tasks</code> and <code>skill-check</code> can be switched off in a single project while every other project keeps them: a project with no CI checks has nothing for <code>ci-watch</code> to watch.</summary>
-            <p>The switch is the CLI's own <code>enabledPlugins</code> setting in the project's personal <code>.claude/settings.local.json</code>; the other seven mods act for the whole computer and stay computer choices. A first <code>/bindwright:setup</code> now asks the computer choices, then offers to set up the current project. The new <code>/bindwright:setup project</code> asks the project questions plus which per-project mods run there, with <code>ci-watch</code> off by default where the project has no GitHub CI, and <code>/bindwright:join</code> asks the same. <code>/mods</code> marks the mods the current project turned off.</p>
+            <summary><strong>Mods can be turned off for one project, and setup has a project part of its own</strong> (#767).</summary>
+            <p><code>ci-watch</code>, <code>tasks</code> and <code>skill-check</code> can be switched off in a single project while every other project keeps them: a project with no CI checks has nothing for <code>ci-watch</code> to watch. The switch is the CLI's own <code>enabledPlugins</code> setting in the project's personal <code>.claude/settings.local.json</code>; the other seven mods act for the whole computer and stay computer choices. A first <code>/bindwright:setup</code> now asks the computer choices, then offers to set up the current project. The new <code>/bindwright:setup project</code> asks the project questions plus which per-project mods run there, with <code>ci-watch</code> off by default where the project has no GitHub CI, and <code>/bindwright:join</code> asks the same. <code>/mods</code> marks the mods the current project turned off.</p>
           </details></li>
           <li><details>
             <summary><strong>Setup suggests the merge for files a repo already has</strong> (#661).</summary>
@@ -3792,7 +3801,10 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
             <summary><strong>The packed plugin on its own branch</strong> (#421).</summary>
             <p>Each published release also writes the packed plugin to a <code>plugin</code> branch, the layout the plugin directory installs from, and the plugin gains an icon and an install line for its listing.</p>
           </details></li>
-          <li><strong>Where session scratch goes</strong> (#531). <code>token-efficiency.md</code> asks every session to keep scratch files, test copies and captures in its scratchpad or the project's git-ignored build folder, never a fixed folder such as <code>C:/tmp</code>, since the CLI deletes a session's scratchpad with its transcript after <code>cleanupPeriodDays</code>.</li>
+          <li><details>
+            <summary><strong>Where session scratch goes</strong> (#531).</summary>
+            <p><code>token-efficiency.md</code> asks every session to keep scratch files, test copies and captures in its scratchpad or the project's git-ignored build folder, never a fixed folder such as <code>C:/tmp</code>, since the CLI deletes a session's scratchpad with its transcript after <code>cleanupPeriodDays</code>.</p>
+          </details></li>
         </ul>
         <h4 data-t="changelog.section.changed">Cambios</h4>
         <ul class="entries" lang="en">
@@ -3837,11 +3849,17 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
             <p>Asked once per computer and off unless the user says yes: each day, each set-up project the user picks sends six numbers about the user's own merged pull requests (reviewed, caught, deep reviews, held back six or more rounds, merged, red rounds) under a random id, with no names, code or links. Past pull requests are counted in daily batches. A Cloudflare Worker keeps the totals, and the page's evidence section reads them.</p>
           </details></li>
           <li><details>
-            <summary><strong>A runner setup helper</strong> (#586). <code>/bindwright:runners</code> measures how long recent jobs waited and how many ran at once, recommends how many local runners the machine can take, and walks through installing them.</summary>
-            <p>The runners mod shows the WSL disk file against the data in it and suggests compacting past a 10 GB gap (#581).</p>
+            <summary><strong>A runner setup helper</strong> (#586).</summary>
+            <p><code>/bindwright:runners</code> measures how long recent jobs waited and how many ran at once, recommends how many local runners the machine can take, and walks through installing them. The runners mod shows the WSL disk file against the data in it and suggests compacting past a 10 GB gap (#581).</p>
           </details></li>
-          <li><strong>A layout check for visual jobs</strong> (#553). <code>plugin/hooks/layout-check.mjs</code> opens a page headless at phone and desktop width and fails on overlapping elements, text that overflows its box and sideways scroll; the builder agent's brief runs it on every job that changes a page.</li>
-          <li><strong>A doctor check for hook programs</strong> (#530). <code>/bindwright:doctor</code> reports a global hook whose program is no longer on the computer, and setup writes <code>python3</code> or <code>python</code> for the hook launchers when the PATH finds that same interpreter, so a moved Python install no longer breaks every hook.</li>
+          <li><details>
+            <summary><strong>A layout check for visual jobs</strong> (#553).</summary>
+            <p><code>plugin/hooks/layout-check.mjs</code> opens a page headless at phone and desktop width and fails on overlapping elements, text that overflows its box and sideways scroll; the builder agent's brief runs it on every job that changes a page.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>A doctor check for hook programs</strong> (#530).</summary>
+            <p><code>/bindwright:doctor</code> reports a global hook whose program is no longer on the computer, and setup writes <code>python3</code> or <code>python</code> for the hook launchers when the PATH finds that same interpreter, so a moved Python install no longer breaks every hook.</p>
+          </details></li>
         </ul>
         <h4 data-t="changelog.section.changed">Cambios</h4>
         <ul class="entries" lang="en">
@@ -3880,25 +3898,34 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
         <p class="release-summary" lang="en">v2.0.0 renames the project to <strong>Bindwright</strong> and replaces the v1 configurator with a Claude Code plugin. <code>/bindwright:setup</code> asks a few questions in the session (computer questions once, project questions in every project) and writes the setup through one bind engine with JavaScript and Python twins; <code>/bindwright:update</code> keeps it current with a three-way merge that never overwrites hand edits. The site is a landing page with the install steps, every setting and its default, a comparison, and the review results from real projects. The plugin installs from this repo's own marketplace.</p>
         <h4 data-t="changelog.section.added">Nuevo</h4>
         <ul class="entries" lang="en">
-          <li><strong>Release project files</strong> (#342). <code>SECURITY.md</code> (private reports through GitHub, what is in scope), <code>CODE_OF_CONDUCT.md</code> (the Contributor Covenant 2.1), <code>LICENSE-MIT-0</code> for the files setup writes into a project, and a notice that Bindwright is not made by, endorsed by or affiliated with Anthropic.</li>
           <li><details>
-            <summary><strong>A private repo for the work items</strong> (#540). <code>advanced.trackerRepo</code> names a private repo that holds the issues when the code repo is public, since a public repo's issues are public whatever the board's setting. <code>tracker.md</code> adds <code>--repo</code> to its issue commands and filters the board by that repo, PR bodies link its issues by full name, the public roadmap script reads the private items from it, and setup offers it whenever the code is public.</summary>
-            <p>It can never be the public roadmap repo. <code>/bindwright:update</code> and the doctor fill in the default for any answer a project saved before that answer existed, so older projects keep working.</p>
+            <summary><strong>Release project files</strong> (#342).</summary>
+            <p><code>SECURITY.md</code> (private reports through GitHub, what is in scope), <code>CODE_OF_CONDUCT.md</code> (the Contributor Covenant 2.1), <code>LICENSE-MIT-0</code> for the files setup writes into a project, and a notice that Bindwright is not made by, endorsed by or affiliated with Anthropic.</p>
           </details></li>
-          <li><strong>A warning whenever the full-detail board is public</strong> (#538). <code>tracker.md</code> now checks the board's visibility before every board read and, when it is public, opens the reply with a plain warning and the command that makes it private again, since a board can be made public on GitHub without going through setup. <code>/bindwright:doctor</code> lists it as its most serious finding.</li>
           <li><details>
-            <summary><strong>Setup asks its own questions</strong> (#534). <code>/bindwright:setup</code> needs no setup code: it asks about the project on every run (who works on it, whose it is, private or public, AI credit in commits, which checks run, how the assistant works) and about the computer only the first time (the code-search tool, global instructions, a push guard for every project, the mods), saving those in the personal settings layer.</summary>
-            <p>It also asks where the work state lives (a GitHub board with a short hand-off note, issues only, or a detailed hand-off file), creates the board, and asks whether to keep it private, add a clean public copy, or, after a plain warning, publish it in full. Every setup ends by listing the computer choices and where to change them; <code>/bindwright:setup global</code> asks them again. A <code>bw1-</code> setup code still works. The engine fills in the defaults for answers given on standard input, as it does for a setup code.</p>
+            <summary><strong>A private repo for the work items</strong> (#540).</summary>
+            <p><code>advanced.trackerRepo</code> names a private repo that holds the issues when the code repo is public, since a public repo's issues are public whatever the board's setting. <code>tracker.md</code> adds <code>--repo</code> to its issue commands and filters the board by that repo, PR bodies link its issues by full name, the public roadmap script reads the private items from it, and setup offers it whenever the code is public. It can never be the public roadmap repo. <code>/bindwright:update</code> and the doctor fill in the default for any answer a project saved before that answer existed, so older projects keep working.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>A warning whenever the full-detail board is public</strong> (#538).</summary>
+            <p><code>tracker.md</code> now checks the board's visibility before every board read and, when it is public, opens the reply with a plain warning and the command that makes it private again, since a board can be made public on GitHub without going through setup. <code>/bindwright:doctor</code> lists it as its most serious finding.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>Setup asks its own questions</strong> (#534).</summary>
+            <p><code>/bindwright:setup</code> needs no setup code: it asks about the project on every run (who works on it, whose it is, private or public, AI credit in commits, which checks run, how the assistant works) and about the computer only the first time (the code-search tool, global instructions, a push guard for every project, the mods), saving those in the personal settings layer. It also asks where the work state lives (a GitHub board with a short hand-off note, issues only, or a detailed hand-off file), creates the board, and asks whether to keep it private, add a clean public copy, or, after a plain warning, publish it in full. Every setup ends by listing the computer choices and where to change them; <code>/bindwright:setup global</code> asks them again. A <code>bw1-</code> setup code still works. The engine fills in the defaults for answers given on standard input, as it does for a setup code.</p>
           </details></li>
           <li><details>
             <summary><strong>An optional public roadmap</strong> (#494).</summary>
             <p>With the <code>github</code> tracker, <code>advanced.publicRoadmap</code> (off by default) names a public repo, and <code>.github/scripts/public_roadmap.py</code> mirrors into it only the issues whose body has a <code>### Public summary</code> section, under the same numbers, with the title and that section and nothing else. <code>check</code> lists text that would leak: brackets and angle brackets (links, images and HTML need them), code, file paths, pull request and branch references, identifiers, tuning constants, links to private issues, names from the settings file's <code>hidden</code> list (its <code>allowed</code> list lets public words such as <code>iOS</code> or <code>Node.js</code> through), and wording about AI models or code review. <code>push</code> refuses while <code>check</code> reports anything, then creates, edits, closes, reopens and links the public items, copies chosen board fields, and withdraws an item whose summary was removed. <code>tracker.md</code> gains the rule, and <code>/session-close</code> runs it after the issues are updated.</p>
           </details></li>
           <li><details>
-            <summary><strong>A clean-code rule and a comment audit method</strong> (#497). <code>clean-code.md</code> sets the readability bar for code files: comments say what the code does now, one line by default, with no history, planning codes or dates; names are spelled out; one job per function; no copies; match the file.</summary>
-            <p>The review guide blocks a breach. <code>docs/comment-audit.md</code> trims the comments of existing code area by area, with a check that the code itself stays the same.</p>
+            <summary><strong>A clean-code rule and a comment audit method</strong> (#497).</summary>
+            <p><code>clean-code.md</code> sets the readability bar for code files: comments say what the code does now, one line by default, with no history, planning codes or dates; names are spelled out; one job per function; no copies; match the file. The review guide blocks a breach. <code>docs/comment-audit.md</code> trims the comments of existing code area by area, with a check that the code itself stays the same.</p>
           </details></li>
-          <li><strong>A doc-currency check at session close, and a drift audit</strong> (#498). <code>/session-close</code> now searches the living docs for every name, path, command and number the session's diff changed, and fixes claims that no longer hold. <code>docs/docs-audit.md</code> is the full sweep for stale docs, comments that contradict code, rule breaches and size limits: fixed in area batches, with cross-area fixes on a tracked list and false positives recorded with their reason.</li>
+          <li><details>
+            <summary><strong>A doc-currency check at session close, and a drift audit</strong> (#498).</summary>
+            <p><code>/session-close</code> now searches the living docs for every name, path, command and number the session's diff changed, and fixes claims that no longer hold. <code>docs/docs-audit.md</code> is the full sweep for stale docs, comments that contradict code, rule breaches and size limits: fixed in area batches, with cross-area fixes on a tracked list and false positives recorded with their reason.</p>
+          </details></li>
           <li><details>
             <summary><strong>A security rule and posture template</strong> (#495).</summary>
             <p>Every setup ships <code>.claude/rules/security.md</code>: nothing secret ships, every shipped artifact is assumed readable, reverse engineering included, secrets live server-side or in the platform's secret store, a leaked secret is rotated first, and downloads and plugins are parsed as untrusted input. <code>docs/security-posture.md</code> is the fill-in record it points to: threats ranked by cost, a credential inventory, account hardening, what ships in each build, export-time hardening and download trust boundaries.</p>
@@ -3908,8 +3935,8 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
             <p>A new plugin skill measures how the repo's rules held up in its recent Claude Code sessions, from the logs the CLI keeps under <code>~/.claude/projects/</code>, and proposes exact edits to the rules that did not hold, each applied only on a yes. The engine (<code>engine/audit.js</code> and its Python twin, run as <code>cli.js --audit</code> or <code>bind.py --audit</code>) reads the newest 50 sessions with their subagents, counts a call copied into a resumed or forked session once, and checks five rules where the repo has them: the commit message format, the attribution guard's blocks, the code-research tool against Grep and Glob, a task list in sessions with three or more edits, and <code>gh run watch</code>. Each check reports how often the rule applied, how often it broke, and up to three examples. A command counts only where it starts a line or follows <code>;</code>, <code>&amp;</code>, <code>|</code> or <code>(</code> outside quotes, so a search or message that merely names it does not. It leaves outdated advice, stale paths and contradictions to the built-in <code>/doctor prompt-audit</code>.</p>
           </details></li>
           <li><details>
-            <summary><strong>A bar every test must clear, and a way to audit a suite against it</strong> (#496). <code>testing.md</code> opens with when a test earns its place: it guards something a user would notice or a hard contract, fails for one reason (near copies fold into one table of named rows), and checks outcomes, never internals.</summary>
-            <p>Mutant checks are kept only for a formula that already broke once or for codecs, fixed-point math and determinism, seeded sweeps only where no table can list the input, and benchmarks stay out of the pass or fail suite. The review guide blocks a new test that misses the first three. <code>docs/test-audit.md</code> is the audit method: scan per rule, then list A (mutant checks kept only when the old version was real), list B (fold only same-shape tests, every row named and traced) and list C (keep sweeps that reach input no table can list), landed in small PRs with the suite green.</p>
+            <summary><strong>A bar every test must clear, and a way to audit a suite against it</strong> (#496).</summary>
+            <p><code>testing.md</code> opens with when a test earns its place: it guards something a user would notice or a hard contract, fails for one reason (near copies fold into one table of named rows), and checks outcomes, never internals. Mutant checks are kept only for a formula that already broke once or for codecs, fixed-point math and determinism, seeded sweeps only where no table can list the input, and benchmarks stay out of the pass or fail suite. The review guide blocks a new test that misses the first three. <code>docs/test-audit.md</code> is the audit method: scan per rule, then list A (mutant checks kept only when the old version was real), list B (fold only same-shape tests, every row named and traced) and list C (keep sweeps that reach input no table can list), landed in small PRs with the suite green.</p>
           </details></li>
           <li><details>
             <summary><strong>A hand-off file beside the board, and one roadmap that stays true</strong> (#493, part 1).</summary>
@@ -3928,8 +3955,8 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
             <p>A read-only health check of a set-up repo and this machine that says what is wrong in plain words and how to fix each thing: broken or missing setup files, a repo older than the plugin, missing guard hooks, staged files still waiting, settings the layers ignore, extras the project expects, and a CLI too old for the installed mods. It reads the version of the CLI the session actually runs, so Claude Desktop's own copy is caught too. It also runs the review gate's <code>--check</code>.</p>
           </details></li>
           <li><details>
-            <summary><strong>A Bindwright marketplace, served from GitHub releases</strong> (#421, part 1). <code>tools/pack_plugin.py --zip FILE</code> builds the plugin's release zip from the files git stores at a ref, not from the working tree, so every machine gets the same bytes whatever its line endings, and <code>--marketplace</code> writes <code>.claude-plugin/marketplace.json</code>: one <code>bindwright</code> entry whose <code>archive</code> source is that release's zip, pinned by its SHA-256.</summary>
-            <p>The plugin folder gains the <code>README.md</code> the plugin directory asks for. Users add the marketplace with <code>/plugin marketplace add starfoxcom/claude-code-templates</code> once the first release carries it.</p>
+            <summary><strong>A Bindwright marketplace, served from GitHub releases</strong> (#421, part 1).</summary>
+            <p><code>tools/pack_plugin.py --zip FILE</code> builds the plugin's release zip from the files git stores at a ref, not from the working tree, so every machine gets the same bytes whatever its line endings, and <code>--marketplace</code> writes <code>.claude-plugin/marketplace.json</code>: one <code>bindwright</code> entry whose <code>archive</code> source is that release's zip, pinned by its SHA-256. The plugin folder gains the <code>README.md</code> the plugin directory asks for. Users add the marketplace with <code>/plugin marketplace add starfoxcom/claude-code-templates</code> once the first release carries it.</p>
           </details></li>
           <li><details>
             <summary><strong>The daily notice reports setup drift</strong> (#419, part 3).</summary>
@@ -3940,8 +3967,8 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
             <p>Export records which <code>~/.claude</code> extras the project requires or recommends, and which settings no one may override, in <code>.bindwright/project.json</code>. Join, on a teammate's machine, checks tracker access, the code-research tool and each missing extra with a yes or no, remembers every answer in the person's own settings layer, and ends by starting the session. The engine writes both through <code>--export</code> and <code>--remember</code> (<code>engine/share.js</code> and its Python twin), refusing any value the layers would ignore and any write through a symbolic link.</p>
           </details></li>
           <li><details>
-            <summary><strong>Settings layers</strong> (#419, part 1). <code>engine/layers.js</code> and its Python twin resolve Bindwright's settings from three layers: personal (<code>~/.claude/bindwright/settings.json</code>), the project (<code>.bindwright/project.json</code>, whose new optional <code>setup</code> object rates extras as required or recommended and lists the settings no one may override) and personal-in-this-project (<code>.bindwright/local.json</code>). <code>cli.js --settings DIR</code> and <code>bind.py --settings DIR</code> print the result with the extras this machine has and the drift between them.</summary>
-            <p>Files are data only: unknown keys and bad values are listed and never applied, and a file from a newer schema is refused. The format is in <code>docs/v2/HANDOFF.md</code>.</p>
+            <summary><strong>Settings layers</strong> (#419, part 1).</summary>
+            <p><code>engine/layers.js</code> and its Python twin resolve Bindwright's settings from three layers: personal (<code>~/.claude/bindwright/settings.json</code>), the project (<code>.bindwright/project.json</code>, whose new optional <code>setup</code> object rates extras as required or recommended and lists the settings no one may override) and personal-in-this-project (<code>.bindwright/local.json</code>). <code>cli.js --settings DIR</code> and <code>bind.py --settings DIR</code> print the result with the extras this machine has and the drift between them. Files are data only: unknown keys and bad values are listed and never applied, and a file from a newer schema is refused. The format is in <code>docs/v2/HANDOFF.md</code>.</p>
           </details></li>
           <li><details>
             <summary><strong>Daily update notice</strong> (#418).</summary>
@@ -3960,16 +3987,16 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
             <p>A new engine choice, <code>tracker</code>, replaces the <code>context_refresh_files</code> switch. With <code>github</code>, the default, the work state lives in GitHub issues: each issue's <code>### Current state</code> is the hand-off, project health goes in project status updates posted only when the state really changes, and a new rule, <code>.claude/rules/tracker.md</code>, holds both plus the <code>gh</code> commands for reading and writing them, with or without a Projects board. <code>/session-start</code> reads the open items and the newest status update instead of the hand-off file and <code>ROADMAP.md</code>; <code>/session-close</code> rewrites the issues it worked on after the PR step, so no hand-off PR or CI run is needed. <code>trackerProject</code> names the board (<code>&quot;&lt;owner&gt;/&lt;number&gt;&quot;</code>, held to GitHub's name rule since it lands in command lines). <code>file</code> keeps the old hand-off file and <code>ROADMAP.md</code>. Every bind also writes <code>.bindwright/session-steps.md</code>, where a project lists its own extra start and close steps; the engine leaves it out of the pristine render, since it is the project's from the start. The older page and <code>SETUP.md</code> do not read the new choice, as with <code>merge_style</code>.</p>
           </details></li>
           <li><details>
-            <summary><strong>Plugin skeleton and <code>/bindwright:setup</code></strong> (#330). <code>plugin/</code> holds the plugin's manifest and its setup skill; <code>tools/pack_plugin.py</code> assembles the installable plugin in <code>dist/bindwright/</code> from it, the engine's runtime files and the templates the engine reads, about 470 KB.</summary>
-            <p>The skill takes a setup code (<code>bw1-</code> plus the answers in base64url, made by the page), writes the files with whichever engine the machine has (<code>engine/cli.js</code> for Node, <code>bind.py --code ... --write ...</code> for Python), merges the files the repo already had, fills the placeholders only the repo can answer (description, stack, lint, type-check and test commands, languages, owners), and trims the code-size table to the repo's languages. It never overwrites a file without a yes and commits nothing. Tests check that both decoders read every code alike and refuse bad ones with the same message, that both writers and both commands write the same bytes, and that a fresh pack binds what the repo's engine binds. The engine now checks the answers' shape first, since a setup code can carry anything. Every bind also renders the files offered for the user's own <code>~/.claude</code> into <code>.bindwright/global/</code> (the global <code>CLAUDE.md</code> additions, the memory index, the push guard, the attribution guard when the guards live in <code>~/.claude</code>, and the research hook for CodeGraph or a custom tool), so the page, the zip and setup share the same bytes. Setup offers each one separately, plus the chosen research tool's install commands and the mods, and installs only what the user agrees to through <code>engine/home.py</code>, which backs up <code>~/.claude/settings.json</code> before every change, registers hooks in the launcher form that a missing file cannot turn into a block on every command, and keeps an installed mod's own edits. The pack grows to about 1.3 MB with the mods, without their tests.</p>
+            <summary><strong>Plugin skeleton and <code>/bindwright:setup</code></strong> (#330).</summary>
+            <p><code>plugin/</code> holds the plugin's manifest and its setup skill; <code>tools/pack_plugin.py</code> assembles the installable plugin in <code>dist/bindwright/</code> from it, the engine's runtime files and the templates the engine reads, about 470 KB. The skill takes a setup code (<code>bw1-</code> plus the answers in base64url, made by the page), writes the files with whichever engine the machine has (<code>engine/cli.js</code> for Node, <code>bind.py --code ... --write ...</code> for Python), merges the files the repo already had, fills the placeholders only the repo can answer (description, stack, lint, type-check and test commands, languages, owners), and trims the code-size table to the repo's languages. It never overwrites a file without a yes and commits nothing. Tests check that both decoders read every code alike and refuse bad ones with the same message, that both writers and both commands write the same bytes, and that a fresh pack binds what the repo's engine binds. The engine now checks the answers' shape first, since a setup code can carry anything. Every bind also renders the files offered for the user's own <code>~/.claude</code> into <code>.bindwright/global/</code> (the global <code>CLAUDE.md</code> additions, the memory index, the push guard, the attribution guard when the guards live in <code>~/.claude</code>, and the research hook for CodeGraph or a custom tool), so the page, the zip and setup share the same bytes. Setup offers each one separately, plus the chosen research tool's install commands and the mods, and installs only what the user agrees to through <code>engine/home.py</code>, which backs up <code>~/.claude/settings.json</code> before every change, registers hooks in the launcher form that a missing file cannot turn into a block on every command, and keeps an installed mod's own edits. The pack grows to about 1.3 MB with the mods, without their tests.</p>
           </details></li>
           <li><details>
             <summary><strong>Python twin of the bind engine.</strong></summary>
             <p><code>engine/model.py</code>, <code>render.py</code> and <code>bind.py</code> (standard library only, Python 3.8+) produce the same files as the JS engine, byte for byte, so setup can run wherever Node or Python exists. <code>python engine/bind.py &lt; answers.json</code> prints the file set as JSON. A golden test binds about 200 answer sets with both engines and fails on any difference in files or in error messages. To make the two match, the JS engine now sorts files in plain character order instead of the browser's locale order, and checks the type of every answer (a project name given as a number, or a tool named <code>toString</code>, used to slip through).</p>
           </details></li>
           <li><details>
-            <summary><strong>Code-research tool profiles as data, and a custom tool</strong> (#329). <code>_core/global-template/hooks/code-research-profiles.json</code> moves to schema 2: one profile per engine tool (tokensave, none, custom) with install commands per OS, the step that wires the tool into the agent, per-project indexing, the MCP entry for manual setup, and who provides the search-redirect hook.</summary>
-            <p>Every command was checked against the tool's README; setup is to show each one and run it only with consent. The ast-grep, Sourcegraph, ctags and Semgrep profiles, and their blocks in the global <code>CLAUDE.md.additions</code>, are gone; that file keeps blocks only for the tools setup offers. A new engine value, <code>codeResearch: &quot;custom&quot;</code>, takes a name and an https URL from a new <code>codeResearchCustom</code> answer and derives the kebab name, bypass marker and adherence pattern, which counts only MCP tool calls so a name like &quot;Grep&quot; cannot count the built-in tools; <code>/find</code> gets a sequence for it. An engine test keeps the profile keys and the global blocks equal to the engine's tool list.</p>
+            <summary><strong>Code-research tool profiles as data, and a custom tool</strong> (#329).</summary>
+            <p><code>_core/global-template/hooks/code-research-profiles.json</code> moves to schema 2: one profile per engine tool (tokensave, none, custom) with install commands per OS, the step that wires the tool into the agent, per-project indexing, the MCP entry for manual setup, and who provides the search-redirect hook. Every command was checked against the tool's README; setup is to show each one and run it only with consent. The ast-grep, Sourcegraph, ctags and Semgrep profiles, and their blocks in the global <code>CLAUDE.md.additions</code>, are gone; that file keeps blocks only for the tools setup offers. A new engine value, <code>codeResearch: &quot;custom&quot;</code>, takes a name and an https URL from a new <code>codeResearchCustom</code> answer and derives the kebab name, bypass marker and adherence pattern, which counts only MCP tool calls so a name like &quot;Grep&quot; cannot count the built-in tools; <code>/find</code> gets a sequence for it. An engine test keeps the profile keys and the global blocks equal to the engine's tool list.</p>
           </details></li>
           <li><details>
             <summary><strong>Project file list for the writing rule.</strong></summary>
@@ -3980,16 +4007,16 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
             <p>A bind now writes <code>.claude/hooks/run-hook.sh</code>, <code>push-guard.py</code> and <code>no-ai-attribution.py</code>, registered in a committed <code>.claude/settings.json</code>, so teammates and cloud sessions run the guards too. The launcher finds Python 3.8+ outside any virtual environment, fails open when a file is missing, and steps aside for a guard already registered in <code>~/.claude/settings.json</code>, so a guard never runs twice. A <code>.gitattributes</code> keeps <code>*.sh</code> on LF line endings. Two new engine switches: <code>hookLocation</code> (<code>repo</code>, the default, or <code>home</code>, which ships no project hooks and leaves SETUP.md Phase 7c and the new 7d to install them in <code>~/.claude</code>) and <code>attributionGuard</code> (on by default). The attribution guard denies AI attribution (an AI co-author trailer, a &quot;generated with&quot; line, session links, the robot emoji) in git and gh writes and the message files they name, while plain mentions of a tool pass. Turning it off also drops the <code>attribution</code> settings, the git rule's no-attribution line and the review workflow's attribution scan. <code>.gitattributes</code> and <code>.claude/settings.json</code> land in <code>.bindwright/incoming/</code> for merging, and the hooks are copied byte for byte. The shipped hooks are the files this repo runs; an engine test fails when the copies drift.</p>
           </details></li>
           <li><details>
-            <summary><strong>Global push guard</strong> (PR #158). <code>_core/global-template/hooks/push-guard.py</code> is a <code>PreToolUse</code> hook for Bash and PowerShell that SETUP.md Phase 7c installs in <code>~/.claude</code> on every bind (with the Python interpreter it finds, in exec form).</summary>
-            <p>It reads the command's text with quoting removed and blocks force pushes that text rules cannot see (<code>-f</code> inside a short-flag bundle such as <code>-qf</code>, <code>--mirror</code>, <code>+</code> refspecs, forcing <code>-c</code> settings and one-off aliases, anywhere in the command, including inside <code>$(...)</code>, <code>sh -c</code>, <code>eval</code> or a heredoc), and keeps <code>--force-with-lease</code> allowed. It never asks. Text that only mentions a force push is blocked too, as, rarely, is a plain push chained after a quoted string that spans lines or in a Bash command with a <code>\</code> ending a line when a force word follows it anywhere; the message says to pass such text in a file, or to put such a command on one line or run the push as its own command. It is a safety net for force pushes written the ordinary way, not a sandbox; its docstring and the setup question list what stays out of reach. Its reading is linear in the command's length, so it answers well inside the hook timeout. Setup lists the guard in the plan it shows before applying, and asks <code>[y/N]</code> before adding a global <code>Bash(git push:*)</code> allow that lets pushes skip the prompt in every project.</p>
+            <summary><strong>Global push guard</strong> (PR #158).</summary>
+            <p><code>_core/global-template/hooks/push-guard.py</code> is a <code>PreToolUse</code> hook for Bash and PowerShell that SETUP.md Phase 7c installs in <code>~/.claude</code> on every bind (with the Python interpreter it finds, in exec form). It reads the command's text with quoting removed and blocks force pushes that text rules cannot see (<code>-f</code> inside a short-flag bundle such as <code>-qf</code>, <code>--mirror</code>, <code>+</code> refspecs, forcing <code>-c</code> settings and one-off aliases, anywhere in the command, including inside <code>$(...)</code>, <code>sh -c</code>, <code>eval</code> or a heredoc), and keeps <code>--force-with-lease</code> allowed. It never asks. Text that only mentions a force push is blocked too, as, rarely, is a plain push chained after a quoted string that spans lines or in a Bash command with a <code>\</code> ending a line when a force word follows it anywhere; the message says to pass such text in a file, or to put such a command on one line or run the push as its own command. It is a safety net for force pushes written the ordinary way, not a sandbox; its docstring and the setup question list what stays out of reach. Its reading is linear in the command's length, so it answers well inside the hook timeout. Setup lists the guard in the plan it shows before applying, and asks <code>[y/N]</code> before adding a global <code>Bash(git push:*)</code> allow that lets pushes skip the prompt in every project.</p>
           </details></li>
           <li><details>
             <summary><strong>Pre-commit tool slot promoted to profile-driven config generation</strong>, following the <code>code_research</code> precedent (project-local rather than global).</summary>
             <p>Adds <code>_core/project-template/precommit/precommit-profiles.json</code> (a lean per-manager profile: <code>config_filename</code>, <code>template_ref</code>, <code>activation_command</code>, <code>runtime_note</code>, <code>url</code>) plus config templates for <strong>husky</strong> (<code>.husky/pre-commit</code>), <strong>pre-commit</strong> (<code>.pre-commit-config.yaml</code>), and <strong>simple-git-hooks</strong> (<code>.simple-git-hooks.json</code>); the existing <code>lefthook.yml.template</code> moves into the same directory. All four carry the shared <code>{{LINT_COMMAND}}</code> / <code>{{TYPECHECK_COMMAND}}</code> / <code>{{TEST_COMMAND}}</code> placeholders. Adds the <code>precommit_hooks_scaffold</code> boolean to the four <code>bundles/*/bundle.toggles.md</code> (OFF/ON/OFF/ON) + the <code>TOGGLES.md</code> master catalog, a <code>key</code> field per precommit option in the two primary configurator mirrors (<code>redesign/data.jsx</code> + <code>index.html</code>; the <code>index.legacy.html</code> fallback keeps its keyless <code>&lt;select&gt;</code> schema), and a per-manager <code>&lt;!-- TOGGLE:precommit:&lt;value&gt; --&gt;</code> section in <code>git.md</code> nested under the scaffold gate. The bind <strong>writes config + emits the activation command as an instruction — it never runs installs</strong> (the install-hint surfaces the manager's runtime note + URL). Five placeholders (<code>TOOLS_PRECOMMIT_NAME</code>, <code>TOOLS_PRECOMMIT_URL</code>, <code>LINT_COMMAND</code>, <code>TYPECHECK_COMMAND</code>, <code>TEST_COMMAND</code>) were registered in the <code>claude-code-review.yml</code> canonical scan first (#141). (Originally a v1.3.0 &quot;Known follow-up&quot; labeled for v1.4.0; v1.4.0 shipped past it, so it lands here for the next cut.)</p>
           </details></li>
           <li><details>
-            <summary><strong>Mods for <code>~/.claude</code></strong> (Claude Code 2.1.287+). <code>_core/global-template/mods/</code> ships ten function-hook plugins, each with its manifest, hooks module and tests: <code>session-facts</code> (local time, context fill against the compaction window and plan usage on every prompt, plus a budgets row above the prompt), <code>session-info</code> (model, effort, project and git branch in a band row), <code>compact-handoff</code> (compaction as a budgeted hand-off that keeps the person's messages word for word, plus a transcript <code>recall</code> tool), <code>ci-watch</code> (watches a pushed PR's checks locally, shows each PR's progress in a band row and wakes the session once), <code>shared-pc</code> (one session at a time runs heavy work on a shared machine), <code>skill-check</code> (one follow-up turn when a skill's run skips a required step, with example contracts for <code>/session-start</code> and <code>/session-close</code>), <code>tasks</code> (keeps the task list current and visible), <code>usage-guard</code> (saves work and pauses sessions near a plan limit, then resumes after the reset), <code>runners</code> (local CI runners in a band row, with Start and Stop) and <code>mods</code> (<code>/mods</code> opens a pane listing the loaded mods and the slash commands they add).</summary>
-            <p>All but <code>runners</code> and <code>shared-pc</code> are recommended on; those two are opt-in. They install through <code>CLAUDE_CODE_PLUGIN_DIRS</code> and keep their data under <code>~/.claude/mods-data/&lt;mod&gt;/</code>, and run in both the terminal and the Desktop app's Code tab; the tests draw each band and pane on both surfaces. <code>mods/README.md</code> covers install, options, tests and notes for writing a mod.</p>
+            <summary><strong>Mods for <code>~/.claude</code></strong> (Claude Code 2.1.287+).</summary>
+            <p><code>_core/global-template/mods/</code> ships ten function-hook plugins, each with its manifest, hooks module and tests: <code>session-facts</code> (local time, context fill against the compaction window and plan usage on every prompt, plus a budgets row above the prompt), <code>session-info</code> (model, effort, project and git branch in a band row), <code>compact-handoff</code> (compaction as a budgeted hand-off that keeps the person's messages word for word, plus a transcript <code>recall</code> tool), <code>ci-watch</code> (watches a pushed PR's checks locally, shows each PR's progress in a band row and wakes the session once), <code>shared-pc</code> (one session at a time runs heavy work on a shared machine), <code>skill-check</code> (one follow-up turn when a skill's run skips a required step, with example contracts for <code>/session-start</code> and <code>/session-close</code>), <code>tasks</code> (keeps the task list current and visible), <code>usage-guard</code> (saves work and pauses sessions near a plan limit, then resumes after the reset), <code>runners</code> (local CI runners in a band row, with Start and Stop) and <code>mods</code> (<code>/mods</code> opens a pane listing the loaded mods and the slash commands they add). All but <code>runners</code> and <code>shared-pc</code> are recommended on; those two are opt-in. They install through <code>CLAUDE_CODE_PLUGIN_DIRS</code> and keep their data under <code>~/.claude/mods-data/&lt;mod&gt;/</code>, and run in both the terminal and the Desktop app's Code tab; the tests draw each band and pane on both surfaces. <code>mods/README.md</code> covers install, options, tests and notes for writing a mod.</p>
           </details></li>
         </ul>
         <h4 data-t="changelog.section.changed">Cambios</h4>
@@ -4034,7 +4061,10 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
             <summary><strong>ci-watch asks for a step back instead of refusing pushes.</strong></summary>
             <p>The fix-round limit no longer refuses a push after six red rounds in a row. Every sixth red round (6, 12, 18, ...) the failure wake asks the session to research how others solve the problem, pick the simplest design that removes the whole class of findings, tell the user, and keep going. <code>/ci-watch rounds</code> shows the count and when the next step back is due. The user-only reset, the guard on the count's file and the push reader that only the refusal used are gone.</p>
           </details></li>
-          <li><strong>Agent calls follow the session's model</strong> (#331). <code>token-efficiency.md</code> gains an &quot;Agent calls&quot; section: <code>Workflow</code> and agent calls leave <code>model</code> and <code>effort</code> out, so they run on the model and effort the person picked for the session instead of overriding it.</li>
+          <li><details>
+            <summary><strong>Agent calls follow the session's model</strong> (#331).</summary>
+            <p><code>token-efficiency.md</code> gains an &quot;Agent calls&quot; section: <code>Workflow</code> and agent calls leave <code>model</code> and <code>effort</code> out, so they run on the model and effort the person picked for the session instead of overriding it.</p>
+          </details></li>
           <li><details>
             <summary><strong>Long sessions keep working through a compaction.</strong></summary>
             <p><code>token-efficiency.md</code> § Long sessions no longer sends a session to the close ritual as its context fills: an approaching auto-compaction is no reason to stop, and <code>/session-close</code> runs when the maintainer asks or every task is done. Without a compaction hand-off, the task list is kept current instead. The <code>session-close</code> skill's description says the same.</p>
@@ -4060,8 +4090,8 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
             <p>The project allow list keeps only a bare <code>Bash(git push)</code>, so pushes with arguments prompt unless the global guard's auto-approve is on. The deny list now covers <code>--force</code> and <code>-f</code> in every argument position, <code>-uf</code> bundles, <code>+</code> refspecs, <code>--mirror</code>, <code>git fetch</code>/<code>git pull --upload-pack</code>, <code>git remote --mirror</code> and <code>gh repo sync --force</code>. The <code>git push</code> stack-command chip is removed, and setup (canonical and the page's fallback copy) never renders a <code>git push</code> or bare <code>git</code> stack command as an allow rule.</p>
           </details></li>
           <li><details>
-            <summary><strong><code>tokensave_entry_point</code> toggle renamed to <code>code_research_first</code></strong> with backward-compat alias resolution (shape pre-committed in SETUP.md Phase 1 step 4; mirrors the <code>developer_branch</code>/<code>default_branch</code> precedent). <code>code_research_first</code> is now the canonical toggle name across the catalog (<code>TOGGLES.md</code>), the four <code>bundles/*/bundle.toggles.md</code> default sets, the configurator (<code>index.html</code> + <code>redesign/data.jsx</code> + <code>redesign/bind.jsx</code> + <code>index.legacy.html</code> — toggle id, state keys, bind file-map, and the inlined SETUP stub), the canonical block-strip markers (<code>_core/project-template/CLAUDE.md</code>, <code>.claude/skills/find/SKILL.md</code> incl. its <code>:off</code> variant, <code>.claude/skills/session-close/SKILL.md</code>), <code>_core/global-template/README.md</code>, and SETUP.md's resolution + detection steps.</summary>
-            <p>The legacy <code>tokensave_entry_point</code> name is retained as a deprecated alias — manifests bound before the rename keep working (SETUP.md Phase 1 accepts it and warns; the inlined stub's cross-check tolerates it too). Alias removal stays slated for v2.0.0. No behavioral change to bind output beyond the emitted toggle key. (Originally tracked as a v1.3.1 follow-up; v1.4.0 shipped past that label, so it lands here for the next release cut.)</p>
+            <summary><strong><code>tokensave_entry_point</code> toggle renamed to <code>code_research_first</code></strong> with backward-compat alias resolution (shape pre-committed in SETUP.md Phase 1 step 4; mirrors the <code>developer_branch</code>/<code>default_branch</code> precedent).</summary>
+            <p><code>code_research_first</code> is now the canonical toggle name across the catalog (<code>TOGGLES.md</code>), the four <code>bundles/*/bundle.toggles.md</code> default sets, the configurator (<code>index.html</code> + <code>redesign/data.jsx</code> + <code>redesign/bind.jsx</code> + <code>index.legacy.html</code> — toggle id, state keys, bind file-map, and the inlined SETUP stub), the canonical block-strip markers (<code>_core/project-template/CLAUDE.md</code>, <code>.claude/skills/find/SKILL.md</code> incl. its <code>:off</code> variant, <code>.claude/skills/session-close/SKILL.md</code>), <code>_core/global-template/README.md</code>, and SETUP.md's resolution + detection steps. The legacy <code>tokensave_entry_point</code> name is retained as a deprecated alias — manifests bound before the rename keep working (SETUP.md Phase 1 accepts it and warns; the inlined stub's cross-check tolerates it too). Alias removal stays slated for v2.0.0. No behavioral change to bind output beyond the emitted toggle key. (Originally tracked as a v1.3.1 follow-up; v1.4.0 shipped past that label, so it lands here for the next release cut.)</p>
           </details></li>
           <li><details>
             <summary><strong>SETUP.md step 8e generalized</strong> from a hardcoded <code>lefthook.yml</code> copy into a <code>tools.precommit</code> profile lookup (copy the profile's <code>template_ref</code> → <code>config_filename</code>, substitute the lint/typecheck/test commands, emit the profile's <code>activation_command</code>; <code>none</code>/<code>custom</code> short-circuit).</summary>
@@ -4075,8 +4105,8 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
             <p>The site's root now redirects to the v2 page in <code>page/</code>. Gone: the v1 configurator (<code>index.html</code>'s React build, <code>index.legacy.html</code> and its <code>redesign/</code> source), the review check that kept the JSX and the HTML in step, and the engine tests that read the v1 page's chips and setup copy. Deep review now fires on <code>_core/</code> and <code>engine/</code>, which renders every bind.</p>
           </details></li>
           <li><details>
-            <summary><strong>The v1 setup docs and bundles</strong> (#572). <code>SETUP.md</code>, <code>TOGGLES.md</code>, <code>COMPARISON.md</code> and the four <code>bundles/</code> are gone: <code>/bindwright:setup</code> asks the questions and the engine renders the files.</summary>
-            <p>The shipped templates that pointed at <code>SETUP.md</code> (the code-research hook, the global README, the architecture and pre-commit notes) now point at the plugin, the README describes the plugin install, and the gate always reviews <code>plugin/</code>.</p>
+            <summary><strong>The v1 setup docs and bundles</strong> (#572).</summary>
+            <p><code>SETUP.md</code>, <code>TOGGLES.md</code>, <code>COMPARISON.md</code> and the four <code>bundles/</code> are gone: <code>/bindwright:setup</code> asks the questions and the engine renders the files. The shipped templates that pointed at <code>SETUP.md</code> (the code-research hook, the global README, the architecture and pre-commit notes) now point at the plugin, the README describes the plugin install, and the gate always reviews <code>plugin/</code>.</p>
           </details></li>
           <li><details>
             <summary><strong>Status lines.</strong></summary>
@@ -4166,8 +4196,8 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
         <h4 data-t="changelog.section.fixed">Correcciones</h4>
         <ul class="entries" lang="en">
           <li><details>
-            <summary><strong>Canonical-template + rule mirrors of the v1.3.0 CI review-gate hardening</strong> (PRs #79, #85, #92). v1.4.0 is the first tag to ship the <code>_core/</code> canonical counterparts of the two-tier review gate whose live-workflow halves shipped in v1.3.0 (detailed in [v1.3.0] § &quot;Also shipped — CI review-gate hardening&quot;).</summary>
-            <p>The mirrored items: the <strong>two independent required status checks</strong> (<code>Evaluate review outcome</code> + <code>Claude On-Demand</code>) and the deep-tier merge-gate fold (#83/#87 live → #85/#92 canonical); the <strong><code>Claude On-Demand</code> lifecycle</strong> + fail-closed-on-Opus-error (#89/#90 live → #92 canonical); the <strong>hardening invariants</strong> — stale-verdict/stale-comment floors, Resolve-step terminal-state guard, <code>init-deep-check</code> self-heal POST, narrowed OIDC scope, corrected fast-path rollup expectations (#97 live → #92 canonical); and the <strong><code>🟡 Uncertainty surfaced</code> escalation-verdict requirement</strong> + cascade-after-main-merge discipline + branch-verification rule (#78 live → #79 canonical). Brings the canonical <code>_core/project-template/.github/workflows/*.template</code> + <code>.claude/rules</code> into lockstep with this repo's live workflows so downstream binds inherit the full gate architecture, not just its live half. (The #99 non-reviewable terminal-state guard and #105 verdict-emoji enforcement canonical mirrors are the separate entries below / in Added, #122 / #106.)</p>
+            <summary><strong>Canonical-template + rule mirrors of the v1.3.0 CI review-gate hardening</strong> (PRs #79, #85, #92).</summary>
+            <p>v1.4.0 is the first tag to ship the <code>_core/</code> canonical counterparts of the two-tier review gate whose live-workflow halves shipped in v1.3.0 (detailed in [v1.3.0] § &quot;Also shipped — CI review-gate hardening&quot;). The mirrored items: the <strong>two independent required status checks</strong> (<code>Evaluate review outcome</code> + <code>Claude On-Demand</code>) and the deep-tier merge-gate fold (#83/#87 live → #85/#92 canonical); the <strong><code>Claude On-Demand</code> lifecycle</strong> + fail-closed-on-Opus-error (#89/#90 live → #92 canonical); the <strong>hardening invariants</strong> — stale-verdict/stale-comment floors, Resolve-step terminal-state guard, <code>init-deep-check</code> self-heal POST, narrowed OIDC scope, corrected fast-path rollup expectations (#97 live → #92 canonical); and the <strong><code>🟡 Uncertainty surfaced</code> escalation-verdict requirement</strong> + cascade-after-main-merge discipline + branch-verification rule (#78 live → #79 canonical). Brings the canonical <code>_core/project-template/.github/workflows/*.template</code> + <code>.claude/rules</code> into lockstep with this repo's live workflows so downstream binds inherit the full gate architecture, not just its live half. (The #99 non-reviewable terminal-state guard and #105 verdict-emoji enforcement canonical mirrors are the separate entries below / in Added, #122 / #106.)</p>
           </details></li>
           <li><details>
             <summary><strong>Deep-trigger verdict enforcement — FAIL-CLOSED + WRONG-formats + self-check</strong> (PR #120 live, PR #122 canonical).</summary>
@@ -4178,8 +4208,8 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
             <p>The canonical <code>claude-code-review.yml.template</code>'s <code>evaluate-review-outcome</code> non-reviewable branch PATCHed <code>Claude On-Demand</code> to <code>skipped</code> unconditionally. If a maintainer manually <code>@claude</code>-triggered a deep review on an otherwise non-reviewable PR and Opus set the check to a terminal <code>success</code>/<code>failure</code>, a routine re-run would clobber that authoritative verdict with <code>skipped</code>. Adds the same <code>EXISTING_STATUS</code>/<code>EXISTING_CONCLUSION</code> terminal-state guard the live workflow already carries (shipped v1.3.0, #99) — the canonical template was the last place still missing it (the reviewable Resolve path already had it).</p>
           </details></li>
           <li><details>
-            <summary><strong>Evaluate routine-comment selector — title-tolerant</strong> (PR #123 live, PR #122 canonical). <code>evaluate-review-outcome</code> selected the routine verdict comment via <code>contains(&quot;## Code Review — &lt;project&gt;&quot;)</code> — the literal H2-heading + em-dash title.</summary>
-            <p>When the routine reviewer deviated (observed <code>**Code Review - …**</code> and a heading-less <code>Code Review — …</code>), the strict match missed a genuine 🟢 LGTM and the gate fail-closed on otherwise-clean PRs. The title is only a <em>selector key</em>, not a load-bearing contract like the verdict emoji, so the selector now matches the stable <code>Code Review</code> phrase scoped to <code>claude[bot]</code>. Live <code>.github/workflows/claude-code-review.yml</code> uses a project-name-anchored regex (<code>test(&quot;Code Review[^a-zA-Z]+claude-code-templates&quot;)</code>); the canonical <code>claude-code-review.yml.template</code> deliberately uses a name-independent <code>contains(&quot;Code Review&quot;)</code> so a downstream project name with regex/substring-special characters can't silently break the gate. Live #123 (hotfix → <code>main</code>, admin-bypass on the OIDC byte-identity trip) + canonical #122. Same class as the v1.3.0 verdict-emoji enforcement (#105).</p>
+            <summary><strong>Evaluate routine-comment selector — title-tolerant</strong> (PR #123 live, PR #122 canonical).</summary>
+            <p><code>evaluate-review-outcome</code> selected the routine verdict comment via <code>contains(&quot;## Code Review — &lt;project&gt;&quot;)</code> — the literal H2-heading + em-dash title. When the routine reviewer deviated (observed <code>**Code Review - …**</code> and a heading-less <code>Code Review — …</code>), the strict match missed a genuine 🟢 LGTM and the gate fail-closed on otherwise-clean PRs. The title is only a <em>selector key</em>, not a load-bearing contract like the verdict emoji, so the selector now matches the stable <code>Code Review</code> phrase scoped to <code>claude[bot]</code>. Live <code>.github/workflows/claude-code-review.yml</code> uses a project-name-anchored regex (<code>test(&quot;Code Review[^a-zA-Z]+claude-code-templates&quot;)</code>); the canonical <code>claude-code-review.yml.template</code> deliberately uses a name-independent <code>contains(&quot;Code Review&quot;)</code> so a downstream project name with regex/substring-special characters can't silently break the gate. Live #123 (hotfix → <code>main</code>, admin-bypass on the OIDC byte-identity trip) + canonical #122. Same class as the v1.3.0 verdict-emoji enforcement (#105).</p>
           </details></li>
         </ul>
         <h4 lang="en">Known follow-ups</h4>
@@ -4362,13 +4392,16 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
           </ul>
         </div>
         <h4 lang="en">Versioning policy</h4>
-        <div class="section-text" lang="en">
-          <ul>
-            <li><strong>Minor</strong> release per the SemVer rules: wires an existing v1.0.0 promise (<code>tools.code_research</code> slot) through the canonical templates end-to-end, adds the per-value marker syntax + tool-profile JSON pattern, no toggle catalog renames / bundle key renames / manifest schema breaking changes. Downstream binds at v1.2.1 keep working — re-fetch templates to pick up the parametrised skills + hook profile system. Existing <code>tools.code_research: &quot;tokensave&quot;</code> users get an equivalent hook at the same filename path.</li>
-            <li><strong>New configurator contract:</strong> every <code>TOOL_SLOTS[&lt;slot&gt;].options[&lt;i&gt;]</code> entry now carries a <code>key</code> field (lowercase, profile-lookup-safe; falls back to <code>name.toLowerCase()</code> for compat). Third-party forks adding options to any tool slot MUST set <code>key</code> explicitly — <code>buildManifest()</code> emits <code>key</code> not <code>name</code> into <code>tools.&lt;slot&gt;</code>. This is additive (existing options keep working via the fallback) but contributors should set <code>key</code> going forward.</li>
-          </ul>
-          <hr>
-        </div>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>Minor</strong> release per the SemVer rules: wires an existing v1.0.0 promise (<code>tools.code_research</code> slot) through the canonical templates end-to-end, adds the per-value marker syntax + tool-profile JSON pattern, no toggle catalog renames / bundle key renames / manifest schema breaking changes.</summary>
+            <p>Downstream binds at v1.2.1 keep working — re-fetch templates to pick up the parametrised skills + hook profile system. Existing <code>tools.code_research: &quot;tokensave&quot;</code> users get an equivalent hook at the same filename path.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>New configurator contract:</strong> every <code>TOOL_SLOTS[&lt;slot&gt;].options[&lt;i&gt;]</code> entry now carries a <code>key</code> field (lowercase, profile-lookup-safe; falls back to <code>name.toLowerCase()</code> for compat).</summary>
+            <p>Third-party forks adding options to any tool slot MUST set <code>key</code> explicitly — <code>buildManifest()</code> emits <code>key</code> not <code>name</code> into <code>tools.&lt;slot&gt;</code>. This is additive (existing options keep working via the fallback) but contributors should set <code>key</code> going forward.</p>
+          </details></li>
+        </ul>
       </div>
     </article>
     <article class="release" id="v1.2.1">
@@ -4411,12 +4444,12 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
           </details></li>
         </ul>
         <h4 lang="en">Versioning policy</h4>
-        <div class="section-text" lang="en">
-          <ul>
-            <li><strong>Patch</strong> release per the SemVer rules: security fix to the gate mechanism, no toggle catalog / bundle keys / manifest schema / SETUP.md contract changes. Downstream binds existing at v1.2.0 should re-fetch templates to pick up the corrected gate.</li>
-          </ul>
-          <hr>
-        </div>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>Patch</strong> release per the SemVer rules: security fix to the gate mechanism, no toggle catalog / bundle keys / manifest schema / SETUP.md contract changes.</summary>
+            <p>Downstream binds existing at v1.2.0 should re-fetch templates to pick up the corrected gate.</p>
+          </details></li>
+        </ul>
       </div>
     </article>
     <article class="release" id="v1.2.0">
@@ -4504,22 +4537,37 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
         <h4 lang="en">Self-bind</h4>
         <ul class="entries" lang="en">
           <li><details>
-            <summary><strong>Repo now self-bound</strong> (#12). <code>.claude/skills/{session-start,session-close,find,architecture-graph}/SKILL.md</code> resolved from <code>_core/project-template/.claude/skills/</code> per <code>bundles/2-multi-dev-oss/bundle.toggles.md</code> + Discovery-mode resolution for null toggles. <code>.claude/BIND.md</code> documents the audit trail.</summary>
-            <p>The templates' own project finally dogfoods itself.</p>
+            <summary><strong>Repo now self-bound</strong> (#12).</summary>
+            <p><code>.claude/skills/{session-start,session-close,find,architecture-graph}/SKILL.md</code> resolved from <code>_core/project-template/.claude/skills/</code> per <code>bundles/2-multi-dev-oss/bundle.toggles.md</code> + Discovery-mode resolution for null toggles. <code>.claude/BIND.md</code> documents the audit trail. The templates' own project finally dogfoods itself.</p>
           </details></li>
         </ul>
         <h4 lang="en">Known follow-ups</h4>
-        <div class="section-text" lang="en">
-          <ul>
-            <li><strong>Routine + deep review workflows installation in this repo</strong> (issue #1). The canonical workflows live at <code>_core/project-template/.github/workflows/</code>, but this repo's <code>.github/workflows/</code> carries hand-authored variants. A consolidation pass to replace them with the canonical templates rendered against this project's placeholders is roadmap.</li>
-            <li><strong><code>/find</code> skill parametrisation</strong> (issue #10). Currently names tokensave explicitly; should read <code>tools.code_research.name</code> from the bound config.</li>
-            <li><strong><code>'I want them all'</code> bundle bypass</strong> (issue #5). Bundle bypass + toggle-conflict detection.</li>
-            <li><strong>Audit/Optimize mode</strong> (issue #3). Third mode for analyzing existing setup.</li>
-            <li><strong>Telemetry Stop hook</strong> (issue #4). Opt-in session metadata capture.</li>
-            <li><strong>Community metrics</strong> (issue #2). Opt-in, anonymised, PR-submitted before/after metrics aggregate.</li>
-          </ul>
-          <hr>
-        </div>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>Routine + deep review workflows installation in this repo</strong> (issue #1).</summary>
+            <p>The canonical workflows live at <code>_core/project-template/.github/workflows/</code>, but this repo's <code>.github/workflows/</code> carries hand-authored variants. A consolidation pass to replace them with the canonical templates rendered against this project's placeholders is roadmap.</p>
+          </details></li>
+          <li><details>
+            <summary><strong><code>/find</code> skill parametrisation</strong> (issue #10).</summary>
+            <p>Currently names tokensave explicitly; should read <code>tools.code_research.name</code> from the bound config.</p>
+          </details></li>
+          <li><details>
+            <summary><strong><code>'I want them all'</code> bundle bypass</strong> (issue #5).</summary>
+            <p>Bundle bypass + toggle-conflict detection.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>Audit/Optimize mode</strong> (issue #3).</summary>
+            <p>Third mode for analyzing existing setup.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>Telemetry Stop hook</strong> (issue #4).</summary>
+            <p>Opt-in session metadata capture.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>Community metrics</strong> (issue #2).</summary>
+            <p>Opt-in, anonymised, PR-submitted before/after metrics aggregate.</p>
+          </details></li>
+        </ul>
       </div>
     </article>
     <article class="release" id="v1.1.0">
@@ -4582,18 +4630,27 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
         <h4 lang="en">Versioning policy unchanged</h4>
         <ul class="entries" lang="en">
           <li><strong>Major</strong> (<code>v1 → v2</code>): breaking change to the toggle catalog, the bundle keys, the manifest schema, or the SETUP.md contract.</li>
-          <li><strong>Minor</strong> (<code>v1.0 → v1.1</code>): new bundle, new toggle, new tool slot, new UI capability — additive, fully backward-compatible. ← <strong>this release</strong></li>
+          <li><details>
+            <summary><strong>Minor</strong> (<code>v1.0 → v1.1</code>): new bundle, new toggle, new tool slot, new UI capability — additive, fully backward-compatible.</summary>
+            <p>← <strong>this release</strong></p>
+          </details></li>
           <li><strong>Patch</strong> (<code>v1.0.0 → v1.0.1</code>): bug fixes, copy edits, design polish without behavior change.</li>
         </ul>
         <h4 lang="en">Known follow-ups</h4>
-        <div class="section-text" lang="en">
-          <ul>
-            <li><strong>Community metrics (issue #2).</strong> Opt-in, anonymised, PR-submitted before/after metrics aggregate. Tracked for v1.2.</li>
-            <li><strong><code>manifest.json</code> build script.</strong> Still hand-curated; auto-generation from the repo tree is roadmap.</li>
-            <li><strong><code>/find</code> skill parametrisation.</strong> Currently names tokensave explicitly; should read <code>tools.code_research.name</code> from the bound config.</li>
-          </ul>
-          <hr>
-        </div>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>Community metrics (issue #2).</strong></summary>
+            <p>Opt-in, anonymised, PR-submitted before/after metrics aggregate. Tracked for v1.2.</p>
+          </details></li>
+          <li><details>
+            <summary><strong><code>manifest.json</code> build script.</strong></summary>
+            <p>Still hand-curated; auto-generation from the repo tree is roadmap.</p>
+          </details></li>
+          <li><details>
+            <summary><strong><code>/find</code> skill parametrisation.</strong></summary>
+            <p>Currently names tokensave explicitly; should read <code>tools.code_research.name</code> from the bound config.</p>
+          </details></li>
+        </ul>
       </div>
     </article>
     <article class="release" id="v1.0.0">

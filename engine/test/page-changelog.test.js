@@ -19,11 +19,11 @@ const SAMPLE = [
   "- **Away mode** (#12). One command when you step away.",
   "  It reaches every session.",
   "- A plain entry with no bold lead.", "",
-  "### Fixed", "", "- **A fix.**", "",
+  "### Fixed", "", "- **A fix.**", "", "---", "",
   "## [v2.0.0] — 2026-12-01 — the big one", "", "First paragraph.", "", "Second paragraph.", "",
   "### Breaking", "", "- **Renamed a command**, with the old name gone. Use the new one.", "",
   "### Migration", "", "Run the update, then:", "", "1. Answer the questions.", "2. Commit the result.", "",
-  "**Group label**", "", "- Grouped entry.", "  - Nested point.", "", "---", "",
+  "---", "", "**Group label**", "", "- Grouped entry.", "  - Nested point.", "", "---", "",
 ].join("\n");
 
 const PAGE = "<main>\n    <!-- changelog:releases -->\n    <p>old</p>\n    <!-- /changelog:releases -->\n</main>";
@@ -50,6 +50,12 @@ const HEADLINE_ROWS = [
     expected: { headline: "**Renamed**, with x.", rest: "Use y." } },
   { name: "a dot inside a version or a code span is no sentence end", text: "Pins v1.2.0 and `a. B` now. Then.",
     expected: { headline: "Pins v1.2.0 and `a. B` now.", rest: "Then." } },
+  { name: "a next sentence that opens with code", text: "**Lead** goes on. `cmd` runs now.",
+    expected: { headline: "**Lead** goes on.", rest: "`cmd` runs now." } },
+  { name: "a next sentence that opens lowercase", text: "It prints. gh refuses a short one.",
+    expected: { headline: "It prints.", rest: "gh refuses a short one." } },
+  { name: "an abbreviation's dot is no sentence end", text: "Tools, e.g. lizard, run. Then.",
+    expected: { headline: "Tools, e.g. lizard, run.", rest: "Then." } },
   { name: "one sentence is all headline", text: "Just one", expected: { headline: "Just one", rest: "" } },
 ];
 
@@ -77,12 +83,16 @@ const RENDER_ROWS = [
   { name: "a section that is not one list of entries shows whole",
     expected: ['<h4 lang="en">Migration</h4>', '<div class="section-text" lang="en">',
       "<p>Run the update, then:</p>", "<ol>", "<li>Answer the questions.</li>"] },
-  { name: "a label between lists is its own paragraph",
-    expected: ["</ol>", "<p><strong>Group label</strong></p>", "<ul>"] },
+  { name: "a rule inside a section is a rule, and a label after it its own paragraph",
+    expected: ["</ol>", "<hr>", "<p><strong>Group label</strong></p>", "<ul>"] },
   { name: "a nested list stays inside its item",
     expected: ["<li>", "<p>Grouped entry.</p>", "<ul>", "<li>Nested point.</li>"] },
-  { name: "a rule is a rule", expected: ["<hr>"] },
 ];
+
+test("a rule that closes a release is not shown, and its last section stays a list of entries", () => {
+  assert.equal(rendered.match(/<hr>/g)?.length, 1);
+  assert.match(rendered, inOrder('<h4 data-t="changelog.section.fixed">Fixed</h4>', '<ul class="entries"'));
+});
 
 for (const row of RENDER_ROWS) {
   test(`render: ${row.name}`, () => {

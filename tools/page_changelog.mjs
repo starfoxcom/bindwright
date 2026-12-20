@@ -80,7 +80,11 @@ export function parseBlocks(lines) {
   return blocks;
 }
 
-function fillRelease(release, lines) {
+function fillRelease(release, allLines) {
+  // A rule that closes a release separates it from the next one; it is no part of its last section.
+  let last = allLines.length;
+  while (last > 0 && (isBlank(allLines[last - 1]) || RULE.test(allLines[last - 1]))) last--;
+  const lines = allLines.slice(0, last);
   const firstSection = lines.findIndex((line) => SECTION.test(line));
   const intro = firstSection < 0 ? lines : lines.slice(0, firstSection);
   release.summary = parseBlocks(intro);
@@ -141,19 +145,25 @@ export function inlineHtml(markdown) {
     .replace(/\u0000(\d+)\u0000/g, (match, index) => `<code>${escapeHtml(spans[Number(index)])}</code>`);
 }
 
+// A dot after one of these words does not end the sentence.
+const ABBREVIATION = /\b(?:e\.g|i\.e|etc|vs|cf)$/i;
+
 // Where an entry's headline ends: after a bold lead that ends a sentence itself, otherwise at the
-// first sentence end after the lead. Code spans are blanked first, so a dot inside one never counts.
+// first `.`, `!` or `?` after the lead that whitespace follows, whatever opens the next sentence.
+// A code span's text is blanked first and its backticks kept, so a dot inside one never counts.
 export function splitHeadline(text) {
-  const masked = text.replace(CODE_SPAN, (match) => "x".repeat(match.length));
+  const masked = text.replace(CODE_SPAN, (match, ticks, code) => ticks + "x".repeat(code.length) + ticks);
   const lead = /^\*\*(.+?)\*\*/.exec(masked);
   if (lead && /[.!?]$/.test(lead[1])) {
     return { headline: text.slice(0, lead[0].length), rest: text.slice(lead[0].length).trim() };
   }
-  const end = /[.!?](?=\s+[A-Z0-9`*_("[]|\s*$)/g;
+  const end = /[.!?](?=\s|$)/g;
   end.lastIndex = lead ? lead[0].length : 0;
-  const found = end.exec(masked);
-  if (!found) return { headline: text, rest: "" };
-  return { headline: text.slice(0, found.index + 1), rest: text.slice(found.index + 1).trim() };
+  for (let found = end.exec(masked); found; found = end.exec(masked)) {
+    if (ABBREVIATION.test(masked.slice(0, found.index))) continue;
+    return { headline: text.slice(0, found.index + 1), rest: text.slice(found.index + 1).trim() };
+  }
+  return { headline: text, rest: "" };
 }
 
 const pad = (depth) => "  ".repeat(depth);
