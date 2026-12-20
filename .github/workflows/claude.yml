@@ -52,8 +52,10 @@ on:
 # from Git 2.55. Git 2.54 runs hooks defined in config but has no switch for them, so
 # keep a runner on 2.54 free of them; Git before 2.54 runs none, and Git before 2.31
 # ignores this whole block. The events are the client-side ones a job's git work can
-# fire. Steps that run under env -i, and the review action's own git, drop this block,
-# so each job with one writes the same switches into its checkout's own config.
+# fire. Steps that run under env -i, and the review action's git-add, commit, push and
+# rm wrappers, drop this block, and a parallel key under an event's name narrows that
+# event's switch to one hook, so each job that checks out a PR also writes these
+# switches, and one for every hook the runner's config names, into its own config.
 env:
   GIT_CONFIG_COUNT: "14"
   GIT_CONFIG_KEY_0: core.hooksPath
@@ -527,11 +529,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # The review action's git wrappers clear every GIT_* variable, so the
-      # workflow-wide block never reaches the reviewer's git. This repo's own
-      # config does, and it outranks the runner's: the hooks folder, fsmonitor,
-      # each event, and each hook the runner's config names, since a hook
-      # named after an event takes that event's switch as its own.
+      # The workflow-wide block misses git under env -i and in the review
+      # action's commit wrappers, and a parallel key under an event's name in
+      # the runner's config narrows that event's switch to one hook. This
+      # repo's own config reaches every git call in it and outranks the
+      # runner's: the hooks folder, fsmonitor, each event, and each hook the
+      # runner's config names.
       - name: Keep git hooks off in the checkout's own config
         run: |
           git config --local core.hooksPath /dev/null
