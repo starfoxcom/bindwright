@@ -12,6 +12,9 @@ Planning only. Create no branches and change no files in this turn, apart from t
 <!-- TOGGLE:tracker:github START -->
 - The tracker, with the commands in `.claude/rules/tracker.md`: the open items (in progress first, then the next in queue, and items on hold apart with what each waits on), and the newest project status update. An item's `### Current state` is the last session's hand-off; it outranks anything re-derived from git.
 - `.bindwright/pending-tracker.md`, if it exists: writes an offline close could not post (`tracker.md`). Read them as part of the hand-off, post them once the plan is approved, then delete the file.
+<!-- TOGGLE:roadmap START -->
+- `ROADMAP.md`: the plan comes from its first unfinished milestone, whose items come first in the queue. When the parent issues or the board's order do not match the file, say so in the report with the fix (`tracker.md` § Roadmap).
+<!-- TOGGLE:roadmap END -->
 - Ask of that status update: is its colour still true, given the board and what this session finds? If not, the colour has changed: say so in the report, and post the new update once the plan is approved.
 <!-- TOGGLE:tracker:github END -->
 <!-- TOGGLE:handoff_file START -->

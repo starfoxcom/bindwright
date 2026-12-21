@@ -239,6 +239,14 @@ For a board the user named, read its visibility first (`gh project view <number>
 
 Then ask once more: keep it private (recommended), add the clean public copy instead, or make it public anyway. On "make it public anyway", note `gh project edit <number> --owner <owner> --visibility PUBLIC` for the plan, which runs it after the yes, and say once that the session checks warn about it from now on. It is the user's call; do not ask a third time.
 
+**The roadmap.** With either GitHub choice, ask:
+
+- **Want a roadmap that says what order the work goes in?** Without one, the issues are a flat list and nothing says what comes first.
+  - Yes (recommended for a project with more than a few weeks of work ahead): `"roadmap": true`. Setup writes `ROADMAP.md`, one straight line of milestones, each with a rough size, how firm it is and what the running product must show when it is done. Each milestone gets a parent issue, the board follows the file's order, and new ideas wait in a parking milestone at the end.
+  - No: `"roadmap": false`. The issues, or the board's own order, are the plan.
+
+With the detailed hand-off file, skip this question: that choice keeps a `ROADMAP.md` of its own.
+
 ### Mods in this project
 
 Three mods can be turned off for one project while every other project keeps them: `ci-watch`, `tasks` and `skill-check`. The other mods act for the whole computer (shared-pc's line for heavy work, usage-guard's pause, the session-facts line), so only `/bindwright:setup global` turns them on or off. Ask only about the per-project mods installed on this computer (`installed` from step 2, or a yes saved for them); with none, skip this.
@@ -335,7 +343,8 @@ Build the answers. Only what differs from the defaults is needed; every other ch
     "tracker": "github",
     "trackerProject": "<owner>/<number> or null",
     "trackerRepo": "<owner>/<name> or null",
-    "publicRoadmap": "<owner>/<name> or null"
+    "publicRoadmap": "<owner>/<name> or null",
+    "roadmap": "<true, or false when the roadmap question says no>"
   }
 }
 ```
@@ -408,6 +417,7 @@ Then fit the rules to the repo:
 - **Size check:** when `.github/scripts/size_check.py` was written, record the breaches the repo already has, after trimming the code-size rule above. § "Lizard, when the size check is picked" made sure lizard is installed. The script measures only files git tracks, and nothing setup wrote is committed yet, so first run `git add -N` on every file the repo will keep (the written and merged ones; it stages no content). Then run `python .github/scripts/size_check.py --write-baseline` and say how many breaches it recorded in `.github/size-check/baseline.txt`, which belongs in the commit (with `"localOnly": true` it stays on this computer, in the exclude list). For `codeHost: "github"` with GitHub apps allowed and `"localOnly": false`, mention that the `Size check` job can be made a required check in the branch rules; for `local`, `other`, `"githubApps": false` and `"localOnly": true` (its workflow stays on this computer with the script), say no CI runs it, so it runs by hand: `python .github/scripts/size_check.py` before each commit.
 - `.gitignore`: `.claude/settings.local.json` is personal. If `git check-ignore -q --no-index .claude/settings.local.json` fails, add that path to `.gitignore` (create the file if needed). With `"localOnly": true`, skip this: the exclude list already covers `.claude/`, and `.gitignore` is shared with the team.
 - **Tracker:** when `.claude/rules/tracker.md` was written, the work state lives in GitHub issues. With a board (`advanced.trackerProject` in `.bindwright/project.json`), check `gh project view <number> --owner <owner>` reaches it; a scope error means `gh auth refresh -s project`. Without one, offer to create and pin the `Project status` issue that `tracker.md` describes. With a public roadmap (`advanced.publicRoadmap`), check `gh api "repos/<public repo>/issues?state=all&per_page=1"` reaches it and returns `[]`: the tool keeps public numbers equal to private ones, so the public repo must start with no issues, pull requests or discussions, which share the numbers; check discussions on the repo's page. Then offer to turn any `ROADMAP.md` items or hand-off file the repo already has into issues, one at a time, with the "New item" command in `tracker.md`; the old files stay until the user removes them.
+- **Roadmap:** when `advanced.roadmap` is true, fill `ROADMAP.md` with the user. When the repo already had one, that file is the plan: merge in only the parts it lacks from the staged copy, and keep its milestones, order and wording. Otherwise draft three to six milestones from the README, the open issues and what the user has said, in the order they should ship, and mark one Committed only when nothing about it is open. Show the draft in chat in plain words, one line per milestone with its size and what it shows when done, and write it on a yes; a part the user cannot answer yet stays out of the file, never as a `<...>` line. Then offer to create one parent issue per milestone, Parking included, to put the open issues under them, and to set the board's order, with the commands in `tracker.md` § Roadmap.
 - **Verify skill:** on a yes to "Check each change in the running app", fill `${CLAUDE_PLUGIN_ROOT}/skills/setup/verify-skill.md` from the repo: replace `<project>` with the project's name and each `<...>` paragraph with this project's own steps, read from the package scripts (`dev`, `start`, `serve`), a Makefile or Procfile, the README's run instructions, or the engine's project file (`project.godot`, `pubspec.yaml`, `*.uproject`). Run the start command once when it is quick, to check it works and to see its ready sign. Ask the user only what the repo cannot answer, in one question. Show the filled skill and write it to `.claude/skills/verify/SKILL.md` on a yes. Updates never touch it: the project owns it, and it changes with the project.
 - `.claude/rules/git.md` names the branches work lands on. If it names a development branch the repo does not have (`git branch --list <name>`), offer to create it from the current branch, locally only.
 - Check that every command and path the new files name exists in the repo. Fix what you can; list the rest for the user.

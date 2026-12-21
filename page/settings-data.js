@@ -244,6 +244,14 @@ export const PROJECT = [
     engine: [{ flags: {}, key: "advanced.publicRoadmap", value: null }],
   },
   {
+    id: "roadmap",
+    title: "Roadmap",
+    text: "Keeps a ROADMAP.md with the milestones in the order they ship, and the board follows it. "
+      + "Offered when work is tracked on GitHub.",
+    value: "Yes",
+    keys: ["advanced.roadmap"],
+  },
+  {
     id: "version-check",
     title: "Version check",
     text: "Before a release is tagged, checks its version against the commits since the last one, "

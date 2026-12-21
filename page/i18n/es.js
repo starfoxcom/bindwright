@@ -436,6 +436,10 @@ export default {
   "settings.blocked-commands.title": "Comandos bloqueados",
   "settings.blocked-commands.text": "Comandos que el asistente nunca puede correr.",
   "settings.blocked-commands.value": "Estándar",
+  "settings.roadmap.title": "Hoja de ruta",
+  "settings.roadmap.text": "Mantiene un ROADMAP.md con las etapas en el orden en que salen, y el tablero lo sigue. "
+    + "Se ofrece cuando el trabajo se lleva en GitHub.",
+  "settings.roadmap.value": "Sí",
   "settings.version-check.title": "Revisión de versión",
   "settings.version-check.text": "Antes de etiquetar una versión, compara su número con los commits "
     + "desde la anterior, como lo numera semver, con builds alpha, beta y rc, o calver. "

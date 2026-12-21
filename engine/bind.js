@@ -21,7 +21,8 @@ const ACTIONS_ONLY = [
 // Files a repo often already has. They land in STAGING and the tailoring
 // step merges them instead of the zip overwriting the user's copy.
 export const MERGE_TARGETS = new Set([
-  "CLAUDE.md", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", ".gitattributes", ".claude/settings.json",
+  "CLAUDE.md", "README.md", "CHANGELOG.md", "ROADMAP.md", "CONTRIBUTING.md", "LICENSE", ".gitattributes",
+  ".claude/settings.json",
 ]);
 export const STAGING = ".bindwright/incoming/";
 // Setup's own folder; GLOBAL and the state files below live in it too.
@@ -106,6 +107,7 @@ function included(path, a, flags) {
     ".github/scripts/changelog_compile.py": flags.changelog_fragments,
     "changelog.d/README.md": flags.changelog_fragments,
     "CHANGELOG.md": adv.changelog,
+    "ROADMAP.md": flags.roadmap,
     ".claude/hooks/version-check.py": flags.guard_hooks_repo && flags.version_check,
     ".gitattributes": flags.guard_hooks_repo,
   };

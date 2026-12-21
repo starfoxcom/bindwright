@@ -39,6 +39,8 @@ First say what the releases changed: run the engine with `--releases-since <repo
 
 When `.bindwright/project.json` holds no `versioning` under `advanced`, the repo was set up before setup asked how releases are numbered. Ask it now, as setup's "How releases are numbered" step says (`${CLAUDE_PLUGIN_ROOT}/skills/setup/SKILL.md`, step 3): find the numbering the project uses, then offer to enforce it, or recommend one by what the project is. Write the answer into `advanced` in `.bindwright/project.json` (`"versioning"`, and `"versionFormat"` for calendar versions, `null` otherwise) before the update runs, so it writes the check and, where setup's step says so, the changelog folder; a no saves `"versioning": "none"`, so later updates do not ask again.
 
+When `advanced` there holds no `roadmap` and `advanced.tracker` is `github`, the repo was set up before setup offered a roadmap. Ask it now, as the roadmap paragraph under setup's "Where the work state lives" does, naming the `ROADMAP.md` the repo already has when there is one. Save the answer as `"roadmap": true` or `false` in `advanced` before the update runs, so it writes the file and the rule on a yes and later updates do not ask again. On a yes, once step 4 is done, fill the roadmap as the **Roadmap** item of setup's step 6 says.
+
 When `advanced.localOnly` is true in `.bindwright/project.json`, first refresh the exclude list: run the engine with `--local-exclude <repo root>`, passing that file on standard input, so a file the new version adds for the assistant stays out of commits from its first write. Name any `tracked` path it prints, as setup does.
 
 Run it with `--update <repo root>`. It prints one line of JSON:
