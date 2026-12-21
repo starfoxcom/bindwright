@@ -86,6 +86,34 @@ test('a bar past the compaction line carries its tick and no words about the com
   expect(seen[0]).not.toMatch(/may compact|keep working|compaction is expected/)
 })
 
+// A hot reload starts the module over with no session.start, and prompts can come one right after the other.
+test('a prompt that comes while the set-up runs waits for the local time', async ($, on) => {
+  mock.clock(on, { now: NOON_UTC })
+  let answerZone = () => {}
+  const isZoneAnswered = new Promise<void>(resolve => { answerZone = resolve })
+  on('process.run', async () => {
+    await isZoneAnswered
+    const cut = { isStdoutTruncated: false, isStderrTruncated: false }
+    return { value: { exitCode: 0, stdout: '420 America/Phoenix\n', stderr: '', ...cut } }
+  })
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1_000_000 }, rateLimits: [] } }))
+  const seen: string[] = []
+  on('prompt.submit', ($, e) => {
+    seen.push(...(e.context ?? []))
+    return { text: e.text, context: e.context }
+  })
+
+  const prompts = ['first', 'second'].map(text => $.prompt.submit({ text } as never))
+  // Turns enough for a prompt that does not wait to send its line.
+  for (let turn = 0; turn < 200; turn += 1) await Promise.resolve()
+  expect(seen).toEqual([])
+  answerZone()
+  await Promise.all(prompts)
+
+  expect(seen.length).toBe(2)
+  for (const line of seen) expect(line).toContain('2026-10-02 09:00:00 America/Phoenix')
+})
+
 test('an unreadable host zone and window fall back instead of failing the prompt', async ($, on) => {
   mock.clock(on, { now: NOON_UTC })
   on('process.run', () => {
