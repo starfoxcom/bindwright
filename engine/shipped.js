@@ -5,6 +5,7 @@
 
 import { execFileSync } from "node:child_process";
 import { SEMVER, compareVersions } from "./releases.js";
+import { MAX_DEPTH, depthOf } from "./setupcode.js";
 
 // The branch every update lands on under gitflow, as the last fetch left it.
 const UPDATED_BRANCH = "refs/remotes/origin/develop";
@@ -12,6 +13,8 @@ const RECORD = ".bindwright/pristine.json";
 const MAX_RECORD_BYTES = 64 * 1024 * 1024;
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+// Strict UTF-8 that keeps a byte order mark, as Python's decoder does, so JSON refuses it.
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 // The bind record on that branch, or null when there is none or it cannot be read: the update then
 // decides every file against its own branch's record.
@@ -22,7 +25,8 @@ function branchRecord(root) {
     const out = execFileSync("git", ["-C", root, "cat-file", "blob", `${UPDATED_BRANCH}:./${RECORD}`], {
       stdio: ["ignore", "pipe", "ignore"], maxBuffer: MAX_RECORD_BYTES,
     });
-    record = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(out));
+    const text = utf8.decode(out);
+    record = depthOf(text) > MAX_DEPTH ? null : JSON.parse(text);
   } catch {
     return null;
   }
@@ -32,9 +36,10 @@ function branchRecord(root) {
 // Whether `record` comes from a later release than `own` and not from one after `today`, whose text
 // an update to `today` would take back.
 function isBetween(record, own, today) {
-  const versions = [own.version, record.version, today].map((v) => String(v).replace(/^v+/, ""));
-  if (!versions.every((v) => SEMVER.test(v))) return false;
-  const [from, at, to] = versions;
+  const versions = [own.version, record.version, today];
+  if (!versions.every((v) => typeof v === "string")) return false;
+  const [from, at, to] = versions.map((v) => v.replace(/^v+/, ""));
+  if (![from, at, to].every((v) => SEMVER.test(v))) return false;
   return compareVersions(from, at) < 0 && compareVersions(at, to) <= 0;
 }
 
