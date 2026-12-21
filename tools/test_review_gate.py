@@ -519,13 +519,23 @@ class Upsert(unittest.TestCase):
         self.refuse_description = False
         # The commit's statuses as GitHub lists them, and the error its lookup raises instead.
         self.statuses, self.status_lookup_error = [], None
-        real, settle = gate._gh, gate.SETTLE_SECONDS
+        real, settle, retry = gate._gh_once, gate.SETTLE_SECONDS, gate.RETRY_SECONDS
+        # `unanswered` lists the next writes GitHub answers with a server error: the start
+        # of each one's "METHOD path", and whether the write landed all the same.
+        self.unanswered = []
 
         def fake(path, method="GET", body=None):
             self.calls.append((method, path, body))
             refused = method != "GET" and github_writes.refusal(method, path, body)
             if refused:
                 raise gate.GateError("gh api %s %s failed: gh: Validation failed: %s" % (method, path, refused))
+            if self.unanswered and ("%s %s" % (method, path)).startswith(self.unanswered[0][0]):
+                if self.unanswered.pop(0)[1]:
+                    store(path, method, body)
+                raise gate.GateError("gh api %s %s failed: gh: Server Error (HTTP 502)" % (method, path))
+            return store(path, method, body)
+
+        def store(path, method, body):
             if method == "GET" and "/statuses?" in path:
                 if self.status_lookup_error:
                     raise gate.GateError(self.status_lookup_error)
@@ -551,12 +561,14 @@ class Upsert(unittest.TestCase):
                 run["external_id"] = ""
             return {}
         self.ready, ready = True, gate._statuses_ready
-        gate._gh, gate.SETTLE_SECONDS, gate._statuses_ready = fake, (0, 0), lambda repo, sha: self.ready
+        gate._gh_once, gate.SETTLE_SECONDS, gate.RETRY_SECONDS = fake, (0, 0), (0, 0)
+        gate._statuses_ready = lambda repo, sha: self.ready
         self.addCleanup(setattr, gate, "_statuses_ready", ready)
         self.addCleanup(setattr, gate, "_HAS_STATUS", gate._HAS_STATUS)
         gate._HAS_STATUS = {}
-        self.addCleanup(setattr, gate, "_gh", real)
+        self.addCleanup(setattr, gate, "_gh_once", real)
         self.addCleanup(setattr, gate, "SETTLE_SECONDS", settle)
+        self.addCleanup(setattr, gate, "RETRY_SECONDS", retry)
 
     def patches(self):
         return [body for method, _, body in self.calls if method == "PATCH"]
@@ -580,6 +592,46 @@ class Upsert(unittest.TestCase):
         self.assertIn(("PATCH", "repos/o/r/check-runs/7", body), self.calls)
         self.assertEqual((out["conclusion"], body["conclusion"], body["external_id"]), ("failure", "failure",
                           "triage=reviewable;routine=pass;escalated=yes;deep=block;routine_by=5.1.1;deep_by=0.0.0"))
+
+    def test_a_write_github_fails_to_answer_is_repeated(self):
+        held = {"id": 7, "name": "Review gate", "external_id": ""}
+        check, status = "POST repos/o/r/check-runs", "POST repos/o/r/statuses/"
+        # name, the checks there before, the writes answered with a server error and
+        # whether each landed, how many times that write was sent
+        rows = [
+            ("an update of the check", [held], [("PATCH", False)], 2),
+            ("an update twice in a row", [held], [("PATCH", False)] * 2, 3),
+            ("a commit status", [held], [(status, False)], 3),
+            ("a create that never landed", [], [(check, False)], 2),
+            ("a create that landed", [], [(check, True)], 1)]
+        for name, existing, unanswered, sent in rows:
+            with self.subTest(name):
+                self.calls, self.existing, self.unanswered = [], [dict(run) for run in existing], list(unanswered)
+                out = gate.upsert("o/r", self.SHA, triage="reviewable", routine="pass", order="5.1.1")
+                writes = ["%s %s" % call[:2] for call in self.calls]
+                self.assertEqual(sum(write.startswith(unanswered[0][0]) for write in writes), sent)
+                self.assertEqual((out["conclusion"], [run["external_id"] for run in self.existing]),
+                                 ("success", [out["state"]]))
+
+    def test_only_a_call_github_did_not_answer_is_repeated(self):
+        # name, what gh printed, whether the call is repeated
+        rows = [
+            ("a server error with a message", "gh: Server Error (HTTP 502)", True),
+            ("a server error without one", "gh: HTTP 503", True),
+            ("a dropped connection", "error connecting to api.github.com", True),
+            ("a refused body", "gh: Validation failed (HTTP 422)", False),
+            ("a missing permission", "gh: Resource not accessible by integration (HTTP 403)", False)]
+        for name, printed, repeated in rows:
+            with self.subTest(name):
+                sent = []
+
+                def fail(path, method="GET", body=None):
+                    sent.append(path)
+                    raise gate.GateError("gh api GET repos/o/r failed: " + printed)
+                gate._gh_once = fail
+                with self.assertRaises(gate.GateError):
+                    gate._gh("repos/o/r")
+                self.assertEqual(len(sent), 3 if repeated else 1)
 
     def test_a_wiped_write_is_written_again(self):
         self.existing = [{"id": 7, "name": "Review gate", "external_id": ""}]
@@ -700,7 +752,7 @@ class Upsert(unittest.TestCase):
                     if text is None:
                         raise gate.GateError("gh api GET failed: Not Found (HTTP 404)")
                     return {"content": base64.b64encode(text.encode("utf-8")).decode("ascii")}
-                gate._gh, gate._READY = fake, {}
+                gate._gh_once, gate._READY = fake, {}
                 self.assertIs(READY_CHECK("o/r", self.SHA), expected)
 
     def test_a_failing_workflows_read_is_retried_then_fails_the_gate(self):
@@ -708,8 +760,6 @@ class Upsert(unittest.TestCase):
         # name, how many reads fail before the lookup answers
         rows = [("one failed read, then an answer", 1), ("every read fails", 99)]
         self.addCleanup(setattr, gate, "_READY", {})
-        self.addCleanup(setattr, gate, "LOOKUP_RETRY_SECONDS", gate.LOOKUP_RETRY_SECONDS)
-        gate.LOOKUP_RETRY_SECONDS = (0, 0)
         for name, failures in rows:
             with self.subTest(name):
                 left = [failures]
@@ -723,7 +773,7 @@ class Upsert(unittest.TestCase):
                         left[0] -= 1
                         raise gate.GateError("gh api GET failed: Server Error (HTTP 502)")
                     return {"content": granted}
-                gate._gh, gate._READY = fake, {}
+                gate._gh_once, gate._READY = fake, {}
                 if failures == 1:
                     self.assertIs(READY_CHECK("o/r", self.SHA), True)
                     continue

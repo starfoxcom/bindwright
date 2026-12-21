@@ -575,7 +575,33 @@ def gate(state_text, triage=None, routine=None, escalated=False, deep=None, orde
     return check
 
 
-def _gh(path, method="GET", body=None):
+# Seconds before each repeat of a call GitHub failed to answer.
+RETRY_SECONDS = (2, 5)
+
+
+def _unanswered(error):
+    """Whether a call ended in a server error or with no HTTP status at all, as a dropped
+    connection does. A 4xx is GitHub's answer, so repeating the call would not change it."""
+    status = re.search(r"HTTP (\d{3})", str(error))
+    return status is None or status.group(1).startswith("5")
+
+
+def _gh(path, method="GET", body=None, landed=None):
+    """One GitHub API call, repeated while GitHub fails to answer it. A failed answer does
+    not say whether a write landed, so a write that must not happen twice passes `landed`,
+    which is asked before each repeat and ends the call when it says yes."""
+    for delay in RETRY_SECONDS + (None,):
+        try:
+            return _gh_once(path, method, body)
+        except GateError as error:
+            if delay is None or not _unanswered(error):
+                raise
+        time.sleep(delay)
+        if landed and landed():
+            return None
+
+
+def _gh_once(path, method="GET", body=None):
     cmd = ["gh", "api", path, "-X", method] + (["--input", "-"] if body is not None else [])
     r = subprocess.run(cmd, input=json.dumps(body).encode("utf-8") if body is not None else None,
                        capture_output=True)
@@ -605,8 +631,6 @@ STATUS_STATE = {"success": "success", "failure": "failure", None: "pending"}
 WORKFLOWS = (".github/workflows/claude-code-review.yml", ".github/workflows/claude.yml")
 _READY = {}
 _HAS_STATUS = {}
-# Seconds before each retry of a workflows read that failed for a reason other than a missing file.
-LOOKUP_RETRY_SECONDS = (2, 5)
 
 
 def _open_pulls(repo):
@@ -645,19 +669,13 @@ def _statuses_ready(repo, sha):
 
 
 def _read_ready(repo, sha):
-    failure = None
-    for delay in (0,) + LOOKUP_RETRY_SECONDS:
-        time.sleep(delay)
-        try:
-            texts = [_workflow(repo, path, branch) for branch in _branches(repo, sha) for path in WORKFLOWS]
-            return all(re.search(r"^\s*statuses:\s*write\s*$", text, re.M) for text in texts)
-        except GateError as error:
-            if "(HTTP 404)" in str(error):
-                return False
-            failure = error
-        except (KeyError, TypeError, ValueError) as error:
-            failure = error
-    raise GateError("could not read whether the review workflows may set the commit status: %s" % failure)
+    try:
+        texts = [_workflow(repo, path, branch) for branch in _branches(repo, sha) for path in WORKFLOWS]
+        return all(re.search(r"^\s*statuses:\s*write\s*$", text, re.M) for text in texts)
+    except (GateError, KeyError, TypeError, ValueError) as error:
+        if "(HTTP 404)" in str(error):
+            return False
+        raise GateError("could not read whether the review workflows may set the commit status: %s" % error)
 
 
 def _status_description(title):
@@ -732,7 +750,8 @@ def _write(repo, sha, current, note, facts):
     if current:
         _gh("repos/%s/check-runs/%d" % (repo, current["id"]), "PATCH", body)
     else:
-        _gh("repos/%s/check-runs" % repo, "POST", dict(body, name=GATE, head_sha=sha))
+        _gh("repos/%s/check-runs" % repo, "POST", dict(body, name=GATE, head_sha=sha),
+            landed=lambda: _newest(repo, sha))
     if refused:
         raise refused
     return check
