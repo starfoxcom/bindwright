@@ -8,6 +8,18 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.25.2] — 2026-12-20
+
+The review jobs switch off every git hook a self-hosted runner's own config defines, and an update no longer asks you to settle a clash that your git-ignored file already settled.
+
+### Fixed
+
+- **An update on an older branch no longer asks you to settle a clash your git-ignored file already settled.** `.claude/settings.local.json` is the usual one: every branch shares that one file, so it can already hold a release's change while the branch's record is older, and the update then staged a conflict over lines Bindwright itself had changed. The update steps now say how to recognise that and leave your file alone. When a line of yours could be a reworded copy of one the release removed, such as a permission dropped for safety, you are still asked.
+
+### Security
+
+- **The review jobs find every git hook a self-hosted runner's own config defines, and switch it off (#2099).** The jobs already turned hooks off by name in each PR checkout, but the search skipped a hook with an empty name, one whose name is not valid UTF-8, and one that sits only in git's default config files while the job points git elsewhere. The folders the jobs make from that checkout now read the names again before any file is written there, so a hook the runner's config adds for such a folder alone is off too. No pull request could set such a hook up; it took an unusual config on the runner. Keep `parallel` and `command` keys under a hook event's name, and on Git 2.54 any hook, out of a self-hosted runner's git config, since the checkout step itself runs before the switches are written. A git config file on the runner that git cannot read now stops the review instead of going unnoticed.
+
 ## [v8.25.1] — 2026-12-20
 
 An update on main no longer mistakes a workflow file Bindwright shipped there for an edit of the project's own.

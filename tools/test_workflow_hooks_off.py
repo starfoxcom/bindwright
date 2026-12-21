@@ -167,26 +167,37 @@ class CheckoutConfigHooksOff(WorkflowHooksOff):
     distinct copy of the step in the live files is run once."""
 
     prefix = ()
-    # True: the runner's hooks sit in ~/.config/git/config, and the step's XDG_CONFIG_HOME points elsewhere.
-    xdg = False
+    # True: the runner's hooks sit in ~/.config/git/config, and the step's environment points git at
+    # other files.
+    redirected = False
     # The workflow-wide block is the parent class's test; not run again here.
     test_no_hook_of_the_runner_fires_under_a_review_workflow = None
 
     def setUp(self):
         super().setUp()
         self.home = os.path.join(self.root, "home")
-        user = os.path.join(self.home, *((".config", "git", "config") if self.xdg else (".gitconfig",)))
+        user = os.path.join(self.home, *((".config", "git", "config") if self.redirected else (".gitconfig",)))
         os.makedirs(os.path.dirname(user))
         shutil.copy(self.runner["GIT_CONFIG_GLOBAL"], user)
-        self.step_env = {"RUNNER_TEMP": self.root.replace("\\", "/")}
-        if self.xdg:
+        self.step_env = {"RUNNER_TEMP": self.root.replace("\\", "/"), "LC_ALL": "C.UTF-8"}
+        if self.redirected:
             empty = os.path.join(self.root, "empty-config")
             os.makedirs(empty)
             self.step_env["XDG_CONFIG_HOME"] = empty.replace("\\", "/")
-        with open(user, "a") as f:
+            self.step_env["GIT_CONFIG_GLOBAL"] = os.path.join(empty, "none").replace("\\", "/")
+            open(self.step_env["GIT_CONFIG_GLOBAL"], "w").close()
+        self.odd_names = {"unnamed": b""}
+        if os.name == "posix":
+            # Windows passes arguments as Unicode, so no switch can name this hook there.
+            self.odd_names["not-utf8"] = b"caf\xe9"
+        with open(user, "ab") as f:
             # A parallel key under an event's name turns that event's switch into a per-hook one.
-            f.write('[hook "pre-commit"]\n\tparallel = true\n')
-            f.write("[user]\n\tname = t\n\temail = t@t\n")
+            for event in (b"pre-commit", b"post-checkout"):
+                f.write(b'[hook "' + event + b'"]\n\tparallel = true\n')
+            f.write(b"[user]\n\tname = t\n\temail = t@t\n")
+            for probe, name in self.odd_names.items():
+                f.write(b'[hook "' + name + b'"]\n\tevent = post-checkout\n'
+                        + f'\tcommand = echo {probe} >> "{self.marker}"\n'.encode())
         scrubbed = {k: v for k, v in os.environ.items()
                     if (not k.startswith("GIT_") or k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_")))
                     and k != "XDG_CONFIG_HOME"}
@@ -216,7 +227,7 @@ class CheckoutConfigHooksOff(WorkflowHooksOff):
         fired = set(self.fired())
         if not set(PROBED_EVENTS) & fired:
             self.skipTest("this git does not run hooks defined in git config (Git 2.54 and later)")
-        self.assertEqual(sorted((set(PROBED_EVENTS) | {"folder"}) - fired), [],
+        self.assertEqual(sorted((set(PROBED_EVENTS) | {"folder", *self.odd_names}) - fired), [],
                          "every probe must fire without the checkout's switches")
         if git_version() < (2, 55):
             self.skipTest("hook.<event>.enabled is Git 2.55 and later")
@@ -236,8 +247,95 @@ class CheckoutConfigHooksOff(WorkflowHooksOff):
                     self.assertEqual(self.fired(), [])
 
 
-class XdgConfigHooksOff(CheckoutConfigHooksOff):
-    xdg = True
+class RedirectedConfigHooksOff(CheckoutConfigHooksOff):
+    redirected = True
+
+
+# The first and last line of the commands that make a second folder with the PR's files in it, by
+# the folder's variable in them.
+SECOND_FOLDERS = {
+    "wt": ("worktree add --quiet --detach", 'reset --quiet --hard'),
+    "tree": ("git clone --quiet --shared", 'checkout --quiet --detach "$merge"'),
+}
+
+
+def second_folder_scripts(path):
+    """(variable, script) for each second folder the workflow makes from its checkout."""
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    scripts = []
+    for variable, (first, last) in SECOND_FOLDERS.items():
+        start = next((i for i, line in enumerate(lines) if first in line), None)
+        if start is not None:
+            end = next(i for i in range(start, len(lines)) if last in lines[i])
+            scripts.append((variable, "set -euo pipefail\n" + "\n".join(lines[start:end + 1]) + "\n"))
+    return scripts
+
+
+class SecondFolderHooksOff(CheckoutConfigHooksOff):
+    """The worktree or the clone a workflow makes from its checkout gets the PR's files, and no hook
+    the runner's config includes for that folder alone (includeIf gitdir) runs in it."""
+
+    test_the_checkout_config_keeps_hooks_off_without_the_workflow_block = None
+
+    def setUp(self):
+        super().setUp()
+        included = os.path.join(self.root, "included.gitconfig")
+        with open(included, "w") as f:
+            for event in ("post-checkout", "post-index-change"):
+                f.write(f'[hook "included-{event}"]\n\tevent = {event}\n'
+                        f'\tcommand = echo included-{event} >> "{self.marker}"\n'
+                        f'[hook "{event}"]\n\tparallel = true\n')
+        with open(os.path.join(self.home, ".gitconfig"), "a") as f:
+            for folder in ("**/worktrees/**", "**/second-*/.git"):
+                f.write(f'[includeIf "gitdir:{folder}"]\n\tpath = {included.replace(os.sep, "/")}\n')
+        info = os.path.join(self.repo, ".git", "info")
+        os.makedirs(info, exist_ok=True)
+        open(os.path.join(info, "attributes"), "w").close()
+
+    def add_submodule(self, env):
+        """An initialised submodule in the checkout, as an earlier job in a reused workspace leaves
+        one, under a runner config that recurses into submodules."""
+        module = os.path.join(self.root, "module")
+        self.git("init", "-q", module, env=env)
+        self.git("-C", module, "commit", "-q", "--allow-empty", "-m", "module", env=env)
+        self.git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add",
+                 module.replace("\\", "/"), "module", env=env)
+        self.git("commit", "-q", "-m", "module", env=env)
+        with open(os.path.join(self.home, ".gitconfig"), "a") as f:
+            f.write("[submodule]\n\trecurse = true\n")
+
+    def test_no_included_hook_fires_in_a_second_folder(self):
+        if git_version() < (2, 55):
+            self.skipTest("hook.<event>.enabled is Git 2.55 and later")
+        block = dict(self.wrapper, **workflow_env(LIVE[0]))
+        self.commit_file("tracked.txt", block)
+        self.add_submodule(block)
+        plain = os.path.join(self.root, "second-plain")
+        self.git("worktree", "add", "-q", "--detach", plain, "HEAD", env=block)
+        self.git("-C", plain, "checkout", "-q", "HEAD", "--", "tracked.txt", env=block)
+        self.assertLessEqual({"included-post-checkout", "included-post-index-change"}, set(self.fired()),
+                             "both included probes must fire without the workflows' own reads")
+        base = self.step_env
+        made = 0
+        for path in LIVE:
+            self.step_env = dict(base, **workflow_env(path))
+            self.run_step(hooks_off_steps(path)[0])
+            self.fired()
+            for variable, script in second_folder_scripts(path):
+                made += 1
+                with self.subTest(workflow=os.path.basename(path), folder=variable):
+                    folder = os.path.join(self.root, f"second-{made}")
+                    self.step_env.update({variable: folder.replace("\\", "/"), "HEAD_SHA": "HEAD",
+                                          "merge": "HEAD", "GITHUB_WORKSPACE": self.repo.replace("\\", "/")})
+                    if variable == "tree":
+                        os.makedirs(folder)
+                    self.run_step(script)
+                    self.assertTrue(os.path.exists(os.path.join(folder, "tracked.txt")))
+                    self.git("-C", folder, "checkout", "-q", "HEAD", "--", "tracked.txt",
+                             env=dict(self.wrapper, **workflow_env(path)))
+                    self.assertEqual(self.fired(), [])
+        self.assertEqual(made, 3, "both review worktrees and the template check's clone are run")
 
 
 if __name__ == "__main__":
