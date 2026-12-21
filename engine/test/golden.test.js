@@ -27,7 +27,7 @@ function oneAtATime() {
   };
   const switches = [
     "aiReview", "deepEscalation", "uiRule", "confidentiality", "cleanRoom", "plainWriting",
-    "devIsDefault", "attributionGuard", "codeSizeCheck", "handoffFile", "changelog",
+    "devIsDefault", "attributionGuard", "codeSizeCheck", "handoffFile", "changelog", "roadmap",
   ];
   const cases = [];
   for (const team of [false, true]) {
@@ -97,6 +97,7 @@ function seeded(count, codeHost = "github") {
     a.advanced.trackerProject = a.advanced.tracker === "github" && bool() ? "starfoxcom/6" : null;
     a.advanced.publicRoadmap = a.advanced.tracker === "github" && bool() ? "starfoxcom/roadmap" : null;
     a.advanced.trackerRepo = a.advanced.tracker === "github" && bool() ? "starfoxcom/tracker" : null;
+    a.advanced.roadmap = a.advanced.tracker === "github" && bool();
     a.advanced = withTool(a.advanced, a.advanced.codeResearch);
     a.advanced = withScheme(a.advanced, pick(VERSIONINGS));
     if (codeHost !== "github") withoutGithub(a, codeHost);
@@ -171,6 +172,9 @@ function refused() {
     (a) => { a.advanced.trackerProject = { owner: "x", number: 6 }; },
     (a) => { a.advanced.trackerProject = 6; },
     (a) => { a.advanced.tracker = "file"; a.advanced.trackerProject = "owner/6"; },
+    (a) => { delete a.advanced.roadmap; },
+    (a) => { a.advanced.roadmap = "yes"; },
+    (a) => { a.advanced.tracker = "file"; a.advanced.roadmap = true; },
     (a) => { delete a.advanced.publicRoadmap; },
     (a) => { a.advanced.publicRoadmap = "owner"; },
     (a) => { a.advanced.publicRoadmap = "owner/.."; },
@@ -178,6 +182,7 @@ function refused() {
     (a) => { a.advanced.publicRoadmap = "-owner/roadmap"; },
     (a) => { a.advanced.publicRoadmap = `owner/${"r".repeat(101)}`; },
     (a) => { a.advanced.publicRoadmap = 6; },
+    (a) => { a.advanced.trackerProject = "owner/13"; a.advanced.publicRoadmap = "Owner/13"; },
     (a) => { a.advanced.tracker = "file"; a.advanced.publicRoadmap = "owner/roadmap"; },
     (a) => { delete a.advanced.trackerRepo; },
     (a) => { delete a.advanced.prReviewers; },

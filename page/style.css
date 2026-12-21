@@ -125,9 +125,9 @@ h1 {
 .out-body { margin-top: 4px; }
 
 /* The frame holds the result view. */
-/* What changes, the preview, the evidence, the mods and the install guide share the big section heading. */
-.preview, .evidence, .mods, .install { margin-top: 120px; }
-.changes h2, .out-head h2, .evidence h2, .mods h2, .install h2 {
+/* What changes, away mode, the preview, the evidence, the mods and the install guide share the big section heading. */
+.away, .preview, .evidence, .mods, .install { margin-top: 120px; }
+.changes h2, .away h2, .out-head h2, .evidence h2, .mods h2, .install h2 {
   font-size: clamp(30px, 3.2vw, 44px); line-height: 1.05;
   font-weight: 700; font-stretch: 112%; letter-spacing: -0.03em;
 }
@@ -439,7 +439,7 @@ footer .version a:hover { color: var(--text); }
   .hero .lede { margin-top: 28px; }
   .changes li { padding: 18px 0; }
   .changes { margin-top: 64px; }
-  .preview, .evidence, .mods, .install { margin-top: 72px; }
+  .away, .preview, .evidence, .mods, .install { margin-top: 72px; }
   /* Phones: each story stacks what went wrong above what Bindwright does now. */
   .stories thead { display: none; }
   .stories tr, .stories td { display: block; width: auto; }

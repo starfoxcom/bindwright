@@ -27,7 +27,7 @@ The rules, which every session follows while the file exists:
 
 > The user is away from the computer: keep to your open tasks that need no one at the computer, one at a time, to done; hold what needs the user (a decision, a sign-off, a visual check, a login): say on the task and its issue what it waits on, and start its subject with "On hold:" until it moves, since the Claude app shows only task subjects and checkboxes; keep the task list current; file new work found on the way as an issue and hold it; never end a turn idle while work you can do remains; put questions for the user in your last reply; and run /close-session once every task is done or held, after 3 work turns in a row with nothing committed, merged or finished, or when the usage limits ask.
 
-While the file exists, the session-facts mod puts these same rules on every facts line from its own copy of the text, so a session started during the absence, or after a compaction, still has them. No session reads the file for them.
+While the file exists, the session-facts mod puts these same rules on every facts line from its own copy of the text, so a session started during the absence, or after a compaction, still has them. No session reads the file for them. The mod also shows the user a row above the prompt for as long as the file exists, and a reply that closes with a State line copies the facts line's `away since` field into it, since a phone draws no rows.
 
 ## 2. Tell every session
 

@@ -169,6 +169,7 @@ test("broken or missing state files stop at the first check, with the fix", need
   assert.match(broken.checks[0].fix, /git checkout -- \.bindwright\//);
   const invalid = await doctor(({ at }) => writeFileSync(at(".bindwright/project.json"), '{"team": 1}'));
   assert.match(invalid.checks[0].say, /saved answers .* are broken: Invalid answers/);
+  assert.match(invalid.checks[0].fix, /^Correct the answer/);
   const none = await doctor(({ at }) => rmSync(at(".bindwright/pristine.json")));
   assert.equal(none.checks[0].fix, "Run /bindwright:setup.");
 });

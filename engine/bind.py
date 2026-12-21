@@ -56,7 +56,8 @@ CORE = "_core/project-template/"
 # Files a repo often already has. They land in STAGING and the tailoring
 # step merges them instead of the zip overwriting the user's copy.
 MERGE_TARGETS = {
-    "CLAUDE.md", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE", ".gitattributes", ".claude/settings.json",
+    "CLAUDE.md", "README.md", "CHANGELOG.md", "ROADMAP.md", "CONTRIBUTING.md", "LICENSE", ".gitattributes",
+    ".claude/settings.json",
 }
 STAGING = ".bindwright/incoming/"
 # Setup's own folder; GLOBAL and the state files below live in it too.
@@ -154,6 +155,7 @@ def _included(path, a, flags):
         ".github/scripts/changelog_compile.py": flags["changelog_fragments"],
         "changelog.d/README.md": flags["changelog_fragments"],
         "CHANGELOG.md": adv["changelog"],
+        "ROADMAP.md": flags["roadmap"],
         ".claude/hooks/version-check.py": flags["guard_hooks_repo"] and flags["version_check"],
         ".gitattributes": flags["guard_hooks_repo"],
     }

@@ -164,6 +164,8 @@ const DEFAULT_WRAP_UP_AT = 95
 
 // The budgets row (budgets.tsx) reads this; each file names the state with its own literal reference.
 const budgets = atom({ plugin: 'session-facts', key: 'budgets' } as const, null)
+// Apart from the budgets, so the away row follows its file while the usage cannot be read.
+const awayState = atom({ plugin: 'session-facts', key: 'away' } as const, null)
 // The other mods' own state, read never written: undefined while that mod is not loaded.
 const usageGuardWake = { plugin: 'usage-guard', key: 'wake' } as const
 const tasksCompactLine = { plugin: 'tasks', key: 'compactLine' } as const
@@ -173,7 +175,8 @@ const live: {
   window?: Window
   // Where a turn's end may compact the session, as the tasks mod publishes it, while the compaction point is known.
   compactLine?: number
-  isSetUp: boolean
+  // The set-up this load ran or is running, which every caller waits for.
+  setUp?: Promise<void>
   lastResponseAt?: number
   // A response came in this process (the remembered `lastResponseAt` may be from before it).
   hasReplied: boolean
@@ -210,7 +213,6 @@ const live: {
   account?: Account
 } = {
   zone: UTC,
-  isSetUp: false,
   planWarnAt: 75,
   cacheWarnMinutes: 10,
   cacheTtlMs: 60 * 60_000,
@@ -286,6 +288,15 @@ function noteReportedCache(cache: SessionPromptCache | undefined): void {
   if (!cache) return
   live.cacheLifetimeMs = reportedLifetime(cache.ttl)
   live.isLifetimeRead = true
+}
+
+async function refreshRows($: EngineInterface): Promise<void> {
+  await Promise.all([refreshAway($), refreshBudgets($)])
+}
+
+async function refreshAway($: EngineInterface): Promise<void> {
+  const since = await awaySince($, live.zone.offsetMinutes)
+  await update($, awayState, () => since ?? null).catch(() => undefined)
 }
 
 async function refreshBudgets($: EngineInterface): Promise<void> {
@@ -404,7 +415,7 @@ async function readLifetime($: EngineInterface, transcript: string): Promise<voi
     live.cacheLifetimeMs = written
     live.isLifetimeRead = true
     await saveMemory($)
-    await refreshBudgets($)
+    await refreshRows($)
   } catch {
     // The countdown keeps the lifetime it had.
   }
@@ -523,7 +534,6 @@ async function checkFreshStart($: EngineInterface, transcript: string): Promise<
 // A hot reload starts the module over without a new session.start, so the
 // first prompt after one sets up too.
 async function setUp($: EngineInterface): Promise<void> {
-  live.isSetUp = true
   // The settings file first, so a set-up after a reload never runs on the options the module loaded with.
   // One that cannot be read never costs the set-up: the loaded options stand.
   await readSettings($).catch(() => undefined)
@@ -533,13 +543,23 @@ async function setUp($: EngineInterface): Promise<void> {
   live.idleCompactMinTokens = idleCompactMin(idleMin)
   await prepareMemory($)
   await restoreMemory($)
-  await refreshBudgets($)
+  await refreshRows($)
   $.clock.every(HOUR_MS, () => {
     void readZone($).then(read => {
       live.zone = read
     })
   })
-  $.clock.every(BUDGETS_EVERY_MS, () => void refreshBudgets($).then(() => idleCompact($)).catch(() => undefined))
+  $.clock.every(BUDGETS_EVERY_MS, () => void refreshRows($).then(() => idleCompact($)).catch(() => undefined))
+}
+
+// The set-up of this load, started by the first caller. One that comes while it runs waits for the same one, so no
+// facts line goes out on the default zone and window. One that fails leaves the defaults for its callers, which the
+// line names as unread, and starts again with the next caller.
+function whenSetUp($: EngineInterface): Promise<void> {
+  live.setUp ??= setUp($).catch(() => {
+    live.setUp = undefined
+  })
+  return live.setUp
 }
 
 // The settings file at set-up (the session's start, or the first prompt after a reload), before any tool
@@ -573,7 +593,7 @@ function registerTurns(on: Parameters<Register>[0]): void {
     live.sharedPlan = undefined
     await saveMemory($)
     await saveSharedPlan($)
-    await refreshBudgets($)
+    await refreshRows($)
     return result
   })
 }
@@ -602,7 +622,8 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const description = 'The budgets row and the facts line on every prompt'
     await $.command.register({ name: 'session-facts', description, argumentHint: HINT }).catch(() => undefined)
-    await setUp($)
+    live.setUp = undefined
+    await whenSetUp($)
     return next(e)
   })
 
@@ -612,9 +633,9 @@ export const register: Register = (on, options) => {
     // row draws: the bare command answers with the phone text.
     const verb = e.args.trim() || (e.origin?.kind === 'bridge' ? 'phone' : '')
     if (verb === 'phone') {
-      await refreshBudgets($)
-      const shown = await read($, budgets)
-      const text = shown ? phoneText(shown, await $.clock.now()) : 'The budgets are not read yet.'
+      await refreshRows($)
+      const [shown, since] = await Promise.all([read($, budgets), read($, awayState)])
+      const text = phoneText(shown, await $.clock.now(), since)
       return { text: `${text}\n/session-facts help for more` }
     }
     if (verb !== 'settings') return { text: HELP }
@@ -625,8 +646,9 @@ export const register: Register = (on, options) => {
   // A Desktop session starts with no surface; the row fills in once the app attaches.
   on('session.attach', async ($, e, next) => {
     const result = await next(e)
-    if (!live.isSetUp) await setUp($)
-    else await refreshBudgets($)
+    const hadSetUp = live.setUp !== undefined
+    await whenSetUp($)
+    if (hadSetUp) await refreshRows($)
     return result
   })
 
@@ -657,12 +679,12 @@ export const register: Register = (on, options) => {
   registerTurns(on)
 
   on('prompt.submit', async ($, e, next) => {
-    if (!live.isSetUp) await setUp($)
+    await whenSetUp($)
     // Settings can change mid-session; the fresh reading lands next prompt.
     void readWindow($).then(read => {
       live.window = read ?? live.window
     })
-    void refreshBudgets($)
+    void refreshRows($)
     await loadSharedPlan($)
     const line = await factsLine($, false, e.origin?.kind)
     markSent(line, await $.clock.now())

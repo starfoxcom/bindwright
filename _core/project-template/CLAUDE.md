@@ -23,6 +23,9 @@ Guidance for Claude Code in this repository. Rules in `.claude/rules/` load on t
 
 <!-- TOGGLE:tracker:github START -->
 Work is tracked in GitHub issues: `.claude/rules/tracker.md` says where each item's state lives and how to read and update it.
+<!-- TOGGLE:roadmap START -->
+The order the work goes in is `ROADMAP.md`, one milestone at a time.
+<!-- TOGGLE:roadmap END -->
 <!-- TOGGLE:tracker:github END -->
 <!-- TOGGLE:tracker:file START -->
 <!-- TOGGLE:code_host_local START -->

@@ -8,17 +8,17 @@ import { AWAY_RULES, awayPart } from '../hooks/away'
 
 const THREE_PM_MAZATLAN = Date.UTC(2026, 11, 19, 22, 0, 0)
 const AWAY = 'C:/Users/me/.bindwright/away.json'
-const AWAY_SINCE = ` | away since 14:01: ${AWAY_RULES}`
+const AWAY_SINCE = ` | away since Sat 14:01 (a reply's closing State line copies this field): ${AWAY_RULES}`
 const TYPED_HERE = ' | typed at the computer: the user can type /bindwright:back'
 
 const PARTS: [string, string | undefined, string | undefined, string][] = [
   ['nothing at the computer while present', undefined, 'composer', ''],
   ['the phone while present', undefined, 'bridge', ' | via phone'],
   ['a tool result while present', undefined, undefined, ''],
-  ['a tool result while away', '14:01', undefined, AWAY_SINCE],
-  ['the phone while away', '14:01', 'bridge', `${AWAY_SINCE} | via phone`],
-  ['the computer while away names /bindwright:back', '14:01', 'composer', `${AWAY_SINCE}${TYPED_HERE}`],
-  ['a task notification while away', '14:01', 'task-notification', AWAY_SINCE],
+  ['a tool result while away', 'Sat 14:01', undefined, AWAY_SINCE],
+  ['the phone while away', 'Sat 14:01', 'bridge', `${AWAY_SINCE} | via phone`],
+  ['the computer while away names /bindwright:back', 'Sat 14:01', 'composer', `${AWAY_SINCE}${TYPED_HERE}`],
+  ['a task notification while away', 'Sat 14:01', 'task-notification', AWAY_SINCE],
 ]
 for (const [name, since, origin, part] of PARTS) {
   test(`away part: ${name}`, () => {

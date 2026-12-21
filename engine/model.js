@@ -133,6 +133,9 @@ export function defaults({ team = false, client = false, isPrivate = client } = 
       // "<owner>/<repo>" of a public roadmap mirrored from the private tracker
       // at session close (github tracker only); null keeps everything private.
       publicRoadmap: null,
+      // true: a ROADMAP.md holds the milestones in delivery order, and the board or the
+      // issues follow it (github tracker only; the file tracker keeps a ROADMAP.md of its own).
+      roadmap: false,
       // With the github tracker: a short, git-ignored hand-off file that
       // points at the issues the last session worked on.
       handoffFile: true,
@@ -225,7 +228,8 @@ export function validate(saved) {
   check(typeof a.team === "boolean" && typeof a.client === "boolean", "team and client must be true or false");
   check(typeof a.private === "boolean", "private must be true or false");
   const switches = ["aiReview", "deepEscalation", "uiRule", "confidentiality", "cleanRoom",
-    "plainWriting", "codeSizeCheck", "handoffFile", "githubApps", "localReview", "localOnly", "changelog"];
+    "plainWriting", "codeSizeCheck", "handoffFile", "githubApps", "localReview", "localOnly", "changelog",
+    "roadmap"];
   for (const key of switches) {
     check(typeof adv[key] === "boolean", `${key} must be true or false`);
   }
@@ -283,11 +287,15 @@ export function validate(saved) {
       && adv.trackerRepo.toLowerCase() === adv.publicRoadmap.toLowerCase();
     check(!sameAsPublic,
       "trackerRepo must not name the publicRoadmap repo: private items would reach the public mirror");
+    const isBoard = typeof adv.trackerProject === "string" && typeof adv.publicRoadmap === "string"
+      && adv.trackerProject.toLowerCase() === adv.publicRoadmap.toLowerCase();
+    check(!isBoard, "publicRoadmap names the trackerProject board: it must name a separate public repo, or be null");
   } else {
     check(adv.trackerProject === null || adv.trackerProject === undefined,
       'trackerProject is only for tracker "github"');
     check(adv.publicRoadmap === null || adv.publicRoadmap === undefined, 'publicRoadmap is only for tracker "github"');
     check(adv.trackerRepo === null || adv.trackerRepo === undefined, 'trackerRepo is only for tracker "github"');
+    check(!adv.roadmap, 'roadmap is only for tracker "github": tracker "file" keeps its own ROADMAP.md');
   }
   return a;
 }
@@ -378,6 +386,7 @@ export function flagsFor(a) {
     changelog_by_hand: adv.changelog && !fragments,
     code_size_check: adv.codeSizeCheck,
     public_roadmap: adv.tracker === "github" && adv.publicRoadmap !== null && adv.publicRoadmap !== undefined,
+    roadmap: adv.tracker === "github" && adv.roadmap,
     tracker_board: adv.tracker === "github" && typeof adv.trackerProject === "string",
     ui_rule: adv.uiRule,
     handoff_file: adv.tracker === "github" && adv.handoffFile,

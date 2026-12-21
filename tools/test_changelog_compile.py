@@ -171,10 +171,14 @@ class CompileChangelogTest(unittest.TestCase):
             ("two lines refused, nothing changed", ["--description", "One.\nTwo."], 1, None),
             ("a number opening a sentence kept", ["--description", "3 new commands."], 0,
              HEAD + UNRELEASED + NEW + "3 new commands.\n\n### Added\n\n- New.\n\n" + OLD),
+            ("a link opening a sentence kept", ["--description", "[Guides](https://e.com) added."], 0,
+             HEAD + UNRELEASED + NEW + "[Guides](https://e.com) added.\n\n### Added\n\n- New.\n\n" + OLD),
         ]
-        # Every Markdown block a line can open, which the section's readers would take for structure.
+        # Every Markdown block a line can open, which the section's readers would take for structure,
+        # and the definitions Markdown does not show where they stand.
         for opening in ("## [9.0.0] x", "### Added", "- x", "* x", "+ x", "1. x", "2) x", "> x",
-                        "| x |", "<b>x</b>", "```x", "~~~x", "---", "___", "=== x"):
+                        "| x |", "<b>x</b>", "```x", "~~~x", "---", "___", "=== x",
+                        "[x]: https://e.com", "[x\\]y]: https://e.com", "[^1]: x"):
             rows.append(("block syntax refused: " + opening, ["--description=" + opening], 1, None))
         for name, extra, code, expected in rows:
             with self.subTest(name), tempfile.TemporaryDirectory() as root:
