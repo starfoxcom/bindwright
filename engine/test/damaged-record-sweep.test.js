@@ -65,9 +65,8 @@ function damaged(random) {
   return record;
 }
 
-// One repo whose origin/develop holds each record in a folder of its own, written in one go.
-function repoWith(records) {
-  const root = mkdtempSync(join(tmpdir(), "damaged-records-"));
+// Makes `root` a repo whose origin/develop holds each record in a folder of its own, in one go.
+function writeRepo(root, records) {
   const parts = ["commit refs/remotes/origin/develop\ncommitter Test <test@example.com> 0 +0000\ndata 0\n"];
   records.forEach((record, at) => {
     mkdirSync(join(root, String(at)));
@@ -78,9 +77,10 @@ function repoWith(records) {
     const run = spawnSync("git", args, { cwd: root, input: stdin, encoding: "utf8" });
     assert.equal(run.status, 0, run.stderr);
   }
-  return root;
 }
 
+// An error is an answer of its own on both sides, worded apart so two of them never match: the
+// failure then names the record behind it.
 const PYTHON_READER = `
 import json, sys
 sys.path.insert(0, sys.argv[1])
@@ -88,8 +88,11 @@ from shipped import shipped_bases
 case = json.load(sys.stdin.buffer)
 answers = []
 for folder in case["folders"]:
-    bases = shipped_bases(folder, case["own"], case["paths"], lambda path: case["text"], case["today"])
-    answers.append(sorted(bases))
+    try:
+        bases = shipped_bases(folder, case["own"], case["paths"], lambda path: case["text"], case["today"])
+        answers.append(sorted(bases))
+    except Exception as error:
+        answers.append("Python raised " + repr(error))
 json.dump(answers, sys.stdout)
 `;
 
@@ -100,22 +103,28 @@ function pythonAnswers(folders) {
   return JSON.parse(run.stdout);
 }
 
+function nodeAnswer(folder) {
+  try {
+    return [...shippedBases(folder, OWN, PATHS, { read: () => TEXT, version: TODAY }).keys()].sort();
+  } catch (error) {
+    return `Node threw ${error}`;
+  }
+}
+
 test("both engines answer alike for develop's record, however it is damaged", { skip: !python && "needs Python 3.8+" },
-  () => {
+  (t) => {
     const seed = Number(process.env.DAMAGED_RECORD_SEED ?? Math.floor(Math.random() * 2 ** 32));
+    t.diagnostic(`DAMAGED_RECORD_SEED=${seed}`);
     const random = randomFrom(seed);
     const records = [Buffer.from(JSON.stringify(GOOD)), ...Array.from({ length: RECORDS }, () => damaged(random))];
-    const root = repoWith(records);
-    try {
-      const folders = records.map((_, at) => join(root, String(at)));
-      const ofPython = pythonAnswers(folders);
-      folders.forEach((folder, at) => {
-        const bases = shippedBases(folder, OWN, PATHS, { read: () => TEXT, version: TODAY });
-        const replay = `DAMAGED_RECORD_SEED=${seed}, record ${at}: ${JSON.stringify(records[at].toString("latin1"))}`;
-        assert.deepEqual([...bases.keys()].sort(), ofPython[at], replay);
-        if (at === 0) assert.deepEqual(ofPython[at], [RULE, HELD].sort(), "the undamaged record names both texts");
-      });
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const root = mkdtempSync(join(tmpdir(), "damaged-records-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    writeRepo(root, records);
+    const folders = records.map((_, at) => join(root, String(at)));
+    const ofPython = pythonAnswers(folders);
+    assert.deepEqual(ofPython[0], [RULE, HELD].sort(), "the undamaged record names both texts");
+    folders.forEach((folder, at) => {
+      const replay = `DAMAGED_RECORD_SEED=${seed}, record ${at}: ${JSON.stringify(records[at].toString("latin1"))}`;
+      assert.deepEqual(nodeAnswer(folder), ofPython[at], replay);
+    });
   });
