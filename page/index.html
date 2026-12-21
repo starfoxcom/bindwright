@@ -44,6 +44,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
   rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="scene.css">
+<link rel="stylesheet" href="away.css">
 <script type="module" src="app.js"></script>
 <script type="module" src="scene.js"></script>
 <script type="module" src="lands.js"></script>
@@ -144,6 +145,28 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
         <b data-t="changes.8.title">It writes the way you do</b>
         <span data-t="changes.8.text">With your permission it learns how you write code from your repos, then writes that way with the weak spots fixed, and the docs it writes use plain words instead of jargon.</span></li>
     </ul>
+  </section>
+
+  <section class="away" id="away" aria-labelledby="away-title">
+    <div class="away-pitch">
+      <h2 id="away-title" data-t="away.title">Step away, and your sessions know when to stop</h2>
+      <p data-t="away.text">Type one command before you leave, and every Claude Code session on your computer knows you're gone. Each one finishes what it can without you, sets aside what needs your call, and closes at a good stopping point instead of going around in circles.</p>
+      <p data-t="away.back">Write to a session from your phone and it knows the message came from there. When you're back, a second command tells you what got merged, what's waiting for you and which sessions closed.</p>
+    </div>
+    <div class="stage away-board">
+      <div class="away-typed">
+        <p><span class="mute" aria-hidden="true">&gt;</span> /bindwright:away</p>
+        <p class="warnt" lang="en">🚶 away mode on since Fri 18:40 · /bindwright:back ends it</p>
+      </div>
+      <ul>
+        <li><b>shop</b> <span class="away-state okt" data-t="away.shop.state">Done and closed</span>
+          <p data-t="away.shop.text">The cart total is fixed and merged, and nothing was left to do.</p></li>
+        <li><b>api</b> <span class="away-state warnt" data-t="away.api.state">Waiting for you</span>
+          <p data-t="away.api.text">Deleting the old orders table needs your yes, so that task is on hold.</p></li>
+        <li><b>docs</b> <span class="away-state cyant" data-t="away.docs.state">Still working</span>
+          <p data-t="away.docs.text">Two pages left to update, and neither one needs you.</p></li>
+      </ul>
+    </div>
   </section>
 
   <section class="preview" id="preview" aria-labelledby="out-title">

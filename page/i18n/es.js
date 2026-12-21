@@ -54,6 +54,18 @@ export default {
   "changes.8.title": "Escribe como tú",
   "changes.8.text": "Con tu permiso aprende cómo escribes código a partir de tus repos, luego escribe así con los "
     + "puntos débiles corregidos, y la documentación que escribe usa palabras claras en vez de jerga.",
+  "away.title": "Aunque te retires, tus sesiones sabrán cuándo parar",
+  "away.text": "Escribe un comando antes de irte y cada sesión de Claude Code en tu computadora sabe que no "
+    + "estás. Cada una termina lo que puede sin ti, aparta lo que necesita tu decisión y se cierra en un buen "
+    + "punto en vez de seguir dando vueltas.",
+  "away.back": "Si le escribes a una sesión desde tu teléfono, sabe que el mensaje vino de ahí. Al volver, un "
+    + "segundo comando te dice qué se integró, qué te está esperando y qué sesiones se cerraron.",
+  "away.shop.state": "Terminada y cerrada",
+  "away.shop.text": "El total del carrito quedó corregido e integrado, y no había nada más que hacer.",
+  "away.api.state": "Te espera",
+  "away.api.text": "Borrar la tabla vieja de pedidos necesita tu visto bueno, así que esa tarea queda en espera.",
+  "away.docs.state": "Sigue trabajando",
+  "away.docs.text": "Le faltan dos páginas por actualizar, y ninguna te necesita.",
   "result.title": "Lo que escribe una configuración",
   "result.note": "Se muestra para el proyecto público de una sola persona con todo activado. La configuración "
     + "lo ajusta al tuyo según tus respuestas.",

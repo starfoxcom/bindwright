@@ -1,0 +1,25 @@
+/* Away mode: the pitch beside a board of three sessions. The board is a .stage, so its
+   terminal colours come from scene.css. */
+.away { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 64px; align-items: center; }
+.away-pitch h2 { text-wrap: balance; }
+.away-pitch p { margin-top: 20px; max-width: 52ch; font-size: 17px; color: var(--text-2); }
+.away .away-board {
+  width: 100%; margin: 0; overflow: hidden;
+  background: var(--panel); border: 1px solid var(--rule); border-radius: 18px;
+}
+.away-typed {
+  padding: 18px 24px; background: var(--term); border-bottom: 1px solid var(--rule);
+  font: 400 14px/1.7 "Fragment Mono", ui-monospace, monospace; overflow-wrap: anywhere;
+}
+.away-board ul { padding: 0 24px; list-style: none; }
+.away-board li { padding: 18px 0; font-size: 16px; }
+.away-board li + li { border-top: 1px solid var(--rule); }
+.away-board b { margin-right: 10px; font-size: 18px; font-weight: 700; font-stretch: 112%; }
+.away-state { font-size: 15px; font-weight: 600; }
+.away-board li p { margin-top: 4px; color: var(--text-2); }
+
+@media (max-width: 900px) {
+  .away { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .away-typed { padding: 14px 18px; font-size: 13px; }
+  .away-board ul { padding: 0 18px; }
+}
