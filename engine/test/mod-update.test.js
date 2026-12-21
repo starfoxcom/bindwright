@@ -50,6 +50,32 @@ test("mod-status names the installed version and the shipped one", { skip }, () 
   });
 });
 
+test("a copy newer than the shipped one reads as newer, and update-mod leaves it as it is", { skip }, () => {
+  withHome((dir) => {
+    const mod = shipMod(dir, { ".claude-plugin/plugin.json": '{"version": "1.10.0"}', "hooks/rules.ts": "v2" });
+    const installed = home(dir, "add-mod", mod).out.installed;
+    rmSync(join(mod, "hooks", "rules.ts"));
+    writeFileSync(join(mod, ".claude-plugin", "plugin.json"), '{"version": "1.9.0"}');
+    writeFileSync(join(mod, "hooks", "old.ts"), "v1");
+    const status = modStatus(dir, mod);
+    assert.deepEqual([status.state, status.files], ["newer", {}]);
+    const r = updateMod(dir, mod).out;
+    assert.deepEqual([r.updated, r.removed], [[], []]);
+    assert.equal(readFileSync(join(installed, "hooks", "rules.ts"), "utf8"), "v2");
+    assert.ok(!existsSync(join(installed, "hooks", "old.ts")));
+    // A copy that may be half-written reads by its files, so an update can make it whole again.
+    writeFileSync(join(installed, ".bindwright-reload.json"), "[]");
+    assert.equal(modStatus(dir, mod).state, "older", "an update stopped part-way");
+    rmSync(join(installed, ".bindwright-reload.json"));
+    const record = readFileSync(recordPath(installed));
+    rmSync(recordPath(installed));
+    assert.equal(modStatus(dir, mod).state, "unrecorded", "a copy with no install record");
+    writeFileSync(recordPath(installed), record);
+    writeFileSync(join(mod, ".claude-plugin", "plugin.json"), '{"version": "1.10.0-beta"}');
+    assert.notEqual(modStatus(dir, mod).state, "newer", "a version that is not plain X.Y.Z is never newer");
+  });
+});
+
 test("a changed shipped file makes the installed copy older, and update-mod replaces it", { skip }, () => {
   withHome((dir) => {
     const mod = shipMod(dir, { "hooks/rules.ts": "v1" });

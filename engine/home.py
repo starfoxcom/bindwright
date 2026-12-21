@@ -18,7 +18,7 @@ Standard library, Python 3.8+.
     python engine/home.py add-style FILE      (copies the output style, turns it on)
     python engine/home.py style-status FILE   (missing, linked, current, older or edited)
     python engine/home.py update-style FILE   (replaces an unedited earlier copy)
-    python engine/home.py mod-status DIR      (the installed mod: missing, linked, current, older, edited or unrecorded)
+    python engine/home.py mod-status DIR      (missing, linked, current, older, newer, edited or unrecorded)
     python engine/home.py update-mod DIR [--adopt]   (updates an older or edited mod; --adopt includes unrecorded ones)
     python engine/home.py remove-mod NAME     /  remove-agent NAME.md  /  remove-style NAME.md
     python engine/home.py set-language NAME   (the work language: english or spanish)

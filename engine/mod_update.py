@@ -9,6 +9,7 @@ import shutil
 
 from apply import _is_link
 from home_files import HomeError, _atomic_write, _claude, _is_str_list, _is_str_map, _json_field, _style_fingerprint
+from releases import SEMVER, version_key
 
 
 # The install record a mod keeps beside its installed files: per file, the SHA-256 of the shipped text last
@@ -142,8 +143,18 @@ def _version_of(folder):
     return version if isinstance(version, str) else None
 
 
+def _is_newer(installed, shipped):
+    """True when both versions are plain X.Y.Z and the installed one is the higher."""
+    if not all(isinstance(v, str) and SEMVER.fullmatch(v) for v in (installed, shipped)):
+        return False
+    return version_key(installed) > version_key(shipped)
+
+
 def mod_status(home, folder):
-    """The installed copy's state and differing files, with its version and the shipped one's."""
+    """The installed copy's state and differing files, with its version and the shipped one's. A whole copy, one
+    with its install record and no update stopped part-way, whose version is higher than the shipped one's reads
+    as newer, with no files, so an update never takes it back. A copy that may be half-written reads by its files,
+    since its manifest can name a version the rest of it never reached."""
     _check_mod_folder(folder)
     target = _mod_target(home, folder)
     versions = {"version": None, "shipped_version": _version_of(folder)}
@@ -153,6 +164,9 @@ def mod_status(home, folder):
         return dict(versions, installed=target, state="linked", files={})
     versions["version"] = _version_of(target)
     record = _record_of(target)
+    is_whole = record is not None and not _has_pending_reload(target)
+    if is_whole and _is_newer(versions["version"], versions["shipped_version"]):
+        return dict(versions, installed=target, state="newer", files={})
     files = _differences(folder, target, record)
     state = _state(record, files, _shipped_hashes(folder))
     if state == "current" and _has_pending_reload(target):
@@ -277,7 +291,7 @@ def update_mod(home, folder, adopt=False):
     """Brings an installed mod up to the shipped one. The status is the one found before the update."""
     status = mod_status(home, folder)
     state = status["state"]
-    if state in ("missing", "linked", "current") or (state == "unrecorded" and not adopt):
+    if state in ("missing", "linked", "current", "newer") or (state == "unrecorded" and not adopt):
         return dict(status, updated=[], kept=[], removed=[], not_reloaded=[])
     target = status["installed"]
     # After the update each shipped file is recorded at its shipped text, which for an edit kept is the text set
