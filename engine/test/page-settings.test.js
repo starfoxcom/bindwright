@@ -66,6 +66,13 @@ test("the mods rows are the engine's mods, in the engine's order", () => {
   assert.deepEqual(MODS_ROWS.map((row) => row.id), MODS);
 });
 
+test("every advanced on/off answer of a project carries a check against its default", () => {
+  const unchecked = PROJECT.filter((entry) => entry.keys.length === 1 && entry.keys[0].startsWith("advanced.")
+    && typeof entry.keys[0].split(".").reduce((obj, part) => obj?.[part], defaults()) === "boolean"
+    && !entry.engine?.some((check) => check.key === entry.keys[0]));
+  assert.deepEqual(unchecked.map((entry) => entry.id), []);
+});
+
 test("every engine check holds against the defaults for its answers", () => {
   for (const entry of entries) {
     for (const check of entry.engine ?? []) {

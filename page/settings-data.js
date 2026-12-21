@@ -246,10 +246,11 @@ export const PROJECT = [
   {
     id: "roadmap",
     title: "Roadmap",
-    text: "Keeps a ROADMAP.md with the milestones in the order they ship, and the board follows it. "
+    text: "Keeps a ROADMAP.md with the milestones in the order they ship, and a board follows it. "
       + "Offered when work is tracked on GitHub.",
-    value: "Yes",
+    value: "No",
     keys: ["advanced.roadmap"],
+    engine: [{ flags: {}, key: "advanced.roadmap", value: false }],
   },
   {
     id: "version-check",
