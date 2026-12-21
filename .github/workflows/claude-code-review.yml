@@ -384,12 +384,12 @@ jobs:
             "${read[@]}" || [ $? -eq 1 ]
             "${bare[@]}" "${read[@]}" || status=$?
             if [ "$status" -le 1 ]; then return 0; fi
-            # A system config that stops git with no home and no repo stops every git call that would
-            # run a hook from it, so the names are read without it. When git fails without that file
-            # too, or runs with it, a later git call could still load it: the step stops.
-            local alone=(HOME=/nonexistent GIT_DIR=/nonexistent git config --list)
-            if "${bare[@]}" "${alone[@]}" > /dev/null 2>&1; then return 1; fi
-            "${bare[@]}" GIT_CONFIG_NOSYSTEM=1 "${alone[@]}" > /dev/null 2>&1 || return 1
+            # A system config this user cannot open gives no git call a hook, so the names are read
+            # without it. When it opens, something else stopped git, and a later git call could
+            # still load it: the step stops. With echo as the editor, git prints the file's path.
+            local system
+            system=$("${bare[@]}" GIT_CONFIG_NOSYSTEM=1 GIT_EDITOR=echo git config --system --edit) || return 1
+            if [ ! -e "$system" ] || cat "$system" > /dev/null 2>&1; then return 1; fi
             "${bare[@]}" GIT_CONFIG_NOSYSTEM=1 "${read[@]}" || [ $? -eq 1 ]
           }
           names=$(mktemp "$RUNNER_TEMP/hook-names.XXXXXX")
@@ -544,12 +544,12 @@ jobs:
             "${read[@]}" || [ $? -eq 1 ]
             "${bare[@]}" "${read[@]}" || status=$?
             if [ "$status" -le 1 ]; then return 0; fi
-            # A system config that stops git with no home and no repo stops every git call that would
-            # run a hook from it, so the names are read without it. When git fails without that file
-            # too, or runs with it, a later git call could still load it: the step stops.
-            local alone=(HOME=/nonexistent GIT_DIR=/nonexistent git config --list)
-            if "${bare[@]}" "${alone[@]}" > /dev/null 2>&1; then return 1; fi
-            "${bare[@]}" GIT_CONFIG_NOSYSTEM=1 "${alone[@]}" > /dev/null 2>&1 || return 1
+            # A system config this user cannot open gives no git call a hook, so the names are read
+            # without it. When it opens, something else stopped git, and a later git call could
+            # still load it: the step stops. With echo as the editor, git prints the file's path.
+            local system
+            system=$("${bare[@]}" GIT_CONFIG_NOSYSTEM=1 GIT_EDITOR=echo git config --system --edit) || return 1
+            if [ ! -e "$system" ] || cat "$system" > /dev/null 2>&1; then return 1; fi
             "${bare[@]}" GIT_CONFIG_NOSYSTEM=1 "${read[@]}" || [ $? -eq 1 ]
           }
           names=$(mktemp "$RUNNER_TEMP/hook-names.XXXXXX")
@@ -755,12 +755,12 @@ jobs:
             "${read[@]}" || [ $? -eq 1 ]
             "${bare[@]}" "${read[@]}" || status=$?
             if [ "$status" -le 1 ]; then return 0; fi
-            # A system config that stops git with no home and no repo stops every git call that would
-            # run a hook from it, so the names are read without it. When git fails without that file
-            # too, or runs with it, a later git call could still load it: the step stops.
-            local alone=(HOME=/nonexistent GIT_DIR=/nonexistent git config --list)
-            if "${bare[@]}" "${alone[@]}" > /dev/null 2>&1; then return 1; fi
-            "${bare[@]}" GIT_CONFIG_NOSYSTEM=1 "${alone[@]}" > /dev/null 2>&1 || return 1
+            # A system config this user cannot open gives no git call a hook, so the names are read
+            # without it. When it opens, something else stopped git, and a later git call could
+            # still load it: the step stops. With echo as the editor, git prints the file's path.
+            local system
+            system=$("${bare[@]}" GIT_CONFIG_NOSYSTEM=1 GIT_EDITOR=echo git config --system --edit) || return 1
+            if [ ! -e "$system" ] || cat "$system" > /dev/null 2>&1; then return 1; fi
             "${bare[@]}" GIT_CONFIG_NOSYSTEM=1 "${read[@]}" || [ $? -eq 1 ]
           }
           names=$(mktemp "$RUNNER_TEMP/hook-names.XXXXXX")
@@ -1100,12 +1100,12 @@ jobs:
             "${read[@]}" || [ $? -eq 1 ]
             "${bare[@]}" "${read[@]}" || status=$?
             if [ "$status" -le 1 ]; then return 0; fi
-            # A system config that stops git with no home and no repo stops every git call that would
-            # run a hook from it, so the names are read without it. When git fails without that file
-            # too, or runs with it, a later git call could still load it: the step stops.
-            local alone=(HOME=/nonexistent GIT_DIR=/nonexistent git config --list)
-            if "${bare[@]}" "${alone[@]}" > /dev/null 2>&1; then return 1; fi
-            "${bare[@]}" GIT_CONFIG_NOSYSTEM=1 "${alone[@]}" > /dev/null 2>&1 || return 1
+            # A system config this user cannot open gives no git call a hook, so the names are read
+            # without it. When it opens, something else stopped git, and a later git call could
+            # still load it: the step stops. With echo as the editor, git prints the file's path.
+            local system
+            system=$("${bare[@]}" GIT_CONFIG_NOSYSTEM=1 GIT_EDITOR=echo git config --system --edit) || return 1
+            if [ ! -e "$system" ] || cat "$system" > /dev/null 2>&1; then return 1; fi
             "${bare[@]}" GIT_CONFIG_NOSYSTEM=1 "${read[@]}" || [ $? -eq 1 ]
           }
           names=$(mktemp "$RUNNER_TEMP/hook-names.XXXXXX")
@@ -2025,12 +2025,12 @@ jobs:
             "${read[@]}" || [ $? -eq 1 ]
             "${bare[@]}" "${read[@]}" || status=$?
             if [ "$status" -le 1 ]; then return 0; fi
-            # A system config that stops git with no home and no repo stops every git call that would
-            # run a hook from it, so the names are read without it. When git fails without that file
-            # too, or runs with it, a later git call could still load it: the step stops.
-            local alone=(HOME=/nonexistent GIT_DIR=/nonexistent git config --list)
-            if "${bare[@]}" "${alone[@]}" > /dev/null 2>&1; then return 1; fi
-            "${bare[@]}" GIT_CONFIG_NOSYSTEM=1 "${alone[@]}" > /dev/null 2>&1 || return 1
+            # A system config this user cannot open gives no git call a hook, so the names are read
+            # without it. When it opens, something else stopped git, and a later git call could
+            # still load it: the step stops. With echo as the editor, git prints the file's path.
+            local system
+            system=$("${bare[@]}" GIT_CONFIG_NOSYSTEM=1 GIT_EDITOR=echo git config --system --edit) || return 1
+            if [ ! -e "$system" ] || cat "$system" > /dev/null 2>&1; then return 1; fi
             "${bare[@]}" GIT_CONFIG_NOSYSTEM=1 "${read[@]}" || [ $? -eq 1 ]
           }
           names=$(mktemp "$RUNNER_TEMP/hook-names.XXXXXX")
