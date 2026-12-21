@@ -14,6 +14,7 @@ from keep import OWNED, is_owned, kept_sections, owned_patterns
 from missing import missing_report, stale_report, unlinked_report
 from model import expand_answers
 from propose import parse_plain_object
+from received import holds_change
 from shipped import shipped_bases
 
 STAGING = ".bindwright/incoming/"
@@ -344,7 +345,7 @@ def run_update(root, bind_with, version, state_json):
         raise ValueError("Refusing paths outside the repo in %s: %s" % (PRISTINE, ", ".join(bad)))
     rendered = bind_with(expand_answers(json.loads(answers)), recorded["year"])
     owned = owned_patterns(read(OWNED) or "")
-    bases, taken = _with_local_bases(root, recorded, repo_files(rendered))
+    bases, taken = _with_local_bases(root, recorded, repo_files(rendered), read, owned)
     pristine = _with_shipped_bases(root, bases, repo_files(rendered), read, owned, version)
     plan = plan_update(rendered, pristine, read, owned, git_merge, version)
 
@@ -436,8 +437,9 @@ def _git_file(root, name):
     return path if os.path.isabs(path) else os.path.join(root, path)
 
 
-def _local_bases(root):
-    """See localBases in update.js: the bases the last finished update in this clone settled, or None."""
+def _local_record(root):
+    """See localRecord in update.js: the texts the last finished update in this clone recorded and the
+    paths it settled, or None."""
     settled = _settled_paths(root)
     path = _git_file(root, AFTER)
     if settled is None or path is None:
@@ -448,7 +450,7 @@ def _local_bases(root):
             record = _record_of(fh.read().decode("utf-8").replace("\r\n", "\n"), what)
     except (OSError, UnicodeDecodeError, ValueError):
         return None
-    return {p: record["files"][p] for p in settled if isinstance(record["files"].get(p), str)}
+    return {p: text for p, text in record["files"].items() if isinstance(text, str)}, settled
 
 
 def forget_local_record(root):
@@ -504,20 +506,23 @@ def _git_ignored(root, paths):
     return [p for p in run.stdout.decode("utf-8").split("\0") if p]
 
 
-def _with_local_bases(root, pristine, theirs):
+def _with_local_bases(root, pristine, theirs, read, owned):
     """See withLocalBases in update.js: the record with each git-ignored file's base from this clone's
-    last update, and the paths whose base it took.
+    last update, and the settled paths whose base it took.
     """
-    local = _local_bases(root)
+    local = _local_record(root)
     if local is None:
         return pristine, []
-    named = [p for p in local
-             if _safe(p) and (p in pristine["files"] or p in theirs)
+    files, settled = local
+    recorded = pristine["files"]
+    named = [p for p in files
+             if _safe(p) and (p in recorded or p in theirs)
              and os.path.exists(os.path.join(root, *p.split("/")))]
     ignored = _git_ignored(root, named)
-    if not ignored:
-        return pristine, []
-    return _with_bases(pristine, {path: local[path] for path in ignored}), ignored
+    taken = [p for p in ignored if p in settled]
+    received = [p for p in ignored if p not in settled and not is_owned(p, owned) and p in recorded
+                and holds_change(read(p), recorded[p], files[p])]
+    return _with_bases(pristine, {path: files[path] for path in taken + received}), taken
 
 
 def _with_shipped_bases(root, pristine, theirs, read, owned, version):

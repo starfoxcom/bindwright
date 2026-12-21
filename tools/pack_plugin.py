@@ -54,10 +54,10 @@ ENGINE_FILES = [
     "package.json", "core-files.json", "cli.js",
     "bind.js", "model.js", "render.js", "setupcode.js", "apply.js", "keep.js", "update.js", "missing.js",
     "layers.js", "share.js", "doctor.js", "report.js", "audit.js", "remove.js", "staging.js", "releases.js",
-    "exclude.js", "propose.js", "shipped.js",
+    "exclude.js", "propose.js", "shipped.js", "received.js",
     "bind.py", "model.py", "render.py", "setupcode.py", "apply.py", "keep.py", "update.py", "missing.py",
     "layers.py", "share.py", "doctor.py", "report.py", "audit.py", "remove.py", "staging.py", "releases.py",
-    "exclude.py", "propose.py", "shipped.py",
+    "exclude.py", "propose.py", "shipped.py", "received.py",
     "home.py", "home_files.py", "mod_update.py", "helper_install.py", "hook_refresh.py", "authored.py",
     "skill_contracts.py", "findwright_range.py",
 ]

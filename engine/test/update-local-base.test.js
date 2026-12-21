@@ -1,7 +1,8 @@
 // /bindwright:update on a branch whose bind record is older than the record the clone's last update
 // kept in git's folder: a git-ignored file, which stays as it is across branches, takes its base from
-// that record, while a tracked file keeps the branch's. The clone's record counts only for the files
-// its finished update settled, less those held back since; setup sets it aside.
+// that record, while a tracked file keeps the branch's. The clone's record counts for the files its
+// finished update settled, less those held back since, and for one whose copy shows it holds that
+// record's changes; setup sets it aside.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -200,6 +201,47 @@ const CASES = [
     expect: "unchanged",
   },
 ];
+
+// Each row is a copy the clone's last update left as it was, unsettled, on a branch whose record is
+// from before that update. In that release (today's text) the line OLD went from above LINE, which
+// the project has replaced by a line of its own. A copy that took the release clashes against the
+// branch's record; one that did not gets the release from that record, which the clone's would hide.
+const LINE = 2;
+const START = "A test is code the project pays for";
+const OLD = "An old rule.";
+const splice = (text, at, remove, ...lines) => text.split("\n").toSpliced(at, remove, ...lines).join("\n");
+const withOld = (text) => splice(text, LINE, 0, OLD);
+// LINE's place in a text that may hold OLD, or the line under it, above it.
+const edited = (text) => splice(text, text.split("\n").findIndex((line) => line.startsWith(START)), 1, "Our own line.");
+const movedUp = (text) => splice(splice(text, LINE + 2, 1), LINE, 0, text.split("\n")[LINE + 2]);
+const RECEIVED = [
+  { name: "that took the release is decided against the clone's record", copy: edited, expect: "unchanged" },
+  { name: "that never took the release is not", copy: (text) => edited(withOld(text)), expect: "merged" },
+  {
+    name: "that took a part of the release is not",
+    branch: (text) => withOld(older(text)), copy: (text) => edited(older(text)), expect: "merged",
+  },
+  {
+    name: "that never took a release that only moved a line is not",
+    branch: movedUp, copy: (text) => edited(movedUp(text)), expect: "merged",
+  },
+];
+
+for (const { name, branch = withOld, copy, expect } of RECEIVED) {
+  CASES.push({
+    name: `an edited copy ${name}`,
+    change(r) {
+      const today = r.read(OTHER);
+      r.write(".gitignore", `${OTHER}\n`);
+      r.write(AFTER, JSON.stringify(r.pristine));
+      r.write(DONE, "[]");
+      r.pristine.files[OTHER] = branch(today);
+      r.write(OTHER, copy(today));
+    },
+    before() {},
+    expect,
+  });
+}
 
 for (const { name, skip, change, before, expect } of CASES) {
   test(`the clone's record: ${name}`, { skip: needsPython.skip || skip }, async () => {
