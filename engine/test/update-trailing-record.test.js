@@ -22,9 +22,9 @@ function git(repo, args, input) {
   return run.stdout.trim();
 }
 
-// Makes origin/develop a commit that holds only `record`, as a fetch would leave it.
-function fetchedDevelop(repo, record) {
-  const blob = git(repo, ["hash-object", "-w", "--stdin"], JSON.stringify(record));
+// Makes origin/develop a commit that holds only a bind record of this text, as a fetch would leave it.
+function fetchedDevelop(repo, text) {
+  const blob = git(repo, ["hash-object", "-w", "--stdin"], text);
   const [folder, name] = PRISTINE.split("/");
   const inner = git(repo, ["mktree"], `100644 blob ${blob}\t${name}\n`);
   const tree = git(repo, ["mktree"], `040000 tree ${inner}\t${folder}\n`);
@@ -72,7 +72,31 @@ const CASES = [
   },
 ];
 
-for (const { name, copy, owned, develop, expect } of CASES) {
+// A record that names RULE's shipped text, with `extra` members, and the text `spelled` makes of it.
+// The two JSON parsers read each of these apart, so the engines settle on one answer.
+const malformed = (name, { extra = {}, spelled = (json) => json, expect = "conflict" }) => ({
+  name,
+  copy: shipped,
+  develop: (today) => ({ version: "0.0.2", files: { [RULE]: shipped(today) }, ...extra }),
+  spelled,
+  expect,
+});
+const withYear = (value) => (json) => json.replace(/}$/, `,"year":${value}}`);
+const CASES_OF_BAD_RECORDS = [
+  malformed("a byte order mark names no shipped text", { spelled: (json) => `\uFEFF${json}` }),
+  malformed("a NaN names no shipped text", { spelled: withYear("NaN") }),
+  malformed("nesting past Python's limit names no shipped text", {
+    spelled: withYear("[".repeat(100_000) + "]".repeat(100_000)),
+  }),
+  malformed("a version in an array names no shipped text", { extra: { version: ["0.0.2"] } }),
+  malformed("a version part past 15 digits names no shipped text", { extra: { version: `0.0.${"9".repeat(16)}` } }),
+  malformed("a record over 64 MB names no shipped text", { spelled: (json) => json + " ".repeat(64 * 1024 * 1024) }),
+  malformed("a number too long for Python's int is still read", {
+    spelled: withYear("9".repeat(5000)), expect: "updated",
+  }),
+];
+
+for (const { name, copy, owned, develop, spelled = (json) => json, expect } of [...CASES, ...CASES_OF_BAD_RECORDS]) {
   test(`develop's record: ${name}`, needsPython, async () => {
     const outs = [];
     for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
@@ -84,7 +108,7 @@ for (const { name, copy, owned, develop, expect } of CASES) {
         else r.write(RULE, copy(today));
       });
       if (owned) writeFileSync(repo.at(RULE), Buffer.from([0xff, 0xfe, 0x00]));
-      fetchedDevelop(repo, develop(today));
+      fetchedDevelop(repo, spelled(JSON.stringify(develop(today))));
       const out = JSON.parse(spawnSync(cmd, [...args, "--update", repo.at("")], { encoding: "utf8" }).stdout);
       assert.ok(out[expect]?.includes(RULE), `${cmd}: ${JSON.stringify(out)}`);
       if (expect === "updated") {

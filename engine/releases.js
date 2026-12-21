@@ -6,7 +6,8 @@ import { join } from "node:path";
 
 const PRISTINE = ".bindwright/pristine.json";
 const CHANGELOG = "CHANGELOG.md";
-export const SEMVER = /^[0-9]+\.[0-9]+\.[0-9]+$/;
+// Each part has at most 15 digits, which a double holds exactly, so both engines order versions alike.
+export const SEMVER = /^[0-9]{1,15}\.[0-9]{1,15}\.[0-9]{1,15}$/;
 // "## [v2.4.0] — 2026-11-08": the version, then a date after a dash (em, en or hyphen).
 const HEADING = /^## \[v?([0-9]+\.[0-9]+\.[0-9]+)\](?:[ \t]*[—–-][ \t]*([0-9]{4}-[0-9]{2}-[0-9]{2}))?/;
 
