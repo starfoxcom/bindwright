@@ -6,7 +6,8 @@ import { join } from "node:path";
 
 const PRISTINE = ".bindwright/pristine.json";
 const CHANGELOG = "CHANGELOG.md";
-const SEMVER = /^[0-9]+\.[0-9]+\.[0-9]+$/;
+// Each part has at most 15 digits, which a double holds exactly, so both engines order versions alike.
+export const SEMVER = /^[0-9]{1,15}\.[0-9]{1,15}\.[0-9]{1,15}$/;
 // "## [v2.4.0] — 2026-11-08": the version, then a date after a dash (em, en or hyphen).
 const HEADING = /^## \[v?([0-9]+\.[0-9]+\.[0-9]+)\](?:[ \t]*[—–-][ \t]*([0-9]{4}-[0-9]{2}-[0-9]{2}))?/;
 
@@ -16,7 +17,7 @@ const NO_CHANGELOG = "The plugin has no CHANGELOG.md to list its releases from."
 const notInChangelog = (from) => `CHANGELOG.md has no release ${from}, so the releases since it cannot be listed.`;
 
 // Negative, zero or positive as `a` is older than, equal to or newer than `b`, part by part.
-function compareVersions(a, b) {
+export function compareVersions(a, b) {
   const x = a.split(".").map(Number);
   const y = b.split(".").map(Number);
   for (let i = 0; i < 3; i += 1) {

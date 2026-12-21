@@ -14,6 +14,7 @@ from keep import OWNED, is_owned, kept_sections, owned_patterns
 from missing import missing_report, stale_report, unlinked_report
 from model import expand_answers
 from propose import parse_plain_object
+from shipped import shipped_bases
 
 STAGING = ".bindwright/incoming/"
 ANSWERS = ".bindwright/project.json"
@@ -342,8 +343,9 @@ def run_update(root, bind_with, version, state_json):
     if bad:
         raise ValueError("Refusing paths outside the repo in %s: %s" % (PRISTINE, ", ".join(bad)))
     rendered = bind_with(expand_answers(json.loads(answers)), recorded["year"])
-    pristine, taken = _with_local_bases(root, recorded, repo_files(rendered))
     owned = owned_patterns(read(OWNED) or "")
+    bases, taken = _with_local_bases(root, recorded, repo_files(rendered))
+    pristine = _with_shipped_bases(root, bases, repo_files(rendered), read, owned, version)
     plan = plan_update(rendered, pristine, read, owned, git_merge, version)
 
     def at(path):
@@ -366,7 +368,7 @@ def run_update(root, bind_with, version, state_json):
             files.pop(path, None)
     # Both records are saved first, so a failure to save one stops the update before any repo write,
     # and the done mark goes before them, so AFTER is never read as the files' base before they hold it.
-    # BEFORE holds the bases this update decided against, the clone's own for a git-ignored file.
+    # BEFORE holds the bases this update decided against, wherever each came from.
     record = state_json(plan["pristine"])
     settled = _settled_files(root, plan, taken, read)
     forget_local_record(root)
@@ -515,10 +517,21 @@ def _with_local_bases(root, pristine, theirs):
     ignored = _git_ignored(root, named)
     if not ignored:
         return pristine, []
-    files = dict(pristine["files"])
-    for path in ignored:
-        files[path] = local[path]
-    return dict(pristine, files={p: files[p] for p in sorted(files, key=_code_units)}), ignored
+    return _with_bases(pristine, {path: local[path] for path in ignored}), ignored
+
+
+def _with_shipped_bases(root, pristine, theirs, read, owned, version):
+    """See withShippedBases in update.js: a copy equal to a text develop's newer record names is unedited."""
+    paths = [p for p in dict.fromkeys([*pristine["files"], *theirs]) if not is_owned(p, owned)]
+    return _with_bases(pristine, shipped_bases(root, pristine, paths, read, version))
+
+
+def _with_bases(pristine, bases):
+    """See withBases in update.js."""
+    if not bases:
+        return pristine
+    files = dict(pristine["files"], **bases)
+    return dict(pristine, files={p: files[p] for p in sorted(files, key=_code_units)})
 
 
 def keep_base(root, paths, state_json):

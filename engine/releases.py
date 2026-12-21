@@ -9,7 +9,8 @@ from model import JS_WHITESPACE
 
 PRISTINE = ".bindwright/pristine.json"
 CHANGELOG = "CHANGELOG.md"
-SEMVER = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+# See SEMVER in releases.js: at most 15 digits a part, which a double holds exactly.
+SEMVER = re.compile(r"[0-9]{1,15}\.[0-9]{1,15}\.[0-9]{1,15}")
 # "## [v2.4.0] — 2026-11-08": the version, then a date after a dash (em, en or hyphen).
 HEADING = re.compile(
     r"## \[v?([0-9]+\.[0-9]+\.[0-9]+)\](?:[ \t]*[—–-][ \t]*([0-9]{4}-[0-9]{2}-[0-9]{2}))?")
@@ -24,7 +25,7 @@ def _not_in_changelog(from_version):
     return f"CHANGELOG.md has no release {from_version}, so the releases since it cannot be listed."
 
 
-def _key(version):
+def version_key(version):
     """A version as a tuple of numbers, so 2.10.0 sorts after 2.9.0."""
     return tuple(int(part) for part in version.split("."))
 
@@ -72,8 +73,9 @@ def releases_since(pristine_text, changelog_text, to):
     releases = parse_changelog(changelog_text)
     if not any(release["version"] == from_version for release in releases):
         return _unavailable(from_version, to, _not_in_changelog(from_version))
-    newer = [r for r in releases if _key(from_version) < _key(r["version"]) <= _key(to)]
-    return {"from": from_version, "to": to, "releases": sorted(newer, key=lambda r: _key(r["version"]), reverse=True)}
+    newer = [r for r in releases if version_key(from_version) < version_key(r["version"]) <= version_key(to)]
+    newest_first = sorted(newer, key=lambda r: version_key(r["version"]), reverse=True)
+    return {"from": from_version, "to": to, "releases": newest_first}
 
 
 def _read_text(path):

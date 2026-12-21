@@ -16,9 +16,11 @@ import { safe, refuseLinks } from "./apply.js";
 import { expandAnswers } from "./model.js";
 import { parsePlainObject } from "./propose.js";
 import { missingReport, staleReport, unlinkedReport } from "./missing.js";
+import { shippedBases } from "./shipped.js";
 
 // The file in git's folder that holds the bases the last update decided against: the record it
-// replaced, with this clone's own base for a git-ignored file it took one for.
+// replaced, with this clone's own base for a git-ignored file it took one for, and develop's for a
+// file its branch got ahead of its record.
 const BEFORE = "bindwright-pristine-before.json";
 // The one holding the record the last update wrote, which the live-check hook reads on any branch.
 const AFTER = "bindwright-pristine-after.json";
@@ -388,8 +390,9 @@ export async function runUpdate(root, { bindWith, version }) {
   const bad = Object.keys(recorded.files).filter((p) => !safe(p));
   if (bad.length) throw new Error(`Refusing paths outside the repo in ${PRISTINE}: ${bad.join(", ")}`);
   const rendered = await bindWith(expandAnswers(JSON.parse(answers)), { year: recorded.year, version });
-  const { bases: pristine, taken } = withLocalBases(root, recorded, repoFiles(rendered));
   const owned = ownedPatterns(read(OWNED) ?? "");
+  const { bases, taken } = withLocalBases(root, recorded, repoFiles(rendered));
+  const pristine = withShippedBases(root, bases, repoFiles(rendered), { read, owned, version });
   const plan = planUpdate(rendered, pristine, { readRepo: read, owned, merge: gitMerge, version });
   // Every check before the first write, so a refusal leaves the repo as it was.
   // A staged copy that already exists is skipped, not written, so it is not checked.
@@ -406,7 +409,7 @@ export async function runUpdate(root, { bindWith, version }) {
   }
   // Both records are saved first, so a failure to save one stops the update before any repo write,
   // and the done mark goes before them, so AFTER is never read as the files' base before they hold it.
-  // BEFORE holds the bases this update decided against, the clone's own for a git-ignored file.
+  // BEFORE holds the bases this update decided against, wherever each came from.
   const record = stateJson(plan.pristine);
   const settled = settledFiles(root, plan, taken, read);
   forgetLocalRecord(root);
@@ -554,9 +557,22 @@ function withLocalBases(root, pristine, theirs) {
     && existsSync(join(root, ...path.split("/"))));
   const ignored = gitIgnored(root, named);
   if (!ignored.length) return { bases: pristine, taken: [] };
-  const files = new Map(Object.entries(pristine.files));
-  for (const path of ignored) files.set(path, local.get(path));
-  return { bases: { ...pristine, files: sortedObject(files) }, taken: ignored };
+  return { bases: withBases(pristine, ignored.map((path) => [path, local.get(path)])), taken: ignored };
+}
+
+// `pristine` with the base of each file whose copy is a text develop's newer record names taken as
+// that text, so a file that reached this branch ahead of its record reads as unedited. A file the
+// project owns is never read.
+function withShippedBases(root, pristine, theirs, { read, owned, version }) {
+  const paths = new Set([...Object.keys(pristine.files), ...theirs.keys()]);
+  const candidates = [...paths].filter((path) => !isOwned(path, owned));
+  return withBases(pristine, [...shippedBases(root, pristine, candidates, { read, version })]);
+}
+
+// `pristine` with the base of each [path, text] pair in `bases` replaced.
+function withBases(pristine, bases) {
+  if (!bases.length) return pristine;
+  return { ...pristine, files: sortedObject(new Map([...Object.entries(pristine.files), ...bases])) };
 }
 
 // An object with the map's keys in sorted order. defineProperty, since a plain assignment to
