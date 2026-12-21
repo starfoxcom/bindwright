@@ -8,6 +8,32 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.26.0] — 2026-12-21
+
+You can now see when away mode is on, setup can plan a roadmap with you, and updates and reviews stop in fewer places they should not.
+
+### Added
+
+- **You can see that away mode is on** (#2130). While `/bindwright:away` is on, every open session shows a yellow row above the prompt with the day and time you left and the command that ends it, `/bindwright:back`. On the phone, which shows no rows, the State line at the end of a reply says it instead, and so does `/session-facts phone`. Until now only Claude was told, so away mode could stay on for hours after you were back (`session-facts` 1.10.0).
+- **The landing page shows away mode (#2077).** A section after "What changes" says what `/bindwright:away` does when you leave the computer: each session finishes what it can without you, holds what needs you and closes at a good stopping point.
+- **Setup offers a roadmap (#2067).** When the work lives in GitHub issues, setup asks whether the project wants a `ROADMAP.md`: its milestones in the order they ship, each with a rough size, how firm it is and what the running product must show when it is done. On a yes it writes the file with you, and a new section in `tracker.md` gives each milestone a parent issue, keeps the board, when there is one, in the file's order and parks new ideas at the end. A project set up before this gets the question once, at its next `/bindwright:update`.
+
+### Fixed
+
+- **The review workflows start on a runner whose system git config they cannot open (#2135).** On a self-hosted runner that had turned that file off (`GIT_CONFIG_NOSYSTEM=1`, or `GIT_CONFIG_SYSTEM` set to another file) and also denied the runner's user access to it, the step that switches git hooks off stopped with "Permission denied" and no review ran. The step now leaves out a system config only when it tried to open that file and could not. Any other git error still stops it, since a later git call could then run a hook from the file. The 8.25.3 notes said a config file git may not open is skipped, which holds for the user's own config only.
+- **A release description that Markdown would not show is refused.** The changelog script accepted a description that opens as a link or footnote definition, such as `[label]: https://example.com`, so the release section opened with nothing to read. It now refuses one like any other line that opens a Markdown block. A sentence that opens with an ordinary link still works.
+- **A public roadmap that names no repo is caught.** `advanced.publicRoadmap` takes a repo, but accepted a project board such as `<owner>/13` without a word, and the update then wrote the roadmap's script for a repo that does not exist. Bindwright now refuses a public roadmap that names the project's own board, and `/bindwright:update` and `/bindwright:doctor` ask GitHub whether the repo exists and say what to change when it does not.
+- **A push from another repo's folder is no longer taken for a push to your open pull request.** While a pull request is open, the ci-watch mod (1.16.4) holds a push that changes it until the research is done. A plain `git push` from another clone was held too, because the push names no remote. The mod now checks every remote that clone could push to, and lets the push go when none of them is the pull request's repo.
+- **Moving an open update pull request to a newer release needs no new research.** When a push leaves the pull request changing only files the bind record holds back, each at the text the record keeps, beside Markdown docs edited in place, ci-watch lets it go, as it does when such a pull request opens.
+- **The facts line no longer shows the wrong hour right after a mod reloads.** A prompt sent while the session-facts mod (1.9.1) was still starting got the time in UTC and a context figure measured against the wrong size, and the reply copied both. The prompt now waits for the start to finish, which takes a moment.
+- **A short GitHub outage no longer ends a review.** When GitHub answers the review gate with a server error, or the connection drops, one failed answer no longer turns the gate red and leaves someone to run the review again by hand. The gate asks for a read again after 2 and 5 seconds. For a write, it reads the check again first and works from what it finds there, so it never puts an old result over one another review wrote in the meantime. It tries three times in all, and a call GitHub refuses still fails at once.
+- **`/bindwright:update` no longer asks for a command Bindwright's own guard refuses.** To move an open workflow pull request to a newer release, the skill first put each file back with a form of `git checkout` that the tool-rules guard stops. That step is gone, since the update already recognizes a file that still holds an earlier release's text. The command it gives for reading the last commit's bind record is no longer refused in Git Bash either. A test runs every command the skills and templates quote through the guard, so the next one fails before a release.
+- **An update no longer offers to take a newer mod back to an older version** (#2138). A mod installed from a newer release or a branch than the one the helper holds used to read as edited, and `/bindwright:update` offered to update it with yes first, which would have replaced and removed its newer files. Such a copy now reads as `newer`: the update names both versions in one line and offers nothing, and `home.py update-mod` leaves it as it is.
+
+### Security
+
+- **A hook the runner's git config includes for one folder alone is switched off in the review's extra folders too (#2135).** The API-credits review makes a worktree and the template check makes a clone, and there the hook names were read only once, under the job's own settings. A hook from a config file those settings hide, brought in for that folder with `includeIf "gitdir:..."`, stayed on. Both folders now get the same two reads as the checkout. On Windows a hook whose name is not valid UTF-8 still gets no switch of its own, and the workflow's header says so.
+
 ## [v8.25.3] — 2026-12-20
 
 The review jobs now also switch off a git hook that a self-hosted runner's own config defines without a name, which Git 2.54 runs.
