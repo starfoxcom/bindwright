@@ -283,6 +283,9 @@ export function validate(saved) {
       && adv.trackerRepo.toLowerCase() === adv.publicRoadmap.toLowerCase();
     check(!sameAsPublic,
       "trackerRepo must not name the publicRoadmap repo: private items would reach the public mirror");
+    const isBoard = typeof adv.trackerProject === "string" && typeof adv.publicRoadmap === "string"
+      && adv.trackerProject.toLowerCase() === adv.publicRoadmap.toLowerCase();
+    check(!isBoard, "publicRoadmap names the trackerProject board: it must name a separate public repo, or be null");
   } else {
     check(adv.trackerProject === null || adv.trackerProject === undefined,
       'trackerProject is only for tracker "github"');

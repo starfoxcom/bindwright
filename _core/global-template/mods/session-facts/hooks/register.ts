@@ -173,7 +173,8 @@ const live: {
   window?: Window
   // Where a turn's end may compact the session, as the tasks mod publishes it, while the compaction point is known.
   compactLine?: number
-  isSetUp: boolean
+  // The set-up this load ran or is running, which every caller waits for.
+  setUp?: Promise<void>
   lastResponseAt?: number
   // A response came in this process (the remembered `lastResponseAt` may be from before it).
   hasReplied: boolean
@@ -210,7 +211,6 @@ const live: {
   account?: Account
 } = {
   zone: UTC,
-  isSetUp: false,
   planWarnAt: 75,
   cacheWarnMinutes: 10,
   cacheTtlMs: 60 * 60_000,
@@ -525,7 +525,6 @@ async function checkFreshStart($: EngineInterface, transcript: string): Promise<
 // A hot reload starts the module over without a new session.start, so the
 // first prompt after one sets up too.
 async function setUp($: EngineInterface): Promise<void> {
-  live.isSetUp = true
   // The settings file first, so a set-up after a reload never runs on the options the module loaded with.
   // One that cannot be read never costs the set-up: the loaded options stand.
   await readSettings($).catch(() => undefined)
@@ -542,6 +541,16 @@ async function setUp($: EngineInterface): Promise<void> {
     })
   })
   $.clock.every(BUDGETS_EVERY_MS, () => void refreshBudgets($).then(() => idleCompact($)).catch(() => undefined))
+}
+
+// The set-up of this load, started by the first caller. One that comes while it runs waits for the same one, so no
+// facts line goes out on the default zone and window. One that fails leaves the defaults for its callers, which the
+// line names as unread, and starts again with the next caller.
+function whenSetUp($: EngineInterface): Promise<void> {
+  live.setUp ??= setUp($).catch(() => {
+    live.setUp = undefined
+  })
+  return live.setUp
 }
 
 // The settings file at set-up (the session's start, or the first prompt after a reload), before any tool
@@ -604,7 +613,8 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const description = 'The budgets row and the facts line on every prompt'
     await $.command.register({ name: 'session-facts', description, argumentHint: HINT }).catch(() => undefined)
-    await setUp($)
+    live.setUp = undefined
+    await whenSetUp($)
     return next(e)
   })
 
@@ -627,8 +637,9 @@ export const register: Register = (on, options) => {
   // A Desktop session starts with no surface; the row fills in once the app attaches.
   on('session.attach', async ($, e, next) => {
     const result = await next(e)
-    if (!live.isSetUp) await setUp($)
-    else await refreshBudgets($)
+    const hadSetUp = live.setUp !== undefined
+    await whenSetUp($)
+    if (hadSetUp) await refreshBudgets($)
     return result
   })
 
@@ -659,7 +670,7 @@ export const register: Register = (on, options) => {
   registerTurns(on)
 
   on('prompt.submit', async ($, e, next) => {
-    if (!live.isSetUp) await setUp($)
+    await whenSetUp($)
     // Settings can change mid-session; the fresh reading lands next prompt.
     void readWindow($).then(read => {
       live.window = read ?? live.window

@@ -249,6 +249,14 @@ class WriteLines(HookTest):
             with self.subTest(name):
                 self.assertEqual(bool(self.hook.write_lines([file_of("api.py", [line])])), expect_write)
 
+    def test_every_write_the_review_gate_makes_is_seen(self):
+        with open(os.path.join(ROOT, ".github", "scripts", "review_gate.py"), encoding="utf-8") as gate:
+            writes = [line for line in gate.read().splitlines() if '"POST"' in line or '"PATCH"' in line]
+        self.assertTrue(writes)
+        for line in writes:
+            with self.subTest(line.strip()):
+                self.assertTrue(self.hook.write_lines([file_of("review_gate.py", [line])]))
+
 
 class LogEntry(HookTest):
     def test_entry_keeps_five_matches_cut_to_200_characters(self):

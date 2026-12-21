@@ -96,7 +96,7 @@ function stateChecks(root) {
     validate(expandAnswers(answers));
   } catch (err) {
     return { checks: [check("state", false, `The saved answers in ${ANSWERS} are broken: ${err.message}.`,
-      `Restore the file from git with \`git checkout -- ${ANSWERS}\`.`)] };
+      "Correct the answer that message names in the file, then run /bindwright:update.")] };
   }
   const shaped = isObject(pristine) && isObject(pristine.files);
   if (!shaped) {
