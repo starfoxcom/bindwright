@@ -290,7 +290,14 @@ def validate(saved):
     _check_pr_reviewers(adv)
     _check_tracker(get(adv, "tracker"), get(adv, "trackerProject"))
     _check_repos(get(adv, "tracker"), get(adv, "publicRoadmap"), get(adv, "trackerRepo"))
+    _check(not _is_same_name(get(adv, "publicRoadmap"), get(adv, "trackerProject")),
+           "publicRoadmap names the trackerProject board: it must name a separate public repo, or be null")
     return a
+
+
+def _is_same_name(one, other):
+    """Whether two answers name the same thing on GitHub, which ignores case in names."""
+    return isinstance(one, str) and isinstance(other, str) and one.lower() == other.lower()
 
 
 def _check_repos(tracker, public, tracker_repo):
@@ -303,9 +310,7 @@ def _check_repos(tracker, public, tracker_repo):
     _check(tracker_repo is None
            or (isinstance(tracker_repo, str) and GITHUB_REPO.fullmatch(tracker_repo) is not None),
            'trackerRepo must be null or "<owner>/<repo>": the private repo that holds the issues')
-    same_as_public = (isinstance(tracker_repo, str) and isinstance(public, str)
-                      and tracker_repo.lower() == public.lower())
-    _check(not same_as_public,
+    _check(not _is_same_name(tracker_repo, public),
            "trackerRepo must not name the publicRoadmap repo: private items would reach the public mirror")
 
 

@@ -178,6 +178,7 @@ function refused() {
     (a) => { a.advanced.publicRoadmap = "-owner/roadmap"; },
     (a) => { a.advanced.publicRoadmap = `owner/${"r".repeat(101)}`; },
     (a) => { a.advanced.publicRoadmap = 6; },
+    (a) => { a.advanced.trackerProject = "owner/13"; a.advanced.publicRoadmap = "Owner/13"; },
     (a) => { a.advanced.tracker = "file"; a.advanced.publicRoadmap = "owner/roadmap"; },
     (a) => { delete a.advanced.trackerRepo; },
     (a) => { delete a.advanced.prReviewers; },
