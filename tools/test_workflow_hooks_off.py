@@ -175,6 +175,8 @@ class CheckoutConfigHooksOff(WorkflowHooksOff):
     # True: the runner's hooks sit in ~/.config/git/config, and the step's environment points git at
     # other files.
     redirected = False
+    # A line of shell that set_system_config's git runs first.
+    git_first = ""
     # The workflow-wide block is the parent class's test; not run again here.
     test_no_hook_of_the_runner_fires_under_a_review_workflow = None
 
@@ -239,6 +241,7 @@ class CheckoutConfigHooksOff(WorkflowHooksOff):
             f.write(text)
         with open(os.path.join(folder, "git"), "w", newline="\n") as f:
             f.write(f'''#!/bin/sh
+{self.git_first}
 [ -n "$GIT_CONFIG_NOSYSTEM$GIT_CONFIG_SYSTEM" ] || export GIT_CONFIG_SYSTEM="{system.replace(os.sep, "/")}"
 exec "{shutil.which("git").replace(os.sep, "/")}" "$@"
 ''')
@@ -303,6 +306,14 @@ class BrokenSystemIncludeStopsTheStep(CheckoutConfigHooksOff):
                     ran = self.run_script(script)
                     self.assertNotEqual(ran.returncode, 0, "the step passed without the system hook's name")
                     self.assertIn("broken.gitconfig", ran.stderr)
+
+
+class GitBrokenOutsideTheRepoStopsTheStep(BrokenSystemIncludeStopsTheStep):
+    """The same system config on a runner where git also fails outside the checkout, as it does with
+    a damaged repo at the root of the disk. That says nothing about the system config, so the step
+    must not take it for an unreadable one and read the names without it."""
+
+    git_first = '[ "$HOME" != /nonexistent ] || { echo "fatal: not a git repository" >&2; exit 128; }'
 
 
 # The first and last line of the commands that make a second folder with the PR's files in it, by
