@@ -50,6 +50,27 @@ test("mod-status names the installed version and the shipped one", { skip }, () 
   });
 });
 
+test("a copy newer than the shipped one reads as newer, and update-mod leaves it as it is", { skip }, () => {
+  withHome((dir) => {
+    const mod = shipMod(dir, { ".claude-plugin/plugin.json": '{"version": "1.10.0"}', "hooks/rules.ts": "v2" });
+    const installed = home(dir, "add-mod", mod).out.installed;
+    rmSync(join(mod, "hooks", "rules.ts"));
+    writeFileSync(join(mod, ".claude-plugin", "plugin.json"), '{"version": "1.9.0"}');
+    writeFileSync(join(mod, "hooks", "old.ts"), "v1");
+    for (const [name, flags] of [["recorded", []], ["unrecorded, adopted", ["--adopt"]]]) {
+      if (flags.length) rmSync(recordPath(installed));
+      const status = modStatus(dir, mod);
+      assert.deepEqual([status.state, status.files], ["newer", {}], name);
+      const r = updateMod(dir, mod, ...flags).out;
+      assert.deepEqual([r.updated, r.removed], [[], []], name);
+      assert.equal(readFileSync(join(installed, "hooks", "rules.ts"), "utf8"), "v2", name);
+      assert.ok(!existsSync(join(installed, "hooks", "old.ts")), name);
+    }
+    writeFileSync(join(mod, ".claude-plugin", "plugin.json"), '{"version": "1.10.0-beta"}');
+    assert.notEqual(modStatus(dir, mod).state, "newer", "a version that is not plain X.Y.Z is never newer");
+  });
+});
+
 test("a changed shipped file makes the installed copy older, and update-mod replaces it", { skip }, () => {
   withHome((dir) => {
     const mod = shipMod(dir, { "hooks/rules.ts": "v1" });
