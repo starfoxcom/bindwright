@@ -1947,7 +1947,7 @@ jobs:
           trap 'git worktree remove --force "$wt" >/dev/null 2>&1 || true' EXIT
           # The runner's config can include hooks for a worktree alone (includeIf
           # gitdir), so the hook names are read again in it. No hook runs there
-          # until its files are written.
+          # until its files are written, by the reset git itself uses for that.
           git -c core.hooksPath=/dev/null worktree add --quiet --detach --no-checkout "$wt" HEAD
           names=$(mktemp "$RUNNER_TEMP/hook-names.XXXXXX")
           LC_ALL=C git -C "$wt" config --name-only -z --get-regexp '^hook\..*\.(command|event)$' > "$names" || [ $? -eq 1 ]
@@ -1955,7 +1955,7 @@ jobs:
             git config --local "${key%.*}.enabled" false
           done < "$names"
           rm -f "$names"
-          git -C "$wt" reset --quiet --hard
+          git -C "$wt" reset --quiet --hard --no-recurse-submodules
           if ! git -C "$wt" rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}" >/dev/null; then
             echo "::warning::The base branch $BASE_REF cannot be read: the review runs on the action's attempts"
             exit 1
