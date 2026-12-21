@@ -17,9 +17,17 @@ const readFile = async (p) => readFileSync(join(engine, "..", p), "utf8");
 export const PRISTINE = ".bindwright/pristine.json";
 export const STAGING = ".bindwright/incoming/";
 
+// Node runs each test file in a process of its own, so the repos it made go when it exits,
+// a failed test's included.
+const made = [];
+process.once("exit", () => {
+  for (const root of made) rmSync(root, { recursive: true, force: true });
+});
+
 /** A bound repo in a new temp folder; `change(repo)` edits its files and its saved render. */
 export async function makeRepo(change, prefix = "update-") {
   const root = mkdtempSync(join(tmpdir(), prefix));
+  made.push(root);
   const files = await bind(defaults(), { readFile, coreFiles, year: 2026, version: "0.0.1" });
   applyFiles([...files.entries()], root);
   spawnSync("git", ["init", "-q"], { cwd: root });
