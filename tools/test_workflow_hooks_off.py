@@ -124,9 +124,8 @@ class WorkflowHooksOff(unittest.TestCase):
             self.skipTest("this git does not run hooks defined in git config (Git 2.54 and later)")
         self.assertEqual(sorted(set(PROBED_EVENTS) - set(fired)), [],
                          "every probed event must fire without the workflow's settings")
-        if git_version() < (2, 55):
-            self.skipTest("this git runs hooks defined in git config but cannot switch them off "
-                          "(hook.<event>.enabled is Git 2.55 and later)")
+        # Git 2.54 has no switch per event, so there the block stops the hooks folder alone.
+        still_on = set(PROBED_EVENTS) if git_version() < (2, 55) else set()
         self.assertTrue(WORKFLOWS)
         for path in WORKFLOWS:
             with self.subTest(workflow=os.path.basename(path)):
@@ -134,7 +133,7 @@ class WorkflowHooksOff(unittest.TestCase):
                 count = int(settings.get("GIT_CONFIG_COUNT", "0"))
                 self.assertEqual(count, sum(1 for k in settings if k.startswith("GIT_CONFIG_KEY_")))
                 self.exercise(dict(self.runner, **settings))
-                self.assertEqual(self.fired(), [])
+                self.assertEqual(set(self.fired()), still_on)
 
 
 LIVE = [path for path in WORKFLOWS if path.endswith(".yml")]
@@ -229,8 +228,6 @@ class CheckoutConfigHooksOff(WorkflowHooksOff):
             self.skipTest("this git does not run hooks defined in git config (Git 2.54 and later)")
         self.assertEqual(sorted((set(PROBED_EVENTS) | {"folder", *self.odd_names}) - fired), [],
                          "every probe must fire without the checkout's switches")
-        if git_version() < (2, 55):
-            self.skipTest("hook.<event>.enabled is Git 2.55 and later")
         scripts = sorted({script for path in LIVE for script in hooks_off_steps(path)})
         self.assertTrue(scripts, "the live workflows hold the step")
         state = os.path.join(self.repo, ".git", "config")
@@ -306,8 +303,8 @@ class SecondFolderHooksOff(CheckoutConfigHooksOff):
             f.write("[submodule]\n\trecurse = true\n")
 
     def test_no_included_hook_fires_in_a_second_folder(self):
-        if git_version() < (2, 55):
-            self.skipTest("hook.<event>.enabled is Git 2.55 and later")
+        if git_version() < (2, 54):
+            self.skipTest("this git does not run hooks defined in git config (Git 2.54 and later)")
         block = dict(self.wrapper, **workflow_env(LIVE[0]))
         self.commit_file("tracked.txt", block)
         self.add_submodule(block)
@@ -331,6 +328,11 @@ class SecondFolderHooksOff(CheckoutConfigHooksOff):
                     if variable == "tree":
                         os.makedirs(folder)
                     self.run_step(script)
+                    # On Git 2.54 a clone sets its first refs before the script can write a switch
+                    # into its config. It holds no file of the PR yet.
+                    clone_on_2_54 = variable == "tree" and git_version() < (2, 55)
+                    self.assertEqual(set(self.fired()),
+                                     {"reference-transaction"} if clone_on_2_54 else set())
                     self.assertTrue(os.path.exists(os.path.join(folder, "tracked.txt")))
                     self.git("-C", folder, "checkout", "-q", "HEAD", "--", "tracked.txt",
                              env=dict(self.wrapper, **workflow_env(path)))
