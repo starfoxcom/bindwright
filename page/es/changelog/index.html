@@ -57,6 +57,30 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
   <section id="releases" aria-labelledby="releases-title">
     <h2 id="releases-title" class="visually-hidden" data-t="changelog.releases">Versiones</h2>
     <!-- changelog:releases -->
+    <article class="release" id="v8.25.2">
+      <div class="release-head">
+        <h3><a href="#v8.25.2">v8.25.2</a></h3>
+        <p class="release-date"><time datetime="2026-12-20">2026-12-20</time></p>
+        <p class="release-counts">1 <span data-t="changelog.count.fixed.one">corrección</span>, 1 <span data-t="changelog.count.security.one">corrección de seguridad</span></p>
+      </div>
+      <div class="release-body">
+        <p class="release-summary" lang="en">The review jobs switch off every git hook a self-hosted runner's own config defines, and an update no longer asks you to settle a clash that your git-ignored file already settled.</p>
+        <h4 data-t="changelog.section.fixed">Correcciones</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>An update on an older branch no longer asks you to settle a clash your git-ignored file already settled.</strong></summary>
+            <p><code>.claude/settings.local.json</code> is the usual one: every branch shares that one file, so it can already hold a release's change while the branch's record is older, and the update then staged a conflict over lines Bindwright itself had changed. The update steps now say how to recognise that and leave your file alone. When a line of yours could be a reworded copy of one the release removed, such as a permission dropped for safety, you are still asked.</p>
+          </details></li>
+        </ul>
+        <h4 data-t="changelog.section.security">Seguridad</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>The review jobs find every git hook a self-hosted runner's own config defines, and switch it off (#2099).</strong></summary>
+            <p>The jobs already turned hooks off by name in each PR checkout, but the search skipped a hook with an empty name, one whose name is not valid UTF-8, and one that sits only in git's default config files while the job points git elsewhere. The folders the jobs make from that checkout now read the names again before any file is written there, so a hook the runner's config adds for such a folder alone is off too. No pull request could set such a hook up; it took an unusual config on the runner. Keep <code>parallel</code> and <code>command</code> keys under a hook event's name, and on Git 2.54 any hook, out of a self-hosted runner's git config, since the checkout step itself runs before the switches are written. A git config file on the runner that git cannot read now stops the review instead of going unnoticed.</p>
+          </details></li>
+        </ul>
+      </div>
+    </article>
     <article class="release" id="v8.25.1">
       <div class="release-head">
         <h3><a href="#v8.25.1">v8.25.1</a></h3>
@@ -4817,7 +4841,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
 </main>
 <footer>
   <p data-t="footer.note">Bindwright funciona con Claude Code. No está hecho ni respaldado por Anthropic, ni afiliado a ella.</p>
-  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.25.1" data-version>8.25.1</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
+  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.25.2" data-version>8.25.2</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
 </footer>
 </body>
 </html>
