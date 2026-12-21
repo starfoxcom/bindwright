@@ -148,7 +148,8 @@ def _state_checks(root):
         validate(expand_answers(answers))
     except Exception as e:
         return {"checks": [_check("state", False, "The saved answers in %s are broken: %s." % (ANSWERS, e),
-                                  "Restore the file from git with `git checkout -- %s`." % ANSWERS)]}
+                                  "Correct the answer that message names in the file, "
+                                  "then run /bindwright:update.")]}
     if not isinstance(pristine, dict) or not isinstance(pristine.get("files"), dict):
         return {"checks": [_check("state", False, "%s does not hold the files setup wrote." % PRISTINE,
                                   "Restore the file from git with `git checkout -- %s`." % PRISTINE)]}
