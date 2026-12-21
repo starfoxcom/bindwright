@@ -76,6 +76,7 @@
   "LICENSE.template",
   "README.md.template",
   "REVIEW.md",
+  "ROADMAP.md",
   "changelog.d/README.md",
   "docs/ci-watching.md",
   "docs/comment-audit.md",

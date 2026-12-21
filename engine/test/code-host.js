@@ -4,7 +4,7 @@
 export function withoutGithub(answers, codeHost) {
   Object.assign(answers.advanced, {
     codeHost, aiReview: false, deepEscalation: false, tracker: "file",
-    trackerProject: null, trackerRepo: null, publicRoadmap: null,
+    trackerProject: null, trackerRepo: null, publicRoadmap: null, roadmap: false,
   });
   if (codeHost === "local") answers.team = false;
   return answers;

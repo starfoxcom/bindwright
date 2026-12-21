@@ -186,6 +186,9 @@ def defaults(team=False, client=False, private=None):
             # live in the code repo (github tracker only); None keeps them in this repo.
             "trackerRepo": None,
             "publicRoadmap": None,
+            # True: a ROADMAP.md holds the milestones in delivery order, and the board or the
+            # issues follow it (github tracker only; the file tracker keeps a ROADMAP.md of its own).
+            "roadmap": False,
             "handoffFile": True,
             # GitHub names (user or org/team) asked on each PR that needs approval; null if none.
             "prReviewers": None,
@@ -249,7 +252,7 @@ def validate(saved):
     _check(_is_bool(get(a, "private")), "private must be true or false")
     switches = ["aiReview", "deepEscalation", "uiRule", "confidentiality", "cleanRoom",
                 "plainWriting", "codeSizeCheck", "handoffFile", "githubApps", "localReview", "localOnly",
-                "changelog"]
+                "changelog", "roadmap"]
     for key in switches:
         _check(_is_bool(get(adv, key)), key + " must be true or false")
     name = get(project, "name")
@@ -289,7 +292,7 @@ def validate(saved):
            'codeHost "local" is one person on one computer: team must be false')
     _check_pr_reviewers(adv)
     _check_tracker(get(adv, "tracker"), get(adv, "trackerProject"))
-    _check_repos(get(adv, "tracker"), get(adv, "publicRoadmap"), get(adv, "trackerRepo"))
+    _check_repos(get(adv, "tracker"), get(adv, "publicRoadmap"), get(adv, "trackerRepo"), adv["roadmap"])
     _check(not _is_same_name(get(adv, "publicRoadmap"), get(adv, "trackerProject")),
            "publicRoadmap names the trackerProject board: it must name a separate public repo, or be null")
     return a
@@ -300,10 +303,11 @@ def _is_same_name(one, other):
     return isinstance(one, str) and isinstance(other, str) and one.lower() == other.lower()
 
 
-def _check_repos(tracker, public, tracker_repo):
+def _check_repos(tracker, public, tracker_repo, roadmap):
     if tracker != "github":
         _check(public is None or public is UNDEFINED, 'publicRoadmap is only for tracker "github"')
         _check(tracker_repo is None or tracker_repo is UNDEFINED, 'trackerRepo is only for tracker "github"')
+        _check(not roadmap, 'roadmap is only for tracker "github": tracker "file" keeps its own ROADMAP.md')
         return
     _check(public is None or (isinstance(public, str) and GITHUB_REPO.fullmatch(public) is not None),
            'publicRoadmap must be null or "<owner>/<repo>": the public repo that mirrors the roadmap')
@@ -478,6 +482,7 @@ def flags_for(a):
         "changelog_by_hand": adv["changelog"] and not fragments,
         "code_size_check": adv["codeSizeCheck"],
         "public_roadmap": adv["tracker"] == "github" and adv.get("publicRoadmap") is not None,
+        "roadmap": adv["tracker"] == "github" and adv["roadmap"],
         "tracker_board": adv["tracker"] == "github" and isinstance(adv.get("trackerProject"), str),
         "ui_rule": adv["uiRule"],
         "handoff_file": adv["tracker"] == "github" and adv["handoffFile"],
