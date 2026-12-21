@@ -276,6 +276,78 @@ for (const spelling of SPELLINGS) {
   }
 }
 
+// A push that names no remote may go to any the other clone has, or to the one its config names for the branch.
+const FORK = 'https://github.com/o/pins-fork.git'
+const BARE_ROWS = [
+  { name: 'whose remotes are all other repos goes on', remotes: { origin: [PINS], fork: [FORK] }, refused: false },
+  {
+    name: 'with a remote for the PR\'s repo is refused',
+    remotes: { origin: [PINS], app: ['git@github.com:o/r.git'] },
+    refused: true,
+  },
+  {
+    name: 'whose branch pushes to an address no remote has is refused',
+    remotes: { origin: [PINS] },
+    pushRemote: 'https://github.com/o/r.git',
+    refused: true,
+  },
+  { name: 'with no remote at all is refused', remotes: {}, refused: true },
+]
+for (const row of BARE_ROWS) {
+  test(`a push naming no remote from a clone ${row.name}`, async ($, on) => {
+    const { seen } = await openPr($, on)
+    seen.pushUrls = { '/p/Repos/pins': row.remotes as Record<string, string[]> }
+    if (row.pushRemote) seen.pushRemote = { '/p/Repos/pins': row.pushRemote }
+    const answer = (await $.tool.call({ tool: 'Bash', command: 'git -C /p/Repos/pins push' } as never)) as {
+      deny?: string
+    }
+    expect(answer.deny !== undefined).toBe(row.refused)
+  })
+}
+
+// An open PR of a Bindwright update moves to a newer release: the base's record now holds back a new text for the
+// file, and the push brings the PR's copy to it.
+const HELD = '.github/workflows/claude-code-review.yml'
+const HELD_TEXT = 'name: review\non: push\n'
+const HELD_FILE = { path: HELD, status: 'M', text: HELD_TEXT } as const
+const HELD_ROWS: { name: string; state: Partial<Seen>; refused: boolean }[] = [
+  { name: 'only the held file at the record\'s text goes on', state: { pushedFiles: [HELD_FILE] }, refused: false },
+  {
+    name: 'the held file at another text is refused',
+    state: { pushedFiles: [{ ...HELD_FILE, text: `${HELD_TEXT}# mine\n` }] },
+    refused: true,
+  },
+  {
+    name: 'the held file beside other work is refused',
+    state: { pushedFiles: [HELD_FILE, { path: 'src/x.ts', status: 'M', text: 'x' }] },
+    refused: true,
+  },
+  {
+    name: 'the held file removed is refused',
+    state: { pushedFiles: [{ ...HELD_FILE, status: 'D' }] },
+    refused: true,
+  },
+  {
+    name: 'the held file from a branch without the base\'s tip is refused',
+    state: { pushedFiles: [HELD_FILE], history: { 'C:/session': [] } },
+    refused: true,
+  },
+  {
+    name: 'the held file on a base without the pull request rule is refused',
+    state: { pushedFiles: [HELD_FILE], prRuleBranches: [] },
+    refused: true,
+  },
+]
+for (const row of HELD_ROWS) {
+  test(`a push that leaves the PR changing ${row.name}`, async ($, on) => {
+    const { seen } = await openPr($, on)
+    const base = { branchTips: { develop: DEVELOP_SHA }, held: { [DEVELOP_SHA]: { [HELD]: HELD_TEXT } } }
+    Object.assign(seen, { ...NEW_WORK, ...base, ...row.state })
+    const answer = (await $.tool.call({ tool: 'Bash', command: PUSH } as never)) as { deny?: string }
+    expect(answer.deny !== undefined).toBe(row.refused)
+  })
+}
+
 // Only one `-C <absolute folder>` right before `push`, and no `cd` beside it, is read as the push's folder. Each
 // refused row names a folder that would go on if read as the push's folder (the session's own, or a clone that sends
 // to another repo), so only the reading itself refuses it.

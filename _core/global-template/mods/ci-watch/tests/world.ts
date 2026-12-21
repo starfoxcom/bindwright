@@ -169,6 +169,10 @@ export type Seen = {
   env: Record<string, string>
   /** The push URLs of each remote `git remote get-url --push --all` prints, by folder and remote name. */
   pushUrls?: Record<string, Record<string, string[]>>
+  /** The remote each folder's config names for its checked-out branch: a remote's name, or an address of its own. */
+  pushRemote?: Record<string, string>
+  /** The files the commit being pushed changes past the PR's base, as git's raw diff lists them in this clone. */
+  pushedFiles?: { path: string; status: 'A' | 'M' | 'D'; text: string }[]
   /** The PR's head repo `gh pr view` reports (REPO by default): a fork's for a PR from one. */
   headRepo?: string
   /** What GitHub reports as a repo's name now, by the name asked for (the same name without an entry). */
@@ -783,7 +787,7 @@ function pushCheckAnswer(
     const out = given === null || isForced ? given : given.replace(/^\+(\t[^\t]+\t).*$/gm, rejected)
     return out === null ? [128, ''] : [/^!/m.test(out) ? 1 : 0, `${out}\n`]
   }
-  if (verb === 'diff-tree') {
+  if (verb === 'diff-tree' && !words.includes('--raw')) {
     const [fork = '', tip = ''] = words.slice(words.indexOf('--') - 2, words.indexOf('--'))
     seen.diffRanges = [...(seen.diffRanges ?? []), `${fork}..${tip}`]
     const bare = words.includes('--unified=0') ? seen.bareWork?.[tip] : undefined
@@ -791,9 +795,39 @@ function pushCheckAnswer(
     return work === null ? [128, ''] : [0, `${work}\n`]
   }
   if (verb === 'patch-id') return patchIdAnswer(seen, words.slice(1), stdin ?? '')
+  return remotesAnswer(seen, folder, words) ?? pushedFilesAnswer(seen, words)
+}
+
+// Where a folder's pushes go: its remotes, the one its config names for the checked-out branch, and their push URLs.
+function remotesAnswer(seen: Seen, folder: string, words: readonly string[]): [number, string] | undefined {
+  const [verb] = words
+  if (verb === 'remote' && words.length === 1) {
+    return [0, Object.keys(seen.pushUrls?.[folder] ?? {}).map(name => `${name}\n`).join('')]
+  }
+  if (verb === 'for-each-ref' && words.some(word => word.includes('%(push:remotename)'))) {
+    return [0, ` origin\n*${seen.pushRemote?.[folder] ?? ''}\n`]
+  }
   if (verb === 'remote' && words[1] === 'get-url') return pushUrlsAnswer(seen, folder, words)
   return undefined
 }
+
+// The files the pushed commit changes, as git's raw diff lists them, and each one's blob.
+function pushedFilesAnswer(seen: Seen, words: readonly string[]): [number, string] | undefined {
+  const [verb] = words
+  if (verb === 'diff-tree' && words.includes('--raw')) {
+    const lines = (seen.pushedFiles ?? []).map(({ path, status }, at) =>
+      `:100644 100644 ${'0'.repeat(40)} ${blobIdOf(at)} ${status}\t${path}\n`)
+    return [0, lines.join('')]
+  }
+  if (verb === 'cat-file' && words[1] === 'blob') {
+    const file = seen.pushedFiles?.find((_, at) => blobIdOf(at) === words[2])
+    return file === undefined ? [128, ''] : [0, file.text]
+  }
+  return undefined
+}
+
+// The blob id of a pushed file, by its place in the list.
+const blobIdOf = (at: number) => (at + 1).toString(16).padStart(40, 'b')
 
 // Exit 2 and nothing printed for a remote the clone does not have, and only the first URL without --all, as git.
 function pushUrlsAnswer(seen: Seen, folder: string, words: readonly string[]): [number, string] {

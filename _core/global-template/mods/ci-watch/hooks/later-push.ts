@@ -3,6 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Watch } from '../types'
 import { gitIn, isSessionFolder } from './branch'
 import { systemPath } from './command'
+import { pushLandsHeldFiles } from './held-pr'
 import { ghApi, tipOf } from './nothing-new'
 import { plainPushNames } from './plain'
 import { prRefsOf, type PrRefs } from './pr-view'
@@ -15,7 +16,8 @@ type PlainPush = NonNullable<ReturnType<typeof plainPushNames>>
 // carries other own work than its head on GitHub: its diff from where it leaves its base branch, at the tip GitHub
 // shows now, read as git's patch ID of each file. Line numbers do not count, so a push that only merges the base in
 // leaves it as it was, while whitespace and the context lines keep what each change holds and where it sits; only in
-// a file the base changed too may the context lines differ. Any answer that is not a clean "the same" counts as a
+// a file the base changed too may the context lines differ. A push after which the PR holds only files a bind record
+// holds back, at their held text, brings no work of its own either. Any answer that is not a clean yes counts as a
 // change.
 
 /**
@@ -53,19 +55,37 @@ async function updatesOf(
   return updates
 }
 
+// The remotes a push from the clone in `folder` may send to: the one it names, or else every remote the clone has and
+// the one its config names for the checked-out branch, which may be an address no remote has. Undefined when git
+// cannot say.
+async function remotesOf($: EngineInterface, folder: string, named?: string): Promise<string[] | undefined> {
+  if (named !== undefined) return [named]
+  const all = await gitIn($, folder, ['remote'])
+  const branches = await gitIn($, folder, ['for-each-ref', '--format=%(HEAD)%(push:remotename)', 'refs/heads'])
+  if (all.exitCode !== 0 || branches.exitCode !== 0) return undefined
+  const checkedOut = branches.out.split(/\r?\n/).find(line => line.startsWith('*')) ?? ''
+  return [...new Set([...all.out.split(/\r?\n/), checkedOut.slice(1)])].filter(name => name !== '')
+}
+
 /**
- * Every address a push from another `folder` would send to: the push URLs of the remote it names first, read from
- * that clone's config, which contacts no remote and runs nothing the clone configures before the command is approved.
- * Undefined when it names no remote or git cannot say.
+ * Every address a push from another `folder` may send to: the push URLs of its remotes, read from that clone's
+ * config, which contacts no remote and runs nothing the clone configures before the command is approved. Undefined
+ * when git cannot say for any of them.
  */
 async function pushAddressesOf($: EngineInterface, { names, folder = '' }: PlainPush): Promise<string[] | undefined> {
   const isWindows = (await $.env.get('OS')) === 'Windows_NT'
   // On Windows only a Git Bash drive path (/c/...) has a Windows form here: a mount such as /tmp has none, and a bare
   // `C:` would be that drive's current folder, not its root.
-  if (names.length === 0 || (isWindows && /^\/(?![A-Za-z]\/)/.test(folder))) return undefined
-  const run = await gitIn($, systemPath(folder, isWindows), ['remote', 'get-url', '--push', '--all', names[0]!])
-  const addresses = run.out.split(/\r?\n/).filter(line => line !== '')
-  return run.exitCode === 0 && addresses.length > 0 ? addresses : undefined
+  if (isWindows && /^\/(?![A-Za-z]\/)/.test(folder)) return undefined
+  const clone = systemPath(folder, isWindows)
+  const addresses: string[] = []
+  for (const remote of (await remotesOf($, clone, names[0])) ?? []) {
+    const run = await gitIn($, clone, ['remote', 'get-url', '--push', '--all', remote])
+    const urls = run.out.split(/\r?\n/).filter(line => line !== '')
+    if (run.exitCode !== 0 || urls.length === 0) return undefined
+    addresses.push(...urls)
+  }
+  return addresses.length > 0 ? addresses : undefined
 }
 
 // The updates of a push from another folder: a ref this clone cannot name at each address it sends to.
@@ -174,9 +194,10 @@ async function isSameWork(
 }
 
 // Whether the updates leave the PR's own work as GitHub shows it: none lands on its branch in its head repo, or each
-// one that does carries the same patch ID as its head. Deleting the branch changes it, and so does a push after a
-// commit in the same command, whose work the branch does not hold yet, or a push from another folder to its head repo,
-// whose refs the shell's clone does not read. The base branch lives in `baseRepo`.
+// one that does carries the same patch ID as its head or leaves the PR only held-back files. Deleting the branch
+// changes it, and so does a push after a commit in the same command, whose work the branch does not hold yet, or a
+// push from another folder to its head repo, whose refs the shell's clone does not read. The base branch lives in
+// `baseRepo`.
 async function leavesWork(
   $: EngineInterface, baseRepo: string, pr: PrRefs, updates: readonly Update[], push: PlainPush,
 ) {
@@ -191,7 +212,11 @@ async function leavesWork(
   const baseTip = await tipOf($, baseRepo, pr.base)
   const theirs = baseTip === undefined ? undefined : await fileWork($, baseTip, pr.head, CONTEXT)
   if (baseTip === undefined || theirs === undefined) return false
-  for (const update of onPr) if (!(await isSameWork($, baseTip, pr.head, theirs, update.from))) return false
+  const refs = { base: pr.base, baseTip, head: pr.branch }
+  for (const { from } of onPr) {
+    const isSame = await isSameWork($, baseTip, pr.head, theirs, from)
+    if (!isSame && !(await pushLandsHeldFiles($, baseRepo, refs, from))) return false
+  }
   return true
 }
 

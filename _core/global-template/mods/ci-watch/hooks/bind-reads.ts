@@ -84,19 +84,23 @@ export async function listedText(
   return served === sha ? text : undefined
 }
 
+/** Reads the text of a file a PR lists, or undefined when it cannot be read cleanly. */
+export type ReadText = (file: Listed) => Promise<string | undefined>
+
 /**
- * Whether the head's file the PR lists holds exactly the text the bind record at `recordTip` keeps under `key` for its
- * path: `files` for what the bind wrote, `held` for what it holds back for a later PR. Every unclear read is a no.
+ * Whether a file the PR lists, read through `textOf`, holds exactly the text the bind record at `recordTip` keeps
+ * under `key` for its path: `files` for what the bind wrote, `held` for what it holds back for a later PR. Every
+ * unclear read is a no.
  */
 export async function isKeptText(
   $: EngineInterface,
   repo: string,
-  { key, recordTip, headTip }: { key: 'files' | 'held'; recordTip: string; headTip: string },
+  { key, recordTip, textOf }: { key: 'files' | 'held'; recordTip: string; textOf: ReadText },
   file: Listed,
 ): Promise<boolean> {
   const kept = await readAt($, repo, RECORD, recordTip, `.${key}[${JSON.stringify(file.paths[0])}] | tojson`)
   const [keptText] = (kept === undefined ? undefined : jsonStrings([kept])) ?? []
-  return keptText !== undefined && (await listedText($, repo, headTip, file)) === keptText
+  return keptText !== undefined && (await textOf(file)) === keptText
 }
 
 // How many entries named helper.json the `.bindwright` folder listing holds: 0 or 1.
