@@ -588,17 +588,17 @@ def _call_error(message):
     return (GateError if status and not status.group(1).startswith("5") else Unanswered)(message)
 
 
-def _gh(path):
+def _gh_read(path):
     """One GitHub API read, repeated while GitHub fails to answer it."""
     for delay in RETRY_SECONDS:
         try:
-            return _gh_once(path)
+            return _gh(path)
         except Unanswered:
             time.sleep(delay)
-    return _gh_once(path)
+    return _gh(path)
 
 
-def _gh_once(path, method="GET", body=None):
+def _gh(path, method="GET", body=None):
     """One GitHub API call. A write goes through here and is never simply repeated: by the time a
     failed answer arrives, another workflow may have written the same check."""
     cmd = ["gh", "api", path, "-X", method] + (["--input", "-"] if body is not None else [])
@@ -619,7 +619,7 @@ def check_body(check, note=""):
 
 
 def _newest(repo, sha):
-    runs = _gh("repos/%s/commits/%s/check-runs?check_name=Review%%20gate&per_page=100" % (repo, sha))
+    runs = _gh_read("repos/%s/commits/%s/check-runs?check_name=Review%%20gate&per_page=100" % (repo, sha))
     mine = [r for r in runs.get("check_runs", []) if r.get("name") == GATE]
     return max(mine, key=lambda r: r["id"]) if mine else None
 
@@ -633,7 +633,7 @@ def _open_pulls(repo):
     requests leaves out open ones once the commit is on the default branch."""
     pulls, page = [], 1
     while True:
-        batch = _gh("repos/%s/pulls?state=open&per_page=100&page=%d" % (repo, page))
+        batch = _gh_read("repos/%s/pulls?state=open&per_page=100&page=%d" % (repo, page))
         pulls += batch
         if len(batch) < 100:
             return pulls
@@ -644,12 +644,12 @@ def _branches(repo, sha):
     """The branches whose workflows must grant statuses: write before a status is
     written: the default branch and the base of each open pull request whose
     head is `sha`."""
-    return {_gh("repos/%s" % repo)["default_branch"]} | {
+    return {_gh_read("repos/%s" % repo)["default_branch"]} | {
         pull["base"]["ref"] for pull in _open_pulls(repo) if pull["head"]["sha"] == sha}
 
 
 def _workflow(repo, path, branch):
-    found = _gh("repos/%s/contents/%s?ref=%s" % (repo, path, quote(branch, safe="")))
+    found = _gh_read("repos/%s/contents/%s?ref=%s" % (repo, path, quote(branch, safe="")))
     return base64.b64decode(found["content"]).decode("utf-8")
 
 
@@ -679,7 +679,7 @@ def _has_gate_status(repo, sha):
     page = 1
     try:
         while True:
-            batch = _gh("repos/%s/commits/%s/statuses?per_page=100&page=%d" % (repo, sha, page))
+            batch = _gh_read("repos/%s/commits/%s/statuses?per_page=100&page=%d" % (repo, sha, page))
             if any(status.get("context") == GATE for status in batch):
                 return True
             if len(batch) < 100:
@@ -699,7 +699,7 @@ def _set_status(repo, sha, check):
     body = {"state": STATUS_STATE[check["conclusion"]], "context": GATE,
             "description": _status_description(check["title"])}
     try:
-        _gh_once("repos/%s/statuses/%s" % (repo, sha), "POST", body)
+        _gh("repos/%s/statuses/%s" % (repo, sha), "POST", body)
     except Unanswered:
         raise
     except GateError as error:
@@ -712,7 +712,7 @@ def _set_status(repo, sha, check):
         print("::warning::The Review gate commit status was refused; sending it without a description",
               file=sys.stderr)
         body.pop("description")
-        _gh_once("repos/%s/statuses/%s" % (repo, sha), "POST", body)
+        _gh("repos/%s/statuses/%s" % (repo, sha), "POST", body)
 
 
 def _write(repo, sha, note, facts, sets_status):
@@ -736,9 +736,9 @@ def _write(repo, sha, note, facts, sets_status):
     body = check_body(check, note)
     try:
         if current:
-            _gh_once("repos/%s/check-runs/%d" % (repo, current["id"]), "PATCH", body)
+            _gh("repos/%s/check-runs/%d" % (repo, current["id"]), "PATCH", body)
         else:
-            _gh_once("repos/%s/check-runs" % repo, "POST", dict(body, name=GATE, head_sha=sha))
+            _gh("repos/%s/check-runs" % repo, "POST", dict(body, name=GATE, head_sha=sha))
     except Unanswered as error:
         unanswered = error
     if refused:

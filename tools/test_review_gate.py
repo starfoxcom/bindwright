@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import github_writes  # noqa: E402
 
 # The real workflow check and GitHub call, kept before the upsert tests stand in for them.
-READY_CHECK, REAL_CALL = gate._statuses_ready, gate._gh_once
+READY_CHECK, REAL_CALL = gate._statuses_ready, gate._gh
 
 SCRIPT = os.path.join(ROOT, ".github", "scripts", "review_gate.py")
 MARK = r"Code Review[^a-zA-Z]+claude-code-templates"
@@ -520,7 +520,7 @@ class Upsert(unittest.TestCase):
         self.refuse_description = False
         # The commit's statuses as GitHub lists them, and the error its lookup raises instead.
         self.statuses, self.status_lookup_error = [], None
-        real, settle, retry = gate._gh_once, gate.SETTLE_SECONDS, gate.RETRY_SECONDS
+        real, settle, retry = gate._gh, gate.SETTLE_SECONDS, gate.RETRY_SECONDS
         # `unanswered` lists the next writes GitHub answers with a server error: the start
         # of each one's "METHOD path", whether the write landed all the same, and the state
         # another workflow writes to the check before the failed answer arrives, if any.
@@ -566,10 +566,10 @@ class Upsert(unittest.TestCase):
                 run["external_id"] = ""
             return {}
         self.ready, ready = True, gate._statuses_ready
-        gate._gh_once, gate.SETTLE_SECONDS, gate.RETRY_SECONDS = fake, (0, 0), (0, 0)
+        gate._gh, gate.SETTLE_SECONDS, gate.RETRY_SECONDS = fake, (0, 0), (0, 0)
         gate._statuses_ready = lambda repo, sha: self.ready
         self.addCleanup(setattr, gate, "_statuses_ready", ready)
-        self.addCleanup(setattr, gate, "_gh_once", real)
+        self.addCleanup(setattr, gate, "_gh", real)
         self.addCleanup(setattr, gate, "SETTLE_SECONDS", settle)
         self.addCleanup(setattr, gate, "RETRY_SECONDS", retry)
 
@@ -638,10 +638,10 @@ class Upsert(unittest.TestCase):
         for name, printed, repeated in rows:
             with self.subTest(name):
                 failed = subprocess.CompletedProcess([], 1, b"", printed.encode("utf-8"))
-                with mock.patch.object(gate, "_gh_once", REAL_CALL), \
+                with mock.patch.object(gate, "_gh", REAL_CALL), \
                         mock.patch.object(gate.subprocess, "run", return_value=failed) as run:
                     with self.assertRaises(gate.GateError):
-                        gate._gh("repos/o/r")
+                        gate._gh_read("repos/o/r")
                 self.assertEqual(run.call_count, 3 if repeated else 1)
 
     def test_a_wiped_write_is_written_again(self):
@@ -761,7 +761,7 @@ class Upsert(unittest.TestCase):
                     if text is None:
                         raise gate.GateError("gh api GET failed: Not Found (HTTP 404)")
                     return {"content": base64.b64encode(text.encode("utf-8")).decode("ascii")}
-                gate._gh_once = fake
+                gate._gh = fake
                 self.assertIs(READY_CHECK("o/r", self.SHA), expected)
 
     def test_a_failing_workflows_read_is_retried_then_fails_the_gate(self):
@@ -781,7 +781,7 @@ class Upsert(unittest.TestCase):
                         left[0] -= 1
                         raise gate._call_error("gh api GET failed: Server Error (HTTP 502)")
                     return {"content": granted}
-                gate._gh_once = fake
+                gate._gh = fake
                 if failures == 1:
                     self.assertIs(READY_CHECK("o/r", self.SHA), True)
                     continue
