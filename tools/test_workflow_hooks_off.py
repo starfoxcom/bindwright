@@ -217,13 +217,35 @@ class CheckoutConfigHooksOff(WorkflowHooksOff):
         if done.returncode:
             raise AssertionError(f"git {' '.join(args)}: {done.stderr}")
 
-    def run_step(self, script):
+    def run_script(self, script):
         step = os.path.join(self.root, "step.sh")
         with open(step, "w", newline="\n") as f:
             f.write(script)
-        ran = subprocess.run([shutil.which("bash"), step.replace("\\", "/")], cwd=self.repo,
-                             capture_output=True, text=True, env=dict(self.wrapper, **self.step_env))
+        # GitHub runs a step's script with -e: a command that fails stops it.
+        return subprocess.run([shutil.which("bash"), "-e", step.replace("\\", "/")], cwd=self.repo,
+                              capture_output=True, text=True, env=dict(self.wrapper, **self.step_env))
+
+    def run_step(self, script):
+        ran = self.run_script(script)
         self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
+
+    def set_system_config(self, text):
+        """Gives the step a git whose system config holds `text`, under a runner that turned that
+        file off. Returns the file's path."""
+        folder = os.path.join(self.root, "bin")
+        os.makedirs(folder)
+        system = os.path.join(folder, "system.gitconfig")
+        with open(system, "w") as f:
+            f.write(text)
+        with open(os.path.join(folder, "git"), "w", newline="\n") as f:
+            f.write(f'''#!/bin/sh
+[ -n "$GIT_CONFIG_NOSYSTEM$GIT_CONFIG_SYSTEM" ] || export GIT_CONFIG_SYSTEM="{system.replace(os.sep, "/")}"
+exec "{shutil.which("git").replace(os.sep, "/")}" "$@"
+''')
+        os.chmod(os.path.join(folder, "git"), 0o755)
+        self.step_env["GIT_CONFIG_NOSYSTEM"] = "1"
+        self.step_env["PATH"] = folder + os.pathsep + os.environ["PATH"]
+        return system
 
     def test_the_checkout_config_keeps_hooks_off_without_the_workflow_block(self):
         # The review action's wrappers pass these two and nothing that switches hooks off.
@@ -252,6 +274,35 @@ class CheckoutConfigHooksOff(WorkflowHooksOff):
 
 class RedirectedConfigHooksOff(CheckoutConfigHooksOff):
     redirected = True
+
+
+class UnreadableSystemConfigHooksOff(RedirectedConfigHooksOff):
+    """The runner turned off a system config git cannot read: the step still names every other hook."""
+
+    def setUp(self):
+        super().setUp()
+        # Windows ignores the mode, so there the broken line stops git instead.
+        os.chmod(self.set_system_config("[broken"), 0)
+
+
+class BrokenSystemIncludeStopsTheStep(CheckoutConfigHooksOff):
+    """A system config that breaks only through a file in the home folder still runs its hooks under
+    another home, as the steps under env -i have, so the step must not pass."""
+
+    test_the_checkout_config_keeps_hooks_off_without_the_workflow_block = None
+
+    def test_the_step_stops(self):
+        self.set_system_config(f'[hook "system"]\n\tevent = post-checkout\n'
+                               f'\tcommand = echo system >> "{self.marker}"\n'
+                               "[include]\n\tpath = ~/broken.gitconfig\n")
+        with open(os.path.join(self.home, "broken.gitconfig"), "w") as f:
+            f.write("[broken")
+        for path in LIVE:
+            for number, script in enumerate(hooks_off_steps(path)):
+                with self.subTest(workflow=os.path.basename(path), step=number):
+                    ran = self.run_script(script)
+                    self.assertNotEqual(ran.returncode, 0, "the step passed without the system hook's name")
+                    self.assertIn("broken.gitconfig", ran.stderr)
 
 
 # The first and last line of the commands that make a second folder with the PR's files in it, by
@@ -336,14 +387,21 @@ class SecondFolderHooksOff(CheckoutConfigHooksOff):
                     self.run_step(script)
                     # On Git 2.54 a clone sets its first refs before the script can write a switch
                     # into its config. It holds no file of the PR yet.
-                    clone_on_2_54 = variable == "tree" and git_version() < (2, 55)
+                    clone_runs_hooks = (variable == "tree" and git_version() < (2, 55)
+                                        and not self.redirected)
                     self.assertEqual(set(self.fired()),
-                                     {"reference-transaction"} if clone_on_2_54 else set())
+                                     {"reference-transaction"} if clone_runs_hooks else set())
                     self.assertTrue(os.path.exists(os.path.join(folder, "tracked.txt")))
                     self.git("-C", folder, "checkout", "-q", "HEAD", "--", "tracked.txt",
                              env=dict(self.wrapper, **workflow_env(path)))
                     self.assertEqual(self.fired(), [])
         self.assertEqual(made, 3, "both review worktrees and the template check's clone are run")
+
+
+class RedirectedSecondFolderHooksOff(SecondFolderHooksOff):
+    """The include sits in a config file the workflow's environment masks."""
+
+    redirected = True
 
 
 class UnnamedHookOff(CheckoutConfigHooksOff):
