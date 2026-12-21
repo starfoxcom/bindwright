@@ -82,10 +82,12 @@ class WorkflowHooksOff(unittest.TestCase):
                        capture_output=True)
 
     def fired(self):
+        """The name of each hook that ran since the last call. A line holds the name, then the
+        arguments git passes that hook."""
         if not os.path.exists(self.marker):
             return []
         with open(self.marker) as f:
-            fired = f.read().split()
+            fired = [line.split()[0] for line in f]
         os.remove(self.marker)
         return fired
 
@@ -124,8 +126,6 @@ class WorkflowHooksOff(unittest.TestCase):
             self.skipTest("this git does not run hooks defined in git config (Git 2.54 and later)")
         self.assertEqual(sorted(set(PROBED_EVENTS) - set(fired)), [],
                          "every probed event must fire without the workflow's settings")
-        # Git 2.54 has no switch per event, so there the block stops the hooks folder alone.
-        still_on = set(PROBED_EVENTS) if git_version() < (2, 55) else set()
         self.assertTrue(WORKFLOWS)
         for path in WORKFLOWS:
             with self.subTest(workflow=os.path.basename(path)):
@@ -133,7 +133,13 @@ class WorkflowHooksOff(unittest.TestCase):
                 count = int(settings.get("GIT_CONFIG_COUNT", "0"))
                 self.assertEqual(count, sum(1 for k in settings if k.startswith("GIT_CONFIG_KEY_")))
                 self.exercise(dict(self.runner, **settings))
-                self.assertEqual(set(self.fired()), still_on)
+                fired = self.fired()
+                if git_version() < (2, 55):
+                    # No switch per event there: the block stops the hooks folder alone, and the
+                    # step in the checkout covers the rest.
+                    self.assertNotIn("folder", fired)
+                else:
+                    self.assertEqual(fired, [])
 
 
 LIVE = [path for path in WORKFLOWS if path.endswith(".yml")]
