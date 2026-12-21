@@ -26,6 +26,12 @@ When `.claude/skills/verify/SKILL.md` exists, say for each change people can see
 One ❌ means the feature is not complete. If an item stopped making sense mid-way, change the definition of done in its own commit first; never quietly call a gap "deferred".
 
 <!-- TOGGLE:definition_of_done_verification END -->
+<!-- TOGGLE:roadmap START -->
+## Roadmap
+
+Only when this session finished a milestone, changed the plan or found a new idea: edit `ROADMAP.md` before the commit, then bring the parent issues and the order in step, as `tracker.md` § Roadmap says. The file holds the plan, never where the work stands.
+
+<!-- TOGGLE:roadmap END -->
 <!-- TOGGLE:tracker:file START -->
 ## Hand-off file
 

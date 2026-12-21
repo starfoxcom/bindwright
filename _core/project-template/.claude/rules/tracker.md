@@ -72,6 +72,20 @@ Most sessions post none. Shape, about 60 to 100 words:
 
 The update's own status field matches its Health line. Root causes, file names and dead ends stay on the issues.
 
+<!-- TOGGLE:roadmap START -->
+## Roadmap
+
+`ROADMAP.md` holds the plan: every milestone in delivery order, each with a rough size, a commitment level and a definition of done the running product shows, then the release gates. It never holds status; the issues do. When the two disagree on the order, the file is right.
+
+- Each milestone has one parent issue with the milestone's name as its title (`M2 Saved carts`), and its work items are sub-issues of it: add `--parent <parent issue>` to the "New item" command, or run `gh issue edit <n> --parent <parent issue>` on an item that exists. When this `gh` has no `--parent`, the `Part of #N` line alone links it.
+- Work on the first milestone that is not finished. The next one starts once that one's definition of done was seen in the running product; then close its parent issue. A finished milestone stays in the file.
+- A bug, or work the current milestone turns out to need, goes into that milestone. A new idea does not: file its issue under the Parking parent issue, add its line under Parking in the file, and leave it there until the maintainer gives it a place in the line.
+- A change of plan (a milestone added, moved, dropped or redefined) is the maintainer's call. Edit the file first, then bring the issues in step in the same session.
+<!-- TOGGLE:tracker_board START -->
+- The board's order follows the file: the first unfinished milestone's open items on top, then the next one's, Parking last. A new item goes in at the end of its milestone. Move one with `gh api graphql -f query='mutation($p:ID!,$i:ID!,$a:ID){updateProjectV2ItemPosition(input:{projectId:$p,itemId:$i,afterId:$a}){clientMutationId}}' -f p=<board id> -f i=<item id> -f a=<id of the item it goes under>`; leave out `-f a=` to put it first. `gh project view <number> --owner <owner> --format json --jq .id` prints the board id, and the Open items read in § Commands gives each item's `id`.
+<!-- TOGGLE:tracker_board END -->
+
+<!-- TOGGLE:roadmap END -->
 <!-- TOGGLE:public_roadmap START -->
 ## Public roadmap
 
