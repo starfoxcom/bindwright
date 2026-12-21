@@ -8,6 +8,7 @@ import { shortLocal } from './plan'
 // Written by register.ts; each file names the state with its own literal reference.
 const budgets = atom({ plugin: 'session-facts', key: 'budgets' } as const, null)
 const freshStart = atom({ plugin: 'session-facts', key: 'freshStart' } as const, null)
+const awayState = atom({ plugin: 'session-facts', key: 'away' } as const, null)
 
 type Ui = ReturnType<EngineInterface['ui']['resolve']>
 
@@ -196,15 +197,20 @@ function phoneCacheLine(b: Budgets, now: number): string {
 /**
  * The budgets row as plain text for a phone chat, which draws no row: the same chips' figures and tones,
  * colour as squares, plus what the row keeps until it matters (every reset time, the cache's time left).
+ * While away mode is on it ends on the away line, whether or not the budgets have been read.
  */
-export function phoneText(b: Budgets, now: number): string {
+export function phoneText(b: Budgets | null, now: number, since: string | null = null): string {
+  const lines = b ? phoneBudgets(b, now) : ['The budgets are not read yet.']
+  return [...lines, ...(since ? [`${SQUARES.yellow} ${awayNotice(since)}`] : [])].join('\n')
+}
+
+function phoneBudgets(b: Budgets, now: number): string[] {
   const note = isPastLine(b) ? PAST_LINE_NOTE : ''
   const mark = compactedMark(b.compactedAt, b.offsetMinutes, now)
   const context = contextText(b.tokens, b.size, b.compactsAt, true, b.compactLine) + note + mark
   const plans = b.limits.length > 0 ? b.limits.map(limit => phonePlanLine(limit, b)) : ['5-hour --', 'week --']
-  const lines = [`📊 Budgets · ${shortLocal(now, b.offsetMinutes).slice(4)}`, context]
-  const away = b.awaySince ? [`${SQUARES.yellow} ${awayNotice(b.awaySince)}`] : []
-  return [...lines, ...plans, phoneCacheLine(b, now), ...away].join('\n')
+  const title = `📊 Budgets · ${shortLocal(now, b.offsetMinutes).slice(4)}`
+  return [title, context, ...plans, phoneCacheLine(b, now)]
 }
 
 // The fresh-session card: information, so blue, staying in the band until the person dismisses it. It takes
@@ -287,15 +293,16 @@ export function registerBudgetsView(on: On): void {
     const inner = await next(e)
     if (e.props.hasSurvey) return inner
     const shown = await read($, budgets)
+    const since = await read($, awayState)
     const notice = (await hasBandList($)) ? null : await read($, freshStart)
-    if (!shown && !notice) return inner
+    if (!shown && !since && !notice) return inner
     const ui = $.ui.resolve(e)
     const dismiss = () => update($, freshStart, () => null)
     return (
       <ui.Box flexDirection="column">
         {inner}
         {shown ? drawChips(ui, chipsOf(shown, await $.clock.now())) : null}
-        {shown?.awaySince ? drawAway(ui, shown.awaySince) : null}
+        {since ? drawAway(ui, since) : null}
         {notice ? drawFreshStart(ui, notice, e.props.bodyColumns, dismiss) : null}
       </ui.Box>
     )

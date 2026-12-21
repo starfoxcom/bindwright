@@ -42,8 +42,6 @@ export type Budgets = {
   planWarnAt: number
   wrapUpAt: number
   cacheWarnMinutes: number
-  /** The day and local time away mode began; absent while it is off. */
-  awaySince?: string
 }
 
 /** The settings pane's own state: the last refusal per field. */
@@ -54,8 +52,16 @@ export type UsageGuardWake = { wakeAt: number; isWithPause: boolean }
 
 declare module 'claude-code' {
   interface PluginState {
-    /** `freshStart`: the words of the card suggesting a fresh session, until the person dismisses it. */
-    'session-facts': { budgets: Budgets | null; settings: SettingsView | null; freshStart: string | null }
+    /**
+     * `freshStart`: the words of the card suggesting a fresh session, until the person dismisses it.
+     * `away`: the day and local time away mode began, null while it is off.
+     */
+    'session-facts': {
+      budgets: Budgets | null
+      settings: SettingsView | null
+      freshStart: string | null
+      away: string | null
+    }
     'usage-guard': { wake: UsageGuardWake | null }
     tasks: { compactLine: number | null }
   }

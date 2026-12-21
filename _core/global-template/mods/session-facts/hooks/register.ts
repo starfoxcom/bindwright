@@ -164,6 +164,8 @@ const DEFAULT_WRAP_UP_AT = 95
 
 // The budgets row (budgets.tsx) reads this; each file names the state with its own literal reference.
 const budgets = atom({ plugin: 'session-facts', key: 'budgets' } as const, null)
+// Apart from the budgets, so the away row follows its file while the usage cannot be read.
+const awayState = atom({ plugin: 'session-facts', key: 'away' } as const, null)
 // The other mods' own state, read never written: undefined while that mod is not loaded.
 const usageGuardWake = { plugin: 'usage-guard', key: 'wake' } as const
 const tasksCompactLine = { plugin: 'tasks', key: 'compactLine' } as const
@@ -288,14 +290,22 @@ function noteReportedCache(cache: SessionPromptCache | undefined): void {
   live.isLifetimeRead = true
 }
 
+async function refreshRows($: EngineInterface): Promise<void> {
+  await Promise.all([refreshAway($), refreshBudgets($)])
+}
+
+async function refreshAway($: EngineInterface): Promise<void> {
+  const since = await awaySince($, live.zone.offsetMinutes)
+  await update($, awayState, () => since ?? null).catch(() => undefined)
+}
+
 async function refreshBudgets($: EngineInterface): Promise<void> {
   try {
     const readFor = live.lastResponseAt
-    const [usage, wrapUpAt, compactLine, since] = await Promise.all([
+    const [usage, wrapUpAt, compactLine] = await Promise.all([
       $.session.usage(),
       readWrapUpAt($),
       readCompactLine($),
-      awaySince($, live.zone.offsetMinutes),
     ])
     const { context, rateLimits } = usage
     // A reply that landed during the reading made it older than that reply: it must not bring back an old expiry.
@@ -317,7 +327,6 @@ async function refreshBudgets($: EngineInterface): Promise<void> {
       planWarnAt: live.planWarnAt,
       wrapUpAt,
       cacheWarnMinutes: live.cacheWarnMinutes,
-      awaySince: since,
     }
     await update($, budgets, () => next)
   } catch {
@@ -406,7 +415,7 @@ async function readLifetime($: EngineInterface, transcript: string): Promise<voi
     live.cacheLifetimeMs = written
     live.isLifetimeRead = true
     await saveMemory($)
-    await refreshBudgets($)
+    await refreshRows($)
   } catch {
     // The countdown keeps the lifetime it had.
   }
@@ -534,13 +543,13 @@ async function setUp($: EngineInterface): Promise<void> {
   live.idleCompactMinTokens = idleCompactMin(idleMin)
   await prepareMemory($)
   await restoreMemory($)
-  await refreshBudgets($)
+  await refreshRows($)
   $.clock.every(HOUR_MS, () => {
     void readZone($).then(read => {
       live.zone = read
     })
   })
-  $.clock.every(BUDGETS_EVERY_MS, () => void refreshBudgets($).then(() => idleCompact($)).catch(() => undefined))
+  $.clock.every(BUDGETS_EVERY_MS, () => void refreshRows($).then(() => idleCompact($)).catch(() => undefined))
 }
 
 // The set-up of this load, started by the first caller. One that comes while it runs waits for the same one, so no
@@ -584,7 +593,7 @@ function registerTurns(on: Parameters<Register>[0]): void {
     live.sharedPlan = undefined
     await saveMemory($)
     await saveSharedPlan($)
-    await refreshBudgets($)
+    await refreshRows($)
     return result
   })
 }
@@ -624,9 +633,9 @@ export const register: Register = (on, options) => {
     // row draws: the bare command answers with the phone text.
     const verb = e.args.trim() || (e.origin?.kind === 'bridge' ? 'phone' : '')
     if (verb === 'phone') {
-      await refreshBudgets($)
-      const shown = await read($, budgets)
-      const text = shown ? phoneText(shown, await $.clock.now()) : 'The budgets are not read yet.'
+      await refreshRows($)
+      const [shown, since] = await Promise.all([read($, budgets), read($, awayState)])
+      const text = phoneText(shown, await $.clock.now(), since)
       return { text: `${text}\n/session-facts help for more` }
     }
     if (verb !== 'settings') return { text: HELP }
@@ -639,7 +648,7 @@ export const register: Register = (on, options) => {
     const result = await next(e)
     const hadSetUp = live.setUp !== undefined
     await whenSetUp($)
-    if (hadSetUp) await refreshBudgets($)
+    if (hadSetUp) await refreshRows($)
     return result
   })
 
@@ -675,7 +684,7 @@ export const register: Register = (on, options) => {
     void readWindow($).then(read => {
       live.window = read ?? live.window
     })
-    void refreshBudgets($)
+    void refreshRows($)
     await loadSharedPlan($)
     const line = await factsLine($, false, e.origin?.kind)
     markSent(line, await $.clock.now())
