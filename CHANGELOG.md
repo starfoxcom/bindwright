@@ -8,6 +8,14 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.25.1] — 2026-12-20
+
+An update on main no longer mistakes a workflow file Bindwright shipped there for an edit of the project's own.
+
+### Fixed
+
+- **An update on `main` no longer reports a false conflict on a workflow file that shipped there on its own (#2105).** Under gitflow a workflow file reaches `main` in a pull request that leaves the bind record out, so `main`'s record stays older than the file, and the next update there read Bindwright's own text as the project's edit. When the file equals, to the character, a text `develop`'s newer bind record names for it, the update now takes that text as the base, so the file moves to today's text. A file with any edit of the project's own is merged as before.
+
 ## [v8.25.0] — 2026-12-20
 
 v8.25.0 stops updates on older branches from reporting false conflicts on git-ignored files, has /bindwright:update make the paired edits a project's own rules ask for, keeps git hooks off in each review checkout's own config, and lets the changelog compile write the release description.
