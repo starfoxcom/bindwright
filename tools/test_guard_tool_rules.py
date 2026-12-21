@@ -3,6 +3,7 @@ and a seeded sweep of mentions against calls. The tests that run it as a hook pr
 test_guard_hooks.py."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -126,6 +127,39 @@ class ToolRulesObserveRowsTest(unittest.TestCase):
                 before = len(observed(self.hook))
                 self.assertIsNone(self.hook.refusal(command, shell))
                 self.assertEqual([entry["rule"] for entry in observed(self.hook)[before:]], [want] if want else [])
+
+
+def quoted_commands(folder):
+    """Each command a Markdown file under `folder` quotes, in backticks or a code block, as (file:line, command)."""
+    command = re.compile(r"(?:git|gh|jq|node|py|python3?)\s")
+    for parent, _, names in os.walk(os.path.join(REPO, folder)):
+        for name in (n for n in names if n.endswith(".md")):
+            path, fenced = os.path.join(parent, name), False
+            with open(path, encoding="utf-8") as fh:
+                for number, line in enumerate(fh, 1):
+                    if line.lstrip().startswith("```"):
+                        fenced = not fenced
+                        continue
+                    for text in [line.strip()] if fenced else re.findall(r"`([^`]+)`", line):
+                        if command.match(text):
+                            yield f"{os.path.relpath(path, REPO)}:{number}", text
+
+
+class ShippedCommandsTest(unittest.TestCase):
+    """The skills and templates send a session to run commands, so the guard they install lets each one through."""
+
+    def test_no_shipped_text_quotes_a_command_the_guard_refuses(self):
+        hook = load_tool_rules()
+        hook.GIT_BASH = True
+        rules = [(name, test) for name, test, _, mode in hook.RULES if mode == hook.ENFORCE]
+        # A text that says what the guard refuses quotes it the way the rule's own name does.
+        named = {quoted for name, _ in rules for quoted in re.findall(r"`([^`]+)`", name)}
+        commands = [found for folder in ("plugin", "_core") for found in quoted_commands(folder)]
+        self.assertTrue(commands)
+        for where, text in commands:
+            with self.subTest(where=where, command=text):
+                broken = [name for name, test in rules for shell in ("bash", "powershell") if test(text, shell)]
+                self.assertEqual([] if text in named else broken, [])
 
 
 class SecretWriteRowTest(unittest.TestCase):
