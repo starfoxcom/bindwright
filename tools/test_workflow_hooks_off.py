@@ -338,5 +338,47 @@ class SecondFolderHooksOff(CheckoutConfigHooksOff):
         self.assertEqual(made, 3, "both review worktrees and the template check's clone are run")
 
 
+class UnnamedHookOff(CheckoutConfigHooksOff):
+    """Git 2.54 runs a hook set under a plain [hook] section, as one with an empty name, and no
+    search by name finds it. Git 2.55 and later ignore that section, so there only the switch shows."""
+
+    test_the_checkout_config_keeps_hooks_off_without_the_workflow_block = None
+
+    def switch(self, folder):
+        read = subprocess.run(["git", "-C", folder, "config", "--local", "--get", "hook..enabled"],
+                              capture_output=True, text=True, env=self.wrapper)
+        return read.stdout.strip()
+
+    def test_a_hook_without_a_name_is_switched_off(self):
+        with open(os.path.join(self.home, ".gitconfig"), "w") as f:
+            f.write(f'[hook]\n\tevent = post-checkout\n\tcommand = echo plain >> "{self.marker}"\n'
+                    "[user]\n\tname = t\n\temail = t@t\n")
+        self.exercise(self.wrapper)
+        self.assertEqual("plain" in self.fired(), git_version() == (2, 54))
+        info = os.path.join(self.repo, ".git", "info")
+        os.makedirs(info, exist_ok=True)
+        open(os.path.join(info, "attributes"), "w").close()
+        state = os.path.join(self.repo, ".git", "config")
+        with open(state, "rb") as f:
+            pristine = f.read()
+        for path in LIVE:
+            for number, script in enumerate(hooks_off_steps(path)):
+                with self.subTest(workflow=os.path.basename(path), step=number):
+                    with open(state, "wb") as f:
+                        f.write(pristine)
+                    self.run_step(script)
+                    self.assertEqual(self.switch(self.repo), "false")
+                    self.exercise(self.wrapper)
+                    self.assertEqual(self.fired(), [])
+            clone = dict(second_folder_scripts(path)).get("tree")
+            if clone:
+                folder = os.path.join(self.root, "second-clone")
+                os.makedirs(folder)
+                self.step_env.update({"tree": folder.replace("\\", "/"), "merge": "HEAD",
+                                      "GITHUB_WORKSPACE": self.repo.replace("\\", "/")})
+                self.run_step(clone)
+                self.assertEqual(self.switch(folder), "false")
+
+
 if __name__ == "__main__":
     unittest.main()
