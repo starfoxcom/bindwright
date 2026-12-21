@@ -306,10 +306,12 @@ START_STATE = {"triage": "reviewable", "routine": "pending", "escalated": "no", 
 # The order field that stamps each tier's facts, and the form of an order.
 OWNER = {"triage": "routine_by", "routine": "routine_by", "deep": "deep_by"}
 ORDER = re.compile(r"[0-9]{1,20}\.[0-9]{1,4}\.[0-9]{1,2}")
-# upsert reads its write back after each of these delays, and writes again
-# when its facts are gone, at most WRITE_ROUNDS times in all.
+# upsert reads its write back after each of these delays, and writes again when its
+# facts are gone or a write went unanswered, at most WRITE_ROUNDS times in all.
 SETTLE_SECONDS = (3, 10)
 WRITE_ROUNDS = 3
+# Seconds before each repeat of a read GitHub failed to answer.
+RETRY_SECONDS = (2, 5)
 
 DEFAULTS = {
     "checks": "one", "runner": "ubuntu-latest",
@@ -575,38 +577,35 @@ def gate(state_text, triage=None, routine=None, escalated=False, deep=None, orde
     return check
 
 
-# Seconds before each repeat of a call GitHub failed to answer.
-RETRY_SECONDS = (2, 5)
+class Unanswered(GateError):
+    """A call that ended in a server error, or with no HTTP status at all as a dropped
+    connection does, so whether a write landed is unknown. Any other failure is GitHub's
+    answer, which repeating the call would not change."""
 
 
-def _unanswered(error):
-    """Whether a call ended in a server error or with no HTTP status at all, as a dropped
-    connection does. A 4xx is GitHub's answer, so repeating the call would not change it."""
-    status = re.search(r"HTTP (\d{3})", str(error))
-    return status is None or status.group(1).startswith("5")
+def _call_error(message):
+    status = re.search(r"HTTP (\d{3})", message)
+    return (GateError if status and not status.group(1).startswith("5") else Unanswered)(message)
 
 
-def _gh(path, method="GET", body=None, landed=None):
-    """One GitHub API call, repeated while GitHub fails to answer it. A failed answer does
-    not say whether a write landed, so a write that must not happen twice passes `landed`,
-    which is asked before each repeat and ends the call when it says yes."""
-    for delay in RETRY_SECONDS + (None,):
+def _gh(path):
+    """One GitHub API read, repeated while GitHub fails to answer it."""
+    for delay in RETRY_SECONDS:
         try:
-            return _gh_once(path, method, body)
-        except GateError as error:
-            if delay is None or not _unanswered(error):
-                raise
-        time.sleep(delay)
-        if landed and landed():
-            return None
+            return _gh_once(path)
+        except Unanswered:
+            time.sleep(delay)
+    return _gh_once(path)
 
 
 def _gh_once(path, method="GET", body=None):
+    """One GitHub API call. A write goes through here and is never simply repeated: by the time a
+    failed answer arrives, another workflow may have written the same check."""
     cmd = ["gh", "api", path, "-X", method] + (["--input", "-"] if body is not None else [])
     r = subprocess.run(cmd, input=json.dumps(body).encode("utf-8") if body is not None else None,
                        capture_output=True)
     if r.returncode:
-        raise GateError("gh api %s %s failed: %s" % (method, path, r.stderr.decode("utf-8", "replace").strip()))
+        raise _call_error("gh api %s %s failed: %s" % (method, path, r.stderr.decode("utf-8", "replace").strip()))
     return json.loads(r.stdout.decode("utf-8") or "null")
 
 
@@ -626,11 +625,7 @@ def _newest(repo, sha):
 
 
 STATUS_STATE = {"success": "success", "failure": "failure", None: "pending"}
-
-
 WORKFLOWS = (".github/workflows/claude-code-review.yml", ".github/workflows/claude.yml")
-_READY = {}
-_HAS_STATUS = {}
 
 
 def _open_pulls(repo):
@@ -660,15 +655,7 @@ def _workflow(repo, path, branch):
 
 def _statuses_ready(repo, sha):
     """Whether both review workflows grant statuses: write on every branch `_branches`
-    names for `sha`. A workflow missing on a branch counts as not. A lookup that still
-    fails after its retries raises once the check carries the verdict, so the check is
-    current even where a step that continues on error leaves an older status."""
-    if (repo, sha) not in _READY:
-        _READY[repo, sha] = _read_ready(repo, sha)
-    return _READY[repo, sha]
-
-
-def _read_ready(repo, sha):
+    names for `sha`. A workflow missing on a branch counts as not."""
     try:
         texts = [_workflow(repo, path, branch) for branch in _branches(repo, sha) for path in WORKFLOWS]
         return all(re.search(r"^\s*statuses:\s*write\s*$", text, re.M) for text in texts)
@@ -685,17 +672,10 @@ def _status_description(title):
 
 
 def _has_gate_status(repo, sha):
-    """Whether the commit already carries a status of the gate's name, on any page,
-    read once per commit. A lookup this job may not make counts as none without a
-    word, since a job without the statuses permission never wrote one; any other
-    failed lookup also counts as none, with a warning. Either way the status is left
-    as it is, and the check still carries the verdict."""
-    if (repo, sha) not in _HAS_STATUS:
-        _HAS_STATUS[repo, sha] = _read_has_gate_status(repo, sha)
-    return _HAS_STATUS[repo, sha]
-
-
-def _read_has_gate_status(repo, sha):
+    """Whether the commit already carries a status of the gate's name, on any page.
+    A failed lookup counts as none, so the status is left as it is and the check still
+    carries the verdict. It prints a warning, except in a job without the statuses
+    permission, which never wrote one."""
     page = 1
     try:
         while True:
@@ -714,16 +694,14 @@ def _read_has_gate_status(repo, sha):
 
 
 def _set_status(repo, sha, check):
-    """Sets the commit status of the gate's name to the check's result, once
-    both review workflows may, or whenever one is already there, so a status an
-    earlier run wrote never keeps a result this run did not reach. A job without
+    """Sets the commit status of the gate's name to the check's result. A job without
     statuses: write all the same gets a warning instead of a failed gate."""
-    if not _statuses_ready(repo, sha) and not _has_gate_status(repo, sha):
-        return
     body = {"state": STATUS_STATE[check["conclusion"]], "context": GATE,
             "description": _status_description(check["title"])}
     try:
-        _gh("repos/%s/statuses/%s" % (repo, sha), "POST", body)
+        _gh_once("repos/%s/statuses/%s" % (repo, sha), "POST", body)
+    except Unanswered:
+        raise
     except GateError as error:
         if "Resource not accessible by integration" in str(error):
             print("::warning::The Review gate commit status was not set: this job lacks statuses: write",
@@ -734,27 +712,38 @@ def _set_status(repo, sha, check):
         print("::warning::The Review gate commit status was refused; sending it without a description",
               file=sys.stderr)
         body.pop("description")
-        _gh("repos/%s/statuses/%s" % (repo, sha), "POST", body)
+        _gh_once("repos/%s/statuses/%s" % (repo, sha), "POST", body)
 
 
-def _write(repo, sha, current, note, facts):
+def _write(repo, sha, note, facts, sets_status):
+    """Decides the check from a fresh read plus `facts` and writes the result, the commit
+    status first. Returns the decision and, when GitHub failed to answer the check's write,
+    that error: reading the check back tells whether it landed."""
+    current = _newest(repo, sha)
     check = gate((current or {}).get("external_id") or "", **facts)
     # The check carries the verdict, so a refused status write never keeps it
     # from being written; the step still fails afterwards.
-    try:
-        _set_status(repo, sha, check)
-        refused = None
-    except GateError as error:
-        refused = error
+    refused = unanswered = None
+    if sets_status:
+        try:
+            _set_status(repo, sha, check)
+        except Unanswered:
+            # A failed answer can take long enough for another workflow to write the check.
+            current = _newest(repo, sha)
+            check = gate((current or {}).get("external_id") or "", **facts)
+        except GateError as error:
+            refused = error
     body = check_body(check, note)
-    if current:
-        _gh("repos/%s/check-runs/%d" % (repo, current["id"]), "PATCH", body)
-    else:
-        _gh("repos/%s/check-runs" % repo, "POST", dict(body, name=GATE, head_sha=sha),
-            landed=lambda: _newest(repo, sha))
+    try:
+        if current:
+            _gh_once("repos/%s/check-runs/%d" % (repo, current["id"]), "PATCH", body)
+        else:
+            _gh_once("repos/%s/check-runs" % repo, "POST", dict(body, name=GATE, head_sha=sha))
+    except Unanswered as error:
+        unanswered = error
     if refused:
         raise refused
-    return check
+    return check, unanswered
 
 
 def _holds(current, facts):
@@ -774,30 +763,49 @@ def _holds(current, facts):
     return True
 
 
+def _settled(repo, sha, facts):
+    """The check once it kept `facts` through every read-back, or None when they were gone."""
+    for delay in SETTLE_SECONDS:
+        time.sleep(delay)
+        current = _newest(repo, sha)
+        if not _holds(current, facts):
+            return None
+    return current
+
+
 def upsert(repo, sha, note="", **facts):
     """Decide from the gate check's stored state plus `facts`, then write the
     result back to the check on `sha`, creating it on the first call. Reads
-    it back, and writes again while another workflow's write wiped the facts."""
+    it back, and starts over from a fresh read while another workflow's write
+    wiped the facts or GitHub failed to answer a write."""
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise GateError("upsert needs --repo OWNER/NAME and a 40-character --sha")
     if facts.get("order") is None and any(facts.get(k) is not None for k in OWNER):
         raise GateError("upsert needs --order with --triage, --routine or --deep")
-    check = _write(repo, sha, _newest(repo, sha), note, facts)
-    for round_ in range(WRITE_ROUNDS):
-        current = None
-        for delay in SETTLE_SECONDS:
-            time.sleep(delay)
-            current = _newest(repo, sha)
-            if not _holds(current, facts):
-                break
-        else:
+    # Looked up before the check is read, so slow answers never age the state a write is decided
+    # from; a lookup that fails is raised once the check carries the verdict. A status already
+    # there is written whenever it exists, so it never keeps a result this run did not reach.
+    unread = None
+    try:
+        sets_status = _statuses_ready(repo, sha) or _has_gate_status(repo, sha)
+    except GateError as error:
+        sets_status, unread = False, error
+    for _ in range(WRITE_ROUNDS):
+        check, unanswered = _write(repo, sha, note, facts, sets_status)
+        current = _settled(repo, sha, facts)
+        if current is None:
+            continue
+        if unread:
+            raise unread
+        try:
             # Another writer's check can land between this one's status and
             # check, so the status is set once more from the check as it settled.
-            _set_status(repo, sha, gate(current.get("external_id") or ""))
+            if sets_status:
+                _set_status(repo, sha, gate(current.get("external_id") or ""))
             return check
-        if round_ < WRITE_ROUNDS - 1:
-            check = _write(repo, sha, current, note, facts)
-    raise GateError("another workflow kept overwriting the Review gate; re-run this job")
+        except Unanswered as error:
+            unanswered = error
+    raise unanswered or GateError("another workflow kept overwriting the Review gate; re-run this job")
 
 
 def settings(text):
