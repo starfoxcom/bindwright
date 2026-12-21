@@ -169,8 +169,9 @@ export type Seen = {
   env: Record<string, string>
   /** The push URLs of each remote `git remote get-url --push --all` prints, by folder and remote name. */
   pushUrls?: Record<string, Record<string, string[]>>
-  /** The remote each folder's config names for its checked-out branch: a remote's name, or an address of its own. */
-  pushRemote?: Record<string, string>
+  /** The remote each folder's config names for its checked-out branch: a remote's name, an address of its own,
+   *  or null with no branch checked out. */
+  pushRemote?: Record<string, string | null>
   /** The files the commit being pushed changes past the PR's base, as git's raw diff lists them in this clone. */
   pushedFiles?: { path: string; status: 'A' | 'M' | 'D'; text: string }[]
   /** The PR's head repo `gh pr view` reports (REPO by default): a fork's for a PR from one. */
@@ -805,7 +806,8 @@ function remotesAnswer(seen: Seen, folder: string, words: readonly string[]): [n
     return [0, Object.keys(seen.pushUrls?.[folder] ?? {}).map(name => `${name}\n`).join('')]
   }
   if (verb === 'for-each-ref' && words.some(word => word.includes('%(push:remotename)'))) {
-    return [0, ` origin\n*${seen.pushRemote?.[folder] ?? ''}\n`]
+    const pushRemote = seen.pushRemote?.[folder]
+    return [0, pushRemote === null ? ' origin\n' : ` origin\n*${pushRemote ?? ''}\n`]
   }
   if (verb === 'remote' && words[1] === 'get-url') return pushUrlsAnswer(seen, folder, words)
   return undefined

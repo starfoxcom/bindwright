@@ -57,13 +57,14 @@ async function updatesOf(
 
 // The remotes a push from the clone in `folder` may send to: the one it names, or else every remote the clone has and
 // the one its config names for the checked-out branch, which may be an address no remote has. Undefined when git
-// cannot say.
+// cannot say, as with no branch checked out: `remote.pushDefault` still counts there, and no line shows it.
 async function remotesOf($: EngineInterface, folder: string, named?: string): Promise<string[] | undefined> {
   if (named !== undefined) return [named]
   const all = await gitIn($, folder, ['remote'])
   const branches = await gitIn($, folder, ['for-each-ref', '--format=%(HEAD)%(push:remotename)', 'refs/heads'])
   if (all.exitCode !== 0 || branches.exitCode !== 0) return undefined
-  const checkedOut = branches.out.split(/\r?\n/).find(line => line.startsWith('*')) ?? ''
+  const checkedOut = branches.out.split(/\r?\n/).find(line => line.startsWith('*'))
+  if (checkedOut === undefined) return undefined
   return [...new Set([...all.out.split(/\r?\n/), checkedOut.slice(1)])].filter(name => name !== '')
 }
 

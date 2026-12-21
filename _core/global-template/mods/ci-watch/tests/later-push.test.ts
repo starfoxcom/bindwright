@@ -292,12 +292,13 @@ const BARE_ROWS = [
     refused: true,
   },
   { name: 'with no remote at all is refused', remotes: {}, refused: true },
+  { name: 'with no branch checked out is refused', remotes: { origin: [PINS] }, pushRemote: null, refused: true },
 ]
 for (const row of BARE_ROWS) {
   test(`a push naming no remote from a clone ${row.name}`, async ($, on) => {
     const { seen } = await openPr($, on)
     seen.pushUrls = { '/p/Repos/pins': row.remotes as Record<string, string[]> }
-    if (row.pushRemote) seen.pushRemote = { '/p/Repos/pins': row.pushRemote }
+    if (row.pushRemote !== undefined) seen.pushRemote = { '/p/Repos/pins': row.pushRemote }
     const answer = (await $.tool.call({ tool: 'Bash', command: 'git -C /p/Repos/pins push' } as never)) as {
       deny?: string
     }
