@@ -9,7 +9,8 @@ from model import JS_WHITESPACE
 
 PRISTINE = ".bindwright/pristine.json"
 CHANGELOG = "CHANGELOG.md"
-SEMVER = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+# See SEMVER in releases.js: at most 15 digits a part, which a double holds exactly.
+SEMVER = re.compile(r"[0-9]{1,15}\.[0-9]{1,15}\.[0-9]{1,15}")
 # "## [v2.4.0] — 2026-11-08": the version, then a date after a dash (em, en or hyphen).
 HEADING = re.compile(
     r"## \[v?([0-9]+\.[0-9]+\.[0-9]+)\](?:[ \t]*[—–-][ \t]*([0-9]{4}-[0-9]{2}-[0-9]{2}))?")

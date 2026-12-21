@@ -5,9 +5,11 @@ import json
 import subprocess
 
 from releases import SEMVER, version_key
+from setupcode import MAX_DEPTH, _depth, _not_json
 
 UPDATED_BRANCH = "refs/remotes/origin/develop"
 RECORD = ".bindwright/pristine.json"
+MAX_RECORD_BYTES = 64 * 1024 * 1024
 
 
 def _branch_record(root):
@@ -16,7 +18,13 @@ def _branch_record(root):
         # cat-file prints the blob as stored: no filter or text conversion of the repo's runs.
         run = subprocess.run(["git", "-C", root, "cat-file", "blob", "%s:./%s" % (UPDATED_BRANCH, RECORD)],
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        record = json.loads(run.stdout.decode("utf-8")) if run.returncode == 0 else None
+        if run.returncode != 0 or len(run.stdout) > MAX_RECORD_BYTES:
+            return None
+        text = run.stdout.decode("utf-8")
+        if _depth(text) > MAX_DEPTH:
+            return None
+        # parse_int=float reads a number of any length, as JSON.parse does.
+        record = json.loads(text, parse_constant=_not_json, parse_int=float)
     except (OSError, ValueError):
         return None
     return record if isinstance(record, dict) and isinstance(record.get("files"), dict) else None
@@ -24,7 +32,10 @@ def _branch_record(root):
 
 def _is_between(record, own, today):
     """See isBetween in shipped.js: a later release than `own`'s and not one after `today`."""
-    versions = [str(v).lstrip("v") for v in (own.get("version"), record.get("version"), today)]
+    versions = [own.get("version"), record.get("version"), today]
+    if not all(isinstance(v, str) for v in versions):
+        return False
+    versions = [v.lstrip("v") for v in versions]
     if not all(SEMVER.fullmatch(v) for v in versions):
         return False
     start, at, end = map(version_key, versions)
