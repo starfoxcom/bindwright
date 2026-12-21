@@ -175,8 +175,6 @@ class CheckoutConfigHooksOff(WorkflowHooksOff):
     # True: the runner's hooks sit in ~/.config/git/config, and the step's environment points git at
     # other files.
     redirected = False
-    # A line of shell that set_system_config's git runs first.
-    git_first = ""
     # The workflow-wide block is the parent class's test; not run again here.
     test_no_hook_of_the_runner_fires_under_a_review_workflow = None
 
@@ -241,8 +239,7 @@ class CheckoutConfigHooksOff(WorkflowHooksOff):
             f.write(text)
         with open(os.path.join(folder, "git"), "w", newline="\n") as f:
             f.write(f'''#!/bin/sh
-{self.git_first}
-[ -n "$GIT_CONFIG_NOSYSTEM$GIT_CONFIG_SYSTEM" ] || export GIT_CONFIG_SYSTEM="{system.replace(os.sep, "/")}"
+export GIT_CONFIG_SYSTEM="${{GIT_CONFIG_SYSTEM-{system.replace(os.sep, "/")}}}"
 exec "{shutil.which("git").replace(os.sep, "/")}" "$@"
 ''')
         os.chmod(os.path.join(folder, "git"), 0o755)
@@ -280,12 +277,21 @@ class RedirectedConfigHooksOff(CheckoutConfigHooksOff):
 
 
 class UnreadableSystemConfigHooksOff(RedirectedConfigHooksOff):
-    """The runner turned off a system config git cannot read: the step still names every other hook."""
+    """The runner turned off a system config it cannot open: the step still names every other hook."""
 
     def setUp(self):
         super().setUp()
-        # Windows ignores the mode, so there the broken line stops git instead.
-        os.chmod(self.set_system_config("[broken"), 0)
+        system = self.set_system_config("[core]\n")
+        if os.name == "posix":
+            os.chmod(system, 0)
+        else:
+            # Windows ignores the mode, so Everyone (S-1-1-0) is denied reading; git only warns there.
+            subprocess.run(["icacls", system, "/deny", "*S-1-1-0:(RD)"], check=True, capture_output=True)
+        try:
+            open(system).close()
+        except PermissionError:
+            return
+        self.skipTest("this user can open a file that lets nobody read it")
 
 
 class BrokenSystemIncludeStopsTheStep(CheckoutConfigHooksOff):
@@ -293,13 +299,17 @@ class BrokenSystemIncludeStopsTheStep(CheckoutConfigHooksOff):
     another home, as the steps under env -i have, so the step must not pass."""
 
     test_the_checkout_config_keeps_hooks_off_without_the_workflow_block = None
+    # More of the system config, after the include that breaks. {root} is the test's folder.
+    also = ""
 
     def test_the_step_stops(self):
         self.set_system_config(f'[hook "system"]\n\tevent = post-checkout\n'
                                f'\tcommand = echo system >> "{self.marker}"\n'
-                               "[include]\n\tpath = ~/broken.gitconfig\n")
-        with open(os.path.join(self.home, "broken.gitconfig"), "w") as f:
-            f.write("[broken")
+                               "[include]\n\tpath = ~/broken.gitconfig\n"
+                               + self.also.format(root=self.root.replace(os.sep, "/")))
+        for folder in (self.home, self.root):
+            with open(os.path.join(folder, "broken.gitconfig"), "w") as f:
+                f.write("[broken")
         for path in LIVE:
             for number, script in enumerate(hooks_off_steps(path)):
                 with self.subTest(workflow=os.path.basename(path), step=number):
@@ -308,12 +318,12 @@ class BrokenSystemIncludeStopsTheStep(CheckoutConfigHooksOff):
                     self.assertIn("broken.gitconfig", ran.stderr)
 
 
-class GitBrokenOutsideTheRepoStopsTheStep(BrokenSystemIncludeStopsTheStep):
-    """The same system config on a runner where git also fails outside the checkout, as it does with
-    a damaged repo at the root of the disk. That says nothing about the system config, so the step
-    must not take it for an unreadable one and read the names without it."""
+class SecondBrokenIncludeStopsTheStep(BrokenSystemIncludeStopsTheStep):
+    """The same system config with a second broken include, for a repo at the home folder itself. No
+    checkout matches it, but git run with a stand-in home and repo does, so git failing there does
+    not say that a later git call fails too."""
 
-    git_first = '[ "$HOME" != /nonexistent ] || { echo "fatal: not a git repository" >&2; exit 128; }'
+    also = '[includeIf "gitdir:~"]\n\tpath = {root}/broken.gitconfig\n'
 
 
 # The first and last line of the commands that make a second folder with the PR's files in it, by
