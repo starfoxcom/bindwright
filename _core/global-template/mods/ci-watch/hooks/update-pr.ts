@@ -6,6 +6,7 @@ import {
   isKeptText,
   jsonLines,
   jsonStrings,
+  listedText,
   PIN,
   pinAt,
   RECORD,
@@ -178,7 +179,8 @@ const isBindStateEdit = (file: ChangedFile) =>
 // Whether a file the PR adds holds exactly the text the head's bind record keeps for its path, as the update wrote it.
 async function isRecordText($: EngineInterface, repo: string, headTip: string, file: ChangedFile): Promise<boolean> {
   if (file.status !== 'added' || file.paths.length !== 1) return false
-  return isKeptText($, repo, { key: 'files', recordTip: headTip, headTip }, file)
+  const textOf = () => listedText($, repo, headTip, file)
+  return isKeptText($, repo, { key: 'files', recordTip: headTip, textOf }, file)
 }
 
 // The paths the PR changes that keep the research: each one neither the head's record nor the base's names, except a
