@@ -8,6 +8,14 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.25.3] — 2026-12-20
+
+The review jobs now also switch off a git hook that a self-hosted runner's own config defines without a name, which Git 2.54 runs.
+
+### Security
+
+- **The review jobs switch off a git hook that a self-hosted runner's own config defines without a name (#2099).** Git 2.54 runs a hook set in a plain `[hook]` section, and the search by name could not find one, though the comment in the workflows said Git 2.54 was covered. The switch is now always written. Git 2.55 and later ignore such a section, and no pull request could set one up. This also corrects the note of v8.25.2: a git config file with broken syntax already stopped the review in v8.25.1. What v8.25.2 added is that git's default config files are checked too when the runner points git elsewhere, and a file git may not open is still skipped.
+
 ## [v8.25.2] — 2026-12-20
 
 The review jobs switch off every git hook a self-hosted runner's own config defines, and an update no longer asks you to settle a clash that your git-ignored file already settled.
