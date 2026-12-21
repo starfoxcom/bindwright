@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
 import type { Budgets, PlanWindow } from '../types'
+import { awayNotice } from './away'
 import { shortLocal } from './plan'
 
 // Written by register.ts; each file names the state with its own literal reference.
@@ -202,7 +203,8 @@ export function phoneText(b: Budgets, now: number): string {
   const context = contextText(b.tokens, b.size, b.compactsAt, true, b.compactLine) + note + mark
   const plans = b.limits.length > 0 ? b.limits.map(limit => phonePlanLine(limit, b)) : ['5-hour --', 'week --']
   const lines = [`📊 Budgets · ${shortLocal(now, b.offsetMinutes).slice(4)}`, context]
-  return [...lines, ...plans, phoneCacheLine(b, now)].join('\n')
+  const away = b.awaySince ? [`${SQUARES.yellow} ${awayNotice(b.awaySince)}`] : []
+  return [...lines, ...plans, phoneCacheLine(b, now), ...away].join('\n')
 }
 
 // The fresh-session card: information, so blue, staying in the band until the person dismisses it. It takes
@@ -271,6 +273,15 @@ function drawChips(ui: Ui, chips: Chip[]) {
   )
 }
 
+// Away mode changes how every session works until the person ends it, so it has a row of its own.
+function drawAway(ui: Ui, since: string) {
+  return (
+    <ui.Text key="session-facts-away" color="yellow" wrap="wrap">
+      {`🚶 ${awayNotice(since)}`}
+    </ui.Text>
+  )
+}
+
 export function registerBudgetsView(on: On): void {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const inner = await next(e)
@@ -284,6 +295,7 @@ export function registerBudgetsView(on: On): void {
       <ui.Box flexDirection="column">
         {inner}
         {shown ? drawChips(ui, chipsOf(shown, await $.clock.now())) : null}
+        {shown?.awaySince ? drawAway(ui, shown.awaySince) : null}
         {notice ? drawFreshStart(ui, notice, e.props.bodyColumns, dismiss) : null}
       </ui.Box>
     )

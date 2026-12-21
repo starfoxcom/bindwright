@@ -291,10 +291,11 @@ function noteReportedCache(cache: SessionPromptCache | undefined): void {
 async function refreshBudgets($: EngineInterface): Promise<void> {
   try {
     const readFor = live.lastResponseAt
-    const [usage, wrapUpAt, compactLine] = await Promise.all([
+    const [usage, wrapUpAt, compactLine, since] = await Promise.all([
       $.session.usage(),
       readWrapUpAt($),
       readCompactLine($),
+      awaySince($, live.zone.offsetMinutes),
     ])
     const { context, rateLimits } = usage
     // A reply that landed during the reading made it older than that reply: it must not bring back an old expiry.
@@ -316,6 +317,7 @@ async function refreshBudgets($: EngineInterface): Promise<void> {
       planWarnAt: live.planWarnAt,
       wrapUpAt,
       cacheWarnMinutes: live.cacheWarnMinutes,
+      awaySince: since,
     }
     await update($, budgets, () => next)
   } catch {

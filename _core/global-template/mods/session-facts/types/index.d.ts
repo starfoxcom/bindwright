@@ -42,6 +42,8 @@ export type Budgets = {
   planWarnAt: number
   wrapUpAt: number
   cacheWarnMinutes: number
+  /** The day and local time away mode began; absent while it is off. */
+  awaySince?: string
 }
 
 /** The settings pane's own state: the last refusal per field. */
