@@ -44,7 +44,7 @@ Radii: 12 px for keys and buttons, 18 px for panels. No other values.
 ## Layout
 
 - First screen (desktop): the promise, one line under it, the primary button and the scene beside them, with a switch between the desktop app and the terminal. Nothing technical: no file names, paths or setting keys.
-- Then, in order: what changes, each one outcome in plain words; what a setup writes, as a file tree and preview; what it caught in real projects; the mods; and the install commands last.
+- Then, in order: what changes, each one outcome in plain words; what away mode does, beside a board of three sessions; what a setup writes, as a file tree and preview; what it caught in real projects; the mods; and the install commands last.
 - Mobile: one column, the scene right after the headline, before the button. In the file view, folders fold and a tapped file opens full width with a way back to the list.
 
 ## Rules that keep it from looking generated
