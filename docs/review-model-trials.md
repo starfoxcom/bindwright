@@ -4,7 +4,7 @@ The CI workflows setup writes run an AI review on every pull request, in two tie
 
 The trials ran in the maintainer's own private projects, so the projects are described here by kind, not by name.
 
-## Current pins (2026-11-09, confirmed by the Opus 5.5 trial the same day)
+## Current pins (2026-11-09, confirmed 2026-12-22 by the Opus 5.6 and Sonnet 5.6 trial)
 
 | Tier | Model | Effort | Backup when it fails |
 |---|---|---|---|
@@ -31,6 +31,53 @@ Two scoring lessons from the trials:
 - **Tool calls don't break ties.** Fewer tool calls was once the last tie-breaker, as a stand-in for cost. Once cost is priced in dollars, it counts cost twice, and about half the rounds were then decided by a gap of one or two calls. Those rounds now count as ties.
 
 ## Trials
+
+### 2026-12-22: Opus 5.6 and Sonnet 5.6
+
+Both pins stay. The 5.6 models found more and cost less, but they also kept blocking pull requests that were fine to merge, and a review that never turns green stops the work it is meant to guard.
+
+This trial had two steps. The first was the usual standard set, six states per tier with three reviews each, to pick one candidate per tier. Two states of each tier separated nobody, since every review blocked them, so these figures cover the other four, 12 reviews per setting. "Cleaned" is a shorter version of the routine prompt, written for the newer models.
+
+| Tier | Setting | Bad PRs passed | Right verdicts | Known findings | False blocks | Cost per review |
+|---|---|---|---|---|---|---|
+| Routine | Fable 5.2 low (pin) | 1 | 11 | 4 of 12 | 0 | $1.57 |
+| Routine | Fable 5.2 low, cleaned | 1 | 11 | 3 of 12 | 0 | $1.59 |
+| Routine | Sonnet 5.6 low | 0 | 12 | 4 of 12 | 0 | $0.49 |
+| Routine | Sonnet 5.6 low, cleaned | 0 | 12 | 7 of 12 | 0 | $0.45 |
+| Routine | Sonnet 5.6 medium | 0 | 11 | 7 of 12 | 1 | $0.59 |
+| Routine | Sonnet 5.6 medium, cleaned | 0 | 11 | 7 of 12 | 1 | $0.59 |
+| Routine | Opus 5.5 high (backup) | 1 | 11 | 3 of 12 | 0 | $1.27 |
+| Routine | Opus 5.5 high, cleaned | 0 | 12 | 4 of 12 | 0 | $1.29 |
+| Routine | Opus 5.6 high | 0 | 10 | 10 of 12 | 2 | $1.30 |
+| Routine | Opus 5.6 high, cleaned | 0 | 9 | 9 of 12 | 3 | $1.55 |
+| Deep | Fable 5.2 medium (pin) | 2 | 10 | 9 of 15 | | $2.53 |
+| Deep | Opus 5.6 low | 0 | 12 | 12 of 15 | | $1.27 |
+| Deep | Opus 5.6 medium | 0 | 12 | 11 of 15 | | $1.48 |
+| Deep | Opus 5.5 high (backup) | 0 | 12 | 9 of 15 | | $1.80 |
+| Deep | Opus 5.6 high | 0 | 12 | 14 of 15 | | $1.91 |
+
+On those numbers alone, Sonnet 5.6 low would have taken the routine tier and Opus 5.6 high the deep one. Four states are too few to trust, though, and all four deep ones had defects, so they could not show a false block. The second step was there for that: the merged pull requests of this repo that took the most review rounds, reviewed again at each round's commit, with the merged commit of six of them as the clean cases.
+
+| Tier | Setting | Bad commits passed | Known findings | New real findings | False positives | Cost per review |
+|---|---|---|---|---|---|---|
+| Routine | Fable 5.2 low (pin) | 25 of 79 | 85 of 600 | 44 | 3.5 | $2.07 |
+| Routine | Sonnet 5.6 low | 5 of 79 | 115.5 of 600 | 86 | 21 | $0.50 |
+| Routine | Sonnet 5.6 low, cleaned | 2 of 79 | 134 of 600 | 97 | 16 | $0.52 |
+| Deep | Fable 5.2 medium (pin) | 1 of 69 | 177 of 453 | 94.5 | 14 | $3.62 |
+| Deep | Opus 5.6 high | 0 of 69 | 233.5 of 451 | 172.5 | 14.5 | $2.11 |
+
+One Opus review never started because of a git error on the computer that ran the trial, and it counts as a miss beside the 0. Finding counts are the average of the two judges.
+
+The win rule, written before the trial, said a candidate must block the merged commits no more often than the pin. One review per commit could not settle that, so each commit got four more, which makes 30 reviews per setting:
+
+| Tier | Setting | Merged commits blocked | Of those, blocks where neither judge found a real defect |
+|---|---|---|---|
+| Routine | Fable 5.2 low (pin) | 5 of 30 | 0 |
+| Routine | Sonnet 5.6 low, cleaned | 22 of 30 | 8 |
+| Deep | Fable 5.2 medium (pin) | 18 of 30 | 3 |
+| Deep | Opus 5.6 high | 29 of 30 | 10 |
+
+So both candidates lose on that rule. The price of staying is known too: the routine pin let 25 of the 79 bad commits through, which the deep review and the later rounds have to catch, and it costs about four times as much as Sonnet. The cleaned prompt is not adopted either, since it made no difference to Fable on the standard set.
 
 ### 2026-11-09: Opus 5.5 high against the Fable 5.2 pins
 
