@@ -84,6 +84,10 @@ Run `/bindwright:review-trial` in your repo. It builds the cases from your own m
 
 It asks your plan first and offers only the models that plan includes. Every review and judge runs as a session of your Claude Code, so the trial counts against your plan's usage limits; on Pro, Fable models bill paid usage credits, so a Fable candidate goes in only after you agree to that. Today's setting is always one of the candidates.
 
+By default every candidate reviews by the trial's own short prompt. A candidate can instead take the prompt your CI review runs with, or a draft of it, so the trial measures what CI would do.
+
+Start the trial from a session that has `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` in its environment. Without it, Claude Code can give each reviewer an advisor, a second model it may ask for help, and a small candidate then gets credit for what the bigger one found.
+
 Two sizes:
 
 | Size | Pull requests | Rounds | Judges | Use it for |
