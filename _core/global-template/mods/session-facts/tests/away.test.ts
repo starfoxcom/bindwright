@@ -85,8 +85,10 @@ for (const [name, surfaces, hasRules] of SURFACE_ROWS) {
 test('the facts line carries the away field in local time and the prompt origin', async ($, on) => {
   const world = factsWorld(on)
   let line = ''
-  const prompt = async (kind: string) => {
-    await $.prompt.submit({ text: 'next', origin: { kind } } as never)
+  const prompt = async (kind: string, command?: string) => {
+    const run = command === undefined ? {} : { command: { name: command, args: '' } }
+    const text = command === undefined ? 'next' : `/${command}`
+    await $.prompt.submit({ text, origin: { kind }, ...run } as never)
     line = world.line
   }
 
@@ -106,6 +108,15 @@ test('the facts line carries the away field in local time and the prompt origin'
   expect(line).not.toContain('Delete every branch')
 
   await prompt('composer')
+  expect(line).toContain(`${AWAY_SINCE}${TYPED_HERE}`)
+
+  // The command that ends away mode carries no reminder that it is on; any other command does.
+  await prompt('composer', 'bindwright:back')
+  expect(line).toContain(AWAY_SINCE)
+  expect(line).not.toContain(TYPED_HERE)
+  await prompt('bridge', 'bindwright:back')
+  expect(line).toContain(`${AWAY_SINCE} | via phone`)
+  await prompt('composer', 'bindwright:doctor')
   expect(line).toContain(`${AWAY_SINCE}${TYPED_HERE}`)
 
   for (const unreadable of ['away', JSON.stringify({ since: 'later' })]) {

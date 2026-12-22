@@ -43,4 +43,4 @@ This session follows the same rules from now on. End the reply with one line per
 
 ## When the user is back
 
-`/bindwright:back` ends away mode: it removes the file and reports what happened. While the file exists, the facts line of a prompt typed at the computer asks for one line in the reply that says away mode is still on and that typing `/bindwright:back` ends it, in case the user forgot. A prompt from the phone gets no such line. Only the user can run the command, so a session never offers to run it or removes the file itself.
+`/bindwright:back` ends away mode: it removes the file and reports what happened. While the file exists, the facts line of a prompt typed at the computer, other than `/bindwright:back` itself, asks for one line in the reply that says away mode is still on and that typing `/bindwright:back` ends it, in case the user forgot. A prompt from the phone gets no such line. Only the user can run the command, so a session never offers to run it or removes the file itself.

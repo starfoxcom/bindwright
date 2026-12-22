@@ -4,11 +4,13 @@
 // names are this mod's own text, so nothing written into the file can instruct a session. The line also
 // says where the prompt came from: the Remote Control bridge is the phone or the web. For the person, a row
 // above the prompt and the State line, which copies the facts line's field, say that away mode is on.
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, PromptSubmitInput } from 'claude-code'
 
 import { shortLocal } from './plan'
 
 export const AWAY_FILE = '.bindwright/away.json'
+
+const BACK_COMMAND = 'bindwright:back'
 
 // The same text as the quote in the plugin's `/bindwright:away` skill; engine/test/away-rules.test.js
 // fails when the two differ.
@@ -56,7 +58,14 @@ export function awayNotice(since: string): string {
   return `away mode on since ${since} · /bindwright:back ends it`
 }
 
-// The facts line's away and origin fields. `origin` is the prompt's `e.origin.kind`, undefined on a line
+// The origin a prompt's facts line names. The command that ends away mode, typed at the computer, names
+// none: its reply would otherwise say that away mode is still on.
+export function promptOrigin(e: Pick<PromptSubmitInput, 'origin' | 'command'>): string | undefined {
+  const origin = e.origin?.kind
+  return origin === 'composer' && e.command?.name === BACK_COMMAND ? undefined : origin
+}
+
+// The facts line's away and origin fields. `origin` is what `promptOrigin` answers, undefined on a line
 // that rides on a tool result.
 export function awayPart(since: string | undefined, origin: string | undefined): string {
   const phone = origin === 'bridge' ? ' | via phone' : ''
