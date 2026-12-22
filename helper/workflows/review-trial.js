@@ -4,11 +4,13 @@
 // round, the best arm by the fixed ranking takes it when every judge agrees. An arm wins a task
 // with a majority of its rounds, and the leaderboard ranks the arms by tasks won.
 //
-// args: plan (required) pro | max | ultra | api. arms (required) [{model, effort, guide?}]; a
+// args: plan (required) pro | max | ultra | api. arms (required) [{model, effort, guide?, prompt?}]; a
 // model's family is the first of fable, opus, sonnet or haiku in its id, other ids are refused.
 // guide {path, text} is the review guide that arm reviews by, in place of the one each state's
 // commit holds. When one arm has a guide every arm needs one, so a draft is measured against
-// today's guide given the same way and the arms differ only by the guide's text. tasks
+// today's guide given the same way and the arms differ only by the guide's text. prompt
+// {path, text} is the CI review prompt that arm follows, its expressions filled in, in place of
+// the short one below; when one arm has it every arm needs one, for the same reason. tasks
 // (required) [{id, sha, base, prompt, truth}], strings: the diff is `git diff base sha`, prompt
 // is the input the tier received, truth the confirmed outcome (review-trial-states.mjs builds
 // them). tier: routine (default) | deep. preset: light (default, 1 round, 1 judge) | full
@@ -153,6 +155,26 @@ Give known_findings_total: how many known findings the truth lists, 0 for a clea
 ${VERDICT_RULES}`
 }
 
+// What a replay changes about the CI prompt an arm follows: where the diff comes from, what the
+// run may reach, and how the review comes back.
+const REPLAY_RULES = `Follow the review prompt on the PROMPT line below: it is the prompt this
+repository's CI gives its reviewer. This run replays a recorded pull request, so four things differ:
+- You are in an isolated git worktree. The diff is the one the Task names, in place of any diff
+  command, base branch or HEAD the prompt names.
+- There is no pre-screen report, review context file or GitHub access. Skip the steps that read
+  them, make no gh calls, and count nothing as a finding because it could not be read there.
+- Do not edit, commit, push or create branches.
+- Return the review as this run's structured result: the verdict, the findings as items (file, line,
+  one-sentence summary), the full comment text and your tool-call count. Leave out any request for
+  a deeper review.`
+
+function instructionsOf(config, arm) {
+  if (!arm.prompt) return rubricOf(config.tier, Boolean(arm.guide))
+  return `${REPLAY_RULES}
+
+PROMPT: ${dataLine(arm.prompt.text)}`
+}
+
 // A draft guide goes in the tail as the CI review puts the guide's own text in its prompt.
 function guideOf(arm) {
   if (!arm.guide) return ''
@@ -164,7 +186,7 @@ GUIDE: ${dataLine(arm.guide.text)}
 
 // The task-specific tail comes last, so every arm's prompt is identical up to it.
 function armPrompt(config, task, arm) {
-  return `${rubricOf(config.tier, Boolean(arm.guide))}
+  return `${instructionsOf(config, arm)}
 
 Task. FIRST run: git checkout --detach ${task.sha}
 The pull request under review is the diff: git diff ${task.base} ${task.sha}
@@ -205,33 +227,40 @@ function armsOf(args) {
   const arms = args.arms.map((arm, i) => {
     if (typeof arm?.effort !== 'string') throw new Error(`args.arms[${i}].effort must be a string`)
     checkModel(arm.model, `args.arms[${i}].model`, args)
-    return { model: arm.model, effort: arm.effort, guide: guideArgOf(arm.guide, i) }
+    return {
+      model: arm.model, effort: arm.effort, guide: textArgOf(arm.guide, 'guide', i),
+      prompt: textArgOf(arm.prompt, 'prompt', i),
+    }
   })
-  const guided = arms.filter((arm) => arm.guide).length
-  if (guided > 0 && guided < arms.length) {
-    throw new Error('args.arms: when one arm has a guide every arm needs one (today\'s guide for '
-      + 'the baseline), so the arms differ only by the guide\'s text')
+  for (const field of ['guide', 'prompt']) {
+    const holders = arms.filter((arm) => arm[field]).length
+    if (holders > 0 && holders < arms.length) {
+      throw new Error(`args.arms: when one arm has a ${field} every arm needs one (today's ${field} `
+        + `for the baseline), so the arms differ only by the ${field}'s text`)
+    }
   }
-  // The report tells arms apart by these three fields alone, its labels being shuffled.
+  // The report tells arms apart by these four fields alone, its labels being shuffled.
   const seen = new Map()
   arms.forEach((arm, i) => {
-    const key = JSON.stringify([arm.model, arm.effort, arm.guide?.path ?? null])
+    const key = JSON.stringify(
+      [arm.model, arm.effort, arm.guide?.path ?? null, arm.prompt?.path ?? null])
     if (seen.has(key)) {
       throw new Error(`args.arms[${i}] repeats args.arms[${seen.get(key)}]: give each arm another `
-        + 'model, effort or guide path, so the report can tell them apart')
+        + 'model, effort, guide path or prompt path, so the report can tell them apart')
     }
     seen.set(key, i)
   })
   return arms
 }
 
-function guideArgOf(guide, i) {
-  if (guide === undefined) return null
-  if (typeof guide?.path !== 'string' || guide.path === '' || typeof guide.text !== 'string'
-      || guide.text.trim() === '') {
-    throw new Error(`args.arms[${i}].guide must be {path, text}, both non-empty strings`)
+// An arm's optional {path, text} argument (its guide or its prompt), or null when left out.
+function textArgOf(value, field, i) {
+  if (value === undefined) return null
+  if (typeof value?.path !== 'string' || value.path === '' || typeof value.text !== 'string'
+      || value.text.trim() === '') {
+    throw new Error(`args.arms[${i}].${field} must be {path, text}, both non-empty strings`)
   }
-  return { path: guide.path, text: guide.text }
+  return { path: value.path, text: value.text }
 }
 
 function tasksOf(args) {
@@ -300,6 +329,7 @@ function dryRunOf(config) {
     judges: config.judges, states, arms: config.arms.length, reviews,
     judge_runs: judgeRuns, judge_rechecks: rechecks, agents: reviews + judgeRuns + rechecks,
     guides: config.arms.map((arm) => arm.guide?.path ?? null),
+    prompts: config.arms.map((arm) => arm.prompt?.path ?? null),
   }
 }
 
@@ -633,6 +663,7 @@ function boardOf(config, wins, spends, reviewIds, judged, kept) {
     const { totals, reviews } = armTotals(config, i, reviewIds, judged, kept)
     return {
       label: labelOf(i), model: arm.model, effort: arm.effort, guide: arm.guide?.path ?? null,
+      prompt: arm.prompt?.path ?? null,
       tier: config.tier,
       state_wins: wins.stateWins[i], round_wins: wins.roundWins[i],
       reviews_scored: reviews, reviews_expected: config.rounds * kept.length,
@@ -695,7 +726,8 @@ const spends = []
 let before = budget.spent()
 for (let i = 0; i < config.arms.length; ++i) {
   const arm = config.arms[i]
-  const guide = arm.guide ? `, guide ${arm.guide.path}` : ''
+  const guide = (arm.guide ? `, guide ${arm.guide.path}` : '')
+    + (arm.prompt ? `, prompt ${arm.prompt.path}` : '')
   log(`arm ${i + 1}/${config.arms.length}: ${arm.model} @ ${arm.effort}${guide}, ${config.rounds} rounds`)
   results.push(await runArm(config, i))
   const spent = budget.spent() - before

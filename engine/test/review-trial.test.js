@@ -131,6 +131,26 @@ test("a dry run counts guide arms like any other and names their guides", async 
   assert.deepEqual(result.guides, [TODAY.path, DRAFT.path]);
 });
 
+const LIVE_PROMPT = { path: "live", text: "## Step 1\nReview the diff." };
+const CLEAN_PROMPT = { path: "cleaned", text: "Review the diff. Flag the defect." };
+const PROMPT_ARMS = [{ ...ARMS[0], prompt: LIVE_PROMPT }, { ...ARMS[0], prompt: CLEAN_PROMPT }];
+
+// A reviewer here catches the defect only when the prompt it was given asks for it.
+test("each arm follows its own CI prompt in place of the trial's short one", async () => {
+  const seen = new Set();
+  const agent = async (prompt, options) => {
+    if (options.label.startsWith("judge-")) return judgeReview(prompt);
+    assert.doesNotMatch(prompt, /Verdict rules, binary/);
+    const given = dataOf(prompt, "PROMPT");
+    seen.add(given);
+    return armReview(given.includes("Flag the defect") ? prompt : "--detach clean", { model: GOOD });
+  };
+  const result = await run({ plan: "max", arms: PROMPT_ARMS, tasks: TASKS }, agent);
+  assert.deepEqual([...seen].sort(), [LIVE_PROMPT.text, CLEAN_PROMPT.text].sort());
+  const missedBy = (path) => result.leaderboard.find((row) => row.prompt === path).missed_defects;
+  assert.deepEqual([missedBy(CLEAN_PROMPT.path), missedBy(LIVE_PROMPT.path)], [0, 1]);
+});
+
 // Each arm reviews by its own guide alone, named nowhere else in its prompt: a reviewer here
 // catches the defect only when its guide holds the draft's item, so the draft arm takes the dirty
 // state and the board names it.
@@ -175,6 +195,8 @@ const refusalRows = [
   ["a guide without its text", { arms: [{ ...ARMS[0], guide: { path: "draft.md" } }] },
     /args\.arms\[0\]\.guide/],
   ["a guide on only some arms", { arms: [ARMS[0], { ...ARMS[0], guide: { path: "d.md", text: "x" } }] },
+    /every arm needs one/],
+  ["a prompt on only some arms", { arms: [ARMS[0], { ...ARMS[0], prompt: LIVE_PROMPT }] },
     /every arm needs one/],
   ["two guides at one path", { arms: [{ ...ARMS[0], guide: { path: "g.md", text: "old" } },
     { ...ARMS[0], guide: { path: "g.md", text: "new" } }] }, /args\.arms\[1\] repeats args\.arms\[0\]/],
