@@ -79,6 +79,18 @@ The win rule, written before the trial, said a candidate must block the merged c
 
 So both candidates lose on that rule. The price of staying is known too: the routine pin let 25 of the 79 bad commits through, which the deep review and the later rounds have to catch, and it costs about four times as much as Sonnet. The cleaned prompt is not adopted either, since it made no difference to Fable on the standard set.
 
+The last part tested the blocking bar: one more line in the routine prompt saying that a finding is the PR's only when the PR caused it, and that any other gap goes in a follow-ups section. The same commits were reviewed once more per setting, today's prompt included.
+
+| Setting | Bad commits passed | Merged commits blocked | Known findings | New real findings | False positives | Cost per review |
+|---|---|---|---|---|---|---|
+| Fable 5.2 low (pin) | 30 of 79 | 2 of 6 | 77.5 of 561.5 | 24 | 3.5 | $1.90 |
+| Fable 5.2 low with the bar | 25 of 79 | 1 of 6 | 100.5 of 561.5 | 40 | 5.5 | $1.93 |
+| Sonnet 5.6 low, cleaned, with the bar | 5 of 79 | 3 of 6 | 116.5 of 561.5 | 91.5 | 12 | $0.48 |
+
+The bar is not adopted. The rule written before the run asked it to miss no real defect and to lower the findings that history had ruled outside the bar. It let 5 bad commits through that today's prompt blocked, and its false positives went up. The saved cases never labelled the ruled-out findings, so false positives and blocks on merged commits stood in for them, a choice made before the last third of the run was judged.
+
+It did find more than today's prompt, and it blocked 10 bad commits that today's prompt passed. That makes it worth another round, with a rule that weighs both. One review per commit is too few to call it. Sonnet with the bar still blocked half of the merged commits.
+
 ### 2026-11-09: Opus 5.5 high against the Fable 5.2 pins
 
 The workflows run Opus 5.5 only at high effort, as the backup on both tiers, so this trial asked whether that setting beats the new Fable 5.2 pins. Same states, rounds and judges as the trial below; 180 review and judge agents across three runs.
