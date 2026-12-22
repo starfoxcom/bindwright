@@ -157,20 +157,24 @@ ${VERDICT_RULES}`
 
 // What a replay changes about the CI prompt an arm follows: where the diff comes from, what the
 // run may reach, and how the review comes back.
-const REPLAY_RULES = `Follow the review prompt on the PROMPT line below: it is the prompt this
-repository's CI gives its reviewer. This run replays a recorded pull request, so four things differ:
+function replayRulesOf(guided) {
+  return `Follow the review prompt on the PROMPT line below: it is the prompt this
+repository's CI gives its reviewer. This run replays a recorded pull request, so five things differ:
 - You are in an isolated git worktree. The diff is the one the Task names, in place of any diff
   command, base branch or HEAD the prompt names.
 - There is no pre-screen report, review context file or GitHub access. Skip the steps that read
   them, make no gh calls, and count nothing as a finding because it could not be read there.
+- The project's review guide and rules, which CI puts in that file, are here:
+  ${RULES_SOURCE[guided ? 'guided' : 'commit']}
 - Do not edit, commit, push or create branches.
 - Return the review as this run's structured result: the verdict, the findings as items (file, line,
   one-sentence summary), the full comment text and your tool-call count. Leave out any request for
   a deeper review.`
+}
 
 function instructionsOf(config, arm) {
   if (!arm.prompt) return rubricOf(config.tier, Boolean(arm.guide))
-  return `${REPLAY_RULES}
+  return `${replayRulesOf(Boolean(arm.guide))}
 
 PROMPT: ${dataLine(arm.prompt.text)}`
 }

@@ -141,6 +141,7 @@ test("each arm follows its own CI prompt in place of the trial's short one", asy
   const agent = async (prompt, options) => {
     if (options.label.startsWith("judge-")) return judgeReview(prompt);
     assert.doesNotMatch(prompt, /Verdict rules, binary/);
+    assert.match(prompt, /read \.github\/review-guide\.md when it exists/);
     const given = dataOf(prompt, "PROMPT");
     seen.add(given);
     return armReview(given.includes("Flag the defect") ? prompt : "--detach clean", { model: GOOD });
