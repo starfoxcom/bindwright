@@ -9,7 +9,9 @@ import { AWAY_RULES, awayPart } from '../hooks/away'
 const THREE_PM_MAZATLAN = Date.UTC(2026, 11, 19, 22, 0, 0)
 const AWAY = 'C:/Users/me/.bindwright/away.json'
 const AWAY_SINCE = ` | away since Sat 14:01 (a reply's closing State line copies this field): ${AWAY_RULES}`
-const TYPED_HERE = ' | typed at the computer: the user can type /bindwright:back'
+const TYPED_HERE =
+  ' | typed at the computer: say in one line of this reply that away mode is still on and that ' +
+  'typing /bindwright:back ends it'
 
 const PARTS: [string, string | undefined, string | undefined, string][] = [
   ['nothing at the computer while present', undefined, 'composer', ''],

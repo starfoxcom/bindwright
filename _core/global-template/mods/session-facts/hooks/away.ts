@@ -21,6 +21,11 @@ export const AWAY_RULES =
   'last reply; and run /close-session once every task is done or held, after 3 work turns in a row ' +
   'with nothing committed, merged or finished, or when the usage limits ask'
 
+// An instruction, since a session told only that the user can type the command keeps it to itself.
+const BACK_REMINDER =
+  ' | typed at the computer: say in one line of this reply that away mode is still on and that ' +
+  'typing /bindwright:back ends it'
+
 // The day and local time the user left, `Sun 02:15`, or undefined when away mode is off or its file is unreadable.
 export async function awaySince($: EngineInterface, offsetMinutes: number): Promise<string | undefined> {
   try {
@@ -57,6 +62,6 @@ export function awayPart(since: string | undefined, origin: string | undefined):
   const phone = origin === 'bridge' ? ' | via phone' : ''
   if (since === undefined) return phone
   const away = ` | away since ${since} (a reply's closing State line copies this field): ${AWAY_RULES}`
-  const typedHere = origin === 'composer' ? ' | typed at the computer: the user can type /bindwright:back' : ''
+  const typedHere = origin === 'composer' ? BACK_REMINDER : ''
   return `${away}${phone}${typedHere}`
 }
