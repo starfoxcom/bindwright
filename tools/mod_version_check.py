@@ -13,6 +13,7 @@ Each line the change adds to a changelog fragment in changelog.d/, or under CHAN
 Standard library, Python 3.8+.
 """
 
+import argparse
 import json
 import re
 import subprocess
@@ -171,10 +172,10 @@ def problems(base):
 
 
 def main(argv):
-    if len(argv) != 1:
-        print("Usage: python tools/mod_version_check.py <base ref>", file=sys.stderr)
-        return 2
-    found = problems(argv[0])
+    # argparse keeps an option away from git, whose own --help opens a browser on Windows.
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("base", metavar="base-ref", help="the ref the change merges into, e.g. origin/develop")
+    found = problems(parser.parse_args(argv).base)
     for line in found:
         print("::error::" + line)
     if not found:
