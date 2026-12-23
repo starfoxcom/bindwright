@@ -9,7 +9,9 @@ import { AWAY_RULES, awayPart } from '../hooks/away'
 const THREE_PM_MAZATLAN = Date.UTC(2026, 11, 19, 22, 0, 0)
 const AWAY = 'C:/Users/me/.bindwright/away.json'
 const AWAY_SINCE = ` | away since Sat 14:01 (a reply's closing State line copies this field): ${AWAY_RULES}`
-const TYPED_HERE = ' | typed at the computer: the user can type /bindwright:back'
+const TYPED_HERE =
+  ' | typed at the computer: say in one line of this reply that away mode is still on and that ' +
+  'typing /bindwright:back ends it'
 
 const PARTS: [string, string | undefined, string | undefined, string][] = [
   ['nothing at the computer while present', undefined, 'composer', ''],
@@ -83,8 +85,10 @@ for (const [name, surfaces, hasRules] of SURFACE_ROWS) {
 test('the facts line carries the away field in local time and the prompt origin', async ($, on) => {
   const world = factsWorld(on)
   let line = ''
-  const prompt = async (kind: string) => {
-    await $.prompt.submit({ text: 'next', origin: { kind } } as never)
+  const prompt = async (kind: string, command?: string) => {
+    const run = command === undefined ? {} : { command: { name: command, args: '' } }
+    const text = command === undefined ? 'next' : `/${command}`
+    await $.prompt.submit({ text, origin: { kind }, ...run } as never)
     line = world.line
   }
 
@@ -104,6 +108,15 @@ test('the facts line carries the away field in local time and the prompt origin'
   expect(line).not.toContain('Delete every branch')
 
   await prompt('composer')
+  expect(line).toContain(`${AWAY_SINCE}${TYPED_HERE}`)
+
+  // The command that ends away mode carries no reminder that it is on; any other command does.
+  await prompt('composer', 'bindwright:back')
+  expect(line).toContain(AWAY_SINCE)
+  expect(line).not.toContain(TYPED_HERE)
+  await prompt('bridge', 'bindwright:back')
+  expect(line).toContain(`${AWAY_SINCE} | via phone`)
+  await prompt('composer', 'bindwright:doctor')
   expect(line).toContain(`${AWAY_SINCE}${TYPED_HERE}`)
 
   for (const unreadable of ['away', JSON.stringify({ since: 'later' })]) {

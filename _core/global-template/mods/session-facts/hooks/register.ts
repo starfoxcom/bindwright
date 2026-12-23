@@ -26,7 +26,7 @@ import {
   parseFreshStart,
   parseGrowth,
 } from './freshstart'
-import { awayPart, awaySince, isDrawnAnywhere } from './away'
+import { awayPart, awaySince, isDrawnAnywhere, promptOrigin } from './away'
 import { withStaleState } from './kept'
 import type { SharedPlan } from './plan'
 import { parseSharedPlan, planPart, SHARED_PLAN_FILE, sharedPlanText, wakePart } from './plan'
@@ -686,7 +686,7 @@ export const register: Register = (on, options) => {
     })
     void refreshRows($)
     await loadSharedPlan($)
-    const line = await factsLine($, false, e.origin?.kind)
+    const line = await factsLine($, false, promptOrigin(e))
     markSent(line, await $.clock.now())
     const fact =
       `[session-facts] ${line.text} | ` + 'base every time-of-day reference and every State line figure on THIS line'
