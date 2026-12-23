@@ -13,7 +13,7 @@ It reads only until then. It runs nothing the docs name: a command is checked by
 ## 1. Pick the docs
 
 - Find the repo root with `git rev-parse --show-toplevel`. Outside a git repo, say the check works inside one, and stop.
-- The living docs are the tracked `README.md`, `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `docs/` and `.claude/rules/`, and any other Markdown file these link to. A folder or file the user names replaces that list.
+- The living docs are `README.md`, `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `docs/` and `.claude/rules/`, and any other Markdown file these link to. Take the ones on disk, whether git tracks them or not: a local-only setup (`advanced.localOnly` in `.bindwright/project.json`) keeps its own `CLAUDE.md`, rules and guides out of git. A folder or file the user names replaces that list.
 - Leave out dated records, which stay as written: released changelog entries, dated notes, decision records. Leave out generated docs and, where `.bindwright/pristine.json` holds a file's exact text, that file: it is Bindwright's own wording, so an error in it goes to `/bindwright:report`.
 
 ## 2. Pick the claims
@@ -24,7 +24,7 @@ List about 20 claims, or every one when the docs hold fewer. Take first what wou
 2. Commands, settings and numbers.
 3. Lists that present themselves as complete: the supported formats, the settings, the steps, the folders.
 
-Spread them over the docs, and start with the ones whose code changed most since the doc last did (`git log -1 --format=%cs -- <doc>`, then `git log --oneline --since=<that date> -- <the code it describes>`). Whether a named path exists is quick to check, but finds little: nearly all errors are in what a sentence says.
+Spread them over the docs, and start with the ones whose code changed most since the doc last did (`git log -1 --format=%cs -- <doc>`, then `git log --oneline --since=<that date> -- <the code it describes>`). For a doc git does not track, use the date its file last changed. Whether a named path exists is quick to check, but finds little: nearly all errors are in what a sentence says.
 
 ## 3. Check each one
 
@@ -47,6 +47,6 @@ A wording that means the same as the code is no finding.
 
 Ask which to fix. The doc is usually what is stale, but sometimes the doc is right and the code has the bug: say so for each one, and put a code bug on the tracker instead of rewriting the doc to match it.
 
-Then search the docs for every other place that says the same thing and fix those too, since a fix that leaves another doc saying the old thing is half done. Commit as the project's `git.md` says.
+Then search the docs for every other place that says the same thing and fix those too, since a fix that leaves another doc saying the old thing is half done. Commit as the project's `git.md` says; a doc git does not track has nothing to commit.
 
 With no errors found, say so, name what was not covered, and stop.
