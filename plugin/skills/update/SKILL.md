@@ -41,6 +41,12 @@ When `.bindwright/project.json` holds no `versioning` under `advanced`, the repo
 
 When `advanced` there holds no `roadmap` and its `tracker` is `github` or missing, which means `github`, the repo was set up before setup offered a roadmap. Ask it now, as the roadmap paragraph under setup's "Where the work state lives" does, naming the `ROADMAP.md` the repo already has when there is one. Save the answer as `"roadmap": true` or `false` in `advanced` before the update runs, so it writes the file and the rule on a yes and later updates do not ask again. On a yes, once step 4 is done, fill the roadmap as the **Roadmap** item of setup's step 6 says.
 
+Then settle the CI review models before the update runs, so it never changes one in silence. Run the engine with `--review-models <repo root>`, which changes nothing, and name models by their `name` in its `models` list:
+
+- **`own`** lists the reviews whose model or effort the project changed itself in `.github/review-gate.yml`. Save each as the project's choice, `"reviewModels": {"<tier>": {"model": ..., "effort": ...}}` in `advanced`, beside any tier saved there already, and say so in one line. The update then keeps it, and `review-tiers.md` names it too.
+- **`moved`** lists the reviews that still run on Bindwright's earlier pick, which a release has changed since. For each, say `from` what `to` what, with the reason (`why` in `picks`) and the link in `page`, then ask once for all of them: "Move the reviews to the new picks?", with "Yes" first and marked recommended, then "Keep what we have" and "Let me pick". On a yes, save nothing: the update brings them. On "Keep what we have", save each `from` under its tier in `reviewModels`, the same way. On "Let me pick", ask as setup's step 3 does (`${CLAUDE_PLUGIN_ROOT}/skills/setup/SKILL.md`, "Are these review models OK") and save the tiers whose answer is not the new pick.
+- With both empty, say nothing: the project is on today's picks, on its own saved choice, or has no CI review.
+
 When `advanced.localOnly` is true in `.bindwright/project.json`, first refresh the exclude list: run the engine with `--local-exclude <repo root>`, passing that file on standard input, so a file the new version adds for the assistant stays out of commits from its first write. Name any `tracked` path it prints, as setup does.
 
 Run it with `--update <repo root>`. It prints one line of JSON:
