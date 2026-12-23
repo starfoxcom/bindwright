@@ -17,11 +17,12 @@ LOCAL_FOLDERS = [
     (".findwright/", True),
     (".github/size-check/", False),
 ]
-# Files the sessions write when the work state lives in the repo, listed on every run.
-ALWAYS_FILES = ["ROADMAP.md"]
+# Listed on every run: the file the sessions write when the work state lives in the repo, and guides
+# older setups wrote, which a clone may still hold with the project's edits.
+ALWAYS_FILES = ["ROADMAP.md", "docs/comment-audit.md", "docs/docs-audit.md", "docs/test-audit.md"]
 # Files, listed only when the plan writes them.
 LOCAL_FILES = [
-    "CLAUDE.md", "docs/ci-watching.md", "docs/comment-audit.md", "docs/docs-audit.md", "docs/test-audit.md",
+    "CLAUDE.md", "docs/ci-watching.md",
     "docs/security-posture.md", ".github/scripts/size_check.py", ".github/workflows/size-check.yml",
     ".github/scripts/version_check.py",
 ]

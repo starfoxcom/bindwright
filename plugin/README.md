@@ -19,6 +19,7 @@ Then open a session in your project's folder and run `/bindwright:setup`. The fi
 - `/bindwright:setup` asks how you want to work and writes the setup into the repo you are in. Questions about your whole computer come only the first time; questions about the project come every time. Files the repo already has are staged for you to merge, never overwritten.
 - `/bindwright:setup global` asks the computer questions again.
 - `/bindwright:code-style` reads code you wrote by hand, in your local repos and your GitHub account, with your permission, and saves a short profile of how you write code, with the weak spots brought up to current practice, which every session then follows.
+- `/bindwright:docs-check` picks claims out of your docs, reads the code behind each one, and lists the ones that are wrong or incomplete, to fix on a yes.
 - `/bindwright:update` brings a set-up repo up to the plugin's current templates and keeps your edits.
 - `/bindwright:remove` takes the setup back out of a repo and the extras out of your config folder, keeping every file you changed, and ends with how to uninstall the plugin; `/bindwright:remove computer` does only the config folder.
 - `/bindwright:export` records which extras the team expects; `/bindwright:join` brings a teammate's machine in line after cloning.

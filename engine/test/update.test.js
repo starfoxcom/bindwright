@@ -360,7 +360,7 @@ test("a merge that drops a kept section counts as a conflict", () => {
 
 // Docs the bind ships, which a row deletes from the repo so its name has nothing to resolve to.
 const GUIDE = "docs/ci-watching.md";
-const AUDIT = "docs/test-audit.md";
+const POSTURE = "docs/security-posture.md";
 // Deletes repo files the bind wrote; the record keeps them, so the update leaves them deleted.
 const drop = (r, ...paths) => {
   for (const path of paths) rmSync(r.at(path), { recursive: true, force: true });
@@ -635,11 +635,11 @@ test("named paths: a bare sibling the repo left out is reported", needsPython, a
 
 test("named paths: a merged file reports only what the template added", needsPython, async () => {
   const { out } = await update((r) => {
-    drop(r, GUIDE, AUDIT);
+    drop(r, GUIDE, POSTURE);
     r.write(RULE, `Our own \`${GUIDE}\`.\n${r.read(RULE)}`);
-  }, { edits: { [RULE]: (text) => `${text}\nSee \`${AUDIT}\`.\n` } });
+  }, { edits: { [RULE]: (text) => `${text}\nSee \`${POSTURE}\`.\n` } });
   assert.deepEqual(out.merged, [RULE]);
-  assert.deepEqual(out.missing, [{ file: RULE, names: [AUDIT] }]);
+  assert.deepEqual(out.missing, [{ file: RULE, names: [POSTURE] }]);
 });
 
 test("named paths: a held base is what a name is compared with", needsPython, async () => {
