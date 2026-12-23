@@ -92,8 +92,9 @@ export function reviewStatus(folder) {
   const advanced = readAdvanced(folder);
   const saved = advanced?.reviewModels ?? null;
   if (!isReviewModels(saved)) throw new Error(`Invalid answers: ${REVIEW_MODELS_RULE}`);
-  const gate = advanced?.aiReview === false ? null : readText(join(folder, GATE));
-  const used = gate === null ? null : modelsInUse(gate, readText(join(folder, GATE_SCRIPT)) ?? "");
+  // The gate script runs the reviews, on its own defaults when the repo has no gate file.
+  const script = advanced?.aiReview === false ? null : readText(join(folder, GATE_SCRIPT));
+  const used = script === null ? null : modelsInUse(readText(join(folder, GATE)) ?? "", script);
   const picks = REVIEW_TIERS.map((tier) => {
     const { model, effort, why } = REVIEW_PICKS[tier];
     return { tier, name: REVIEW_MODEL_NAMES[model], model, effort, why };

@@ -112,6 +112,11 @@ const BACKUP_MODEL = `  fallback_model: ${PICKS.backup.model}\n`;
 const BACKUP_EFFORT = `  fallback_effort: ${PICKS.backup.effort}\n`;
 const formerBackup = editGate(BACKUP_MODEL, `  fallback_model: ${FORMER.model}\n`);
 
+const formerScriptDefault = (repo) => repo.write(GATE_SCRIPT, repo.read(GATE_SCRIPT)
+  .replace(`"routine.model": "${PICKS.routine.model}", "routine.effort": "${PICKS.routine.effort}"`,
+    `"routine.model": "${FORMER.model}", "routine.effort": "${FORMER.effort}"`));
+const deleteGate = (repo) => rmSync(repo.at(GATE));
+
 const STATES = [
   ["a repo on today's picks", () => {}, []],
   ["a pick that changed since the last update", boundBefore,
@@ -131,11 +136,13 @@ const STATES = [
   ["two reviews with different backups", (repo) => repo.write(GATE, repo.read(GATE)
     .replace(BACKUP_MODEL, `  fallback_model: ${FORMER.model}\n`)),
     [{ tier: "backup", now: null, expected: PICKS.backup }]],
-  ["lines left to a gate script with other defaults", both(
-    editGate(`routine:\n${tierLines(PICKS.routine)}`, `routine:\n  effort: "low" # quick\n`),
-    (repo) => repo.write(GATE_SCRIPT, repo.read(GATE_SCRIPT)
-      .replace(`"routine.model": "${PICKS.routine.model}"`, `"routine.model": "${FORMER.model}"`)),
-  ), [{ tier: "routine", now: FORMER, expected: PICKS.routine }]],
+  ["a model line left to a gate script with other defaults", both(formerScriptDefault,
+    editGate(`routine:\n${tierLines(PICKS.routine)}`, "routine:\n  effort: \"xhigh\" # slow\n")),
+    [{ tier: "routine", now: { ...FORMER, effort: "xhigh" }, expected: PICKS.routine }]],
+  ["no gate file and a gate script with other defaults", both(formerScriptDefault, deleteGate),
+    [{ tier: "routine", now: FORMER, expected: PICKS.routine }]],
+  ["a saved choice with no gate file to hold it", both(deleteGate, (repo) => saveAnswers(repo, { deep: CHOSEN })),
+    [{ tier: "deep", now: PICKS.deep, expected: CHOSEN }]],
   ["a value the gate refuses", editGate(`deep:\n  model: ${PICKS.deep.model}`, "deep:\n  model: Opus 5.6"),
     [{ tier: "deep", now: null, expected: PICKS.deep }]],
 ];

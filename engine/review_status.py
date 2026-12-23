@@ -104,9 +104,9 @@ def review_status(folder):
     saved = _value(advanced, "reviewModels")
     if not is_review_models(saved):
         raise ValueError("Invalid answers: %s" % REVIEW_MODELS_RULE)
-    gate = None if _value(advanced, "aiReview") is False else _read_text(os.path.join(folder, GATE))
-    script = _read_text(os.path.join(folder, GATE_SCRIPT)) or ""
-    used = None if gate is None else models_in_use(gate, script)
+    # The gate script runs the reviews, on its own defaults when the repo has no gate file.
+    script = None if _value(advanced, "aiReview") is False else _read_text(os.path.join(folder, GATE_SCRIPT))
+    used = None if script is None else models_in_use(_read_text(os.path.join(folder, GATE)) or "", script)
     picks = [{"tier": tier, "name": REVIEW_MODEL_NAMES[pick["model"]], **pick} for tier, pick in REVIEW_PICKS.items()]
     models = [{"model": model, "name": name} for model, name in REVIEW_MODEL_NAMES.items()]
     today = {"picks": picks, "models": models, "efforts": REVIEW_EFFORT_LEVELS, "page": REVIEW_TRIALS_PAGE}
