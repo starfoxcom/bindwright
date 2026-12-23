@@ -10,6 +10,8 @@ global-template/
 ├── CLAUDE.md.additions                    # Append to ~/.claude/CLAUDE.md
 ├── memory-template/
 │   └── MEMORY.md                          # Empty index; copy to the per-project memory dir
+├── agents/
+│   └── builder.md                         # Agent that writes code from a short brief
 ├── hooks/
 │   ├── browser-leftovers.py               # SessionStart hook that finds browser profiles sessions left behind
 │   ├── code-research-first.py.template    # Generic PreToolUse hook (rendered at bind time)
@@ -21,16 +23,10 @@ global-template/
 │   ├── reply-style.py                     # UserPromptSubmit, PostToolUse and Stop hook that restates the reply style
 │   ├── session-title.py                   # SessionStart and UserPromptSubmit hook that names each session
 │   └── update-notice.py                   # SessionStart hook that says when a newer wrights plugin is out
-└── mods/                                  # Optional function-hook plugins (Claude Code 2.1.287+)
-    ├── README.md                          # What each mod does, install, options, tests
-    ├── ci-watch/                          # Watches a pushed PR's checks, wakes the session once
-    ├── compact-handoff/                   # Compaction as a focused hand-off, plus a recall tool
-    ├── session-facts/                     # Time, context fill and plan usage on every prompt
-    ├── shared-pc/                         # One session at a time runs heavy work on the machine
-    ├── skill-check/                       # Follows up when a skill's run skips a required step
-    ├── tasks/                             # Keeps the task list honest and visible
-    ├── temp-sweep/                        # Deletes closed sessions' old temp folders
-    └── usage-guard/                       # Pauses sessions near a plan limit, resumes after the reset
+├── mods/                                  # Optional function-hook plugins; mods/README.md lists each one
+└── output-styles/
+    ├── straight-talk.md                   # The Straight Talk reply style
+    └── straight-talk.retired.json         # Fingerprints of its past versions, for updates
 ```
 
 ---
@@ -172,7 +168,7 @@ By default a bind ships both guards inside the project instead (`.claude/hooks/`
 
 ## 4c. Mods (optional, Claude Code 2.1.287+)
 
-`mods/` holds eleven function-hook plugins that run inside Claude Code: session facts on every prompt, a session row (model, project, branch), a compaction hand-off, a local CI watcher, an in-process guard, a shared-machine work queue, skill step checks, task-list upkeep, a plan-usage pause, a local CI runner row and a cleanup of old session temp folders. Each is optional; every mod but `runners` and `shared-pc` is recommended for everyone, and `session-facts` puts the date and time on every prompt. They install globally through `CLAUDE_CODE_PLUGIN_DIRS` in `~/.claude/settings.json` and keep their data under `~/.claude/mods-data/<mod>/`. Four of them draw rows above the prompt that take the place of a status line, in the terminal and in the Desktop app (see `mods/README.md`).
+`mods/` holds eleven function-hook plugins that run inside Claude Code: session facts on every prompt, a session row (model, project, branch), a compaction hand-off, a local CI watcher, a list of the loaded mods, a shared-machine work queue, skill step checks, task-list upkeep, a plan-usage pause, a local CI runner row and a cleanup of old session temp folders. Each is optional; every mod but `runners` and `shared-pc` is recommended for everyone, and `session-facts` puts the date and time on every prompt. They install globally through `CLAUDE_CODE_PLUGIN_DIRS` in `~/.claude/settings.json` and keep their data under `~/.claude/mods-data/<mod>/`. Four of them draw rows above the prompt that take the place of a status line, in the terminal and in the Desktop app (see `mods/README.md`).
 
 See [`mods/README.md`](mods/README.md) for what each mod does, its default and options, how to install, test and validate it, and notes for writing your own.
 
