@@ -15,6 +15,8 @@ They live in `.github/review-gate.yml` in a set-up project, so you can change th
 
 ## Method
 
+This is how the trials from 2026-09-23 to 2026-11-09 ran, and `/bindwright:review-trial` at its full size repeats and judges the same way. The 2026-12-22 trial, which set the current pins, used more pull requests with fewer repeats, and [its section](#2026-12-22-opus-56-and-sonnet-56) lists where it departed from these steps.
+
 1. **Saved PR states.** Real pull requests from a large private game project, frozen at commits where the right verdict is known and the defects are listed: three clean states and three with known defects for the routine tier, two clean and four with defects for the deep tier.
 2. **The current pick runs in the same trial.** Every candidate model and effort, plus the current pin, reviews the same states with the same prompt, word for word, in one run. A candidate is never compared against an older run's numbers.
 3. **Best of three.** Each arm reviews each state three times, because one round cannot tell a habit from bad luck.
@@ -25,10 +27,10 @@ They live in `.github/review-gate.yml` in a set-up project, so you can change th
 
 This is the same way Anthropic's [model guide](https://claude.dev/blog/which-claude-model-should-you-build-with/) says to pick a model: real tasks with a known outcome, each candidate at two or three effort levels, and cost per task from the usage numbers. A general guide can't stand in for the trial, though. That guide puts repeated review work on Sonnet 5.5 at medium effort, and on this rubric Sonnet 5.5 at low and medium let every routine state with a defect through (2026-10-04 below).
 
-Two scoring lessons from the trials:
+Three scoring lessons from the trials:
 
 - **Compare in pairs.** With three or more arms in one leaderboard, a round goes only to a single best arm, so two similar candidates that both beat the current pin take rounds from each other. Each candidate is scored against the current pin on its own, from the same judge scores.
-- **Clean has to be proven.** A merged pull request whose code still stands can still hold a defect nobody noticed. In the 2026-12-22 trial, all six merged commits first used as clean cases had one, so blocks that were right counted as false. Every finding on a clean case is now checked against the code, and the case counts as clean only when none of them holds up.
+- **Clean has to be proven.** A merged pull request whose code still stands can still hold a defect nobody noticed. In the first runs of the 2026-12-22 trial, all six merged commits used as clean cases had one, so blocks that were right counted as false. Those runs' clean counts were thrown out, and the runs reported below used other commits. Every finding on a clean case is now checked against the code, and the case counts as clean only when none of them holds up.
 - **Tool calls don't break ties.** Fewer tool calls was once the last tie-breaker, as a stand-in for cost. Once cost is priced in dollars, it counts cost twice, and about half the rounds were then decided by a gap of one or two calls. Those rounds now count as ties.
 
 ### Scoring by severity (since 2026-12-22)
@@ -53,7 +55,7 @@ Both pins change: Sonnet 5.6 at medium effort for the routine tier, Opus 5.6 at 
 
 The scoring by severity was set during this trial, after the first results and before the last two runs were read, and the maintainer decided it. Under the older ranking the 5.6 settings also missed far fewer defects, but the rule that a candidate may not block more clean PRs than the pin would have kept most of them out.
 
-**Every effort level.** 16 commits, two reviews each per setting: nine with defects known before the run, and seven merged ones taken as clean. Reading the blocks showed that three of those seven had real, light defects too, which leaves 24 reviews of bad commits and 8 of clean ones per setting.
+**Every effort level.** 16 commits, two reviews each per setting: nine with defects known before the run, and seven merged ones taken as clean, none of them among the six thrown out before (see Method). Reading the blocks showed that three of those seven had real, light defects too, which leaves 24 reviews of bad commits and 8 of clean ones per setting.
 
 | Tier | Setting | Serious let through, of 14 | Medium, of 4 | Light, of 6 | Clean blocked, of 8 | Points lost | Cost per review |
 |---|---|---|---|---|---|---|---|
@@ -90,6 +92,12 @@ Fable caught no commit that a 5.6 setting missed. One Sonnet review had seen the
 | Deep | Opus 5.6 xhigh | 0 of 7 | 0 of 2 | 5 of 14 | 5 | $1.29 |
 
 **The picks.** On the routine tier, Sonnet 5.6 medium and Opus 5.6 medium are level over all three runs, 21 points against 22, so the cheaper one is picked. It costs $0.52 a review against $0.98. On the deep tier, Opus 5.6 high and xhigh lost 7 points each, but xhigh went over the limit on blocked clean PRs. Opus 5.6 high's lead over the old pin is small, 4 points against 6 in one run, at about 30% less per review.
+
+**Where it departed from the method.** The three runs traded repeats for more pull requests:
+
+- The old pin did not run beside the candidates every time. It was in the first run, its reviews of the 85 hard commits come from an earlier run with the same prompt, and it was not in the run on fresh pull requests.
+- No setting reviewed a commit three times: twice in the first run, once in the other two.
+- Two judges from two model families scored the first run, and one judge the other two.
 
 What these numbers cannot settle: the 85 hard commits come from only ten pull requests, one judge model scored the last two runs, and two judge passes over the same 23 fresh ones disagreed on 5 about whether they were clean. Both picks stay the same when a defect either pass confirmed counts. The backup was not tested against the 5.6 models as a backup, so it stays Opus 5.5 at high.
 
@@ -135,7 +143,7 @@ Seven arms against Fable 5.1 low. No Sonnet 5.5 setting earned a seat: at low an
 
 ### 2026-09-22 and 09-23: Opus 5.5, then best of three
 
-A one-round trial first moved the routine tier to Opus 5.5 medium. The same trial rerun as best of three reversed it: Fable 5.1 low won the deep tier 4 states to 1 and the routine tier 3 to 1, because Opus 5.5 medium false-blocked clean PRs in five of its six clean deep reviews and five of its nine clean routine ones. Both tiers moved to Fable 5.1 low, with an Opus backup. A second project ran the same harness on its own PRs and agreed on both tiers. This trial is why every trial since is best of three.
+A one-round trial first moved the routine tier to Opus 5.5 medium. The same trial rerun as best of three reversed it: Fable 5.1 low won the deep tier 4 states to 1 and the routine tier 3 to 1, because Opus 5.5 medium false-blocked clean PRs in five of its six clean deep reviews and five of its nine clean routine ones. Both tiers moved to Fable 5.1 low, with an Opus backup. A second project ran the same harness on its own PRs and agreed on both tiers. This trial is why the ones after it, until 2026-12-22, are best of three.
 
 ### 2026-09-02: after Fable 5.1 came out
 
@@ -192,7 +200,7 @@ Two sizes:
 | Size | Pull requests | Rounds | Judges | Use it for |
 |---|---|---|---|---|
 | Light (default) | 4 | 1 | 1 | A first look, within a plan's normal week |
-| Full | 6 or more | best of three | 2 | The method behind these pins, before changing a setting on a narrow win |
+| Full | 6 or more | best of three | 2 | The repeats and judges described under Method, before changing a setting on a narrow win |
 
 Before anything runs, a dry run shows how many reviews and judge runs the trial will start. Each review costs about as much usage as one CI review of that pull request on that model. Nothing starts without your yes, nothing is posted to GitHub, and the review settings change only on a yes at the end, in a pull request of their own.
 

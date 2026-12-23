@@ -16,6 +16,21 @@ const SOURCE = readFileSync(WORKFLOW, "utf8").replace(/\r\n/g, "\n");
 const BODY = SOURCE.replace(/^export const meta/m, "const meta");
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 
+const ROOT = join(HELPER, "..");
+
+test("the skill names the workflow block that holds each tier's real review prompt", () => {
+  const read = (...path) => readFileSync(join(ROOT, ...path), "utf8").replace(/\r\n/g, "\n");
+  const skill = read("plugin", "skills", "review-trial", "SKILL.md");
+  const blocks = { ROUTINE_REVIEW_PROMPT: "claude-code-review.yml", DEEP_REVIEW_PROMPT: "claude.yml" };
+  for (const [key, file] of Object.entries(blocks)) {
+    assert.ok(skill.includes(`\`${key}:\` in \`.github/workflows/${file}\``), `the skill names ${key} in ${file}`);
+    for (const path of [`.github/workflows/${file}`, `_core/project-template/.github/workflows/${file}.template`]) {
+      const block = read(path).match(new RegExp(`^( +)${key}: \\|\\n((?:\\1 .*\\n|\\n)+)`, "m"));
+      assert.ok(block && block[2].length > 1000, `${path} holds the whole prompt under ${key}`);
+    }
+  }
+});
+
 const GOOD = "claude-opus-5-5";
 const WEAK = "claude-sonnet-5-5";
 const FABLE = "claude-fable-5-2";
