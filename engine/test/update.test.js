@@ -360,7 +360,7 @@ test("a merge that drops a kept section counts as a conflict", () => {
 
 // Docs the bind ships, which a row deletes from the repo so its name has nothing to resolve to.
 const GUIDE = "docs/ci-watching.md";
-const AUDIT = "docs/test-audit.md";
+const AUDIT = "docs/security-posture.md";
 // Deletes repo files the bind wrote; the record keeps them, so the update leaves them deleted.
 const drop = (r, ...paths) => {
   for (const path of paths) rmSync(r.at(path), { recursive: true, force: true });
