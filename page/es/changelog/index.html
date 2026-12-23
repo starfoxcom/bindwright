@@ -57,6 +57,89 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
   <section id="releases" aria-labelledby="releases-title">
     <h2 id="releases-title" class="visually-hidden" data-t="changelog.releases">Versiones</h2>
     <!-- changelog:releases -->
+    <article class="release" id="v8.27.0">
+      <div class="release-head">
+        <h3><a href="#v8.27.0">v8.27.0</a></h3>
+        <p class="release-date"><time datetime="2026-12-23">2026-12-23</time></p>
+        <p class="release-counts">4 <span data-t="changelog.count.added.other">funciones nuevas</span>, 5 <span data-t="changelog.count.changed.other">cambios</span>, 1 <span data-t="changelog.count.removed.one">eliminación</span>, 6 <span data-t="changelog.count.fixed.other">correcciones</span></p>
+      </div>
+      <div class="release-body">
+        <p class="release-summary" lang="en">Setup and updates now ask which models review your pull requests, the new 5.6 picks catch far more real defects for less money, and a new command finds docs that no longer match your code.</p>
+        <h4 data-t="changelog.section.added">Nuevo</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong><code>/bindwright:docs-check</code> finds docs that no longer match the code.</strong></summary>
+            <p>It picks about 20 claims out of your docs and rules, reads the code behind each one, and lists the ones that are wrong or leave something out, with the line of code that shows it. It fixes them only on a yes.</p>
+          </details></li>
+          <li><details>
+            <summary><strong><code>/bindwright:doctor</code> checks your workflows' secrets.</strong></summary>
+            <p>It names each secret the workflows use that your credential inventory lacks. It reads names only, never values.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>Setup tells you which models review your pull requests, and asks if that's OK.</strong></summary>
+            <p><code>/bindwright:setup</code> names the model and effort of the review on every change, of the deeper one for risky changes and of the backup, says in a line why each was picked, and links the full comparison. Keep them, or choose others for any of the three. Your choice is saved with the project's other answers (<code>advanced.reviewModels</code>), so an update keeps it.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The review trial can give each candidate the review prompt CI uses.</strong></summary>
+            <p>The trial script takes a prompt per candidate, so a trial can replay the prompt your reviews really run with, or compare it with a draft on the same model. Without one, candidates get the trial's own short prompt as before. The skill also warns when Claude Code would give the reviewers an advisor, a second model that can help a candidate and hide what it finds on its own.</p>
+          </details></li>
+        </ul>
+        <h4 data-t="changelog.section.changed">Cambios</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong><code>docs/security-posture.md</code> keeps only what gets used:</strong> the list of accounts and tokens, and the list of downloads.</summary>
+            <p>Setup now fills in the names of the secrets your workflows use. In a public repo, or one it cannot tell is private, it gives you the rows to keep somewhere private instead.</p>
+          </details></li>
+          <li><strong><code>clean-code.md</code> and <code>testing.md</code> hold the parts of two guides worth keeping:</strong> how to prove that a comment-only change left the code alone, and how to trim a test suite, slowest tests first.</li>
+          <li><details>
+            <summary><strong>An update asks before it changes your review models.</strong></summary>
+            <p>When a review runs on something else than our pick or your saved choice, <code>/bindwright:update</code> says from which model to which and why, and lets you move, keep what you have, or pick. That covers a pick that a release changed and a model you edited yourself in <code>.github/review-gate.yml</code>. Until now a new pick arrived with the update without a question.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The review trial's judges now check a clean pull request instead of trusting it.</strong></summary>
+            <p>A past pull request counts as clean because no defect was known, and some hold one nobody noticed. When a judge confirms a real defect there, blocking it now counts as right and passing it as a miss. A finding about something the base branch already had now counts as a false positive. A trial's false blocks and misses therefore don't compare with those of a trial run before this release.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The review tiers move to the 5.6 models.</strong></summary>
+            <p>The routine review now runs <code>claude-sonnet-5-6</code> at medium effort and the deep review <code>claude-opus-5-6</code> at high; the backup stays <code>claude-opus-5-5</code> at high. On 85 past commits with known defects, the old routine setting let 34 through, 25 of them serious, and the new one let 2 through, 1 of them serious, at about a third of the cost per review. The new deep setting lost fewer points than the old one at about 30% less. An update asks before it moves your project to them, and <a href="https://github.com/starfoxcom/bindwright/blob/main/docs/review-model-trials.md">every result and the reason for each pick</a> is on the trials page.</p>
+          </details></li>
+        </ul>
+        <h4 data-t="changelog.section.removed">Eliminado</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>Three guide files in <code>docs/</code> that nobody opened.</strong></summary>
+            <p><code>docs-audit.md</code> is now <code>/bindwright:docs-check</code>, and <code>comment-audit.md</code> and <code>test-audit.md</code> moved into the two rules above. An update lists your copies and asks before it deletes them.</p>
+          </details></li>
+        </ul>
+        <h4 data-t="changelog.section.fixed">Correcciones</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>The rule on slow commands no longer asks for a timeout the shell refuses.</strong></summary>
+            <p>It told the assistant to retry at 780 000 ms, but the default limit is 600 000. A longer command now runs in the background.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>Three descriptions of this project say what is true again.</strong></summary>
+            <p>The guide to the <code>~/.claude</code> files named a guard mod that was removed, and its file tree left out three mods, the builder agent and the reply style. The tree now points to the mods' own guide for that list. The contributing guide said every pull request waits for the maintainer's approval, when that holds only for pull requests from outside. The README's folder list was missing the worker that adds up the opt-in review counts.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>Checking a PowerShell command no longer takes gigabytes of memory.</strong></summary>
+            <p>Each PowerShell command the guard hooks read could use up to 2.5 GB for about a second on Node 24, since Node spent it optimizing one very large function of the PowerShell parser. It now stays near 100 MB and takes about a tenth of a second, on every Node version from 18 to 26, and reads commands the same way as before.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>A session now reminds you that away mode is still on when you type at the computer.</strong></summary>
+            <p>The facts line only noted that you could type <code>/bindwright:back</code>, so replies kept it to themselves. It now asks for one line in the reply that says away mode is on and how to end it. Messages from the phone and <code>/bindwright:back</code> itself get no reminder (session-facts 1.10.1).</p>
+          </details></li>
+          <li><details>
+            <summary><strong>Asking the mod version check for its help no longer opens a browser page.</strong></summary>
+            <p><code>python tools/mod_version_check.py --help</code> handed <code>--help</code> on to <code>git merge-base</code>, and on Windows git answers that by opening its HTML manual. The script now prints its own usage, and refuses any other option instead of passing it to git.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The engine tests no longer fill the temp folder.</strong></summary>
+            <p>Some update tests built a throwaway bound repo in the system temp folder and never removed it: one run of <code>update.test.js</code> and <code>update-trailing-record.test.js</code> left 49 repo copies, and a week of runs on one computer left 2,506 of them, 7 GB in 229,000 files. The shared test helper now removes every repo it made when the test file's process exits, a failed test's included.</p>
+          </details></li>
+        </ul>
+      </div>
+    </article>
     <article class="release" id="v8.26.0">
       <div class="release-head">
         <h3><a href="#v8.26.0">v8.26.0</a></h3>
@@ -4929,7 +5012,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
 </main>
 <footer>
   <p data-t="footer.note">Bindwright funciona con Claude Code. No está hecho ni respaldado por Anthropic, ni afiliado a ella.</p>
-  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.26.0" data-version>8.26.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
+  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.27.0" data-version>8.27.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
 </footer>
 </body>
 </html>
