@@ -16,6 +16,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { setFlagsFromString } from "node:v8";
 
 const PARSERS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "parsers");
 const SHELLS = new Set(["bash", "powershell"]);
@@ -109,6 +110,11 @@ function psAssignment(node) {
 const PS_JOINED_QUOTE = /(^|[\s;|(])([A-Za-z_][\w.-]*=)(['"])/g;
 
 async function powershellWords(command) {
+  // The grammar's lexer is one 460 KB function that V8's optimizing compiler can take 2.5 GB to
+  // compile, so only the baseline compiler runs. It takes both flags: set here, `--liftoff-only`
+  // would not turn them on, as it does on the command line.
+  setFlagsFromString("--no-wasm-tier-up");
+  setFlagsFromString("--no-wasm-dynamic-tiering");
   const { Parser, Language } = await import(pathToFileURL(path.join(PARSERS, "web-tree-sitter.mjs")).href);
   await Parser.init({ locateFile: (name) => path.join(PARSERS, name) });
   const parser = new Parser();
