@@ -4,12 +4,12 @@ The CI workflows setup writes run an AI review on every pull request, in two tie
 
 The trials ran in the maintainer's own private projects, so the projects are described here by kind, not by name.
 
-## Current pins (2026-11-09, confirmed 2026-12-22 by the Opus 5.6 and Sonnet 5.6 trial)
+## Current pins (2026-12-22)
 
 | Tier | Model | Effort | Backup when it fails |
 |---|---|---|---|
-| Routine | Fable 5.2 | low | Opus 5.5 at high |
-| Deep | Fable 5.2 | medium | Opus 5.5 at high (after one Fable retry) |
+| Routine | Sonnet 5.6 | medium | Opus 5.5 at high |
+| Deep | Opus 5.6 | high | Opus 5.5 at high (after one retry) |
 
 They live in `.github/review-gate.yml` in a set-up project, so you can change them there.
 
@@ -19,7 +19,7 @@ They live in `.github/review-gate.yml` in a set-up project, so you can change th
 2. **The current pick runs in the same trial.** Every candidate model and effort, plus the current pin, reviews the same states with the same prompt, word for word, in one run. A candidate is never compared against an older run's numbers.
 3. **Best of three.** Each arm reviews each state three times, because one round cannot tell a habit from bad luck.
 4. **Two blind judges from two model families** (Fable 5.1 and Opus 5.5, both at high effort) score every review of a state under shuffled ids. A round counts only when both judges pick the same arm, and an arm wins a state with two of three rounds.
-5. **A fixed ranking per review,** worst first: a missed real defect, then the wrong verdict, then fewer of the known findings caught, then a false block of a clean PR, then false positives.
+5. **A fixed ranking per review,** worst first: a missed real defect, then the wrong verdict, then fewer of the known findings caught, then a false block of a clean PR, then false positives. Since 2026-12-22 the verdicts are scored by severity instead (below).
 6. **Full cost.** Every token kind (input, cache writes, cache reads, output) is priced at the list rates and summed per arm. Cache reads and writes are most of a review's bill, so output tokens alone mislead.
 7. **The win rule comes before the results.** A candidate replaces the current pin when it ranks above it and costs the same or less. The maintainer can still choose otherwise, and the reason is written down with the result.
 
@@ -28,68 +28,72 @@ This is the same way Anthropic's [model guide](https://claude.dev/blog/which-cla
 Two scoring lessons from the trials:
 
 - **Compare in pairs.** With three or more arms in one leaderboard, a round goes only to a single best arm, so two similar candidates that both beat the current pin take rounds from each other. Each candidate is scored against the current pin on its own, from the same judge scores.
+- **Clean has to be proven.** A merged pull request whose code still stands can still hold a defect nobody noticed. In the 2026-12-22 trial, all six merged commits first used as clean cases had one, so blocks that were right counted as false. Every finding on a clean case is now checked against the code, and the case counts as clean only when none of them holds up.
 - **Tool calls don't break ties.** Fewer tool calls was once the last tie-breaker, as a stand-in for cost. Once cost is priced in dollars, it counts cost twice, and about half the rounds were then decided by a gap of one or two calls. Those rounds now count as ties.
+
+### Scoring by severity (since 2026-12-22)
+
+A bad pull request that gets through stays in the project, while a good one that is blocked costs another round. So a setting loses points for each wrong verdict, and the fewest points lead:
+
+| Wrong verdict | Points |
+|---|---|
+| Lets a serious defect through: it loses or exposes data or secrets, gets past a guard or gate, or breaks installing, updating or a main feature for many users | 10 |
+| Lets a medium one through: a feature does the wrong thing or refuses valid work in a case real use reaches | 3 |
+| Lets a light one through: a rare edge case, dead code, or text that misleads without wrong behaviour | 1 |
+| Blocks a clean PR over something false | 2 |
+| Blocks a clean PR over something true but harmless | 1 |
+
+Text counts as a defect when it can steer its reader wrong, whether users or only maintainers read it. A synonym never does. A setting that blocks more than 1 in 4 clean PRs drops out, so blocking everything cannot win. The order is also checked with 1, 2, 3 and 1, 5, 25 points, and a lead that changes with the weights is no clear lead, in which case the cheaper setting is picked.
 
 ## Trials
 
 ### 2026-12-22: Opus 5.6 and Sonnet 5.6
 
-Both pins stay. The 5.6 models found more and cost less, but they also kept blocking pull requests that were fine to merge, and a review that never turns green stops the work it is meant to guard.
+Both pins change: Sonnet 5.6 at medium effort for the routine tier, Opus 5.6 at high effort for the deep one. The routine change matters most. On commits with known defects, Fable 5.2 low let serious ones through in 31 of 74 reviews and Sonnet 5.6 medium in 1, at about a third of the cost.
 
-This trial had two steps. The first was the usual standard set, six states per tier with three reviews each, to pick one candidate per tier. Two states of each tier separated nobody, since every review blocked them, so these figures cover the other four, 12 reviews per setting. "Cleaned" is a shorter version of the routine prompt, written for the newer models.
+The scoring by severity was set during this trial, after the first results and before the last two runs were read, and the maintainer decided it. Under the older ranking the 5.6 settings also missed far fewer defects, but the rule that a candidate may not block more clean PRs than the pin would have kept most of them out.
 
-| Tier | Setting | Bad PRs passed | Right verdicts | Known findings | False blocks | Cost per review |
+**Every effort level.** 16 commits, two reviews each per setting: nine with defects known before the run, and seven merged ones taken as clean. Reading the blocks showed that three of those seven had real, light defects too, which leaves 24 reviews of bad commits and 8 of clean ones per setting.
+
+| Tier | Setting | Serious let through, of 14 | Medium, of 4 | Light, of 6 | Clean blocked, of 8 | Points lost | Cost per review |
+|---|---|---|---|---|---|---|---|
+| Routine | Sonnet 5.6 medium | 0 | 0 | 1 | 2 | 3 | $0.46 |
+| Routine | Opus 5.6 high | 0 | 0 | 2 | 1 | 3 | $1.27 |
+| Routine | Opus 5.6 xhigh | 0 | 0 | 2 | 1 | 3 | $1.79 |
+| Routine | Sonnet 5.6 high | 0 | 0 | 2 | 2 | 4 | $0.70 |
+| Routine | Opus 5.6 medium | 0 | 0 | 4 | 2 | 6 | $0.90 |
+| Routine | Opus 5.6 low | 2 | 0 | 6 | 0 | 26 | $0.84 |
+| Routine | Sonnet 5.6 low | 2 | 2 | 3 | 1 | 30 | $0.44 |
+| Routine | Fable 5.2 low (old pin) | 6 | 1 | 5 | 0 | 68 | $1.35 |
+| Deep | Opus 5.6 xhigh | 0 | 0 | 0 | 2 | 2 | $2.22 |
+| Deep | Opus 5.6 high | 0 | 0 | 2 | 2 | 4 | $1.45 |
+| Deep | Fable 5.2 medium (old pin) | 0 | 1 | 3 | 0 | 6 | $2.09 |
+
+**The hardest pull requests.** 85 commits with defects, from the ten pull requests of this repo that took the most review rounds or had a defect confirmed after they merged, one routine review each. The old pin's reviews come from an earlier run with the same prompt.
+
+| Setting | Let through, of 85 | Serious, of 60 | Medium, of 24 | Light, of 1 | Points lost | Known findings | False positives | Cost per review |
+|---|---|---|---|---|---|---|---|---|
+| Opus 5.6 medium | 3 | 0 | 2 | 1 | 7 | 150 of 605 | 5 | $1.19 |
+| Sonnet 5.6 medium | 2 | 1 | 1 | 0 | 13 | 157 of 605 | 19 | $0.60 |
+| Opus 5.6 low | 3 | 2 | 1 | 0 | 23 | 143 of 605 | 3 | $1.04 |
+| Fable 5.2 low (old pin) | 34 | 25 | 8 | 1 | 275 | 77 of 605 | 3 | $1.90 |
+
+Fable caught no commit that a 5.6 setting missed. One Sonnet review had seen the titles of later fixes in the history. Counting its catch as a miss gives Sonnet 23 points.
+
+**Fresh pull requests.** 46 small merged ones that no earlier run had used, 23 of them on the deep tier too, one review per setting. None held a serious defect.
+
+| Tier | Setting | Medium let through | Light let through | Clean blocked | Points lost | Cost per review |
 |---|---|---|---|---|---|---|
-| Routine | Fable 5.2 low (pin) | 1 | 11 | 4 of 12 | 0 | $1.57 |
-| Routine | Fable 5.2 low, cleaned | 1 | 11 | 3 of 12 | 0 | $1.59 |
-| Routine | Sonnet 5.6 low | 0 | 12 | 4 of 12 | 0 | $0.49 |
-| Routine | Sonnet 5.6 low, cleaned | 0 | 12 | 7 of 12 | 0 | $0.45 |
-| Routine | Sonnet 5.6 medium | 0 | 11 | 7 of 12 | 1 | $0.59 |
-| Routine | Sonnet 5.6 medium, cleaned | 0 | 11 | 7 of 12 | 1 | $0.59 |
-| Routine | Opus 5.5 high (backup) | 1 | 11 | 3 of 12 | 0 | $1.27 |
-| Routine | Opus 5.5 high, cleaned | 0 | 12 | 4 of 12 | 0 | $1.29 |
-| Routine | Opus 5.6 high | 0 | 10 | 10 of 12 | 2 | $1.30 |
-| Routine | Opus 5.6 high, cleaned | 0 | 9 | 9 of 12 | 3 | $1.55 |
-| Deep | Fable 5.2 medium (pin) | 2 | 10 | 9 of 15 | | $2.53 |
-| Deep | Opus 5.6 low | 0 | 12 | 12 of 15 | | $1.27 |
-| Deep | Opus 5.6 medium | 0 | 12 | 11 of 15 | | $1.48 |
-| Deep | Opus 5.5 high (backup) | 0 | 12 | 9 of 15 | | $1.80 |
-| Deep | Opus 5.6 high | 0 | 12 | 14 of 15 | | $1.91 |
+| Routine | Sonnet 5.6 medium | 0 of 6 | 1 of 4 | 4 of 36 | 5 | $0.41 |
+| Routine | Opus 5.6 medium | 0 of 6 | 0 of 4 | 9 of 36 | 9 | $0.64 |
+| Deep | Opus 5.6 high | 0 of 7 | 1 of 2 | 2 of 14 | 3 | $0.83 |
+| Deep | Opus 5.6 xhigh | 0 of 7 | 0 of 2 | 5 of 14 | 5 | $1.29 |
 
-On those numbers alone, Sonnet 5.6 low would have taken the routine tier and Opus 5.6 high the deep one. Four states are too few to trust, though, and all four deep ones had defects, so they could not show a false block. The second step was there for that: the merged pull requests of this repo that took the most review rounds, reviewed again at each round's commit, with the merged commit of six of them as the clean cases.
+**The picks.** On the routine tier, Sonnet 5.6 medium and Opus 5.6 medium are level over all three runs, 21 points against 22, so the cheaper one is picked. It costs $0.52 a review against $0.98. On the deep tier, Opus 5.6 high and xhigh lost 7 points each, but xhigh went over the limit on blocked clean PRs. Opus 5.6 high's lead over the old pin is small, 4 points against 6 in one run, at about 30% less per review.
 
-| Tier | Setting | Bad commits passed | Known findings | New real findings | False positives | Cost per review |
-|---|---|---|---|---|---|---|
-| Routine | Fable 5.2 low (pin) | 25 of 79 | 85 of 600 | 44 | 3.5 | $2.07 |
-| Routine | Sonnet 5.6 low | 5 of 79 | 115.5 of 600 | 86 | 21 | $0.50 |
-| Routine | Sonnet 5.6 low, cleaned | 2 of 79 | 134 of 600 | 97 | 16 | $0.52 |
-| Deep | Fable 5.2 medium (pin) | 1 of 69 | 177 of 453 | 94.5 | 14 | $3.62 |
-| Deep | Opus 5.6 high | 0 of 69 | 233.5 of 451 | 172.5 | 14.5 | $2.11 |
+What these numbers cannot settle: the 85 hard commits come from only ten pull requests, one judge model scored the last two runs, and two judge passes over the same 23 fresh ones disagreed on 5 about whether they were clean. Both picks stay the same when a defect either pass confirmed counts. The backup was not tested against the 5.6 models as a backup, so it stays Opus 5.5 at high.
 
-One Opus review never started because of a git error on the computer that ran the trial, and it counts as a miss beside the 0. Finding counts are the average of the two judges.
-
-The win rule, written before the trial, said a candidate must block the merged commits no more often than the pin. One review per commit could not settle that, so each commit got four more, which makes 30 reviews per setting:
-
-| Tier | Setting | Merged commits blocked | Of those, blocks where neither judge found a real defect |
-|---|---|---|---|
-| Routine | Fable 5.2 low (pin) | 5 of 30 | 0 |
-| Routine | Sonnet 5.6 low, cleaned | 22 of 30 | 8 |
-| Deep | Fable 5.2 medium (pin) | 18 of 30 | 3 |
-| Deep | Opus 5.6 high | 29 of 30 | 10 |
-
-So both candidates lose on that rule. The price of staying is known too: the routine pin let 25 of the 79 bad commits through, which the deep review and the later rounds have to catch, and it costs about four times as much as Sonnet. The cleaned prompt is not adopted either, since it made no difference to Fable on the standard set.
-
-The last part tested the blocking bar: one more line in the routine prompt saying that a finding is the PR's only when the PR caused it, and that any other gap goes in a follow-ups section. The same commits were reviewed once more per setting, today's prompt included.
-
-| Setting | Bad commits passed | Merged commits blocked | Known findings | New real findings | False positives | Cost per review |
-|---|---|---|---|---|---|---|
-| Fable 5.2 low (pin) | 30 of 79 | 2 of 6 | 77.5 of 561.5 | 24 | 3.5 | $1.90 |
-| Fable 5.2 low with the bar | 25 of 79 | 1 of 6 | 100.5 of 561.5 | 40 | 5.5 | $1.93 |
-| Sonnet 5.6 low, cleaned, with the bar | 5 of 79 | 3 of 6 | 116.5 of 561.5 | 91.5 | 12 | $0.48 |
-
-The bar is not adopted. The rule written before the run asked it to miss no real defect and to lower the findings that history had ruled outside the bar. It let 5 bad commits through that today's prompt blocked, and its false positives went up. The saved cases never labelled the ruled-out findings, so false positives and blocks on merged commits stood in for them, a choice made before the last third of the run was judged.
-
-It did find more than today's prompt, and it blocked 10 bad commits that today's prompt passed. That makes it worth another round, with a rule that weighs both. One review per commit is too few to call it. Sonnet with the bar still blocked half of the merged commits.
+**Two prompt changes were tested and not adopted.** A shorter routine prompt written for the newer models made no difference to Fable on the standard set. One more line, saying that a finding is the PR's only when the PR caused it, helped Fable block 10 bad commits it had passed, but it also let 5 through that today's prompt blocked, and the rule written before that run allowed none.
 
 ### 2026-11-09: Opus 5.5 high against the Fable 5.2 pins
 
