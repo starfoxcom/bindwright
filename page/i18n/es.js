@@ -386,6 +386,11 @@ export default {
   "settings.deep-review.title": "Revisión profunda",
   "settings.deep-review.text": "Los cambios riesgosos reciben una segunda revisión más profunda.",
   "settings.deep-review.value": "Activada",
+  "settings.review-models.title": "Modelos de las revisiones",
+  "settings.review-models.text": "El modelo y el esfuerzo con que corre cada revisión. La configuración "
+    + "los nombra, dice por qué se eligieron y te deja escoger otros. Una actualización pregunta antes "
+    + "de cambiarlos.",
+  "settings.review-models.value": "Los que probamos y elegimos",
   "settings.code-size.title": "Revisión de tamaño del código",
   "settings.code-size.text": "Falla cuando el código pasa los límites de tamaño.",
   "settings.code-size.value": "Activada",
