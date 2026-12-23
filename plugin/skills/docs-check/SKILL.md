@@ -13,7 +13,7 @@ It reads only until then. It runs nothing the docs name: a command is checked by
 ## 1. Pick the docs
 
 - Find the repo root with `git rev-parse --show-toplevel`. Outside a git repo, say the check works inside one, and stop.
-- The living docs are `README.md`, `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `docs/` and `.claude/rules/`, and any other Markdown file these link to. Take the ones on disk, whether git tracks them or not: a local-only setup (`advanced.localOnly` in `.bindwright/project.json`) keeps its own `CLAUDE.md`, rules and guides out of git. A folder or file the user names replaces that list.
+- The living docs are the tracked `README.md`, `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `docs/` and `.claude/rules/`, and any other tracked Markdown file these link to. When `advanced.localOnly` in `.bindwright/project.json` is true, git does not track the assistant's files, so add `CLAUDE.md`, the files in `.claude/rules/` and the ones under `docs/` that `.bindwright/pristine.json` lists. A folder or file the user names replaces that list.
 - Leave out dated records, which stay as written: released changelog entries, dated notes, decision records. Leave out generated docs and, where `.bindwright/pristine.json` holds a file's exact text, that file: it is Bindwright's own wording, so an error in it goes to `/bindwright:report`.
 
 ## 2. Pick the claims
