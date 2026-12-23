@@ -5,8 +5,8 @@
 // models must be ones the pinned claude-code-action accepts; the backup runs
 // on the CLI_VERSION the workflow templates install, so it must be one that
 // version accepts. Change them together with those pins, never on their own.
-export const REVIEW_MODELS = { routine: "claude-fable-5-2", deep: "claude-fable-5-2", backup: "claude-opus-5-5" };
-export const REVIEW_EFFORTS = { routine: "low", deep: "medium", backup: "high" };
+export const REVIEW_MODELS = { routine: "claude-sonnet-5-6", deep: "claude-opus-5-6", backup: "claude-opus-5-5" };
+export const REVIEW_EFFORTS = { routine: "medium", deep: "high", backup: "high" };
 
 export const CODE_RESEARCH_TOOLS = {
   // match: regex over tool-call names, for the audit and the adherence count (a custom tool's only);
