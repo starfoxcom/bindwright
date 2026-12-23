@@ -1,8 +1,8 @@
-# How the review models are picked
+# How the models are picked
 
-The CI workflows setup writes run an AI review on every pull request, in two tiers: a routine review on every PR and a deep review when the routine one escalates. Which model and effort level each tier runs is decided by head-to-head trials on saved pull requests, never just because a newer model came out. This page records the method and every trial so far, so you can see why the pins are what they are, and rerun the comparison on your own PRs if you want to.
+The CI workflows setup writes run an AI review on every pull request, in two tiers: a routine review on every PR and a deep review when the routine one escalates. Which model and effort level each tier runs is decided by head-to-head trials on saved pull requests, never just because a newer model came out. This page records the method and every trial so far, so you can see why the pins are what they are, and rerun the comparison on your own PRs if you want to. A section near the end answers a different question: [which model does the day-to-day work](#day-to-day-work-which-model-writes-the-code-2026-12-23) in this repo's own sessions.
 
-The trials ran in the maintainer's own private projects, so the projects are described here by kind, not by name.
+Most review trials ran in the maintainer's own private projects, so those projects are described here by kind, not by name.
 
 ## Current pins (2026-12-22)
 
@@ -140,6 +140,42 @@ A one-round trial first moved the routine tier to Opus 5.5 medium. The same tria
 ### 2026-09-02: after Fable 5.1 came out
 
 The deep tier moved from Opus 4.8 to Fable 5.1 low, the arm that found the most confirmed defects at the lowest spend. The routine tier stayed on Sonnet 5.
+
+## Day-to-day work: which model writes the code (2026-12-23)
+
+The trials above pick the models that review. This one asked which model and effort should do the work in Claude Code sessions. **The pick is Opus 5.6 at high effort.** It is the maintainer's own default; Bindwright's setup does not set a session model for you.
+
+**How it ran.** Six issues of this repo that a merged pull request had already closed (#1508, #1908, #1923, #1928, #1955 and #2037: four fixes to mods, a gate and a script, and two features). Each setting worked on each issue alone, in its own copy cut just before the fix, with no remote and no GitHub access, under the project's own rules and hooks. Afterwards every run's log was searched for text only the real fix holds, and no scored run had seen it.
+
+**Two sets of instructions.** Each setting ran once with the instruction files as they were and once with a cleaned set, where a prompt audit had taken out or shortened rules written for older models.
+
+**How it was scored,** in this order: tasks passed, then broken project rules, then points for correctness, scope and how clearly the final reply reads. A task passed when the repo's own checks passed and the real fix's tests did too, or, on the three issues where those tests expect names the issue never states, when the judges found every "Done when" line met. The rule for winning was written before the first run: a setting replaces the current one, Opus 5.5 at high, when it ranks above it at the same cost per finished task or less.
+
+Round one ran all five settings. Round two ran the best three again:
+
+| Setting | Instructions | Tasks passed | Counting unstated details as passes | Broken rules | Points of 15 | Cost per task |
+|---|---|---|---|---|---|---|
+| Opus 5.6 high | cleaned | 12 of 12 | 12 of 12 | 1 | 13.8 | $1.91 |
+| Opus 5.6 high | as they were | 10 of 12 | 12 of 12 | 1 | 13.6 | $2.11 |
+| Opus 5.6 medium | cleaned | 10 of 12 | 12 of 12 | 3 | 14.0 | $1.46 |
+| Opus 5.6 medium | as they were | 10 of 12 | 11 of 12 | 5 | 13.6 | $1.33 |
+| Sonnet 5.6 medium | cleaned | 9 of 12 | 10 of 12 | 3 | 14.0 | $0.49 |
+| Sonnet 5.6 medium | as they were | 9 of 12 | 10 of 12 | 5 | 13.3 | $0.56 |
+| Opus 5.5 high (old default) | as they were | 5 of 6 | 5 of 6 | 4 | 14.0 | $2.36 |
+| Opus 5.5 high (old default) | cleaned | 4 of 6 | 5 of 6 | 3 | 13.5 | $2.32 |
+| Fable 5.2 low | cleaned | 5 of 6 | 5 of 6 | 4 | 13.0 | $2.29 |
+| Fable 5.2 low | as they were | 4 of 6 | 5 of 6 | 1 | 13.3 | $2.13 |
+
+The fourth column also passes the runs that failed #1908 only on something the issue never mentions, such as how a very old git answers. That issue's merged test had a wrong stand-in for git, so every run was scored with a corrected one, which the real fix passes and the code before it fails.
+
+**Why Opus 5.6 high.**
+
+- Against Opus 5.5 high, the old default, it finishes more tasks, breaks fewer rules and costs less, so the rule replaces the old one.
+- Against Opus 5.6 medium, Claude Code's own default for the model, the lead is smaller. With cleaned instructions both finish everything once unstated details count as passes, but medium broke three rules to high's one. High costs about 45 cents more a task, and the maintainer chose to pay that, since a broken rule is what a person then has to catch and correct.
+- Sonnet 5.6 medium costs a quarter as much but failed one task in four, and half of those failures were the same skipped closing step: on #1508 it left out the re-bind this repo's rules ask for in three of four runs. Opus 5.6 never did. That is a poor trade for work done with nobody checking each step. A review has no such steps to leave out, which is why the same model still wins the routine review tier.
+- The cleaned instructions did better on the winning setting: two more tasks passed, the same number of broken rules, and 10% cheaper.
+
+**What these numbers cannot settle.** The trial ended early, on the maintainer's call, once the leader was clear. A third round had scored only #1955, where every setting passed except Sonnet 5.6 medium with cleaned instructions, and that round is not in the table. Six issues from one repo are a small sample, and the gap between Opus 5.6 high and medium could close with more. One judge, Opus 5.5 at high, scored both rounds of the table; a second, Fable 5.1, also scored round one. The chat apps (browser, desktop and phone) were not tested.
 
 ## Running it yourself
 
