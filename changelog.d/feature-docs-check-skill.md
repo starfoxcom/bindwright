@@ -5,7 +5,7 @@
 
 ### Changed
 
-- **`docs/security-posture.md` keeps only what gets used:** the list of accounts and tokens, and the list of downloads. Setup now fills in the names of the secrets your workflows use. In a public repo it gives you the rows to keep somewhere private instead.
+- **`docs/security-posture.md` keeps only what gets used:** the list of accounts and tokens, and the list of downloads. Setup now fills in the names of the secrets your workflows use. In a public repo, or one it cannot tell is private, it gives you the rows to keep somewhere private instead.
 - **`clean-code.md` and `testing.md` hold the parts of two guides worth keeping:** how to prove that a comment-only change left the code alone, and how to trim a test suite, slowest tests first.
 
 ### Removed
