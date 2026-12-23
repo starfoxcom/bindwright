@@ -34,7 +34,7 @@ function givenSettings(gate) {
 /**
  * The { model, effort } each review and its backup really run on: the review's own line, for a
  * backup then the shared `fallback` one, then the default in the repo's own gate script.
- * One is null when the gate would refuse it.
+ * One is null when the gate would refuse it; a refused shared line counts for both backups, used or not.
  */
 export function modelsInUse(gate, script) {
   const given = givenSettings(gate);
@@ -42,9 +42,10 @@ export function modelsInUse(gate, script) {
   const shared = (name) => given.get(name) ?? defaults.get(name);
   const checked = (model, effort) => (isTierChoice({ model, effort }) ? { model, effort } : null);
   const review = (tier) => checked(shared(`${tier}.model`), shared(`${tier}.effort`));
-  const backup = (tier) => checked(
-    given.get(`${tier}.fallback_model`) ?? shared("fallback.model"),
-    given.get(`${tier}.fallback_effort`) ?? shared("fallback.effort"),
+  const sharedBackup = checked(shared("fallback.model"), shared("fallback.effort"));
+  const backup = (tier) => sharedBackup && checked(
+    given.get(`${tier}.fallback_model`) ?? sharedBackup.model,
+    given.get(`${tier}.fallback_effort`) ?? sharedBackup.effort,
   );
   return {
     routine: review("routine"), deep: review("deep"), routineBackup: backup("routine"), deepBackup: backup("deep"),

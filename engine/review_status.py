@@ -41,7 +41,8 @@ def models_in_use(gate, script):
     """The {"model", "effort"} each review and its backup really run on.
 
     The review's own line counts first, for a backup then the shared `fallback` one, then the
-    default in the repo's own gate script. One is None when the gate would refuse it.
+    default in the repo's own gate script. One is None when the gate would refuse it; a refused
+    shared line counts for both backups, used or not.
     """
     given = _given_settings(gate)
     shared = {**dict(SCRIPT_DEFAULT.findall(script)), **given}
@@ -53,9 +54,11 @@ def models_in_use(gate, script):
     def review(tier):
         return checked(*(shared.get("%s.%s" % (tier, key)) for key in ("model", "effort")))
 
+    shared_backup = review("fallback")
+
     def backup(tier):
-        return checked(*(given.get("%s.fallback_%s" % (tier, key), shared.get("fallback.%s" % key))
-                         for key in ("model", "effort")))
+        return shared_backup and checked(*(given.get("%s.fallback_%s" % (tier, key), shared_backup[key])
+                                           for key in ("model", "effort")))
 
     return {"routine": review("routine"), "deep": review("deep"),
             "routineBackup": backup("routine"), "deepBackup": backup("deep")}

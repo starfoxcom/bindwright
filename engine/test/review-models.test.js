@@ -29,6 +29,8 @@ const answersWith = (reviewModels) => {
 
 // The model and effort lines of one tier's section, as setup writes them.
 const tierLines = ({ model, effort }) => `  model: ${model}\n  effort: ${effort}\n`;
+const reviewSection = (tier, choice, backup) => `${tier}:\n${tierLines(choice)}  max_turns: 120\n`
+  + `  fallback_model: ${backup.model}\n  fallback_effort: ${backup.effort}\n`;
 const withTier = (gate, tier, choice) => {
   const now = `${tier}:\n${tierLines(PICKS[tier])}`;
   assert.ok(gate.includes(now), `the gate file has no ${tier} section to change`);
@@ -65,10 +67,8 @@ for (const [name, chosen, expected] of BINDS) {
     assert.deepEqual(pythonBind([clone(answers)])[0], js);
     const files = new Map(js.files);
     const { routine, deep, backup } = expected;
-    const fallback = `  fallback_model: ${backup.model}\n  fallback_effort: ${backup.effort}\n`;
     for (const [tier, choice] of [["routine", routine], ["deep", deep]]) {
-      const section = `${tier}:\n${tierLines(choice)}  max_turns: 120\n${fallback}`;
-      assert.ok(files.get(GATE).includes(section), `${tier} in the gate file`);
+      assert.ok(files.get(GATE).includes(reviewSection(tier, choice, backup)), `${tier} in the gate file`);
       const row = `\`${choice.model}\` at ${choice.effort} effort; backup \`${backup.model}\` at ${backup.effort} |`;
       assert.ok(files.get(TIERS).includes(row), `${tier} in the rules`);
     }
@@ -145,6 +145,9 @@ const STATES = [
     [{ tier: "deep", now: PICKS.deep, expected: CHOSEN }]],
   ["a value the gate refuses", editGate(`deep:\n  model: ${PICKS.deep.model}`, "deep:\n  model: Opus 5.6"),
     [{ tier: "deep", now: null, expected: PICKS.deep }]],
+  ["a refused shared backup line that no review uses",
+    editGate(`fallback:\n  model: ${PICKS.backup.model}`, "fallback:\n  model: Opus 5.5"),
+    [{ tier: "backup", now: null, expected: PICKS.backup }]],
 ];
 
 for (const [name, change, expected] of STATES) {
@@ -179,25 +182,57 @@ test("a project without CI reviews gets no gate file, and one left behind settle
   assert.deepEqual(statusOf(repo.at(".")).differ, []);
 });
 
+// The gate file with the four lines of each review that the update skill writes before an update.
+const holding = (gate, { backup, ...reviews }) => Object.entries(reviews).reduce(
+  (text, [tier, choice]) => text.replace(
+    new RegExp(`^${tier}:\\n(?:  .*\\n)+`, "m"),
+    reviewSection(tier, choice, backup),
+  ),
+  gate,
+);
+const everyReview = (choice) => ({ routine: choice, deep: choice, backup: choice });
+
+// A repo bound while every pick was the former one, in the gate file and the gate script.
+const boundOnFormer = (repo) => {
+  const { files } = repo.pristine;
+  files[GATE] = holding(files[GATE], everyReview(FORMER))
+    .replace(`fallback:\n${tierLines(PICKS.backup)}`, `fallback:\n${tierLines(FORMER)}`);
+  repo.write(GATE, files[GATE]);
+  formerScriptDefault(repo);
+  files[GATE_SCRIPT] = repo.read(GATE_SCRIPT);
+};
+const holdModels = (models) => (repo) => repo.write(GATE, holding(repo.read(GATE), models));
+const save = (reviewModels) => (repo) => saveAnswers(repo, reviewModels);
+
 const UPDATES = [
-  ["moves a project with no choice to the new pick", boundBefore, PICKS.routine],
-  ["keeps a former pick the project saved", (repo) => {
-    boundBefore(repo);
-    saveAnswers(repo, { routine: FORMER });
-  }, FORMER],
-  ["keeps a model changed by hand once it is saved, with no clash", (repo) => {
-    boundBefore(repo);
-    repo.write(GATE, withTier(repo.pristine.files[GATE].replace(tierLines(FORMER), tierLines(PICKS.routine)),
-      "routine", CHOSEN));
-    saveAnswers(repo, { routine: CHOSEN });
-  }, CHOSEN],
+  ["moves a project with no choice to the new picks", boundOnFormer, PICKS],
+  ["keeps a former pick the project saved", both(boundOnFormer, save({ routine: FORMER })),
+    { ...PICKS, routine: FORMER }],
+  ["moves models changed by hand to the picks written before it",
+    both(boundOnFormer, holdModels(everyReview(CHOSEN)), holdModels(PICKS)), PICKS],
+  ["keeps models changed by hand, once saved and written before it",
+    both(boundOnFormer, holdModels(everyReview(CHOSEN)), save(everyReview(CHOSEN))), everyReview(CHOSEN)],
+  ["keeps a model that came from the gate script, once saved and written before it",
+    both(boundOnFormer, editGate(`routine:\n${tierLines(FORMER)}`, "routine:\n"),
+      holdModels({ ...PICKS, routine: FORMER }), save({ routine: FORMER })), { ...PICKS, routine: FORMER }],
 ];
 
 for (const [name, change, expected] of UPDATES) {
   test(`an update ${name}`, needsPython, async () => {
     const { repo, out } = await update(change);
     assert.deepEqual(out.conflict, []);
-    assert.ok(repo.read(GATE).includes(`routine:\n${tierLines(expected)}`), "the gate file");
-    assert.ok(repo.read(TIERS).includes(`\`${expected.model}\` at ${expected.effort} effort`), "the rules");
+    const { routine, deep, backup } = expected;
+    const { used, differ } = statusOf(repo.at("."));
+    assert.deepEqual(used, { routine, deep, routineBackup: backup, deepBackup: backup });
+    assert.deepEqual(differ, []);
+    assert.ok(repo.read(TIERS).includes(`\`${routine.model}\` at ${routine.effort} effort`), "the rules");
   });
 }
+
+test("an update leaves a deleted gate file deleted, and the saved models go in after it", needsPython, async () => {
+  const { repo, out } = await update(both(boundOnFormer, deleteGate, save({ routine: FORMER })));
+  assert.deepEqual([out.conflict, repo.peek(GATE)], [[], null]);
+  assert.deepEqual(statusOf(repo.at(".")).differ, [{ tier: "routine", now: PICKS.routine, expected: FORMER }]);
+  repo.write(GATE, reviewSection("routine", FORMER, PICKS.backup) + reviewSection("deep", PICKS.deep, PICKS.backup));
+  assert.deepEqual(statusOf(repo.at(".")).differ, []);
+});
