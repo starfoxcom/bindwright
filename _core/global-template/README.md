@@ -10,6 +10,8 @@ global-template/
 ├── CLAUDE.md.additions                    # Append to ~/.claude/CLAUDE.md
 ├── memory-template/
 │   └── MEMORY.md                          # Empty index; copy to the per-project memory dir
+├── agents/
+│   └── builder.md                         # Agent that writes code from a short brief
 ├── hooks/
 │   ├── browser-leftovers.py               # SessionStart hook that finds browser profiles sessions left behind
 │   ├── code-research-first.py.template    # Generic PreToolUse hook (rendered at bind time)
@@ -21,16 +23,10 @@ global-template/
 │   ├── reply-style.py                     # UserPromptSubmit, PostToolUse and Stop hook that restates the reply style
 │   ├── session-title.py                   # SessionStart and UserPromptSubmit hook that names each session
 │   └── update-notice.py                   # SessionStart hook that says when a newer wrights plugin is out
-└── mods/                                  # Optional function-hook plugins (Claude Code 2.1.287+)
-    ├── README.md                          # What each mod does, install, options, tests
-    ├── ci-watch/                          # Watches a pushed PR's checks, wakes the session once
-    ├── compact-handoff/                   # Compaction as a focused hand-off, plus a recall tool
-    ├── session-facts/                     # Time, context fill and plan usage on every prompt
-    ├── shared-pc/                         # One session at a time runs heavy work on the machine
-    ├── skill-check/                       # Follows up when a skill's run skips a required step
-    ├── tasks/                             # Keeps the task list honest and visible
-    ├── temp-sweep/                        # Deletes closed sessions' old temp folders
-    └── usage-guard/                       # Pauses sessions near a plan limit, resumes after the reset
+├── mods/                                  # Optional function-hook plugins; mods/README.md lists each one
+└── output-styles/
+    ├── straight-talk.md                   # The Straight Talk reply style
+    └── straight-talk.retired.json         # Fingerprints of its past versions, for updates
 ```
 
 ---
