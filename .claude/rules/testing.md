@@ -19,7 +19,7 @@ A test is code the project pays for on every PR, so it ships only when it earns 
 
 Review blocks a new test that misses rules 1 to 3.
 
-To trim an existing suite, time it first and start with the slowest tests, where the gain usually is. Fold tests into one table only when they make the same assertion on different input to the same function, and keep every row named and as strict as the test it replaces. A mutant check stays when it sits on a codec, fixed-point math or determinism, when a `fix` commit added or changed it (`git log -S'<test name>' -- <test folder>`), or when the old version it rebuilds was ever in the source (`git log -S'<the old line>' -- <source folder>`). Delete one only when none of the three holds; when in doubt, it stays.
+To trim an existing suite, time it first and start with the slowest tests, where the gain usually is. Fold tests into one table only when they make the same assertion on different input to the same function, and keep every row named and as strict as the test it replaces. Leave the mutant checks it already has: telling a needed one from an invented one takes the whole history of the test and of the source, and a wrong guess loses a guard.
 
 ## Test the real code
 
