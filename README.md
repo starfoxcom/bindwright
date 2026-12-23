@@ -60,8 +60,9 @@ bindwright/
 │   ├── project-template/   ← lands in your project root
 │   ├── global-template/    ← lands in ~/.claude
 │   └── licenses/           ← LICENSE template variants
+├── counter/                ← the worker that adds up the opt-in review counts
 ├── tools/                  ← packing, page generation and the evidence counts
-├── docs/                   ← plans and research
+├── docs/                   ← maintainer guides, model trials, plans and research
 ├── README.md               ← this file
 ├── CHANGELOG.md            ← version history
 ├── CONTRIBUTING.md         ← how to PR / what's in scope
