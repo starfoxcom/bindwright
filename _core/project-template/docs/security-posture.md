@@ -13,7 +13,7 @@ Every door to the source, the build pipeline and the release channels. They are 
 | Code host account | The repo, its history, CI secrets | | | |
 | Cloud file sync of the working copy | The full working tree, `.git` included | | | |
 | Store or publisher account | Shipping a build under our name | | | |
-| CI secret `<NAME>`, one row each | | | | |
+| CI secrets: `<NAME>`, one row each | | | | |
 | Developer machines | The working tree and cached sign-ins | | | |
 | Third-party apps and access tokens | Whatever scope was granted | | | |
 
