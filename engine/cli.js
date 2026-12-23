@@ -17,6 +17,7 @@
 //   node engine/cli.js --propose-merge DIR -> the merge each staged file suggests, read only (propose.js)
 //   node engine/cli.js --local-exclude DIR < answers.json [--undo] -> the bind's files kept out of git (exclude.js)
 //   node engine/cli.js --releases-since DIR -> the plugin's releases since DIR's bound version (releases.js)
+//   node engine/cli.js --review-models DIR -> the CI review models and why (review-status.js)
 //   node engine/cli.js --keep-base DIR < {"paths": [...]} -> their bases put back to the last update's (update.js)
 // A failure gives {"error": message} and exit status 1.
 
@@ -39,6 +40,7 @@ import { cleanStaging } from "./staging.js";
 import { proposeMerges } from "./propose.js";
 import { localExclude, undoLocalExclude } from "./exclude.js";
 import { releasesForRepo } from "./releases.js";
+import { reviewStatus } from "./review-status.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -82,6 +84,8 @@ async function run(argv) {
   if (exclude !== undefined) return localExcludeRepo(exclude, argv.includes("--undo"));
   const releases = option(argv, "--releases-since");
   if (releases !== undefined) return releasesForRepo(releases, root);
+  const reviewed = option(argv, "--review-models");
+  if (reviewed !== undefined) return reviewStatus(reviewed);
   const held = option(argv, "--keep-base");
   if (held !== undefined) return keepBase(held, pathsFromStdin("--keep-base"));
   if (report !== undefined) return reportRepo(report, config);
