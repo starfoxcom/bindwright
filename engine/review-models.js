@@ -10,13 +10,15 @@ export const REVIEW_PICKS = {
   routine: {
     model: "claude-sonnet-5-6",
     effort: "medium",
-    why: "On real pull requests with known defects it let a serious one through in 1 of 74 reviews. "
-      + "The pick before it did in 31 of 74, at about three times the cost.",
+    why: "On pull requests with known defects it let a serious one through in 1 of 74 reviews, "
+      + "and the pick before it in 31 of 74, at about three times the cost. "
+      + "It is stricter on clean ones: it blocked 2 of 8, and the pick before it none.",
   },
   deep: {
     model: "claude-opus-5-6",
     effort: "high",
-    why: "It made slightly fewer wrong calls than the pick before it on risky changes, "
+    why: "It let 2 light defects through and blocked 2 of 8 clean changes. The pick before it let "
+      + "1 medium and 3 light ones through and blocked none. That is a small lead, "
       + "at about 30% less per review.",
   },
   backup: {
