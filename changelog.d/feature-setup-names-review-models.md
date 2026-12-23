@@ -4,4 +4,4 @@
 
 ### Changed
 
-- **An update asks before it changes your review models.** When a release changes our picks, `/bindwright:update` says from which model to which and why, and lets you move, keep what you have, or pick. A model you changed yourself in `.github/review-gate.yml` is saved as your own choice and stays. Until now a new pick arrived with the update without a question.
+- **An update asks before it changes your review models.** When a review runs on something else than our pick or your saved choice, `/bindwright:update` says from which model to which and why, and lets you move, keep what you have, or pick. That covers a pick that a release changed and a model you edited yourself in `.github/review-gate.yml`. Until now a new pick arrived with the update without a question.

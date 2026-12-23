@@ -11,7 +11,7 @@ Most review trials ran in the maintainer's own private projects, so those projec
 | Routine | Sonnet 5.6 | medium | Opus 5.5 at high |
 | Deep | Opus 5.6 | high | Opus 5.5 at high (after one retry) |
 
-`/bindwright:setup` names them and asks whether to keep them. In a set-up project they live in `.github/review-gate.yml`, and you can change them there: the next `/bindwright:update` saves what you wrote as the project's own choice and keeps it. When these pins change, the update asks before it changes them in your project.
+`/bindwright:setup` names them and asks whether to keep them. In a set-up project they live in `.github/review-gate.yml`, and you can change them there: the next `/bindwright:update` asks whether to keep what you wrote as the project's own choice. When these pins change, the update asks before it changes them in your project.
 
 ## Method
 

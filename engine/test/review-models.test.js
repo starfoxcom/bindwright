@@ -1,5 +1,5 @@
 // The CI review models: the project's own choice reaches the gate file and the rules, an update
-// keeps it, and --review-models says what changed since the last one. Both engines agree.
+// keeps it, and --review-models says where the reviews run on something else. Both engines agree.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,6 +15,7 @@ import { engines, needsPython, update } from "./update-run.js";
 
 const GATE = ".github/review-gate.yml";
 const TIERS = ".claude/rules/review-tiers.md";
+const GATE_SCRIPT = ".github/scripts/review_gate.py";
 const ANSWERS = ".bindwright/project.json";
 const PICKS = reviewModelsFor(null);
 const FORMER = { model: "claude-fable-5-2", effort: "low" };
@@ -100,25 +101,50 @@ const boundBefore = (repo) => {
   repo.write(GATE, old);
 };
 
+// Changes every line of the gate file that reads `from`, at least one.
+const editGate = (from, to) => (repo) => {
+  const gate = repo.read(GATE);
+  assert.ok(gate.includes(from), `the gate file has no ${from}`);
+  repo.write(GATE, gate.replaceAll(from, to));
+};
+const both = (...changes) => (repo) => changes.forEach((change) => change(repo));
+const BACKUP_MODEL = `  fallback_model: ${PICKS.backup.model}\n`;
+const BACKUP_EFFORT = `  fallback_effort: ${PICKS.backup.effort}\n`;
+const formerBackup = editGate(BACKUP_MODEL, `  fallback_model: ${FORMER.model}\n`);
+
 const STATES = [
-  ["a repo on today's picks", () => {}, { moved: [], own: [] }],
+  ["a repo on today's picks", () => {}, []],
   ["a pick that changed since the last update", boundBefore,
-    { moved: [{ tier: "routine", from: FORMER, to: PICKS.routine }], own: [] }],
+    [{ tier: "routine", now: FORMER, expected: PICKS.routine }]],
   ["a model changed by hand", (repo) => repo.write(GATE, withTier(repo.read(GATE), "deep", CHOSEN)),
-    { moved: [], own: [{ tier: "deep", ...CHOSEN }] }],
+    [{ tier: "deep", now: CHOSEN, expected: PICKS.deep }]],
   ["a former pick the project chose to keep", (repo) => {
     boundBefore(repo);
     saveAnswers(repo, { routine: FORMER });
-  }, { moved: [], own: [] }],
-  ["two tiers with different backups", (repo) => repo.write(GATE, repo.read(GATE)
-    .replace(`fallback_model: ${PICKS.backup.model}`, `fallback_model: ${FORMER.model}`)), { moved: [], own: [] }],
+  }, []],
+  ["a saved choice whose file went back to the pick", (repo) => saveAnswers(repo, { deep: CHOSEN }),
+    [{ tier: "deep", now: PICKS.deep, expected: CHOSEN }]],
+  ["a backup changed under both reviews and not in the shared lines", formerBackup,
+    [{ tier: "backup", now: { ...PICKS.backup, model: FORMER.model }, expected: PICKS.backup }]],
+  ["a backup effort left to the shared line", both(formerBackup, editGate(BACKUP_EFFORT, "")),
+    [{ tier: "backup", now: { ...PICKS.backup, model: FORMER.model }, expected: PICKS.backup }]],
+  ["two reviews with different backups", (repo) => repo.write(GATE, repo.read(GATE)
+    .replace(BACKUP_MODEL, `  fallback_model: ${FORMER.model}\n`)),
+    [{ tier: "backup", now: null, expected: PICKS.backup }]],
+  ["lines left to a gate script with other defaults", both(
+    editGate(`routine:\n${tierLines(PICKS.routine)}`, `routine:\n  effort: "low" # quick\n`),
+    (repo) => repo.write(GATE_SCRIPT, repo.read(GATE_SCRIPT)
+      .replace(`"routine.model": "${PICKS.routine.model}"`, `"routine.model": "${FORMER.model}"`)),
+  ), [{ tier: "routine", now: FORMER, expected: PICKS.routine }]],
+  ["a value the gate refuses", editGate(`deep:\n  model: ${PICKS.deep.model}`, "deep:\n  model: Opus 5.6"),
+    [{ tier: "deep", now: null, expected: PICKS.deep }]],
 ];
 
 for (const [name, change, expected] of STATES) {
   test(`--review-models on ${name}`, needsPython, async () => {
     const repo = await makeRepo(change, "review-models-");
-    const { moved, own, picks } = statusOf(repo.at("."));
-    assert.deepEqual({ moved, own }, expected);
+    const { differ, picks } = statusOf(repo.at("."));
+    assert.deepEqual(differ, expected);
     assert.deepEqual(picks.map(({ tier, model, effort }) => [tier, { model, effort }]), Object.entries(PICKS));
   });
 }
@@ -126,25 +152,24 @@ for (const [name, change, expected] of STATES) {
 test("--review-models on a folder with no setup gives the picks and nothing to settle", needsPython, () => {
   const folder = mkdtempSync(join(tmpdir(), "review-models-"));
   try {
-    const { picks, saved, used, moved, own } = statusOf(folder);
+    const { picks, saved, used, differ } = statusOf(folder);
     assert.equal(picks.length, 3);
-    assert.deepEqual({ saved, used, moved, own }, { saved: null, used: null, moved: [], own: [] });
+    assert.deepEqual({ saved, used, differ }, { saved: null, used: null, differ: [] });
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
 });
 
-test("a project without CI reviews gets no gate file and nothing to settle", needsPython, async () => {
+test("a project without CI reviews gets no gate file, and one left behind settles nothing", needsPython, async () => {
   const answers = answersWith(null);
   Object.assign(answers.advanced, { aiReview: false, deepEscalation: false });
   const { files } = await bindResult(answers);
   assert.equal(new Map(files).has(GATE), false);
   const repo = await makeRepo((made) => {
-    rmSync(made.at(GATE));
-    delete made.pristine.files[GATE];
+    boundBefore(made);
+    made.write(ANSWERS, JSON.stringify(answers));
   }, "review-models-");
-  const { moved, own } = statusOf(repo.at("."));
-  assert.deepEqual({ moved, own }, { moved: [], own: [] });
+  assert.deepEqual(statusOf(repo.at(".")).differ, []);
 });
 
 const UPDATES = [

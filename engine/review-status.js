@@ -1,6 +1,6 @@
-// What the CI reviews of one repo run on, beside Bindwright's picks, for /bindwright:setup
-// and /bindwright:update to ask about (--review-models DIR). Read only. The Python twin is
-// review_status.py.
+// What the CI reviews of one repo run on, beside what its setup would write, for
+// /bindwright:setup and /bindwright:update to ask about (--review-models DIR). Read only.
+// The Python twin is review_status.py.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,54 +10,59 @@ import {
 } from "./review-models.js";
 
 const ANSWERS = ".bindwright/project.json";
-const PRISTINE = ".bindwright/pristine.json";
 const GATE = ".github/review-gate.yml";
+const GATE_SCRIPT = ".github/scripts/review_gate.py";
 
-const SECTION = /^([a-z_]+):/;
-const SETTING = /^[ \t]+(model|effort|fallback_model|fallback_effort):[ \t]*["']?([A-Za-z0-9.-]+)["']?[ \t]*(?:#.*)?$/;
-// Where a gate file names the backup: each tier's own lines, then the shared ones.
-const BACKUP_LINES = [["routine", "fallback_"], ["deep", "fallback_"], ["fallback", ""]];
+const LINE = /^( *)([a-z_]+):\s*(.*)$/;
+const QUOTED = /^(["'])(.*)\1$/;
+const SCRIPT_DEFAULT = /"((?:routine|deep|fallback)\.(?:model|effort))": "([^"\n]*)"/g;
 
-const same = (a, b) => a.model === b.model && a.effort === b.effort;
-
-/**
- * Each tier's { model, effort } in a review-gate.yml text. A tier is null when the file names
- * none the answers can hold, as when the two tiers keep different backups.
- */
-export function modelsInGate(text) {
-  const found = {};
-  let section = "";
-  for (const line of text.split(/\r?\n/)) {
-    section = SECTION.exec(line)?.[1] ?? section;
-    const setting = SETTING.exec(line);
-    if (setting !== null) found[`${section}.${setting[1]}`] = setting[2];
+// The `section.key` settings a review-gate.yml text gives, read as review_gate.py reads them.
+function givenSettings(gate) {
+  const given = new Map();
+  let section = null;
+  for (const raw of gate.split(/\r?\n/)) {
+    const line = LINE.exec(raw.split("#", 1)[0].trimEnd());
+    if (line === null) continue;
+    const [, indent, key, value] = line;
+    if (indent !== "") given.set(`${section}.${key}`, value.replace(QUOTED, "$2"));
+    else section = value === "" ? key : null;
   }
-  const pair = (name, prefix) => {
-    const choice = { model: found[`${name}.${prefix}model`], effort: found[`${name}.${prefix}effort`] };
-    return isTierChoice(choice) ? choice : null;
-  };
-  const backups = BACKUP_LINES.map(([name, prefix]) => pair(name, prefix)).filter((choice) => choice !== null);
-  const isOneBackup = backups.length > 0 && backups.every((choice) => same(choice, backups[0]));
-  return { routine: pair("routine", ""), deep: pair("deep", ""), backup: isOneBackup ? backups[0] : null };
+  return given;
 }
 
 /**
- * The tiers the project has not answered for whose models differ from today's picks. `moved`:
- * the repo still has the text the last setup or update wrote, so the pick changed since.
- * `own`: the repo changed the file itself.
+ * The { model, effort } each review and its backup really run on: the review's own line, for a
+ * backup then the shared `fallback` one, then the default in the repo's own gate script.
+ * One is null when the gate would refuse it.
  */
-export function compareWithPicks(saved, used, recorded) {
-  const picks = reviewModelsFor(null);
-  const moved = [];
-  const own = [];
-  for (const tier of REVIEW_TIERS) {
-    const now = used?.[tier] ?? null;
-    const before = recorded?.[tier] ?? null;
-    if (saved?.[tier] !== undefined || now === null || before === null || same(now, picks[tier])) continue;
-    if (same(now, before)) moved.push({ tier, from: now, to: picks[tier] });
-    else own.push({ tier, ...now });
-  }
-  return { moved, own };
+export function modelsInUse(gate, script) {
+  const given = givenSettings(gate);
+  const defaults = new Map(Array.from(script.matchAll(SCRIPT_DEFAULT), ([, name, value]) => [name, value]));
+  const shared = (name) => given.get(name) ?? defaults.get(name);
+  const checked = (model, effort) => (isTierChoice({ model, effort }) ? { model, effort } : null);
+  const review = (tier) => checked(shared(`${tier}.model`), shared(`${tier}.effort`));
+  const backup = (tier) => checked(
+    given.get(`${tier}.fallback_model`) ?? shared("fallback.model"),
+    given.get(`${tier}.fallback_effort`) ?? shared("fallback.effort"),
+  );
+  return {
+    routine: review("routine"), deep: review("deep"), routineBackup: backup("routine"), deepBackup: backup("deep"),
+  };
+}
+
+const same = (a, b) => a?.model === b?.model && a?.effort === b?.effort;
+
+/**
+ * The tiers that run on something else than the project's answers would write, whoever changed
+ * them. `now` is null when one answer cannot hold it: two different backups, or a refused value.
+ */
+export function differences(saved, used) {
+  const expected = reviewModelsFor(saved);
+  const { routine, deep, routineBackup, deepBackup } = used;
+  const now = { routine, deep, backup: same(routineBackup, deepBackup) ? routineBackup : null };
+  return REVIEW_TIERS.filter((tier) => !same(now[tier], expected[tier]))
+    .map((tier) => ({ tier, now: now[tier], expected: expected[tier] }));
 }
 
 // The text of a file, or null when it does not exist.
@@ -70,30 +75,30 @@ function readText(path) {
   }
 }
 
-function readJson(folder, name) {
-  const text = readText(join(folder, name));
+// The `advanced` answers saved in the repo, or null when it has none.
+function readAdvanced(folder) {
+  const text = readText(join(folder, ANSWERS));
   if (text === null) return null;
   try {
-    return JSON.parse(text);
+    return JSON.parse(text)?.advanced ?? null;
   } catch (err) {
-    if (err instanceof SyntaxError) throw new Error(`${name} is not valid JSON`);
+    if (err instanceof SyntaxError) throw new Error(`${ANSWERS} is not valid JSON`);
     throw err;
   }
 }
 
 /** Bindwright's picks with their reasons, and where the repo at `folder` stands against them. */
 export function reviewStatus(folder) {
-  const saved = readJson(folder, ANSWERS)?.advanced?.reviewModels ?? null;
+  const advanced = readAdvanced(folder);
+  const saved = advanced?.reviewModels ?? null;
   if (!isReviewModels(saved)) throw new Error(`Invalid answers: ${REVIEW_MODELS_RULE}`);
-  const gate = readText(join(folder, GATE));
-  const written = readJson(folder, PRISTINE)?.files?.[GATE];
-  const used = gate === null ? null : modelsInGate(gate);
-  const recorded = typeof written === "string" ? modelsInGate(written) : null;
+  const gate = advanced?.aiReview === false ? null : readText(join(folder, GATE));
+  const used = gate === null ? null : modelsInUse(gate, readText(join(folder, GATE_SCRIPT)) ?? "");
   const picks = REVIEW_TIERS.map((tier) => {
     const { model, effort, why } = REVIEW_PICKS[tier];
     return { tier, name: REVIEW_MODEL_NAMES[model], model, effort, why };
   });
   const models = Object.entries(REVIEW_MODEL_NAMES).map(([model, name]) => ({ model, name }));
   const today = { picks, models, efforts: REVIEW_EFFORT_LEVELS, page: REVIEW_TRIALS_PAGE };
-  return { ...today, saved, used, ...compareWithPicks(saved, used, recorded) };
+  return { ...today, saved, used, differ: used === null ? [] : differences(saved, used) };
 }
