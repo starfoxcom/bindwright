@@ -1,7 +1,7 @@
 ### Added
 
 - **`/bindwright:docs-check` finds docs that no longer match the code.** It picks about 20 claims out of your docs and rules, reads the code behind each one, and lists the ones that are wrong or leave something out, with the line of code that shows it. It fixes them only on a yes.
-- **`/bindwright:doctor` checks your workflows' secrets.** It names a secret the workflows use that your credential inventory lacks, and one a job needs that was never set. It reads names only, never values.
+- **`/bindwright:doctor` checks your workflows' secrets.** It names each secret the workflows use that your credential inventory lacks. It reads names only, never values.
 
 ### Changed
 
