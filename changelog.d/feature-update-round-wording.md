@@ -1,6 +1,6 @@
 ### Changed
 
-- **`docs/security-posture.md` reads right once it is filled in.** Its opening no longer tells you to fill in tables you already filled in.
+- **`docs/security-posture.md` reads right once it is filled in.** Its opening no longer tells you to fill in tables you already filled in, and setup asks about the two rows a repo can't answer: developer machines and third-party apps.
 
 ### Fixed
 
