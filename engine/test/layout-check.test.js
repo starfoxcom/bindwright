@@ -79,6 +79,14 @@ const FIXED_HEADER_OVER_CONTENT =
   "<h1>Site name</h1></header>" +
   "<main><p>Content that starts under the header.</p></main>";
 
+const WRAPPED_BESIDE_NUMBER =
+  '<h2 style="font:700 40px/1 sans-serif;width:300px"><b>1.</b> ' +
+  "<span>A fresh session already knows what comes next</span></h2>";
+
+const INLINE_OVERLAP =
+  '<p style="font:700 40px/1 sans-serif"><b>First</b>' +
+  '<span style="margin-left:-60px">Second</span></p>';
+
 const WRAPPED_CODE_SPANS =
   '<p style="width:180px">Run <code>first</code> then ' +
   "<code>a code span long enough to wrap onto the next line</code> " +
@@ -156,6 +164,17 @@ test("two overlapping text boxes fail as overlap", { skip: SKIP }, () => {
 test("code spans in a paragraph where one wraps onto a second line pass", { skip: SKIP }, () => {
   const run = runCheck(WRAPPED_CODE_SPANS);
   assert.equal(run.status, 0, run.stdout + run.stderr);
+});
+
+test("tightly spaced text that wraps under the inline number before it passes", { skip: SKIP }, () => {
+  const run = runCheck(WRAPPED_BESIDE_NUMBER);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+});
+
+test("two inline texts that cover each other fail as overlap", { skip: SKIP }, () => {
+  const run = runCheck(INLINE_OVERLAP);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /^390px overlap: b and span$/m);
 });
 
 test("a 2000 px wide element fails as sideways scroll", { skip: SKIP }, () => {

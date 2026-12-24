@@ -12,6 +12,7 @@ export function pageCheckScript() {
     hasDirectText,
     overflowsItsBox,
     measure,
+    lineBoxes,
     floats,
     selectorOf,
     overlapFindings,
@@ -110,11 +111,28 @@ function measure(el) {
     el,
     // One box per line: a wrapped inline element's bounding box spans every line it sits on,
     // so it would cover the other inline elements on those lines.
-    rects: [...el.getClientRects()],
+    rects: lineBoxes(el),
     // Headers and floating buttons sit over content on purpose, and so does their text.
     floating: floats(el),
     selector: selectorOf(el),
   };
+}
+
+// An inline element's box is as tall as its font, which tight line spacing makes taller than the
+// line, so it reaches into the lines above and below without covering their text. Such a box counts
+// at its line height, and never below the font size, where the letters themselves collide.
+function lineBoxes(el) {
+  const rects = [...el.getClientRects()];
+  const style = getComputedStyle(el);
+  const lineHeight = parseFloat(style.lineHeight);
+  if (style.display !== "inline" || Number.isNaN(lineHeight) || !hasDirectText(el)) return rects;
+  const edges = [style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth];
+  const edgePx = edges.reduce((sum, edge) => sum + parseFloat(edge), 0);
+  const keptPx = Math.max(lineHeight, parseFloat(style.fontSize));
+  return rects.map(({ left, right, top, bottom }) => {
+    const trimPx = Math.max(0, bottom - top - edgePx - keptPx) / 2;
+    return { left, right, top: top + trimPx, bottom: bottom - trimPx };
+  });
 }
 
 function floats(el) {
