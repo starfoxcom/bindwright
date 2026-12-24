@@ -49,6 +49,30 @@ Text counts as a defect when it can steer its reader wrong, whether users or onl
 
 ## Trials
 
+### 2026-12-24: one bar for what blocks a PR
+
+This trial compared two review texts, not models. The old prompts blocked on "any real finding", while the rules file let only what the pull request causes block. The new text says one thing everywhere: a finding is a problem the pull request causes, wrong text counts when it can mislead its reader, and a problem the base branch already had is named as a follow-up without blocking.
+
+Both tiers use the new text, although it broke one of the three limits set before the run. Each text reviewed 128 saved commits once, on the current pins, and one blind judge (Opus 5.5 at high effort) scored each pair:
+
+| Tier | Text | Serious let through | Medium | Light | Clean blocked | Points lost |
+|---|---|---|---|---|---|---|
+| Routine | new | 0 of 32 | 0 of 17 | 0 of 7 | 10 of 33 | 10 |
+| Routine | old | 2 of 32 | 0 of 17 | 2 of 7 | 4 of 33 | 26 |
+| Deep | new | 0 of 8 | 0 of 6 | 1 of 8 | 5 of 17 | 6 |
+| Deep | old | 1 of 8 | 0 of 6 | 1 of 8 | 6 of 17 | 17 |
+
+**The limits.** On each tier the new text had to let no more serious defects through than the old one, lose at most 3 points more, and block at most 1 in 4 clean commits. It held the first two on both tiers and missed the third on both: by two commits on the routine tier and by one on the deep tier, where the old text missed it by two. By those rules the old text would have stayed.
+
+**Why it was adopted anyway.** The maintainer decided it: a bad pull request let through weighs more than a good one blocked. Every wrong block, by either text, was over something true but harmless, so it costs an extra round and hides nothing. With 1, 2, 3 or 1, 5, 25 points the new text still loses fewer on both tiers.
+
+**What it does not show.**
+
+- The gap in serious defects is three commits, reviewed once per text, so part of it can be chance. The new text blocked one of the three over a harmless point and missed its real defect.
+- Several of the harmless blocks were over gaps the base branch already had, which the new text tells the reviewer to leave out of the verdict. That instruction does not hold every time.
+- 14 of the 256 reviews ran a command that could show later commits. None of them was on a commit where the two texts differed on a serious defect.
+- The deep-review request the routine review writes also got the new text, and that part was not tried.
+
 ### 2026-12-22: Opus 5.6 and Sonnet 5.6
 
 Both pins change: Sonnet 5.6 at medium effort for the routine tier, Opus 5.6 at high effort for the deep one. The routine change matters most. On commits with known defects, Fable 5.2 low let serious ones through in 31 of 74 reviews and Sonnet 5.6 medium in 1, at about a third of the cost. That counts both runs below: 14 reviews of serious defects in the first and 60 in the second, where the old pin let 6 and 25 through.
