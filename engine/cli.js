@@ -11,6 +11,7 @@
 //   node engine/cli.js --export DIR < choices.json   -> the project's setup object written (share.js)
 //   node engine/cli.js --remember DIR --layer L < choices.json -> one person's choices written to layer L
 //   node engine/cli.js --doctor DIR [--memory-index FILE] -> a health check of that repo and this machine (doctor.js)
+//   node engine/cli.js --report DIR < facts.json      -> a bug report drafted without personal data (report.js)
 //   node engine/cli.js --remove-plan DIR             -> what setup wrote there, sorted for removal (remove.js)
 //   node engine/cli.js --remove-files DIR < {"paths": [...], "state": true} -> those files removed
 //   node engine/cli.js --clean-staging DIR [--discard-incoming] -> setup's staging folders removed (staging.js)
