@@ -13,12 +13,14 @@ export function pageCheckScript() {
     overflowsItsBox,
     measure,
     lineBoxes,
-    isPlainText,
+    isDrawnToSize,
+    paintedBoxes,
     paintsItsBox,
     floats,
     selectorOf,
     overlapFindings,
     overlaps,
+    countsByLine,
     rectsMeet,
   ];
   const sources = parts.map((part) => part.toString()).join("\n");
@@ -114,7 +116,8 @@ function measure(el) {
     // One box per line: a wrapped inline element's bounding box spans every line it sits on,
     // so it would cover the other inline elements on those lines.
     rects: [...el.getClientRects()],
-    lineRects: isPlainText(el) ? lineBoxes(el) : null,
+    lineRects: hasDirectText(el) && isDrawnToSize(el) ? lineBoxes(el) : null,
+    painted: paintedBoxes(el),
     // Headers and floating buttons sit over content on purpose, and so does their text.
     floating: floats(el),
     selector: selectorOf(el),
@@ -137,21 +140,21 @@ function lineBoxes(el) {
   });
 }
 
-// Only text that paints nothing behind it can count at its line height, and only where the page
-// draws it at the size its styles give. A rotated, scaled or zoomed box differs from its offset
-// size, and SVG text has none.
-function isPlainText(el) {
-  if (!hasDirectText(el) || getComputedStyle(el).writingMode !== "horizontal-tb") return false;
+// A box can count at its line height only where the page draws it at the size its styles give. A
+// rotated, scaled or zoomed box differs from its offset size, and SVG text has none.
+function isDrawnToSize(el) {
+  if (getComputedStyle(el).writingMode !== "horizontal-tb") return false;
   const box = el.getBoundingClientRect();
-  const isDrawnToSize =
-    Math.abs(box.width - el.offsetWidth) <= 1 && Math.abs(box.height - el.offsetHeight) <= 1;
-  if (!isDrawnToSize) return false;
-  // A highlight around the text can sit on an inline parent, such as a mark around a link.
+  return Math.abs(box.width - el.offsetWidth) <= 1 && Math.abs(box.height - el.offsetHeight) <= 1;
+}
+
+/** The element and its ancestors that paint something behind their content. */
+function paintedBoxes(el) {
+  const painted = [];
   for (let node = el; node; node = node.parentElement) {
-    if (paintsItsBox(node)) return false;
-    if (getComputedStyle(node).display !== "inline") return true;
+    if (paintsItsBox(node)) painted.push(node);
   }
-  return true;
+  return painted;
 }
 
 function paintsItsBox(el) {
@@ -195,9 +198,17 @@ function overlapFindings(boxes) {
 function overlaps(first, second) {
   if (first.floating || second.floating) return false;
   if (first.el.contains(second.el) || second.el.contains(first.el)) return false;
-  // Line height decides only between two plain texts; a painted box covers all of its area.
-  const key = first.lineRects && second.lineRects ? "lineRects" : "rects";
-  return first[key].some((a) => second[key].some((b) => rectsMeet(a, b)));
+  const meet = (key) => first[key].some((a) => second[key].some((b) => rectsMeet(a, b)));
+  if (!meet("rects")) return false;
+  return countsByLine(first, second) && countsByLine(second, first) ? meet("lineRects") : true;
+}
+
+// A painted box covers all of its area. A block that holds both texts paints once, behind them
+// both, so it hides neither; an inline one paints line by line, over the line above it.
+function countsByLine(box, other) {
+  const canCover = (node) =>
+    getComputedStyle(node).display === "inline" || !node.contains(other.el);
+  return box.lineRects !== null && !box.painted.some(canCover);
 }
 
 function rectsMeet(a, b) {
