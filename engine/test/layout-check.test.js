@@ -98,6 +98,24 @@ const HIGHLIGHT_AROUND_INNER_ELEMENT =
   '<h2 style="font:700 64px/1 sans-serif;width:300px"><b>Crispy</b> ' +
   "<mark><i>jumping</i></mark></h2>";
 
+const HIGHLIGHT_BY_PSEUDO_ELEMENT =
+  '<style>.hl{position:relative;z-index:0}.hl::before{content:"";position:absolute;inset:0;' +
+  "z-index:-1;background:gold}</style>" +
+  HIGHLIGHT_OVER_LINE_ABOVE.replace("<mark>", '<span class="hl">').replace("</mark>", "</span>");
+
+const LAYER = '<i style="position:absolute;inset:0;z-index:-1;background:gold"></i>';
+
+const HIGHLIGHT_BY_EMPTY_LAYER = HIGHLIGHT_OVER_LINE_ABOVE
+  .replace("<mark>", `<span style="position:relative;z-index:0">${LAYER}`)
+  .replace("</mark>", "</span>");
+
+const OUTLINE_OVER_LINE_ABOVE = HIGHLIGHT_OVER_LINE_ABOVE
+  .replace("<mark>", '<span style="outline:6px solid gold">')
+  .replace("</mark>", "</span>");
+
+const WRAPPED_OVER_BACKDROP =
+  `<section style="position:relative;z-index:0">${LAYER}${WRAPPED_BESIDE_NUMBER}</section>`;
+
 const COVER = '<div style="position:absolute;top:262px;left:55px;width:80px;font:16px/20px sans-serif">Cover</div>';
 
 const ROTATED_LABEL_COVERED =
@@ -194,6 +212,7 @@ test("code spans in a paragraph where one wraps onto a second line pass", { skip
 const TIGHT_TEXT = {
   "tightly spaced text that wraps under the inline number before it": WRAPPED_BESIDE_NUMBER,
   "the same text in a heading with a background and a border": WRAPPED_IN_PAINTED_HEADING,
+  "the same text over an empty backdrop that holds all of it": WRAPPED_OVER_BACKDROP,
 };
 
 for (const [name, body] of Object.entries(TIGHT_TEXT)) {
@@ -206,6 +225,9 @@ for (const [name, body] of Object.entries(TIGHT_TEXT)) {
 const HIDDEN_TEXT = {
   "a highlight over the line above it": HIGHLIGHT_OVER_LINE_ABOVE,
   "a highlight around an inner element, over the line above it": HIGHLIGHT_AROUND_INNER_ELEMENT,
+  "a highlight drawn by a pseudo-element": HIGHLIGHT_BY_PSEUDO_ELEMENT,
+  "a highlight drawn by an empty layer": HIGHLIGHT_BY_EMPTY_LAYER,
+  "an outline over the line above it": OUTLINE_OVER_LINE_ABOVE,
   "a painted card pulled up over the heading before it": CARD_OVER_HEADING,
   "text over the end of a rotated label": ROTATED_LABEL_COVERED,
   "text over the end of a vertical label": VERTICAL_LABEL_COVERED,

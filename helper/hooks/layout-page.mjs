@@ -16,11 +16,14 @@ export function pageCheckScript() {
     isDrawnToSize,
     paintedBoxes,
     paintsItsBox,
+    generatesBox,
+    emptyLayers,
     floats,
     selectorOf,
     overlapFindings,
     overlaps,
     countsByLine,
+    coversOneOf,
     rectsMeet,
   ];
   const sources = parts.map((part) => part.toString()).join("\n");
@@ -152,7 +155,7 @@ function isDrawnToSize(el) {
 function paintedBoxes(el) {
   const painted = [];
   for (let node = el; node; node = node.parentElement) {
-    if (paintsItsBox(node)) painted.push(node);
+    if (paintsItsBox(node) || generatesBox(node)) painted.push(node);
   }
   return painted;
 }
@@ -164,7 +167,25 @@ function paintsItsBox(el) {
   const { borderTopWidth, borderRightWidth, borderBottomWidth, borderLeftWidth } = style;
   const borders = [borderTopWidth, borderRightWidth, borderBottomWidth, borderLeftWidth];
   const hasBorder = borders.some((width) => parseFloat(width) > 0);
-  return hasColor || hasBorder || style.backgroundImage !== "none" || style.boxShadow !== "none";
+  const hasOutline = style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
+  const hasImage = style.backgroundImage !== "none" || style.boxShadow !== "none";
+  return hasColor || hasBorder || hasOutline || hasImage;
+}
+
+// The page cannot measure a pseudo-element, so any that exists counts as paint over the whole box.
+function generatesBox(el) {
+  return ["::before", "::after"].some((part) => {
+    const { content, display } = getComputedStyle(el, part);
+    return content !== "none" && content !== "normal" && display !== "none";
+  });
+}
+
+/** The boxes of elements that hold no text and paint, such as the layer behind a highlight. */
+function emptyLayers() {
+  return [...document.querySelectorAll("body *")]
+    .filter((el) => el.textContent.trim() === "" && !el.closest("[data-layout-ignore]"))
+    .filter((el) => (paintsItsBox(el) || generatesBox(el)) && isRendered(el))
+    .map((el) => el.getBoundingClientRect());
 }
 
 function floats(el) {
@@ -185,9 +206,10 @@ function selectorOf(el) {
 
 function overlapFindings(boxes) {
   const findings = [];
+  const layers = emptyLayers();
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
-      if (overlaps(boxes[i], boxes[j])) {
+      if (overlaps(boxes[i], boxes[j], layers)) {
         findings.push({ kind: "overlap", selectors: [boxes[i].selector, boxes[j].selector] });
       }
     }
@@ -195,12 +217,14 @@ function overlapFindings(boxes) {
   return findings;
 }
 
-function overlaps(first, second) {
+function overlaps(first, second, layers) {
   if (first.floating || second.floating) return false;
   if (first.el.contains(second.el) || second.el.contains(first.el)) return false;
   const meet = (key) => first[key].some((a) => second[key].some((b) => rectsMeet(a, b)));
   if (!meet("rects")) return false;
-  return countsByLine(first, second) && countsByLine(second, first) ? meet("lineRects") : true;
+  const byLine = countsByLine(first, second) && countsByLine(second, first) &&
+    !layers.some((layer) => coversOneOf(layer, first, second));
+  return byLine ? meet("lineRects") : true;
 }
 
 // A painted box covers all of its area. A block that holds both texts paints once, behind them
@@ -209,6 +233,16 @@ function countsByLine(box, other) {
   const canCover = (node) =>
     getComputedStyle(node).display === "inline" || !node.contains(other.el);
   return box.lineRects !== null && !box.painted.some(canCover);
+}
+
+// A layer that reaches both texts hides neither when it holds both, as a section's backdrop does.
+function coversOneOf(layer, first, second) {
+  const reaches = (box) => box.rects.some((rect) => rectsMeet(layer, rect));
+  // One pixel: subpixel rounding.
+  const holds = (box) => box.lineRects.every((rect) =>
+    rect.left >= layer.left - 1 && rect.right <= layer.right + 1 &&
+    rect.top >= layer.top - 1 && rect.bottom <= layer.bottom + 1);
+  return reaches(first) && reaches(second) && !(holds(first) && holds(second));
 }
 
 function rectsMeet(a, b) {
