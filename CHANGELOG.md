@@ -8,6 +8,38 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.27.0] — 2026-12-23
+
+Setup and updates now ask which models review your pull requests, the new 5.6 picks catch far more real defects for less money, and a new command finds docs that no longer match your code.
+
+### Added
+
+- **`/bindwright:docs-check` finds docs that no longer match the code.** It picks about 20 claims out of your docs and rules, reads the code behind each one, and lists the ones that are wrong or leave something out, with the line of code that shows it. It fixes them only on a yes.
+- **`/bindwright:doctor` checks your workflows' secrets.** It names each secret the workflows use that your credential inventory lacks. It reads names only, never values.
+- **Setup tells you which models review your pull requests, and asks if that's OK.** `/bindwright:setup` names the model and effort of the review on every change, of the deeper one for risky changes and of the backup, says in a line why each was picked, and links the full comparison. Keep them, or choose others for any of the three. Your choice is saved with the project's other answers (`advanced.reviewModels`), so an update keeps it.
+- **The review trial can give each candidate the review prompt CI uses.** The trial script takes a prompt per candidate, so a trial can replay the prompt your reviews really run with, or compare it with a draft on the same model. Without one, candidates get the trial's own short prompt as before. The skill also warns when Claude Code would give the reviewers an advisor, a second model that can help a candidate and hide what it finds on its own.
+
+### Changed
+
+- **`docs/security-posture.md` keeps only what gets used:** the list of accounts and tokens, and the list of downloads. Setup now fills in the names of the secrets your workflows use. In a public repo, or one it cannot tell is private, it gives you the rows to keep somewhere private instead.
+- **`clean-code.md` and `testing.md` hold the parts of two guides worth keeping:** how to prove that a comment-only change left the code alone, and how to trim a test suite, slowest tests first.
+- **An update asks before it changes your review models.** When a review runs on something else than our pick or your saved choice, `/bindwright:update` says from which model to which and why, and lets you move, keep what you have, or pick. That covers a pick that a release changed and a model you edited yourself in `.github/review-gate.yml`. Until now a new pick arrived with the update without a question.
+- **The review trial's judges now check a clean pull request instead of trusting it.** A past pull request counts as clean because no defect was known, and some hold one nobody noticed. When a judge confirms a real defect there, blocking it now counts as right and passing it as a miss. A finding about something the base branch already had now counts as a false positive. A trial's false blocks and misses therefore don't compare with those of a trial run before this release.
+- **The review tiers move to the 5.6 models.** The routine review now runs `claude-sonnet-5-6` at medium effort and the deep review `claude-opus-5-6` at high; the backup stays `claude-opus-5-5` at high. On 85 past commits with known defects, the old routine setting let 34 through, 25 of them serious, and the new one let 2 through, 1 of them serious, at about a third of the cost per review. The new deep setting lost fewer points than the old one at about 30% less. An update asks before it moves your project to them, and [every result and the reason for each pick](https://github.com/starfoxcom/bindwright/blob/main/docs/review-model-trials.md) is on the trials page. Own docs to check: `claude-fable-5-2`, `Fable 5.2`.
+
+### Removed
+
+- **Three guide files in `docs/` that nobody opened.** `docs-audit.md` is now `/bindwright:docs-check`, and `comment-audit.md` and `test-audit.md` moved into the two rules above. An update lists your copies and asks before it deletes them.
+
+### Fixed
+
+- **The rule on slow commands no longer asks for a timeout the shell refuses.** It told the assistant to retry at 780 000 ms, but the default limit is 600 000. A longer command now runs in the background. Own docs to check: `780 000`.
+- **Three descriptions of this project say what is true again.** The guide to the `~/.claude` files named a guard mod that was removed, and its file tree left out three mods, the builder agent and the reply style. The tree now points to the mods' own guide for that list. The contributing guide said every pull request waits for the maintainer's approval, when that holds only for pull requests from outside. The README's folder list was missing the worker that adds up the opt-in review counts.
+- **Checking a PowerShell command no longer takes gigabytes of memory.** Each PowerShell command the guard hooks read could use up to 2.5 GB for about a second on Node 24, since Node spent it optimizing one very large function of the PowerShell parser. It now stays near 100 MB and takes about a tenth of a second, on every Node version from 18 to 26, and reads commands the same way as before.
+- **A session now reminds you that away mode is still on when you type at the computer.** The facts line only noted that you could type `/bindwright:back`, so replies kept it to themselves. It now asks for one line in the reply that says away mode is on and how to end it. Messages from the phone and `/bindwright:back` itself get no reminder (session-facts 1.10.1).
+- **Asking the mod version check for its help no longer opens a browser page.** `python tools/mod_version_check.py --help` handed `--help` on to `git merge-base`, and on Windows git answers that by opening its HTML manual. The script now prints its own usage, and refuses any other option instead of passing it to git.
+- **The engine tests no longer fill the temp folder.** Some update tests built a throwaway bound repo in the system temp folder and never removed it: one run of `update.test.js` and `update-trailing-record.test.js` left 49 repo copies, and a week of runs on one computer left 2,506 of them, 7 GB in 229,000 files. The shared test helper now removes every repo it made when the test file's process exits, a failed test's included.
+
 ## [v8.26.0] — 2026-12-21
 
 You can now see when away mode is on, setup can plan a roadmap with you, and updates and reviews stop in fewer places they should not.
