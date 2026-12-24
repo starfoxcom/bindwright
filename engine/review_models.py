@@ -11,8 +11,8 @@ REVIEW_PICKS = {
     "routine": {
         "model": "claude-sonnet-5-6",
         "effort": "medium",
-        "why": "On pull requests with known defects it let a serious one through in 1 of 74 reviews, "
-               "and the pick before it in 31 of 74, at about three times the cost. "
+        "why": "On 85 past commits with known defects it let 2 through, 1 of them serious. "
+               "The pick before it let 34 through, 25 of them serious, and cost about three times as much. "
                "It is stricter on clean ones: it blocked 2 of 8, and the pick before it none.",
     },
     "deep": {

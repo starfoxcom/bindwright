@@ -51,7 +51,7 @@ Text counts as a defect when it can steer its reader wrong, whether users or onl
 
 ### 2026-12-22: Opus 5.6 and Sonnet 5.6
 
-Both pins change: Sonnet 5.6 at medium effort for the routine tier, Opus 5.6 at high effort for the deep one. The routine change matters most. On commits with known defects, Fable 5.2 low let serious ones through in 31 of 74 reviews and Sonnet 5.6 medium in 1, at about a third of the cost.
+Both pins change: Sonnet 5.6 at medium effort for the routine tier, Opus 5.6 at high effort for the deep one. The routine change matters most. On commits with known defects, Fable 5.2 low let serious ones through in 31 of 74 reviews and Sonnet 5.6 medium in 1, at about a third of the cost. That counts both runs below: 14 reviews of serious defects in the first and 60 in the second, where the old pin let 6 and 25 through.
 
 The scoring by severity was set during this trial, after the first results and before the last two runs were read, and the maintainer decided it. Under the older ranking the 5.6 settings also missed far fewer defects, but the rule that a candidate may not block more clean PRs than the pin would have kept most of them out.
 
