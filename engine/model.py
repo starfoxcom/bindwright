@@ -5,12 +5,7 @@
 import datetime
 import re
 
-# The pins this repo's own review workflows run on. The routine and deep
-# models must be ones the pinned claude-code-action accepts; the backup runs
-# on the CLI_VERSION the workflow templates install, so it must be one that
-# version accepts. Change them together with those pins, never on their own.
-REVIEW_MODELS = {"routine": "claude-fable-5-2", "deep": "claude-fable-5-2", "backup": "claude-opus-5-5"}
-REVIEW_EFFORTS = {"routine": "low", "deep": "medium", "backup": "high"}
+from review_models import REVIEW_MODELS_RULE, is_review_models, review_models_for
 
 CODE_RESEARCH_TOOLS = {
     # match: regex over tool-call names, for the audit and the adherence count (a custom tool's only);
@@ -192,6 +187,9 @@ def defaults(team=False, client=False, private=None):
             "handoffFile": True,
             # GitHub names (user or org/team) asked on each PR that needs approval; null if none.
             "prReviewers": None,
+            # {"routine", "deep", "backup"}, each {"model", "effort"}: the CI review models this project
+            # chose itself. A tier left out, and None, follow Bindwright's picks (review_models.py).
+            "reviewModels": None,
             # True runs two local reviewer subagents before each merge, for a project
             # with no AI review in CI, and posts nothing to the host.
             "localReview": False,
@@ -291,6 +289,7 @@ def validate(saved):
     _check(not (a["team"] and adv["codeHost"] == "local"),
            'codeHost "local" is one person on one computer: team must be false')
     _check_pr_reviewers(adv)
+    _check(is_review_models(get(adv, "reviewModels")), REVIEW_MODELS_RULE)
     _check_tracker(get(adv, "tracker"), get(adv, "trackerProject"))
     _check_repos(get(adv, "tracker"), get(adv, "publicRoadmap"), get(adv, "trackerRepo"), adv["roadmap"])
     _check(not _is_same_name(get(adv, "publicRoadmap"), get(adv, "trackerProject")),
@@ -540,6 +539,7 @@ def values_for(a, year=None):
     adv = a["advanced"]
     tool = _research_tool(adv)
     gitflow = adv["branching"] == "gitflow"
+    review = review_models_for(adv["reviewModels"])
     return {
         "PROJECT_NAME": a["project"]["name"],
         "PROJECT_NAME_UPPER": _upper_snake(a["project"]["name"]),
@@ -550,12 +550,12 @@ def values_for(a, year=None):
         "DEV_BRANCH": "develop" if gitflow else "main",
         "DEFAULT_BRANCH": "develop" if gitflow and adv["devIsDefault"] else "main",
         "GITFLOW_OR_TRUNK": "gitflow" if gitflow else "trunk",
-        "REVIEW_ROUTINE_MODEL": REVIEW_MODELS["routine"],
-        "REVIEW_DEEP_MODEL": REVIEW_MODELS["deep"],
-        "REVIEW_BACKUP_MODEL": REVIEW_MODELS["backup"],
-        "REVIEW_ROUTINE_EFFORT": REVIEW_EFFORTS["routine"],
-        "REVIEW_DEEP_EFFORT": REVIEW_EFFORTS["deep"],
-        "REVIEW_BACKUP_EFFORT": REVIEW_EFFORTS["backup"],
+        "REVIEW_ROUTINE_MODEL": review["routine"]["model"],
+        "REVIEW_DEEP_MODEL": review["deep"]["model"],
+        "REVIEW_BACKUP_MODEL": review["backup"]["model"],
+        "REVIEW_ROUTINE_EFFORT": review["routine"]["effort"],
+        "REVIEW_DEEP_EFFORT": review["deep"]["effort"],
+        "REVIEW_BACKUP_EFFORT": review["backup"]["effort"],
         "TOOLS_CODE_RESEARCH_NAME": tool["name"],
         "TOOLS_CODE_RESEARCH_URL": tool["url"],
         "TOOLS_CODE_RESEARCH_NAME_KEBAB": tool["kebab"],

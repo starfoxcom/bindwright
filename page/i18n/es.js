@@ -294,9 +294,10 @@ export default {
   "evidence.story6.now": "Los cambios de workflow van primero a main y luego vuelven a develop.",
   "evidence.story7.was": "Un modelo de revisión elegido con una sola ronda de pruebas bloqueó pull requests "
     + "limpios en cinco de nueve revisiones cuando la prueba se repitió tres veces.",
-  "evidence.story7.now": "Los modelos de revisión se eligen con pruebas al mejor de tres, con el modelo actual "
-    + "en la misma corrida (<a href=\"https://github.com/starfoxcom/bindwright/blob/main/docs/review-model-trials.md\">"
-    + "todas las pruebas</a>).",
+  "evidence.story7.now": "Los modelos de revisión se eligen con pruebas repetidas sobre pull requests pasados "
+    + "con defectos conocidos, con el modelo actual en la misma prueba "
+    + "(<a href=\"https://github.com/starfoxcom/bindwright/blob/main/docs/review-model-trials.md\">"
+    + "cómo y por qué, con todos los resultados</a>).",
 
   "nav.settings": "Ajustes del plugin",
   "asks.more": "Ver todos los ajustes",
@@ -385,6 +386,11 @@ export default {
   "settings.deep-review.title": "Revisión profunda",
   "settings.deep-review.text": "Los cambios riesgosos reciben una segunda revisión más profunda.",
   "settings.deep-review.value": "Activada",
+  "settings.review-models.title": "Modelos de las revisiones",
+  "settings.review-models.text": "El modelo y el esfuerzo con que corre cada revisión. La configuración "
+    + "los nombra, dice por qué se eligieron y te deja escoger otros. Una actualización pregunta antes "
+    + "de cambiarlos.",
+  "settings.review-models.value": "Los que probamos y elegimos",
   "settings.code-size.title": "Revisión de tamaño del código",
   "settings.code-size.text": "Falla cuando el código pasa los límites de tamaño.",
   "settings.code-size.value": "Activada",

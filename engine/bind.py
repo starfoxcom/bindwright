@@ -20,6 +20,7 @@
 #   python engine/bind.py --clean-staging DIR [--discard-incoming] -> setup's staging folders removed
 #   python engine/bind.py --propose-merge DIR            -> the merge each staged file suggests, read only
 #   python engine/bind.py --local-exclude DIR < answers.json [--undo] -> the bind's files kept out of git (exclude.py)
+#   python engine/bind.py --review-models DIR -> the CI review models and why (review_status.py)
 #   python engine/bind.py --releases-since DIR -> the plugin's releases since DIR's bound version (releases.py)
 #   python engine/bind.py --keep-base DIR < {"paths": [...]} -> their bases put back to the ones the last update used
 # A failed bind gives {"error": message} and, alone, exit status 1.
@@ -50,6 +51,7 @@ from staging import clean_staging
 from propose import propose_merges
 from exclude import local_exclude, undo_local_exclude
 from releases import releases_for_repo
+from review_status import review_status
 
 CORE = "_core/project-template/"
 
@@ -496,6 +498,14 @@ def _releases(argv, root):
         return {"error": str(e)}
 
 
+def _review_models(argv):
+    """--review-models DIR: Bindwright's review models and where DIR stands against them."""
+    try:
+        return review_status(_option(argv, "--review-models"))
+    except Exception as e:  # every failure is reported, as the JS engine throws it
+        return {"error": str(e)}
+
+
 def _main(argv):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     cache = {}
@@ -524,6 +534,8 @@ def _main(argv):
         result = _propose_merge(argv)
     elif "--releases-since" in argv:
         result = _releases(argv, root)
+    elif "--review-models" in argv:
+        result = _review_models(argv)
     elif "--keep-base" in argv:
         result = _keep_base(argv)
     elif "--remove-plan" in argv or "--remove-files" in argv:

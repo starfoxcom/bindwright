@@ -1,10 +1,13 @@
 """Tests for tools/mod_version_check.py, which fails a mod change that keeps the mod's version."""
 
+import contextlib
 import importlib.util
+import io
 import os
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _spec = importlib.util.spec_from_file_location("mod_version_check", os.path.join(ROOT, "tools", "mod_version_check.py"))
@@ -130,6 +133,15 @@ class ModVersionCheckTest(unittest.TestCase):
                 self.assertEqual([line.split(":")[0] for line in check.problems("develop")], ["tasks"])
             finally:
                 os.chdir(cwd)
+
+    def test_an_option_never_reaches_git(self):
+        for option, exit_code in [("--help", 0), ("--no-such-option", 2)]:
+            with self.subTest(option), mock.patch.object(check, "_git") as git:
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as stopped:
+                        check.main([option])
+                self.assertEqual(stopped.exception.code, exit_code)
+                git.assert_not_called()
 
 
 if __name__ == "__main__":

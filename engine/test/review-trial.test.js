@@ -16,6 +16,21 @@ const SOURCE = readFileSync(WORKFLOW, "utf8").replace(/\r\n/g, "\n");
 const BODY = SOURCE.replace(/^export const meta/m, "const meta");
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 
+const ROOT = join(HELPER, "..");
+
+test("the skill names the workflow block that holds each tier's real review prompt", () => {
+  const read = (...path) => readFileSync(join(ROOT, ...path), "utf8").replace(/\r\n/g, "\n");
+  const skill = read("plugin", "skills", "review-trial", "SKILL.md");
+  const blocks = { ROUTINE_REVIEW_PROMPT: "claude-code-review.yml", DEEP_REVIEW_PROMPT: "claude.yml" };
+  for (const [key, file] of Object.entries(blocks)) {
+    assert.ok(skill.includes(`\`${key}:\` in \`.github/workflows/${file}\``), `the skill names ${key} in ${file}`);
+    for (const path of [`.github/workflows/${file}`, `_core/project-template/.github/workflows/${file}.template`]) {
+      const block = read(path).match(new RegExp(`^( +)${key}: \\|\\n((?:\\1 .*\\n|\\n)+)`, "m"));
+      assert.ok(block && block[2].length > 1000, `${path} holds the whole prompt under ${key}`);
+    }
+  }
+});
+
 const GOOD = "claude-opus-5-5";
 const WEAK = "claude-sonnet-5-5";
 const FABLE = "claude-fable-5-2";
@@ -131,6 +146,27 @@ test("a dry run counts guide arms like any other and names their guides", async 
   assert.deepEqual(result.guides, [TODAY.path, DRAFT.path]);
 });
 
+const LIVE_PROMPT = { path: "live", text: "## Step 1\nReview the diff." };
+const CLEAN_PROMPT = { path: "cleaned", text: "Review the diff. Flag the defect." };
+const PROMPT_ARMS = [{ ...ARMS[0], prompt: LIVE_PROMPT }, { ...ARMS[0], prompt: CLEAN_PROMPT }];
+
+// A reviewer here catches the defect only when the prompt it was given asks for it.
+test("each arm follows its own CI prompt in place of the trial's short one", async () => {
+  const seen = new Set();
+  const agent = async (prompt, options) => {
+    if (options.label.startsWith("judge-")) return judgeReview(prompt);
+    assert.doesNotMatch(prompt, /Verdict rules, binary/);
+    assert.match(prompt, /read \.github\/review-guide\.md when it exists/);
+    const given = dataOf(prompt, "PROMPT");
+    seen.add(given);
+    return armReview(given.includes("Flag the defect") ? prompt : "--detach clean", { model: GOOD });
+  };
+  const result = await run({ plan: "max", arms: PROMPT_ARMS, tasks: TASKS }, agent);
+  assert.deepEqual([...seen].sort(), [LIVE_PROMPT.text, CLEAN_PROMPT.text].sort());
+  const missedBy = (path) => result.leaderboard.find((row) => row.prompt === path).missed_defects;
+  assert.deepEqual([missedBy(CLEAN_PROMPT.path), missedBy(LIVE_PROMPT.path)], [0, 1]);
+});
+
 // Each arm reviews by its own guide alone, named nowhere else in its prompt: a reviewer here
 // catches the defect only when its guide holds the draft's item, so the draft arm takes the dirty
 // state and the board names it.
@@ -175,6 +211,8 @@ const refusalRows = [
   ["a guide without its text", { arms: [{ ...ARMS[0], guide: { path: "draft.md" } }] },
     /args\.arms\[0\]\.guide/],
   ["a guide on only some arms", { arms: [ARMS[0], { ...ARMS[0], guide: { path: "d.md", text: "x" } }] },
+    /every arm needs one/],
+  ["a prompt on only some arms", { arms: [ARMS[0], { ...ARMS[0], prompt: LIVE_PROMPT }] },
     /every arm needs one/],
   ["two guides at one path", { arms: [{ ...ARMS[0], guide: { path: "g.md", text: "old" } },
     { ...ARMS[0], guide: { path: "g.md", text: "new" } }] }, /args\.arms\[1\] repeats args\.arms\[0\]/],

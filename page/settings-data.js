@@ -162,6 +162,15 @@ export const PROJECT = [
     engine: [{ flags: {}, key: "advanced.deepEscalation", value: true }],
   },
   {
+    id: "review-models",
+    title: "Review models",
+    text: "The model and effort each review runs on. Setup names them, says why they were picked, "
+      + "and lets you choose others. An update asks before it changes them.",
+    value: "Our tested picks",
+    keys: ["advanced.reviewModels"],
+    engine: [{ flags: {}, key: "advanced.reviewModels", value: null }],
+  },
+  {
     id: "code-size",
     title: "Code-size check",
     text: "Fails when code grows past the size limits.",

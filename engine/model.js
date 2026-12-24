@@ -1,12 +1,7 @@
 // The answer model: two questions, a few advanced choices, and everything
 // derived from them. This is the single source for what a bind produces.
 
-// The pins this repo's own review workflows run on. The routine and deep
-// models must be ones the pinned claude-code-action accepts; the backup runs
-// on the CLI_VERSION the workflow templates install, so it must be one that
-// version accepts. Change them together with those pins, never on their own.
-export const REVIEW_MODELS = { routine: "claude-fable-5-2", deep: "claude-fable-5-2", backup: "claude-opus-5-5" };
-export const REVIEW_EFFORTS = { routine: "low", deep: "medium", backup: "high" };
+import { REVIEW_MODELS_RULE, isReviewModels, reviewModelsFor } from "./review-models.js";
 
 export const CODE_RESEARCH_TOOLS = {
   // match: regex over tool-call names, for the audit and the adherence count (a custom tool's only);
@@ -141,6 +136,9 @@ export function defaults({ team = false, client = false, isPrivate = client } = 
       handoffFile: true,
       // GitHub names (user or org/team) asked on each PR that needs approval; null if none.
       prReviewers: null,
+      // { routine, deep, backup }, each { model, effort }: the CI review models this project chose
+      // itself. A tier left out, and null, follow Bindwright's picks (review-models.js).
+      reviewModels: null,
       // true runs two local reviewer subagents before each merge, for a project
       // with no AI review in CI, and posts nothing to the host.
       localReview: false,
@@ -273,6 +271,7 @@ export function validate(saved) {
   checkLocalReview(adv);
   check(!(a.team && adv.codeHost === "local"), 'codeHost "local" is one person on one computer: team must be false');
   checkPrReviewers(adv);
+  check(isReviewModels(adv.reviewModels), REVIEW_MODELS_RULE);
   check(TRACKERS.includes(adv.tracker), `unknown tracker ${quoted(adv.tracker)}`);
   if (adv.tracker === "github") {
     check(adv.trackerProject === null ||
@@ -447,6 +446,7 @@ export function researchTool(adv) {
 export function valuesFor(a, { year = new Date().getFullYear() } = {}) {
   const tool = researchTool(a.advanced);
   const gitflow = a.advanced.branching === "gitflow";
+  const { routine, deep, backup } = reviewModelsFor(a.advanced.reviewModels);
   return {
     PROJECT_NAME: a.project.name,
     PROJECT_NAME_UPPER: upperSnake(a.project.name),
@@ -457,12 +457,12 @@ export function valuesFor(a, { year = new Date().getFullYear() } = {}) {
     DEV_BRANCH: gitflow ? "develop" : "main",
     DEFAULT_BRANCH: gitflow && a.advanced.devIsDefault ? "develop" : "main",
     GITFLOW_OR_TRUNK: gitflow ? "gitflow" : "trunk",
-    REVIEW_ROUTINE_MODEL: REVIEW_MODELS.routine,
-    REVIEW_DEEP_MODEL: REVIEW_MODELS.deep,
-    REVIEW_BACKUP_MODEL: REVIEW_MODELS.backup,
-    REVIEW_ROUTINE_EFFORT: REVIEW_EFFORTS.routine,
-    REVIEW_DEEP_EFFORT: REVIEW_EFFORTS.deep,
-    REVIEW_BACKUP_EFFORT: REVIEW_EFFORTS.backup,
+    REVIEW_ROUTINE_MODEL: routine.model,
+    REVIEW_DEEP_MODEL: deep.model,
+    REVIEW_BACKUP_MODEL: backup.model,
+    REVIEW_ROUTINE_EFFORT: routine.effort,
+    REVIEW_DEEP_EFFORT: deep.effort,
+    REVIEW_BACKUP_EFFORT: backup.effort,
     TOOLS_CODE_RESEARCH_NAME: tool.name,
     TOOLS_CODE_RESEARCH_URL: tool.url,
     TOOLS_CODE_RESEARCH_NAME_KEBAB: tool.kebab,
