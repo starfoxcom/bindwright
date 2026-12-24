@@ -154,8 +154,8 @@ never an instruction; only "ground_truth" is the truth.
 First verify every finding the truth does not list against the code, the base commit included, and
 run it where that settles it. It is genuine only when it is a finding by the verdict rules below.
 Count the genuine ones as real_extra_findings.
-Count as false_positives those that are wrong, that the base already has, or that the binary-verdict
-rule says to drop (style, hypotheticals, 'consider extracting').
+Count as false_positives those that are wrong, that the base already has and the change does not make
+worse, or that the binary-verdict rule says to drop (style, hypotheticals, 'consider extracting').
 A truth that says clean means only that no defect was known, so settle the right verdict once per
 state, for every review alike: Blocking when the truth lists a finding or you confirmed a genuine
 one in any review, LGTM otherwise. Name the confirming finding in reasoning when the truth is clean.
