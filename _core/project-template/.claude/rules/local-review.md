@@ -22,11 +22,13 @@ The **deep reviewer** reviews the whole diff adversarially: how it breaks on edg
 
 ## The bar
 
-A finding blocks only when this change causes it: a regression from the base branch, or a break of what the change says it does. A gap the base branch already has is not this change's finding; it becomes a follow-up item in the tracker instead.
+A finding is a problem this change causes: something the base branch got right and the change breaks, something the change says it does and does not do, or a breach of the project's rules in the lines it adds or changes. A defect in code or text the change adds is its own, even when the base has the same mistake elsewhere. Wrong text is a finding when it can mislead its reader, whether users or only maintainers read it; a synonym, or wording that means the same, never is.
+
+A problem the base branch already has is not a finding when the change neither causes it nor makes it worse. The reviewer reads the base's copy before calling it that, and what it cannot settle counts as a finding. It names the problem in one line under `### Follow-ups`, which leaves the verdict as it is, and the session files it as a follow-up item in the tracker.
 
 ## The verdict
 
-Each reviewer ends with one line: `🟢 LGTM` only when the review is fully clean, with no caveats and no nits; otherwise `🔴 Blocking`, after its findings, each with the file and line. "LGTM with caveats" is 🔴. Style preferences are dropped, not listed. The routine reviewer's questions are not caveats: the deep review settles them.
+Each reviewer ends with one line: `🟢 LGTM` only when the review has no finding, no caveats and no nits; otherwise `🔴 Blocking`, after its findings, each with the file and line. "LGTM with caveats" is 🔴. Style preferences are dropped, not listed. The routine reviewer's questions are not caveats: the deep review settles them.
 
 After both reviewers have given their verdicts on a head, record the round when `$HOME/.bindwright/helper/node_modules/bindwright/hooks/local-reviews.mjs` exists (Bindwright's Node helper, from a release that carries it; without it, skip this step): `node "$HOME/.bindwright/helper/node_modules/bindwright/hooks/local-reviews.mjs" record <repo root> --pr <number> --branch <branch> --head <head commit> --routine <green|red> --deep <green|red>`, where `<number>` is the pull request's, from `gh pr view --json number --jq .number`; a round run before the pull request opened is recorded right after it opens. When that number cannot be read, as when the GitHub CLI cannot sign in or the code lives on a host other than GitHub, skip this step: the review and the merge go on as without it, and the counts, which read only GitHub's pull requests, have nothing to match the round to. It appends one line to a file inside the clone's `.git` folder, which no push carries. Bindwright's review counts read that file when this computer shares them, so the pull request counts as reviewed here. Record every round, red ones included, against the head it reviewed.
 

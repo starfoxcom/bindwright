@@ -56,12 +56,12 @@ Every PR gets:
 2. **Human review** from at least one maintainer.
 3. **Deep review** for diffs that touch risky areas (parsers, threading, public API, auth, migrations). Same 🔴/🟢 verdict.
 
-Reviews follow the **binary verdict rule**: 🟢 only when fully clean; 🔴 when any real finding exists. We don't ship "non-blocking minor" verdicts because they rot.
+Reviews follow the **binary verdict rule**: 🟢 only when there is no finding; 🔴 when there is any. A finding is a problem your PR causes; one that was there before becomes its own issue. We don't ship "non-blocking minor" verdicts because they rot.
 <!-- TOGGLE:github_actions_routine_review END -->
 <!-- TOGGLE:github_actions_routine_review:off START -->
 Every PR gets a **human review** from at least one maintainer before it merges.
 
-Reviewers block on any real finding and approve only when the change is fully clean. We don't ship "non-blocking minor" findings because they rot.
+Reviewers block on any finding and approve only when there is none. A finding is a problem your PR causes; one that was there before becomes its own issue. We don't ship "non-blocking minor" findings because they rot.
 <!-- TOGGLE:github_actions_routine_review:off END -->
 
 ---
