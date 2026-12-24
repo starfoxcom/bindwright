@@ -80,8 +80,26 @@ const FIXED_HEADER_OVER_CONTENT =
   "<main><p>Content that starts under the header.</p></main>";
 
 const WRAPPED_BESIDE_NUMBER =
-  '<h2 style="font:700 40px/1 sans-serif;width:300px"><b>1.</b> ' +
+  '<h2 style="font:700 64px/1 sans-serif;width:300px"><b>1.</b> ' +
   "<span>A fresh session already knows what comes next</span></h2>";
+
+const HIGHLIGHT_OVER_LINE_ABOVE =
+  '<h2 style="font:700 64px/1 sans-serif;width:300px"><b>Crispy</b> ' +
+  "<mark>jumping</mark></h2>";
+
+const HIGHLIGHT_AROUND_INNER_ELEMENT =
+  '<h2 style="font:700 64px/1 sans-serif;width:300px"><b>Crispy</b> ' +
+  "<mark><i>jumping</i></mark></h2>";
+
+const COVER = '<div style="position:absolute;top:262px;left:55px;width:80px;font:16px/20px sans-serif">Cover</div>';
+
+const ROTATED_LABEL_COVERED =
+  '<div style="position:absolute;top:200px;left:0;width:150px;font:16px/20px sans-serif;' +
+  `transform:rotate(-90deg)"><span>A long axis label</span></div>${COVER}`;
+
+const VERTICAL_LABEL_COVERED =
+  '<div style="position:absolute;top:150px;left:60px;font:16px/20px sans-serif;' +
+  `writing-mode:vertical-rl"><span>A long axis label here</span></div>${COVER}`;
 
 const INLINE_OVERLAP =
   '<p style="font:700 40px/1 sans-serif"><b>First</b>' +
@@ -170,6 +188,21 @@ test("tightly spaced text that wraps under the inline number before it passes", 
   const run = runCheck(WRAPPED_BESIDE_NUMBER);
   assert.equal(run.status, 0, run.stdout + run.stderr);
 });
+
+const HIDDEN_TEXT = {
+  "a highlight over the line above it": HIGHLIGHT_OVER_LINE_ABOVE,
+  "a highlight around an inner element, over the line above it": HIGHLIGHT_AROUND_INNER_ELEMENT,
+  "text over the end of a rotated label": ROTATED_LABEL_COVERED,
+  "text over the end of a vertical label": VERTICAL_LABEL_COVERED,
+};
+
+for (const [name, body] of Object.entries(HIDDEN_TEXT)) {
+  test(`${name} fails as overlap`, { skip: SKIP }, () => {
+    const run = runCheck(body);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout, /^390px overlap: /m);
+  });
+}
 
 test("two inline texts that cover each other fail as overlap", { skip: SKIP }, () => {
   const run = runCheck(INLINE_OVERLAP);
