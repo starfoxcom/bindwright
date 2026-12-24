@@ -101,7 +101,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
           </details></li>
           <li><details>
             <summary><strong>The review tiers move to the 5.6 models.</strong></summary>
-            <p>The routine review now runs <code>claude-sonnet-5-6</code> at medium effort and the deep review <code>claude-opus-5-6</code> at high; the backup stays <code>claude-opus-5-5</code> at high. On 85 past commits with known defects, the old routine setting let 34 through, 25 of them serious, and the new one let 2 through, 1 of them serious, at about a third of the cost per review. The new deep setting lost fewer points than the old one at about 30% less. An update asks before it moves your project to them, and <a href="https://github.com/starfoxcom/bindwright/blob/main/docs/review-model-trials.md">every result and the reason for each pick</a> is on the trials page.</p>
+            <p>The routine review now runs <code>claude-sonnet-5-6</code> at medium effort and the deep review <code>claude-opus-5-6</code> at high; the backup stays <code>claude-opus-5-5</code> at high. On 85 past commits with known defects, the old routine setting let 34 through, 25 of them serious, and the new one let 2 through, 1 of them serious, at about a third of the cost per review. The new deep setting lost fewer points than the old one at about 30% less. An update asks before it moves your project to them, and <a href="https://github.com/starfoxcom/bindwright/blob/main/docs/review-model-trials.md">every result and the reason for each pick</a> is on the trials page. Own docs to check: <code>claude-fable-5-2</code>, <code>Fable 5.2</code>.</p>
           </details></li>
         </ul>
         <h4 data-t="changelog.section.removed">Removed</h4>
@@ -115,7 +115,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
         <ul class="entries" lang="en">
           <li><details>
             <summary><strong>The rule on slow commands no longer asks for a timeout the shell refuses.</strong></summary>
-            <p>It told the assistant to retry at 780 000 ms, but the default limit is 600 000. A longer command now runs in the background.</p>
+            <p>It told the assistant to retry at 780 000 ms, but the default limit is 600 000. A longer command now runs in the background. Own docs to check: <code>780 000</code>.</p>
           </details></li>
           <li><details>
             <summary><strong>Three descriptions of this project say what is true again.</strong></summary>
