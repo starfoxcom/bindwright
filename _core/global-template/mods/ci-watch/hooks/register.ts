@@ -198,6 +198,11 @@ async function owedResearch(
   return undefined
 }
 
+// The refusal for an edit owed a step back, judged by the folder its file really is in.
+async function editRefusal($: EngineInterface, e: unknown): Promise<string | undefined> {
+  return owedResearch($, [{ folder: await folderOf($, e) }])
+}
+
 // The refusal for a commit or push while a PR this session watches is still open at the hard stop, or
 // undefined: the rebuild starts once the PR is closed.
 async function owedRebuild($: EngineInterface): Promise<string | undefined> {
@@ -713,7 +718,7 @@ export const register: Register = (on, options) => {
     await startPolling($)
     if (await isRetired($)) return next(e)
     const isEdit = ['Edit', 'Write', 'NotebookEdit'].includes(String((e as { tool?: unknown }).tool))
-    const refusal = e.agentId === undefined && isEdit ? await owedResearch($, [{ folder: folderOf(e) }]) : undefined
+    const refusal = e.agentId === undefined && isEdit ? await editRefusal($, e) : undefined
     if (refusal) return { deny: refusal }
     const result = await next(e)
     if (e.agentId !== undefined || 'deny' in result) return result

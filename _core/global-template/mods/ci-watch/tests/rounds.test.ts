@@ -246,10 +246,14 @@ test('a step back lets an edit outside any repository through, and holds one git
   w.seen.gitErrors = {
     'C:/notes': 'fatal: not a git repository (or any of the parent directories): .git',
     'C:/broken': 'fatal: not a git repository: C:/gone/.git/worktrees/broken',
+    'C:/mounted': 'fatal: not a git repository (or any parent up to mount point C:/)',
   }
+  w.seen.links = { 'C:/notes/linked.ts': 'C:/repo/a.ts' }
   const edit = (path: string) => $.tool.call({ ...editInput, file_path: path } as never)
   expect(await edit('C:/notes/review.md')).not.toHaveProperty('deny')
   expect(await edit('C:/broken/a.ts')).toHaveProperty('deny')
+  expect(await edit('C:/mounted/a.ts')).toHaveProperty('deny')
+  expect(await edit('C:/notes/linked.ts')).toHaveProperty('deny')
 })
 
 // The step back is about the red PR, so work on another branch goes on; an unreadable branch still waits.

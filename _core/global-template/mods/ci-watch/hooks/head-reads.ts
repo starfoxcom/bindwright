@@ -22,7 +22,7 @@ export type Head = {
 }
 
 /** A PR's base on GitHub, and the local commit its head becomes. */
-type Commits = { baseTip: string; tip: string }
+export type Commits = { baseTip: string; tip: string }
 
 // The patches GitHub's compare shows for the named files. A JSON string is a jq string literal: both escape the same
 // characters, and JSON writes no `\(`.
@@ -82,14 +82,16 @@ async function localPatches($: EngineInterface, commits: Commits, paths: readonl
 
 /** The head as the local commit `tip`, before a push sends it, for a base whose tip that commit contains. */
 export function cloneHead($: EngineInterface, commits: Commits): Head {
+  let reading: Promise<BindRecord | undefined> | undefined
+  const record = () => (reading ??= localRecord($, commits.tip))
   return {
     textOf: ({ sha }) => (sha === null ? Promise.resolve(undefined) : blobText($, sha)),
     recordVersion: async () => {
-      const version = (await localRecord($, commits.tip))?.version
+      const version = (await record())?.version
       return typeof version === 'string' && VERSION.test(version) ? version : undefined
     },
     recordText: async path => {
-      const text = (await localRecord($, commits.tip))?.files?.[path]
+      const text = (await record())?.files?.[path]
       return typeof text === 'string' ? text : undefined
     },
     patchesOf: paths => localPatches($, commits, paths),

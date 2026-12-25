@@ -4,7 +4,7 @@ import {
   isAfter, isDocEdit, jsonLines, jsonStrings, type Listed, PIN, pinAt, RECORD, readAt, versionAt,
 } from './bind-reads'
 import { gitIn } from './branch'
-import { cloneHead, filesPast, gitHubHead, type Head } from './head-reads'
+import { cloneHead, type Commits, filesPast, gitHubHead, type Head } from './head-reads'
 import { landsHeldFiles, type PrBranches } from './held-pr'
 import { landsMarketplacePin } from './marketplace-pin'
 import { ghApi, requiresPullRequest, tipOf } from './nothing-new'
@@ -22,7 +22,8 @@ import { landsPublishedPin, releaseDigests } from './pin-pr'
 // text the head's record keeps for it, as the release wrote it. The base requires a pull request, so its files went
 // through one; the head holds the base's tip. Any answer that is not a clean yes is no, so an update that adds a file
 // of its own, or changes an added file after the update wrote it, keeps the research. A push to an open PR is judged
-// the same way, its files read from the session's clone, since GitHub does not hold them yet.
+// the same way, its files read from the session's clone, since GitHub does not hold them yet, and one to the rest of an
+// update must also move it to a later release, with each file it changes as that release wrote it.
 
 // GitHub's compare lists at most this many files, so a list this long may be cut.
 const MAX_FILES = 300
@@ -196,16 +197,14 @@ async function restOfUpdate(
   return recorded === undefined ? undefined : keptPaths(head, listed, recorded)
 }
 
-// The paths of a PR's changes past the update they land, by the first exemption that covers any: none for held-back
-// files, a helper pin moved to a published release and a marketplace pin moved to a later release, else those of the
-// rest of an update whose pin the base holds. Undefined when no exemption applies.
-async function pathsPastUpdate(
+// Whether a PR's changes are, text for text, what one of the exact exemptions allows: held-back files, a helper pin
+// moved to a published release, or a marketplace pin moved to a later release.
+async function landsExactly(
   $: EngineInterface, repo: string, branches: PrBranches, head: Head, listed: readonly ChangedFile[],
-): Promise<string[] | undefined> {
-  if (await landsHeldFiles($, repo, branches, head.textOf, listed)) return []
-  if (await landsPublishedPin($, repo, branches.baseTip, head.textOf, listed)) return []
-  if (await landsMarketplacePin($, repo, branches.baseTip, head.textOf, listed)) return []
-  return restOfUpdate($, repo, branches.baseTip, head, listed)
+): Promise<boolean> {
+  if (await landsHeldFiles($, repo, branches, head.textOf, listed)) return true
+  if (await landsPublishedPin($, repo, branches.baseTip, head.textOf, listed)) return true
+  return landsMarketplacePin($, repo, branches.baseTip, head.textOf, listed)
 }
 
 /** The paths of a PR that keep its research, and whether its branch lacks the base's tip, which keeps it too. */
@@ -230,21 +229,50 @@ export async function pathsKeepingResearch(
   const changes = await changedFiles($, compare)
   if (changes === undefined) return undefined
   const reads = gitHubHead($, repo, compare, headTip)
-  const paths = await pathsPastUpdate($, repo, { base, baseTip, head }, reads, changes.files)
+  const isExact = await landsExactly($, repo, { base, baseTip, head }, reads, changes.files)
+  const paths = isExact ? [] : await restOfUpdate($, repo, baseTip, reads, changes.files)
   return paths && { paths, isBehind: changes.isBehind }
 }
 
+// Whether a push moves an open update from the release its PR shows at `prHead` to a later one, and every file the push
+// itself changes is as that release wrote it: a file its record names holds the record's text, and any other is one the
+// release dropped, a Markdown doc or the bind's answers or owned list. A file merged by hand keeps the research.
+async function movesRelease(
+  $: EngineInterface, repo: string, commits: Commits & { prHead: string }, head: Head, files: readonly ChangedFile[],
+): Promise<boolean> {
+  const before = await versionAt($, repo, RECORD, commits.prHead)
+  const after = before && (await head.recordVersion())
+  if (!before || !after || !isAfter(after, before)) return false
+  const pushed = await filesPast($, { baseTip: commits.prHead, tip: commits.tip })
+  if (pushed === undefined) return false
+  const pushedPaths = new Set(pushed.map(file => file.paths[0]!))
+  for (const file of files) {
+    const path = file.paths[0]!
+    if (path === RECORD || !pushedPaths.has(path)) continue
+    const text = await head.recordText(path)
+    const isAsWritten = text === undefined
+      ? file.status === 'removed' || isDocEdit(file) || isBindStateEdit(file)
+      : (await head.textOf(file)) === text
+    if (!isAsWritten) return false
+  }
+  return true
+}
+
 /**
- * Whether a PR whose head becomes the local commit `tip` lands only what a Bindwright update wrote, as a PR that opens
- * without research does. The commit must hold the base's tip, and its files are read from the session's clone.
+ * Whether a push of the local commit `tip` to an open PR, whose head on GitHub is `prHead`, only lands what a
+ * Bindwright update wrote: it leaves the PR one of the exact exemptions, or moves the rest of an update to a later
+ * release. The commit must hold the base's tip, and its files are read from the session's clone.
  */
 export async function pushLandsUpdate(
-  $: EngineInterface, repo: string, branches: PrBranches, tip: string,
+  $: EngineInterface, repo: string, branches: PrBranches, { prHead, tip }: { prHead: string; tip: string },
 ): Promise<boolean> {
-  const commits = { baseTip: branches.baseTip, tip }
+  const commits = { baseTip: branches.baseTip, tip, prHead }
   const contains = await gitIn($, undefined, ['merge-base', '--is-ancestor', commits.baseTip, tip])
   const listed: Listed[] | undefined = contains.exitCode === 0 ? await filesPast($, commits) : undefined
   if (listed === undefined || !(await requiresPullRequest($, repo, branches.base))) return false
   const files = listed.map(file => ({ ...file, patch: null }))
-  return (await pathsPastUpdate($, repo, branches, cloneHead($, commits), files))?.length === 0
+  const head = cloneHead($, commits)
+  if (await landsExactly($, repo, branches, head, files)) return true
+  const kept = await restOfUpdate($, repo, branches.baseTip, head, files)
+  return kept?.length === 0 && (await movesRelease($, repo, commits, head, files))
 }

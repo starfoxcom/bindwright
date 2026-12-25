@@ -216,7 +216,7 @@ async function leavesWork(
   const refs = { base: pr.base, baseTip, head: pr.branch }
   for (const { from } of onPr) {
     const isSame = await isSameWork($, baseTip, pr.head, theirs, from)
-    if (!isSame && !(await pushLandsUpdate($, baseRepo, refs, from))) return false
+    if (!isSame && !(await pushLandsUpdate($, baseRepo, refs, { prHead: pr.head, tip: from }))) return false
   }
   return true
 }

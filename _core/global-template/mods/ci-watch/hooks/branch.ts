@@ -59,9 +59,9 @@ export async function isSessionFolder($: EngineInterface, folder: string): Promi
 
 // git's words for a folder in no repository at all. A repository it finds but cannot open, such as a `.git` file whose
 // target is gone or a folder another user owns, reads differently, and so does a folder that does not exist.
-const NO_REPOSITORY = /^fatal: not a git repository \(or any /m
-// git prints its messages untranslated.
-const PLAIN_MESSAGES = { LC_ALL: 'C' }
+const NO_REPOSITORY = /^fatal: not a git repository \(or any of the parent directories\)/m
+// git prints its messages untranslated and looks past a mount point, so it says so only after the whole path.
+const WHOLE_SEARCH = { LC_ALL: 'C', GIT_DISCOVERY_ACROSS_FILESYSTEM: '1' }
 
 // Whether the folder's history holds any of `commits`. `git merge-base --is-ancestor` exits 0 for yes and
 // 1 for no; anything else (a commit the repo lacks, a failure) is no answer, which counts as yes.
@@ -93,10 +93,16 @@ function pushesMore(config: GitAnswer): boolean {
   })
 }
 
-/** The folder holding the file an edit names, or undefined without a path. A root keeps its separator. */
-export function folderOf(e: unknown): string | undefined {
+/**
+ * The folder holding the file an edit names, links followed, or undefined without a path. A file that does not exist
+ * yet, or that cannot be read, is taken where its path says. A root keeps its separator.
+ */
+export async function folderOf($: EngineInterface, e: unknown): Promise<string | undefined> {
   const input = e as { file_path?: unknown; notebook_path?: unknown }
-  const path = typeof input.file_path === 'string' ? input.file_path : input.notebook_path
+  const named = typeof input.file_path === 'string' ? input.file_path : input.notebook_path
+  if (typeof named !== 'string') return undefined
+  const stat = await $.fs.stat(named, { resolve: true }).catch(() => undefined)
+  const path = stat?.isLink ? stat.realPath : named
   if (typeof path !== 'string' || !/[\\/]/.test(path)) return undefined
   const folder = path.replace(/[\\/][^\\/]*$/, '')
   // `/a.ts` is in `/` and `C:\a.ts` in `C:\`; a bare `C:` is that drive's current folder instead.
@@ -139,7 +145,7 @@ export async function mayBeOn(
   const wanted = red?.branch.toLowerCase()
   if (!red || !wanted || !steps || command.toLowerCase().includes(wanted)) return true
   for (const { folder, isPush } of steps) {
-    const name = await gitIn($, folder, ['branch', '--show-current'], { env: PLAIN_MESSAGES })
+    const name = await gitIn($, folder, ['branch', '--show-current'], { env: WHOLE_SEARCH })
     if (name.exitCode === 128 && NO_REPOSITORY.test(name.error)) continue
     if (name.exitCode !== 0 || name.out.toLowerCase() === wanted) return true
     // A shallow clone gives its oldest commits no parents, so a commit test there may answer a false no.

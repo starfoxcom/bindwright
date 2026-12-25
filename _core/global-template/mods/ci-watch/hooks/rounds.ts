@@ -168,9 +168,9 @@ export function laterPushText(prs: readonly string[], topics: readonly string[],
   const names = prs.join(' and ')
   const why = isReadable
     ? `This push changes the work ${names} shows, so it`
-    : 'ci-watch cannot tell which branch this push carries, since its command holds more than plain git steps, so it ' +
-      `counts as new work on ${names}. If it is for another branch, run that \`git push\` as a Bash command of its ` +
-      'own, and it goes through. Otherwise it'
+    : 'ci-watch cannot read this push, so it cannot tell which branch it carries and ' +
+      `counts it as new work on ${names}. If it is for another branch, write it as \`git push <remote> <branch>\`, ` +
+      'with no `:`, tag or other option, on the Bash tool as a command of its own, and it goes through. Otherwise it'
   return (
     `${why} waits for that round's research, as opening ` +
     `a PR does. Look up at least ${SOURCES_NEEDED} different ways others solved this problem ` +

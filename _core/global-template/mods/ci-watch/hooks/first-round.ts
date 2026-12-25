@@ -98,7 +98,7 @@ function keptText(paths: readonly string[]): string {
 // The refusal for a PR that an exemption covers but for its branch, which lacks its base's newest commits.
 function behindText(words: readonly string[]): string {
   const [head, base] = [namedRepoAndHead(words)?.head, namedBase(words)]
-  return `This PR lands only what a Bindwright update wrote, so it needs no research, but its branch \`${head}\` is ` +
+  return `This PR needs no research, but its branch \`${head}\` is ` +
     `behind \`${base}\`. Merge \`${base}\` into it, push it, then open the PR with the same command.`
 }
 

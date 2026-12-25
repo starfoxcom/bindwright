@@ -1,6 +1,6 @@
 import { type Engine, expect, test } from 'claude-code/testing'
 
-import { DEVELOP_SHA, OWN_WORK, type Seen, world } from './world'
+import { DEVELOP_SHA, HEAD_SHA, OWN_WORK, type Seen, world } from './world'
 
 // A push that changes the own work of an open PR this session watches waits for that round's research, as opening
 // the PR did; a push that leaves the PR's own diff as it was, or sends nothing to its branch, goes on.
@@ -349,7 +349,7 @@ for (const row of HELD_ROWS) {
   })
 }
 
-// An open PR with the rest of an update moves to a newer release: the base's pin already names it, and the push brings
+// An open PR with the rest of an update at 8.28.0 moves to 8.28.1: the base's pin already names it, and the push brings
 // the head's record and the files it names to that release.
 const RULE = '.claude/rules/git.md'
 const ADDED = '.claude/hooks/new.py'
@@ -359,7 +359,8 @@ const ADDED_FILE = { path: ADDED, status: 'A', text: 'print(1)\n' } as const
 const MOVED_UPDATE: Partial<Seen> = {
   branchTips: { develop: DEVELOP_SHA },
   pins: { [DEVELOP_SHA]: '8.28.1' },
-  records: { [DEVELOP_SHA]: { version: '8.27.0', paths: [RULE] } },
+  head: HEAD_SHA,
+  records: { [DEVELOP_SHA]: { version: '8.27.0', paths: [RULE] }, [HEAD_SHA]: { version: '8.28.0', paths: [RULE] } },
   pushedRecord: { version: '8.28.1', files: { [RULE]: RULE_FILE.text, [ADDED]: ADDED_FILE.text } },
   pushedFiles: [RECORD_FILE, RULE_FILE, ADDED_FILE],
 }
@@ -367,8 +368,39 @@ const MOVED_ROWS: { name: string; state?: Partial<Seen>; refused: boolean }[] = 
   { name: 'at the release its base pins goes on', refused: false },
   {
     name: 'with a recorded file the release dropped goes on',
-    state: { pushedFiles: [RECORD_FILE, { ...RULE_FILE, status: 'D' }] },
+    state: {
+      pushedFiles: [RECORD_FILE, { ...RULE_FILE, status: 'D' }],
+      pushedRecord: { version: '8.28.1', files: {} },
+    },
     refused: false,
+  },
+  {
+    name: 'without a recorded file the release still ships is refused',
+    state: { pushedFiles: [RECORD_FILE, { ...RULE_FILE, status: 'D' }] },
+    refused: true,
+  },
+  {
+    name: 'with a recorded file edited by hand is refused',
+    state: { pushedFiles: [RECORD_FILE, { ...RULE_FILE, text: 'mine\n' }] },
+    refused: true,
+  },
+  {
+    name: 'with a file tuned by hand before, which this push leaves alone, goes on',
+    state: {
+      pushedFiles: [RECORD_FILE, { ...RULE_FILE, text: 'mine\n' }, ADDED_FILE],
+      pushedPaths: [RECORD_FILE.path, ADDED],
+    },
+    refused: false,
+  },
+  {
+    name: 'already at the release its PR shows is refused',
+    state: {
+      records: {
+        [DEVELOP_SHA]: { version: '8.27.0', paths: [RULE] },
+        [HEAD_SHA]: { version: '8.28.1', paths: [RULE] },
+      },
+    },
+    refused: true,
   },
   {
     name: 'beside a file of its own is refused',
@@ -401,8 +433,8 @@ test('a push among steps that are not plain git is told to run on its own, as it
   await openPr($, on)
   const mixed = 'python check.py; git push -u origin feature/y'
   const answer = (await $.tool.call({ tool: 'Bash', command: mixed } as never)) as { deny?: string }
-  expect(String(answer.deny)).toContain('cannot tell which branch this push carries')
-  expect(String(answer.deny)).toContain('run that `git push` as a Bash command of its own')
+  expect(String(answer.deny)).toContain('cannot tell which branch it carries')
+  expect(String(answer.deny)).toContain('write it as `git push <remote> <branch>`')
   const alone = { tool: 'Bash', command: 'git push -u origin feature/y' }
   expect(await $.tool.call(alone as never)).not.toHaveProperty('deny')
 })

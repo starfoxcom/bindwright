@@ -174,6 +174,8 @@ export type Seen = {
   pushRemote?: Record<string, string | null>
   /** The files the commit being pushed changes past the PR's base, as git's raw diff lists them in this clone. */
   pushedFiles?: { path: string; status: 'A' | 'M' | 'D'; text: string }[]
+  /** The paths the push itself changes past the PR's head (default: every one of `pushedFiles`). */
+  pushedPaths?: string[]
   /** The bind record the commit being pushed holds in this clone: its version, and the text it keeps for each path. */
   pushedRecord?: { version: string; files: Record<string, string> }
   /** The folders `git` finds in no repository, or in one it cannot open, by what it prints for each. */
@@ -234,6 +236,8 @@ export type Seen = {
   isRunListRefused?: boolean
   /** The runs `gh run list --branch` reports, by branch or tag. */
   runList?: Record<string, { databaseId: number; createdAt: string; workflowName: string }[]>
+  /** Where each link leads, by its path. */
+  links?: Record<string, string>
   /** Each file's size as `fs.stat` reports it; a file without an entry cannot be read. */
   sizes: Map<string, number>
   /**
@@ -463,6 +467,8 @@ function fakeWritesAndStats(on: On, seen: Seen): void {
   on('fs.stat', async ($, e) => {
     const path = e.path.replaceAll('\\', '/')
     if (!path.endsWith('.owner')) await seen.duringStat?.()
+    const realPath = seen.links?.[path]
+    if (realPath !== undefined) return { value: { kind: 'file', size: 1, mtimeMs: 1, isLink: true, realPath } }
     if (seen.versions && seen.files.has(path)) {
       return { value: { size: seen.sizes.get(path) ?? 0, version: seen.versions.get(path) ?? 1 } as never }
     }
@@ -821,8 +827,11 @@ function remotesAnswer(seen: Seen, folder: string, words: readonly string[]): [n
 function pushedFilesAnswer(seen: Seen, words: readonly string[]): [number, string] | undefined {
   const [verb] = words
   if (verb === 'diff-tree' && words.includes('--raw')) {
+    const isPastHead = seen.pushedPaths !== undefined && words.includes(seen.head ?? 'a1')
     const lines = (seen.pushedFiles ?? []).map(({ path, status }, at) =>
-      `:100644 100644 ${'0'.repeat(40)} ${blobIdOf(at)} ${status}\t${path}\n`)
+      isPastHead && !seen.pushedPaths!.includes(path)
+        ? ''
+        : `:100644 100644 ${'0'.repeat(40)} ${blobIdOf(at)} ${status}\t${path}\n`)
     return [0, lines.join('')]
   }
   if (verb === 'cat-file' && words[2]?.endsWith(':.bindwright/pristine.json')) {
