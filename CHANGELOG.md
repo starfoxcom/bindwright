@@ -8,6 +8,14 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.28.1] — 2026-12-24
+
+The review instructions can no longer be read as letting a problem through when the reviewer cannot tell whether it was already there.
+
+### Fixed
+
+- **The review instructions no longer read as letting an unsettled problem through.** The line on problems the base branch already has could be read as "when you cannot tell, note it as a follow-up and pass the pull request". It now says that such a problem counts as a finding and never goes under Follow-ups, in both CI reviews and in the local review.
+
 ## [v8.28.0] — 2026-12-24
 
 The pull request reviews now share one rule for what blocks a merge and let fewer serious defects through, setup also finds the credentials your .env.example files name, and updates ask less.
