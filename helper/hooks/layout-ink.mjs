@@ -7,7 +7,8 @@
 // Ink is lost when the page shows less than half of what shows with the rest of the page hidden.
 // Two texts overlap when one loses ink, or when the ink of both lies on the same pixels. A pair is
 // cleared only when both show their letters at every place where its boxes cross. A text that shows
-// none there, is cut off, or is still being animated proves nothing, so its boxes count.
+// none there or is cut off proves nothing, and neither do captures of a page that can still change
+// or that shows more than it should, so there the boxes count.
 // On the page itself only the letters change colour, what floats is hidden and animations stop:
 // any other change, such as a scroll, could part a text from its cover or lift it above it.
 
@@ -21,29 +22,32 @@ const SHEET_NAME = "layoutCheckSheet";
 // of a letter. A share of the whole text would let a cover over two letters of a paragraph through.
 const LOST_SHARE = 0.01;
 
+// The id outranks the page's own !important classes.
+const EVERY = ":is(*, #layout-check)";
+const hide = (elements) =>
+  `${elements}, ${elements}::before, ${elements}::after { visibility: hidden !important; }`;
+const PLAIN_PAGE = ":is(html, body, #layout-check) { background: #808080 !important; }";
+// Whatever this one still shows would pass for a part of a text alone.
+const EMPTY_PAGE = PLAIN_PAGE + hide(EVERY);
+
 // The page and then the text alone, each with its letters in black and in white, which tell a
 // letter on any background. The text alone keeps the page's opacity, so faded text is no loss, and
 // stands on plain grey, so nothing behind it changes how much of it shows.
 function inkStyles(mark) {
-  // The id outranks the page's own !important classes.
-  const every = ":is(*, #layout-check)";
-  const rest = `${every}:not([${mark}], [${mark}] *)`;
-  const float = `:is([${FLOAT_MARK}], [${FLOAT_MARK}] *)${every}`;
   // Text in an SVG takes its colour from `fill`.
-  const letters = (colour) => `[${mark}]${every} { fill: ${colour} !important; }
-    :is([${mark}], [${mark}] *)${every} { -webkit-text-fill-color: ${colour} !important; }
-    ${float}, ${float}::before, ${float}::after { visibility: hidden !important; }`;
-  const alone = `:is(html, body, #layout-check) { background: #808080 !important; }
-    ${rest}, ${rest}::before, ${rest}::after { visibility: hidden !important; }
-    [${mark}]${every} { visibility: visible !important; }
-    :is([${mark}], [${mark}] *)${every} { background: none !important; }`;
+  const letters = (colour) => `[${mark}]${EVERY} { fill: ${colour} !important; }
+    :is([${mark}], [${mark}] *)${EVERY} { -webkit-text-fill-color: ${colour} !important; }
+    ${hide(`:is([${FLOAT_MARK}], [${FLOAT_MARK}] *)${EVERY}`)}`;
+  const alone = `${PLAIN_PAGE} ${hide(`${EVERY}:not([${mark}], [${mark}] *)`)}
+    [${mark}]${EVERY} { visibility: visible !important; }
+    :is([${mark}], [${mark}] *)${EVERY} { background: none !important; }`;
   return [
     letters("#000"), letters("#fff"), alone + letters("#000"), alone + letters("#fff"),
   ];
 }
 
-// Runs in the page: swaps the style sheet of the capture in and holds every animation still. A
-// sheet built in script passes a content policy that refuses a style element.
+// Runs in the page: swaps the style sheet of the capture in. A sheet built in script passes a
+// content policy that refuses a style element.
 function dressPage(sheetName, css) {
   if (!window[sheetName]) {
     window[sheetName] = new CSSStyleSheet();
@@ -53,28 +57,25 @@ function dressPage(sheetName, css) {
   // An animation with an end is taken to it, which is what a reader is left with. That covers the
   // transitions the style sheet starts, where an element that takes its colour from another starts
   // its own only once that one's has ended.
-  const hasEnd = ({ effect, playbackRate }) =>
-    Number.isFinite(effect.getComputedTiming().endTime) && playbackRate !== 0;
-  const running = () => document.getAnimations().filter((one) => one.playState === "running");
-  for (let ending = running().filter(hasEnd); ending.length > 0; ending = running().filter(hasEnd)) {
+  const running = () => document.getAnimations().filter(({ effect, playbackRate, playState }) =>
+    playState === "running" && playbackRate !== 0 &&
+    Number.isFinite(effect.getComputedTiming().endTime));
+  for (let ending = running(); ending.length > 0; ending = running()) {
     for (const animation of ending) animation.finish();
-  }
-  for (const animation of running()) {
-    animation.pause();
-    // Setting the time ends the pause at once instead of on the next frame.
-    animation.currentTime = animation.currentTime;
   }
 }
 
-// Runs in the page: whether everything but the text is hidden. A page's own !important can keep a
-// cover visible, which then looks like a part of the text alone.
-function isAlone(selector) {
-  return [...document.querySelectorAll(`body *:not(${selector}, ${selector} *)`)]
-    .every((el) => getComputedStyle(el).visibility !== "visible");
+// Runs in the page: whether it can still paint something else: an animation in a style sheet, a script
+// or an SVG that has not come to its end, or a section the browser paints only once it is near.
+function canStillChange() {
+  const isSkipped = (el) => el.checkVisibility() && !el.checkVisibility({ contentVisibilityAuto: true });
+  return document.getAnimations().some((animation) => animation.playState !== "finished") ||
+    document.querySelector("animate, animateMotion, animateTransform, set") !== null ||
+    [...document.querySelectorAll("body *")].some(isSkipped);
 }
 
 // Runs in the page: whether nothing that scrolls or clips cuts off a part of either text. The
-// browser itself knows this for turned panels, web components and scaled drawings alike.
+// browser itself knows this for turned panels and scaled drawings alike.
 async function areShownWhole(selectors) {
   const texts = selectors.map((selector) => document.querySelector(selector));
   if (texts.includes(null)) return false;
@@ -90,22 +91,9 @@ async function areShownWhole(selectors) {
     ["left", "top", "right", "bottom"].every((edge) => Math.abs(whole[edge] - shown[edge]) <= 1));
 }
 
-// Runs in the page: whether an animation that has not ended may still paint over the place. One
-// that carries both texts along cannot part them.
-function isStillAnimated(texts, place, margin) {
-  return document.getAnimations().some(({ effect, playState }) => {
-    if (playState === "finished" || !effect.target) return false;
-    const carriesBoth = !effect.pseudoElement &&
-      texts.every((text) => effect.target !== text && effect.target.contains(text));
-    const box = effect.target.getBoundingClientRect();
-    return !carriesBoth && box.left <= place.right + margin && box.right >= place.left - margin &&
-      box.top <= place.bottom + margin && box.bottom >= place.top - margin;
-  });
-}
-
 // Runs in the page: the part of the page to capture around a crossing, which is placed from the
 // first text's box. Null when a script has replaced a text or moved one away from the other, or
-// when an animation there has no end to show.
+// when the page can still change.
 function frameCrossing(selectors, { rect, apart, margin }) {
   const texts = selectors.map((selector) => document.querySelector(selector));
   if (texts.includes(null)) return null;
@@ -113,7 +101,7 @@ function frameCrossing(selectors, { rect, apart, margin }) {
   const moved = Math.max(
     Math.abs(other.left - box.left - apart.x), Math.abs(other.top - box.top - apart.y));
   const place = new DOMRect(box.left + rect.x, box.top + rect.y, rect.width, rect.height);
-  if (moved > 1 || isStillAnimated(texts, place, margin)) return null;
+  if (moved > 1 || canStillChange()) return null;
   // The margin takes in an outline or a layer that covers letters just past the crossing.
   const left = place.left + scrollX - margin;
   const top = place.top + scrollY - margin;
@@ -145,33 +133,34 @@ function differences(first, second) {
       Math.abs(first.data[pixel * 4 + channel] - second.data[pixel * 4 + channel]))));
 }
 
-// Runs in the page: which pixels are a letter's body and not its soft edge, past half the
-// strongest. None where the colour of the letters makes no difference a reader would see.
-function letterPixels(shown) {
-  const leastVisible = 8;
-  const strongest = shown.reduce((most, one) => Math.max(most, one), 0);
-  return shown.map((one) => (strongest >= leastVisible && one > strongest / 2 ? 1 : 0));
-}
-
 // Runs in the page: where a text's letters are, and whether it has any there and the page shows
 // them all.
-async function readText(captures, limit) {
+async function readText(empty, captures, limit) {
   const [black, white, blackAlone, whiteAlone] = await Promise.all(captures.map(pixelsOf));
-  const alone = differences(blackAlone, whiteAlone);
-  const letters = letterPixels(alone);
+  const [darker, lighter] = [blackAlone, whiteAlone].map((alone) => differences(alone, empty));
+  // Half of what the letters change at least on any background. The browser draws the soft edges of
+  // white letters wider than those of black ones, so the weaker of the two counts. What looks the
+  // same in both captures, such as a border, is no letter.
+  const strength = differences(blackAlone, whiteAlone).map((change, pixel) =>
+    Math.min(change / 2, darker[pixel], lighter[pixel]));
+  // Below an eighth of full contrast there is no letter a reader could make out.
+  const letters = strength.map((one) => (one >= 16 ? 1 : 0));
   const onPage = differences(black, white);
-  const lost = letters.filter((isLetter, pixel) => isLetter && onPage[pixel] < alone[pixel] / 2);
+  const lost = letters.filter((isLetter, pixel) => isLetter && onPage[pixel] < strength[pixel]);
   return { letters, isIntact: letters.includes(1) && lost.length <= limit };
 }
 
 // Runs in the page: whether the captures leave the overlap of two texts standing.
-async function overlapStands(first, second, limit) {
-  const [a, b] = await Promise.all([first, second].map((captures) => readText(captures, limit)));
+async function overlapStands(emptyPage, first, second, limit) {
+  const empty = await pixelsOf(emptyPage);
+  if (empty.data.some((value, at) => value !== empty.data[at % 4])) return true;
+  const [a, b] = await Promise.all(
+    [first, second].map((captures) => readText(empty, captures, limit)));
   if (!a.isIntact || !b.isIntact) return true;
   return a.letters.filter((isLetter, pixel) => isLetter && b.letters[pixel]).length > limit;
 }
 
-const PAGE_HELPERS = [pixelsOf, differences, letterPixels, readText, isStillAnimated].join("\n");
+const PAGE_HELPERS = [pixelsOf, differences, readText, canStillChange].join("\n");
 const callOf = (fn, ...args) =>
   `(() => { ${PAGE_HELPERS}
     return (${fn})(${args.map((arg) => JSON.stringify(arg)).join(", ")}); })()`;
@@ -185,21 +174,27 @@ async function evaluate(send, expression) {
   return answer.result.value;
 }
 
-// The four captures of each of two texts at one crossing, or null when they could not prove it clear.
+// Whether a part of the page is a web component. Style sheets, animations and visibility inside one
+// are out of reach from the page.
+async function hasWebComponents(send) {
+  const { documents, strings } = await send("DOMSnapshot.captureSnapshot", { computedStyles: [] });
+  return documents.some(({ nodes }) =>
+    nodes.shadowRootType?.value.some((type) => strings[type] !== "user-agent"));
+}
+
+// The capture of the empty page and the four of each of two texts at one crossing, or null when
+// they could not prove it clear.
 async function captureCrossing(send, marks, selectors, crossing) {
   const captures = [];
-  const looks = marks.flatMap((mark, at) =>
-    inkStyles(mark).map((css, number) => ({ css, alone: number < 2 ? null : selectors[at] })));
-  for (const { css, alone } of looks) {
+  for (const css of [EMPTY_PAGE, ...marks.flatMap(inkStyles)]) {
     await evaluate(send, callOf(dressPage, SHEET_NAME, css));
-    if (alone && !await evaluate(send, callOf(isAlone, alone))) return null;
     const area = await evaluate(send, callOf(frameCrossing, selectors, crossing));
     if (!area) return null;
     const { data } = await send("Page.captureScreenshot",
       { format: "png", clip: { ...area, scale: 1 }, captureBeyondViewport: true });
     captures.push(data);
   }
-  return [captures.slice(0, 4), captures.slice(4)];
+  return [captures[0], captures.slice(1, 5), captures.slice(5)];
 }
 
 async function crossingStands(send, texts, crossing) {
@@ -226,6 +221,8 @@ async function crossingStands(send, texts, crossing) {
  * when the two marked texts overlap in one of its `crossings`. `send` calls the page.
  */
 export async function paintedOverlaps(send, findings) {
+  const isComparable = findings.some(({ texts }) => texts) && !await hasWebComponents(send);
+  if (!isComparable) return findings;
   const standing = [];
   for (const finding of findings) {
     let stands = !finding.texts;

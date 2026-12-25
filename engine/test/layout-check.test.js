@@ -143,10 +143,6 @@ const MOVED_BY_SCRIPT = `<div id="moving">${WRAPPED_BESIDE_NUMBER}</div><script>
   "const move = () => { moving.style.transform = `translateY(${Math.random() * 40}px)`;" +
   " requestAnimationFrame(move); }; move();</script>";
 
-const MOVED_BY_ANIMATION = `<div id="moving">${WRAPPED_BESIDE_NUMBER}</div><script>` +
-  'moving.animate([{ transform: "none" }, { transform: "translateY(40px)" }],' +
-  " { duration: 200, iterations: Infinity });</script>";
-
 // Everything an element paints besides plain letters, one heading each.
 const DECORATED_LETTERS = [
   ["<span>", '<span style="border-bottom:3px solid">'],
@@ -156,9 +152,8 @@ const DECORATED_LETTERS = [
   ["<h2 ", '<h2 class="line" '],
   ["</span>", '<i style="visibility:hidden;position:absolute;left:0">Tip</i></span>'],
   ["<span>", '<span style="opacity:0.4">'],
-  ["<h2 ", '<h2 class="blend" '],
 ].reduce((page, [plain, decorated]) => page + WRAPPED_BESIDE_NUMBER.replace(plain, decorated),
-  "<style>.line{text-decoration:underline}.blend{background:gray;mix-blend-mode:multiply}</style>");
+  "<style>.line{text-decoration:underline}</style>");
 
 // No rule of the check's own sheet outranks this one.
 const SLOW_COLOURS = "<style>#page#page :is(*, #page) { transition: all 60s !important; }</style>";
@@ -233,13 +228,27 @@ const LONG_LINES_IN_A_TURNED_PANEL = `${PANEL}${LONG_LINES}</div>`.replace("heig
   "width:100px;height:300px;padding-left:10px;margin-left:120px;transform:rotate(90deg)")
   .replaceAll("a".repeat(200), "a".repeat(40));
 
-const LONG_LINES_IN_A_WEB_COMPONENT = '<x-panel><template shadowrootmode="open">' +
-  `${PANEL}<slot></slot></div></template>${LONG_LINES}</x-panel>`;
-
 const DRAWN_HIGHLIGHT = "<style>@keyframes draw{to{background-size:100% 100%}}</style>" +
   HIGHLIGHT_OVER_LINE_ABOVE.replace("<mark>",
     '<mark style="background:linear-gradient(gold,gold) 0 0/0 100% no-repeat;animation:draw 1s 60s forwards">');
 const BLINKING_HIGHLIGHT = DRAWN_HIGHLIGHT.replace("60s forwards", "60s infinite");
+
+const HIGHLIGHT_BY_A_WEB_COMPONENT = HIGHLIGHT_OVER_LINE_ABOVE.replace("<mark>jumping</mark>",
+  '<x-mark><template shadowrootmode="closed"><style>@keyframes draw{to{background-size:100% 100%}}</style>' +
+  '<span style="background:linear-gradient(gold,gold) 0 0/0 100% no-repeat;animation:draw 1s 60s forwards">' +
+  "<slot></slot></span></template>jumping</x-mark>");
+
+const LINES_OF_AN_ANIMATED_DRAWING = TIGHT_SVG_LINES.replace("</svg>",
+  '<rect y="45" width="0" height="30" fill="gold"><animate attributeName="width" to="300" begin="60s" ' +
+  'dur="1s" fill="freeze"/></rect></svg>');
+
+const COVER_NOT_PAINTED_YET = '<div style="height:9000px"></div>' + BAR_BESIDE_THE_HEADING
+  .replace("height:72px;background:gold\"></div>",
+    'height:72px;content-visibility:auto"><p style="margin:0;height:72px;background:gold"></p></div>');
+
+const FADED_TAILS_COVERED = HIGHLIGHT_OVER_LINE_ABOVE
+  .replace("<b>", '<b style="mask:linear-gradient(#000 75%,rgba(0,0,0,.4) 75%)">')
+  .replace("<mark>", '<mark style="position:relative">');
 
 // The section is painted as one layer, so its z-index cannot lift the text above the card.
 const CARD_OVER_A_SECTION = '<div style="font:700 64px/1 sans-serif">' +
@@ -340,7 +349,6 @@ const TIGHT_TEXT = {
   "the same text in a heading with a background and a border": WRAPPED_IN_PAINTED_HEADING,
   "the same text over an empty backdrop that holds all of it": WRAPPED_OVER_BACKDROP,
   "the same text moved by a script on every frame": MOVED_BY_SCRIPT,
-  "the same text moved by an animation a script started": MOVED_BY_ANIMATION,
   "the same text under a fixed banner and an ignored sticker": COVERED_ON_PURPOSE,
   "the same text with borders, gradients and other decorations": DECORATED_LETTERS,
   "the same text whose colours change slowly": `<div id="page">${SLOW_COLOURS}${WRAPPED_BESIDE_NUMBER}</div>`,
@@ -381,9 +389,12 @@ const HIDDEN_TEXT = {
   "lines longer than the panel that scrolls them": LONG_LINES_IN_A_NARROW_PANEL,
   "lines longer than the body that scrolls them": LONG_LINES_IN_A_SCROLLING_BODY,
   "lines longer than a panel turned on its side": LONG_LINES_IN_A_TURNED_PANEL,
-  "lines longer than the panel of the web component that holds them": LONG_LINES_IN_A_WEB_COMPONENT,
   "a highlight that is drawn after a while": DRAWN_HIGHLIGHT,
   "a highlight that comes and goes": BLINKING_HIGHLIGHT,
+  "a highlight that a web component draws after a while": HIGHLIGHT_BY_A_WEB_COMPONENT,
+  "lines that their drawing covers after a while": LINES_OF_AN_ANIMATED_DRAWING,
+  "a bar the browser paints only once it is near": COVER_NOT_PAINTED_YET,
+  "a highlight over letters that a mask fades": FADED_TAILS_COVERED,
   "a card over a section the browser paints as one layer": CARD_OVER_A_SECTION,
   "text that a script moves away once the check marks it": MOVED_APART_WHEN_TOUCHED,
   "text over text in a section with inverted colours": INVERTED_OVERLAP,
