@@ -24,7 +24,7 @@ The **deep reviewer** reviews the whole diff adversarially: how it breaks on edg
 
 A finding is a problem this change causes: something the base branch got right and the change breaks, something the change says it does and does not do, or a breach of the project's rules in the lines it adds or changes. A defect in code or text the change adds is its own, even when the base has the same mistake elsewhere. Wrong text is a finding when it can mislead its reader, whether users or only maintainers read it; a synonym, or wording that means the same, never is.
 
-A problem the base branch already has is not a finding when the change neither causes it nor makes it worse. The reviewer reads the base's copy before calling it that, and what it cannot settle counts as a finding. It names the problem in one line under `### Follow-ups`, which leaves the verdict as it is, and the session files it as a follow-up item in the tracker.
+A problem the base branch already has is not a finding when the change neither causes it nor makes it worse: the reviewer names it in one line under `### Follow-ups`, which leaves the verdict as it is, and the session files it as a follow-up item in the tracker. The reviewer reads the base's copy before calling it that; a problem it cannot settle that way counts as a finding and never goes under Follow-ups.
 
 ## The verdict
 
