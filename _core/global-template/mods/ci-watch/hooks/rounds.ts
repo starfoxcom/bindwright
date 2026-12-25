@@ -179,9 +179,9 @@ export function laterPushText(prs: readonly string[], topics: readonly string[],
     'simplest one that removes the whole class, tell the user which one won and why, then push; the push ' +
     "spends them. A push that leaves each PR's own diff as it was, such as a merge of its base, needs none, " +
     'nor does one that leaves the PR only what a Bindwright update wrote (for the rest of an update after its helper ' +
-    "pin, only as it moves to a later release) on a branch that holds its base's tip: when the base has moved on, " +
-    'merge it into the branch and push again, ' +
-    "and so does one git's dry run shows sends nothing to the PR's branch, such as a tag push. Only a plain " +
+    "pin, only as it moves to a later release) on a branch that holds its base's tip, " +
+    "and neither does one git's dry run shows sends nothing to the PR's branch, such as a tag push. When the base of " +
+    'an update PR has moved on, merge it into the branch and push again. Only a plain ' +
     '`git push` on the Bash tool, run on its own after the commit (a `cd <absolute path> &&` before it or a ' +
     '`-C <absolute path>` on it, naming the folder the shell is in already, changes nothing), is dry-run and ' +
     'compared, from a clone that holds the PR\'s ' +
