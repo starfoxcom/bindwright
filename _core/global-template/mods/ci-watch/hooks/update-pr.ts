@@ -238,15 +238,17 @@ export async function pathsKeepingResearch(
 // itself changes is as that release wrote it: a file its record names holds the record's text, and any other is one the
 // release dropped, or a Markdown doc or the bind's answers or owned list edited in place. A file merged by hand keeps
 // the research, and so does one put back to the base's copy, which the PR's own diff no longer lists. Only a file the
-// PR changes neither before the push nor after it is left out: a merge of the base brought it in.
+// PR changes neither before the push nor after it is left out: a merge of the base brought it in, a symlink or a
+// submodule included. One of the PR's own that ends as either has no text to match, so it keeps the research.
 async function movesRelease(
   $: EngineInterface, repo: string, commits: Commits & { prHead: string }, head: Head, files: readonly Listed[],
 ): Promise<boolean> {
   const before = await versionAt($, repo, RECORD, commits.prHead)
   const after = before && (await head.recordVersion())
   if (!before || !after || !isAfter(after, before)) return false
-  const pushed = await filesPast($, { baseTip: commits.prHead, tip: commits.tip })
-  const shown = await filesPast($, { baseTip: commits.baseTip, tip: commits.prHead }, { isFromFork: true })
+  const { baseTip, tip, prHead } = commits
+  const pushed = await filesPast($, { baseTip: prHead, tip }, { keepsIrregular: true })
+  const shown = await filesPast($, { baseTip, tip: prHead }, { isFromFork: true, keepsIrregular: true })
   if (pushed === undefined || shown === undefined) return false
   const ownPaths = new Set([...shown, ...files].map(file => file.paths[0]!))
   for (const file of pushed) {

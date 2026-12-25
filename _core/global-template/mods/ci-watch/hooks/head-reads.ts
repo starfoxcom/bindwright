@@ -98,17 +98,19 @@ export function cloneHead($: EngineInterface, commits: Commits): Head {
   }
 }
 
-// A file git's raw diff lists as added, modified or deleted: its mode and blob after the change, the letter, its path.
-const RAW_LINE = /^:\d{6} (\d{6}) [0-9a-f]+ ([0-9a-f]{40,64}) ([AMD])\t(.+)$/
+// A file git's raw diff lists as added, modified, deleted or of another type: its mode and blob after the change, the
+// letter, its path.
+const RAW_LINE = /^:\d{6} (\d{6}) [0-9a-f]+ ([0-9a-f]{40,64}) ([AMDT])\t(.+)$/
 const STATUSES = { A: 'added', M: 'modified', D: 'removed' } as const
 const isRegular = (mode: string) => mode === '100644' || mode === '100755'
 
 /**
  * The files the local commit changes past the base's tip, or past where it left the base when `isFromFork`. Undefined
- * when git cannot say, or one of them ends as anything but a regular file.
+ * when git cannot say, or one of them changes type or ends as anything but a regular file (a symlink, a submodule),
+ * unless `keepsIrregular` lists that one as `irregular` with no blob to read.
  */
 export async function filesPast(
-  $: EngineInterface, { baseTip, tip }: Commits, { isFromFork = false } = {},
+  $: EngineInterface, { baseTip, tip }: Commits, { isFromFork = false, keepsIrregular = false } = {},
 ): Promise<Listed[] | undefined> {
   const from = isFromFork ? ['--merge-base'] : []
   const options = ['-r', '--raw', '--no-abbrev', '--no-renames', '--ignore-submodules=none', ...from]
@@ -117,9 +119,10 @@ export async function filesPast(
   const listed: Listed[] = []
   for (const line of diff.out.split(/\r?\n/).filter(text => text !== '')) {
     const [, mode = '', sha = '', letter = '', path = ''] = RAW_LINE.exec(line) ?? []
-    if (path === '' || (letter !== 'D' && !isRegular(mode))) return undefined
-    const status = STATUSES[letter as keyof typeof STATUSES]
-    listed.push({ paths: [path], status, sha: letter === 'D' ? null : sha })
+    const isIrregular = letter === 'T' || (letter !== 'D' && !isRegular(mode))
+    if (path === '' || (isIrregular && !keepsIrregular)) return undefined
+    const status = isIrregular ? 'irregular' : STATUSES[letter as keyof typeof STATUSES]
+    listed.push({ paths: [path], status, sha: isIrregular || letter === 'D' ? null : sha })
   }
   return listed
 }

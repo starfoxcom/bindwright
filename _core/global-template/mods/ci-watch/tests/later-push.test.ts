@@ -420,6 +420,24 @@ const MOVED_ROWS: { name: string; state?: Partial<Seen>; refused: boolean }[] = 
     refused: false,
   },
   {
+    name: 'with a submodule only a merge of the base moved goes on',
+    state: {
+      pushedFiles: [RECORD_FILE, RULE_FILE],
+      pushChanges: [RECORD_FILE, RULE_FILE, { path: 'vendor/lib', status: 'M', mode: '160000', text: '' }],
+      shownFiles: [RECORD_FILE, RULE_FILE],
+    },
+    refused: false,
+  },
+  {
+    name: 'with a recorded file put back to the base\'s symlink is refused',
+    state: {
+      pushedFiles: [RECORD_FILE, ADDED_FILE],
+      pushChanges: [RECORD_FILE, { ...RULE_FILE, status: 'T', mode: '120000' }],
+      shownFiles: [RECORD_FILE, RULE_FILE, ADDED_FILE],
+    },
+    refused: true,
+  },
+  {
     name: 'already at the release its PR shows is refused',
     state: {
       records: {

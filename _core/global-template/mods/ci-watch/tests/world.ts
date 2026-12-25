@@ -15,6 +15,9 @@ export type CompareFile = string | [string, string] | { path: string; status?: s
 /** The id GitHub gives the blob a path holds at HEAD_SHA, as its compare and contents API both name it. */
 export const blobOf = (path: string) => `blob:${path}`
 
+/** A line of git's raw diff: `mode` is the file's mode after the change (default: a regular file's). */
+type RawFile = { path: string; status: 'A' | 'M' | 'D' | 'T'; mode?: string; text: string }
+
 export type Seen = {
   prompts: string[]
   files: Map<string, string>
@@ -173,11 +176,11 @@ export type Seen = {
    *  or null with no branch checked out. */
   pushRemote?: Record<string, string | null>
   /** The files the commit being pushed changes past the PR's base, as git's raw diff lists them in this clone. */
-  pushedFiles?: { path: string; status: 'A' | 'M' | 'D'; text: string }[]
+  pushedFiles?: RawFile[]
   /** The files the push itself changes past the PR's head (default: `pushedFiles`). */
-  pushChanges?: { path: string; status: 'A' | 'M' | 'D'; text: string }[]
+  pushChanges?: RawFile[]
   /** The files the PR changes at its head on GitHub, before the push (default: none). */
-  shownFiles?: { path: string; status: 'A' | 'M' | 'D'; text: string }[]
+  shownFiles?: RawFile[]
   /** The bind record the commit being pushed holds in this clone: its version, and the text it keeps for each path. */
   pushedRecord?: { version: string; files: Record<string, string> }
   /** The folders `git` finds in no repository, or in one it cannot open, by what it prints for each. */
@@ -838,8 +841,11 @@ function pushedFilesAnswer(seen: Seen, words: readonly string[]): [number, strin
   const [verb] = words
   const known = [...(seen.pushedFiles ?? []), ...(seen.pushChanges ?? []), ...(seen.shownFiles ?? [])]
   if (verb === 'diff-tree' && words.includes('--raw')) {
-    const lines = (rawDiffFiles(seen, words) ?? []).map(file =>
-      `:100644 100644 ${'0'.repeat(40)} ${blobIdOf(known.indexOf(file))} ${file.status}\t${file.path}\n`)
+    const lines = (rawDiffFiles(seen, words) ?? []).map(file => {
+      const { path, status, mode = '100644' } = file
+      const oldMode = status === 'T' ? '100644' : mode
+      return `:${oldMode} ${mode} ${'0'.repeat(40)} ${blobIdOf(known.indexOf(file))} ${status}\t${path}\n`
+    })
     return [0, lines.join('')]
   }
   if (verb === 'cat-file' && words[2]?.endsWith(':.bindwright/pristine.json')) {
