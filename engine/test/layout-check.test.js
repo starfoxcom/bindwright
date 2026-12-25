@@ -143,12 +143,44 @@ const MOVED_BY_SCRIPT = `<div id="moving">${WRAPPED_BESIDE_NUMBER}</div><script>
   "const move = () => { moving.style.transform = `translateY(${Math.random() * 40}px)`;" +
   " requestAnimationFrame(move); }; move();</script>";
 
+const MOVED_BY_ANIMATION = `<div id="moving">${WRAPPED_BESIDE_NUMBER}</div><script>` +
+  'moving.animate([{ transform: "none" }, { transform: "translateY(40px)" }],' +
+  " { duration: 200, iterations: Infinity });</script>";
+
+// Everything an element paints besides plain letters, one heading each.
+const DECORATED_LETTERS = [
+  ["<span>", '<span style="border-bottom:3px solid">'],
+  ["<b>", '<b style="outline:1px solid">'],
+  ["<span>", '<span style="background:linear-gradient(red,blue);background-clip:text;color:transparent">'],
+  ["<span>", '<span style="-webkit-text-stroke:2px red">'],
+  ["<h2 ", '<h2 class="line" '],
+  ["</span>", '<i style="visibility:hidden;position:absolute;left:0">Tip</i></span>'],
+  ["1.", "\u{1F680}"],
+].reduce((page, [plain, decorated]) => page + WRAPPED_BESIDE_NUMBER.replace(plain, decorated),
+  "<style>.line{text-decoration:underline}</style>");
+
+const TIGHT_SVG_LINES =
+  '<svg width="300" height="160" style="font:700 64px sans-serif"><text y="60">' +
+  '<tspan x="0">First</tspan><tspan x="0" dy="60">Second</tspan></text></svg>';
+
+const COVERED_ON_PURPOSE = WRAPPED_BESIDE_NUMBER +
+  '<div style="position:fixed;top:60px;left:0;width:100%;height:30px;background:gold">Banner</div>' +
+  '<i data-layout-ignore style="position:absolute;top:150px;left:20px;background:gold">Sticker</i>';
+
 // The policy refuses style attributes too, so the heading is styled by a sheet with its nonce.
 const STRICT_POLICY = '<meta http-equiv="Content-Security-Policy" ' +
   "content=\"default-src 'none'; style-src 'nonce-page'\">" +
   '<style nonce="page">h2{font:700 64px/1 sans-serif;width:300px}</style>';
 
-const COVER = '<div style="position:absolute;top:262px;left:55px;width:80px;font:16px/20px sans-serif">Cover</div>';
+const COVER = '<div style="position:absolute;top:262px;left:55px;font:16px/20px sans-serif"><mark>Cover</mark></div>';
+
+const LONG_TEXT_COVERED =
+  '<p style="font:16px/20px sans-serif;width:340px"><span>' + "Plain words fill many lines. ".repeat(60) +
+  '</span><mark style="position:relative;top:-100px">ab</mark></p>';
+
+const REPLACED_WHEN_TOUCHED = '<div id="live"></div><script>' +
+  `const draw = () => { live.innerHTML = '${HIGHLIGHT_OVER_LINE_ABOVE}'; }; draw();` +
+  " new MutationObserver(draw).observe(live, { subtree: true, attributes: true });</script>";
 
 const ROTATED_LABEL_COVERED =
   '<div style="position:absolute;top:200px;left:0;width:150px;font:16px/20px sans-serif;' +
@@ -241,6 +273,10 @@ const TIGHT_TEXT = {
   "the same text in a heading with a background and a border": WRAPPED_IN_PAINTED_HEADING,
   "the same text over an empty backdrop that holds all of it": WRAPPED_OVER_BACKDROP,
   "the same text moved by a script on every frame": MOVED_BY_SCRIPT,
+  "the same text moved by an animation a script started": MOVED_BY_ANIMATION,
+  "the same text under a fixed banner and an ignored sticker": COVERED_ON_PURPOSE,
+  "the same text with borders, gradients and other decorations": DECORATED_LETTERS,
+  "tightly spaced lines of an SVG text": TIGHT_SVG_LINES,
   "a card pulled up whose background lies behind the letters it meets": CARD_OVER_HEADING,
 };
 
@@ -266,6 +302,8 @@ const HIDDEN_TEXT = {
   "a bar beside the heading, pulled over its last line": BAR_BESIDE_THE_HEADING,
   "an outline over the line above it": OUTLINE_OVER_LINE_ABOVE,
   "a painted card pulled up on top of the heading before it": CARD_ON_TOP_OF_HEADING,
+  "two letters over a long text": LONG_TEXT_COVERED,
+  "a highlight over text that a script replaces once the check marks it": REPLACED_WHEN_TOUCHED,
   "text over the end of a rotated label": ROTATED_LABEL_COVERED,
   "text over the end of a vertical label": VERTICAL_LABEL_COVERED,
 };

@@ -18,7 +18,7 @@ import {
   profilePrefix, removeProfile, stopBrowserProcesses, stopOnSignals, stopProfile, sweepStaleProfiles,
   waitWhileRunning,
 } from "./browser-cleanup.mjs";
-import { coveredTexts, TEXT_MARK } from "./layout-ink.mjs";
+import { coveredTexts, FLOAT_MARK, TEXT_MARK } from "./layout-ink.mjs";
 import { pageCheckScript } from "./layout-page.mjs";
 
 const DEFAULT_WIDTHS = [390, 1280];
@@ -352,7 +352,7 @@ async function checkWidth(client, sessionId, options, width) {
   await send("Page.enable");
   await navigate(client, sessionId, options.url);
   const evaluation = await send("Runtime.evaluate", {
-    expression: pageCheckScript(TEXT_MARK),
+    expression: pageCheckScript(TEXT_MARK, FLOAT_MARK),
     awaitPromise: true,
     returnByValue: true,
   });

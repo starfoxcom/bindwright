@@ -4,10 +4,10 @@
 
 /**
  * The script the CLI evaluates in each loaded page. It resolves to the page's findings and the
- * number of texts it marked with `mark`: an overlap with `texts` stands only when one of those
- * two is painted over.
+ * number of texts it numbered with `textMark`: an overlap with `texts` stands only when one of
+ * those two is painted over. What covers content on purpose gets `floatMark`.
  */
-export function pageCheckScript(mark) {
+export function pageCheckScript(textMark, floatMark) {
   const parts = [
     runLayoutCheck,
     sidewaysFinding,
@@ -17,6 +17,7 @@ export function pageCheckScript(mark) {
     overflowsItsBox,
     measure,
     floats,
+    isPinned,
     selectorOf,
     overlapFindings,
     isInlineText,
@@ -24,10 +25,11 @@ export function pageCheckScript(mark) {
     rectsMeet,
   ];
   const sources = parts.map((part) => part.toString()).join("\n");
-  return `(async () => {\n${sources}\nreturn runLayoutCheck(${JSON.stringify(mark)});\n})()`;
+  const marks = JSON.stringify([textMark, floatMark]);
+  return `(async () => {\n${sources}\nreturn runLayoutCheck(...${marks});\n})()`;
 }
 
-async function runLayoutCheck(mark) {
+async function runLayoutCheck(textMark, floatMark) {
   // Scripts fill in text after the load event (translations, counters), so the page is read
   // once it has stopped changing: 300 ms without a DOM change, 3 s at most.
   await new Promise((done) => {
@@ -57,7 +59,10 @@ async function runLayoutCheck(mark) {
   }
   const texts = [];
   findings.push(...overlapFindings(boxes, texts));
-  texts.forEach((el, number) => el.setAttribute(mark, number));
+  texts.forEach((el, number) => el.setAttribute(textMark, number));
+  for (const el of document.querySelectorAll("body *")) {
+    if (el.matches("[data-layout-ignore]") || isPinned(el)) el.setAttribute(floatMark, "");
+  }
   return { findings, textCount: texts.length };
 }
 
@@ -126,10 +131,13 @@ function measure(el) {
 
 function floats(el) {
   for (let node = el; node && node !== document.documentElement; node = node.parentElement) {
-    const { position } = getComputedStyle(node);
-    if (position === "fixed" || position === "sticky") return true;
+    if (isPinned(node)) return true;
   }
   return false;
+}
+
+function isPinned(el) {
+  return ["fixed", "sticky"].includes(getComputedStyle(el).position);
 }
 
 function selectorOf(el) {
