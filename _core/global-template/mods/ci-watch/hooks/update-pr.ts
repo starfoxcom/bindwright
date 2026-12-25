@@ -23,7 +23,7 @@ import { landsPublishedPin, releaseDigests } from './pin-pr'
 // through one; the head holds the base's tip. Any answer that is not a clean yes is no, so an update that adds a file
 // of its own, or changes an added file after the update wrote it, keeps the research. A push to an open PR is judged
 // the same way, its files read from the session's clone, since GitHub does not hold them yet, and one to the rest of an
-// update must also move it to a later release, with each file it changes as that release wrote it.
+// update must also move it to a later release, with each of its files as that release wrote it (movesRelease).
 
 // GitHub's compare lists at most this many files, so a list this long may be cut.
 const MAX_FILES = 300
@@ -156,7 +156,7 @@ async function landsRecord($: EngineInterface, repo: string, baseTip: string, he
 // Whether a file is one of the bind's own answers or owned list, which setup and update alone write, changed in place
 // by an update's answer (such as keeping no changelog).
 const BIND_STATE = new Set(['.bindwright/project.json', '.bindwright/owned'])
-const isBindStateEdit = (file: ChangedFile) =>
+const isBindStateEdit = (file: Listed) =>
   file.status === 'modified' && file.paths.every(path => BIND_STATE.has(path))
 
 // Whether a file the PR adds holds exactly the text the head's bind record keeps for its path, as the update wrote it.
@@ -236,19 +236,22 @@ export async function pathsKeepingResearch(
 
 // Whether a push moves an open update from the release its PR shows at `prHead` to a later one, and every file the push
 // itself changes is as that release wrote it: a file its record names holds the record's text, and any other is one the
-// release dropped, a Markdown doc or the bind's answers or owned list. A file merged by hand keeps the research.
+// release dropped, or a Markdown doc or the bind's answers or owned list edited in place. A file merged by hand keeps
+// the research, and so does one put back to the base's copy, which the PR's own diff no longer lists. Only a file the
+// PR changes neither before the push nor after it is left out: a merge of the base brought it in.
 async function movesRelease(
-  $: EngineInterface, repo: string, commits: Commits & { prHead: string }, head: Head, files: readonly ChangedFile[],
+  $: EngineInterface, repo: string, commits: Commits & { prHead: string }, head: Head, files: readonly Listed[],
 ): Promise<boolean> {
   const before = await versionAt($, repo, RECORD, commits.prHead)
   const after = before && (await head.recordVersion())
   if (!before || !after || !isAfter(after, before)) return false
   const pushed = await filesPast($, { baseTip: commits.prHead, tip: commits.tip })
-  if (pushed === undefined) return false
-  const pushedPaths = new Set(pushed.map(file => file.paths[0]!))
-  for (const file of files) {
+  const shown = await filesPast($, { baseTip: commits.baseTip, tip: commits.prHead }, { isFromFork: true })
+  if (pushed === undefined || shown === undefined) return false
+  const ownPaths = new Set([...shown, ...files].map(file => file.paths[0]!))
+  for (const file of pushed) {
     const path = file.paths[0]!
-    if (path === RECORD || !pushedPaths.has(path)) continue
+    if (path === RECORD || !ownPaths.has(path)) continue
     const text = await head.recordText(path)
     const isAsWritten = text === undefined
       ? file.status === 'removed' || isDocEdit(file) || isBindStateEdit(file)

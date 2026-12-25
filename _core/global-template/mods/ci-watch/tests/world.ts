@@ -174,8 +174,10 @@ export type Seen = {
   pushRemote?: Record<string, string | null>
   /** The files the commit being pushed changes past the PR's base, as git's raw diff lists them in this clone. */
   pushedFiles?: { path: string; status: 'A' | 'M' | 'D'; text: string }[]
-  /** The paths the push itself changes past the PR's head (default: every one of `pushedFiles`). */
-  pushedPaths?: string[]
+  /** The files the push itself changes past the PR's head (default: `pushedFiles`). */
+  pushChanges?: { path: string; status: 'A' | 'M' | 'D'; text: string }[]
+  /** The files the PR changes at its head on GitHub, before the push (default: none). */
+  shownFiles?: { path: string; status: 'A' | 'M' | 'D'; text: string }[]
   /** The bind record the commit being pushed holds in this clone: its version, and the text it keeps for each path. */
   pushedRecord?: { version: string; files: Record<string, string> }
   /** The folders `git` finds in no repository, or in one it cannot open, by what it prints for each. */
@@ -823,22 +825,28 @@ function remotesAnswer(seen: Seen, folder: string, words: readonly string[]): [n
   return undefined
 }
 
+// The files a raw diff of git lists, for the three the mod asks for: what the PR changes before the push, past where
+// its head left the base; what the push changes past that head; and what the PR changes after it.
+function rawDiffFiles(seen: Seen, words: readonly string[]) {
+  if (words.includes('--merge-base')) return seen.shownFiles
+  const isPastHead = words.includes(seen.head ?? 'a1')
+  return (isPastHead ? seen.pushChanges : undefined) ?? seen.pushedFiles
+}
+
 // The files the pushed commit changes, as git's raw diff lists them, and each one's blob.
 function pushedFilesAnswer(seen: Seen, words: readonly string[]): [number, string] | undefined {
   const [verb] = words
+  const known = [...(seen.pushedFiles ?? []), ...(seen.pushChanges ?? []), ...(seen.shownFiles ?? [])]
   if (verb === 'diff-tree' && words.includes('--raw')) {
-    const isPastHead = seen.pushedPaths !== undefined && words.includes(seen.head ?? 'a1')
-    const lines = (seen.pushedFiles ?? []).map(({ path, status }, at) =>
-      isPastHead && !seen.pushedPaths!.includes(path)
-        ? ''
-        : `:100644 100644 ${'0'.repeat(40)} ${blobIdOf(at)} ${status}\t${path}\n`)
+    const lines = (rawDiffFiles(seen, words) ?? []).map(file =>
+      `:100644 100644 ${'0'.repeat(40)} ${blobIdOf(known.indexOf(file))} ${file.status}\t${file.path}\n`)
     return [0, lines.join('')]
   }
   if (verb === 'cat-file' && words[2]?.endsWith(':.bindwright/pristine.json')) {
     return seen.pushedRecord === undefined ? [128, ''] : [0, JSON.stringify(seen.pushedRecord)]
   }
   if (verb === 'cat-file' && words[1] === 'blob') {
-    const file = seen.pushedFiles?.find((_, at) => blobIdOf(at) === words[2])
+    const file = known.find((_, at) => blobIdOf(at) === words[2])
     return file === undefined ? [128, ''] : [0, file.text]
   }
   return undefined

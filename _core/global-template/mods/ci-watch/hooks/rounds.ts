@@ -178,7 +178,8 @@ export function laterPushText(prs: readonly string[], topics: readonly string[],
     'topic since the last PR opened or took new work counts once), compare them, build the change on the ' +
     'simplest one that removes the whole class, tell the user which one won and why, then push; the push ' +
     "spends them. A push that leaves each PR's own diff as it was, such as a merge of its base, needs none, " +
-    'nor does one that leaves the PR only what a Bindwright update wrote, ' +
+    'nor does one that leaves the PR only what a Bindwright update wrote (for the rest of an update after its helper ' +
+    'pin, only as it moves to a later release), ' +
     "and so does one git's dry run shows sends nothing to the PR's branch, such as a tag push. Only a plain " +
     '`git push` on the Bash tool, run on its own after the commit (a `cd <absolute path> &&` before it or a ' +
     '`-C <absolute path>` on it, naming the folder the shell is in already, changes nothing), is dry-run and ' +

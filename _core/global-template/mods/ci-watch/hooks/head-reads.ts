@@ -104,11 +104,14 @@ const STATUSES = { A: 'added', M: 'modified', D: 'removed' } as const
 const isRegular = (mode: string) => mode === '100644' || mode === '100755'
 
 /**
- * The files the local commit changes past the base's tip, or undefined when git cannot say, or one of them ends as
- * anything but a regular file.
+ * The files the local commit changes past the base's tip, or past where it left the base when `isFromFork`. Undefined
+ * when git cannot say, or one of them ends as anything but a regular file.
  */
-export async function filesPast($: EngineInterface, { baseTip, tip }: Commits): Promise<Listed[] | undefined> {
-  const options = ['-r', '--raw', '--no-abbrev', '--no-renames', '--ignore-submodules=none']
+export async function filesPast(
+  $: EngineInterface, { baseTip, tip }: Commits, { isFromFork = false } = {},
+): Promise<Listed[] | undefined> {
+  const from = isFromFork ? ['--merge-base'] : []
+  const options = ['-r', '--raw', '--no-abbrev', '--no-renames', '--ignore-submodules=none', ...from]
   const diff = await gitIn($, undefined, ['diff-tree', ...options, baseTip, tip, '--'])
   if (diff.exitCode !== 0) return undefined
   const listed: Listed[] = []

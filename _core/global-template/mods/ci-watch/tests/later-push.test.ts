@@ -388,7 +388,34 @@ const MOVED_ROWS: { name: string; state?: Partial<Seen>; refused: boolean }[] = 
     name: 'with a file tuned by hand before, which this push leaves alone, goes on',
     state: {
       pushedFiles: [RECORD_FILE, { ...RULE_FILE, text: 'mine\n' }, ADDED_FILE],
-      pushedPaths: [RECORD_FILE.path, ADDED],
+      pushChanges: [RECORD_FILE, ADDED_FILE],
+    },
+    refused: false,
+  },
+  {
+    name: 'without a file it added before, which the release still ships, is refused',
+    state: {
+      pushedFiles: [RECORD_FILE, RULE_FILE],
+      pushChanges: [RECORD_FILE, { ...ADDED_FILE, status: 'D' }],
+      shownFiles: [RECORD_FILE, RULE_FILE, ADDED_FILE],
+    },
+    refused: true,
+  },
+  {
+    name: 'with a recorded file put back to the base\'s older copy is refused',
+    state: {
+      pushedFiles: [RECORD_FILE, ADDED_FILE],
+      pushChanges: [RECORD_FILE, { ...RULE_FILE, text: 'old rule\n' }],
+      shownFiles: [RECORD_FILE, RULE_FILE, ADDED_FILE],
+    },
+    refused: true,
+  },
+  {
+    name: 'with a file only a merge of the base brought in goes on',
+    state: {
+      pushedFiles: [RECORD_FILE, RULE_FILE],
+      pushChanges: [RECORD_FILE, RULE_FILE, { path: 'src/x.ts', status: 'M', text: 'x' }],
+      shownFiles: [RECORD_FILE, RULE_FILE],
     },
     refused: false,
   },
