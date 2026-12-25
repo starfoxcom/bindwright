@@ -12,15 +12,10 @@ export function pageCheckScript() {
     hasDirectText,
     overflowsItsBox,
     measure,
-    lineBoxes,
-    isDrawnToSize,
-    paintedBoxes,
-    paintsItsBox,
     floats,
     selectorOf,
     overlapFindings,
     overlaps,
-    countsByLine,
     rectsMeet,
   ];
   const sources = parts.map((part) => part.toString()).join("\n");
@@ -116,55 +111,10 @@ function measure(el) {
     // One box per line: a wrapped inline element's bounding box spans every line it sits on,
     // so it would cover the other inline elements on those lines.
     rects: [...el.getClientRects()],
-    lineRects: hasDirectText(el) && isDrawnToSize(el) ? lineBoxes(el) : null,
-    painted: paintedBoxes(el),
     // Headers and floating buttons sit over content on purpose, and so does their text.
     floating: floats(el),
     selector: selectorOf(el),
   };
-}
-
-// An inline element's box is as tall as its font, which tight line spacing makes taller than the
-// line, so it reaches into the lines above and below without covering their text. Such a box counts
-// at its line height, and never below the font size, where the letters themselves collide.
-function lineBoxes(el) {
-  const rects = [...el.getClientRects()];
-  const style = getComputedStyle(el);
-  const lineHeight = parseFloat(style.lineHeight);
-  if (style.display !== "inline" || Number.isNaN(lineHeight)) return rects;
-  const paddingPx = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
-  const keptPx = Math.max(lineHeight, parseFloat(style.fontSize));
-  return rects.map(({ left, right, top, bottom }) => {
-    const trimPx = Math.max(0, bottom - top - paddingPx - keptPx) / 2;
-    return { left, right, top: top + trimPx, bottom: bottom - trimPx };
-  });
-}
-
-// A box can count at its line height only where the page draws it at the size its styles give. A
-// rotated, scaled or zoomed box differs from its offset size, and SVG text has none.
-function isDrawnToSize(el) {
-  if (getComputedStyle(el).writingMode !== "horizontal-tb") return false;
-  const box = el.getBoundingClientRect();
-  return Math.abs(box.width - el.offsetWidth) <= 1 && Math.abs(box.height - el.offsetHeight) <= 1;
-}
-
-/** The element and its ancestors that paint something behind their content. */
-function paintedBoxes(el) {
-  const painted = [];
-  for (let node = el; node; node = node.parentElement) {
-    if (paintsItsBox(node)) painted.push(node);
-  }
-  return painted;
-}
-
-function paintsItsBox(el) {
-  const style = getComputedStyle(el);
-  const color = style.backgroundColor;
-  const hasColor = !(color.startsWith("rgba(") && color.endsWith(", 0)")) && !color.endsWith("/ 0)");
-  const { borderTopWidth, borderRightWidth, borderBottomWidth, borderLeftWidth } = style;
-  const borders = [borderTopWidth, borderRightWidth, borderBottomWidth, borderLeftWidth];
-  const hasBorder = borders.some((width) => parseFloat(width) > 0);
-  return hasColor || hasBorder || style.backgroundImage !== "none" || style.boxShadow !== "none";
 }
 
 function floats(el) {
@@ -198,17 +148,7 @@ function overlapFindings(boxes) {
 function overlaps(first, second) {
   if (first.floating || second.floating) return false;
   if (first.el.contains(second.el) || second.el.contains(first.el)) return false;
-  const meet = (key) => first[key].some((a) => second[key].some((b) => rectsMeet(a, b)));
-  if (!meet("rects")) return false;
-  return countsByLine(first, second) && countsByLine(second, first) ? meet("lineRects") : true;
-}
-
-// A painted box covers all of its area. A block that holds both texts paints once, behind them
-// both, so it hides neither; an inline one paints line by line, over the line above it.
-function countsByLine(box, other) {
-  const canCover = (node) =>
-    getComputedStyle(node).display === "inline" || !node.contains(other.el);
-  return box.lineRects !== null && !box.painted.some(canCover);
+  return first.rects.some((a) => second.rects.some((b) => rectsMeet(a, b)));
 }
 
 function rectsMeet(a, b) {
