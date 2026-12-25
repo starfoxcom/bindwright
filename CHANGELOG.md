@@ -8,6 +8,29 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.28.0] — 2026-12-24
+
+The pull request reviews now share one rule for what blocks a merge and let fewer serious defects through, setup also finds the credentials your .env.example files name, and updates ask less.
+
+### Changed
+
+- **The reviews now say what a finding is the same way everywhere.** The review prompts blocked on "any real finding" while the rules file let only a regression or a break of the PR's own goal block. Now a finding is a problem the PR causes, a breach of your project's rules in the lines it adds or changes included. A problem your base branch already had is named under `### Follow-ups` and leaves the verdict alone, and wrong text blocks only when it can mislead its reader. On 128 saved commits the new text let none of the 40 serious defects through, where the old one let 3 through. Expect somewhat more routine reviews that block a clean PR over something true but harmless: 10 of 33 clean commits against 4 of 33. A gap the comparable community tool shares now counts as accepted only when `.github/review-guide.md` names it. Own docs to check: `any real finding`, `fully clean`, `regression from the base branch`, `comparable community tool`.
+- **`docs/security-posture.md` reads right once it is filled in.** Its opening no longer tells you to fill in tables you already filled in, and setup asks about the two rows a repo can't answer: developer machines and third-party apps.
+
+### Fixed
+
+- **Setup and `/bindwright:doctor` find the credentials your app takes, not only your workflows' secrets.** They now also read the names in the env example files git tracks, such as `.env.example`, so a bot token or a database password gets its row in the credential inventory. They read names only, never values, and never open a `.env` file.
+- **The reason for the routine review model uses the same numbers as the release notes,** and says plainly that the model before it is the one that costs about three times as much.
+- **`/bindwright:update` asks less and says more:**
+  - It gives reasons only for the review models it asks about.
+  - It looks for a rule of your own on when review models may change, and asks whether Bindwright's trial counts for it.
+  - It points out a comment in your review settings that the new models make false.
+  - It keeps your own table of review models and changes only the names you agreed to, without a second question.
+  - A file you own that already holds the new text settles by itself.
+  - It says early that the helper's pin needs a pull request of its own.
+  - It names entries in `.bindwright/owned` that no longer protect a file.
+  - It reads a session skill again before running it, when the update changed that skill.
+
 ## [v8.27.0] — 2026-12-23
 
 Setup and updates now ask which models review your pull requests, the new 5.6 picks catch far more real defects for less money, and a new command finds docs that no longer match your code.

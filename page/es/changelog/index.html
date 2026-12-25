@@ -57,6 +57,48 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
   <section id="releases" aria-labelledby="releases-title">
     <h2 id="releases-title" class="visually-hidden" data-t="changelog.releases">Versiones</h2>
     <!-- changelog:releases -->
+    <article class="release" id="v8.28.0">
+      <div class="release-head">
+        <h3><a href="#v8.28.0">v8.28.0</a></h3>
+        <p class="release-date"><time datetime="2026-12-24">2026-12-24</time></p>
+        <p class="release-counts">2 <span data-t="changelog.count.changed.other">cambios</span>, 3 <span data-t="changelog.count.fixed.other">correcciones</span></p>
+      </div>
+      <div class="release-body">
+        <p class="release-summary" lang="en">The pull request reviews now share one rule for what blocks a merge and let fewer serious defects through, setup also finds the credentials your .env.example files name, and updates ask less.</p>
+        <h4 data-t="changelog.section.changed">Cambios</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>The reviews now say what a finding is the same way everywhere.</strong></summary>
+            <p>The review prompts blocked on &quot;any real finding&quot; while the rules file let only a regression or a break of the PR's own goal block. Now a finding is a problem the PR causes, a breach of your project's rules in the lines it adds or changes included. A problem your base branch already had is named under <code>### Follow-ups</code> and leaves the verdict alone, and wrong text blocks only when it can mislead its reader. On 128 saved commits the new text let none of the 40 serious defects through, where the old one let 3 through. Expect somewhat more routine reviews that block a clean PR over something true but harmless: 10 of 33 clean commits against 4 of 33. A gap the comparable community tool shares now counts as accepted only when <code>.github/review-guide.md</code> names it. Own docs to check: <code>any real finding</code>, <code>fully clean</code>, <code>regression from the base branch</code>, <code>comparable community tool</code>.</p>
+          </details></li>
+          <li><details>
+            <summary><strong><code>docs/security-posture.md</code> reads right once it is filled in.</strong></summary>
+            <p>Its opening no longer tells you to fill in tables you already filled in, and setup asks about the two rows a repo can't answer: developer machines and third-party apps.</p>
+          </details></li>
+        </ul>
+        <h4 data-t="changelog.section.fixed">Correcciones</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>Setup and <code>/bindwright:doctor</code> find the credentials your app takes, not only your workflows' secrets.</strong></summary>
+            <p>They now also read the names in the env example files git tracks, such as <code>.env.example</code>, so a bot token or a database password gets its row in the credential inventory. They read names only, never values, and never open a <code>.env</code> file.</p>
+          </details></li>
+          <li><strong>The reason for the routine review model uses the same numbers as the release notes,</strong> and says plainly that the model before it is the one that costs about three times as much.</li>
+          <li><details>
+            <summary><strong><code>/bindwright:update</code> asks less and says more:</strong></summary>
+            <ul>
+              <li>It gives reasons only for the review models it asks about.</li>
+              <li>It looks for a rule of your own on when review models may change, and asks whether Bindwright's trial counts for it.</li>
+              <li>It points out a comment in your review settings that the new models make false.</li>
+              <li>It keeps your own table of review models and changes only the names you agreed to, without a second question.</li>
+              <li>A file you own that already holds the new text settles by itself.</li>
+              <li>It says early that the helper's pin needs a pull request of its own.</li>
+              <li>It names entries in <code>.bindwright/owned</code> that no longer protect a file.</li>
+              <li>It reads a session skill again before running it, when the update changed that skill.</li>
+            </ul>
+          </details></li>
+        </ul>
+      </div>
+    </article>
     <article class="release" id="v8.27.0">
       <div class="release-head">
         <h3><a href="#v8.27.0">v8.27.0</a></h3>
@@ -5012,7 +5054,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
 </main>
 <footer>
   <p data-t="footer.note">Bindwright funciona con Claude Code. No está hecho ni respaldado por Anthropic, ni afiliado a ella.</p>
-  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.27.0" data-version>8.27.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
+  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.28.0" data-version>8.28.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
 </footer>
 </body>
 </html>
