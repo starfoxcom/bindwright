@@ -322,6 +322,13 @@ def _put(root, path, text, exclusive=False):
         f.write(text)
 
 
+def _put_record(root, text):
+    """Saves the bind record, leaving a file that differs from it in line endings alone as it is: git
+    checks it out with CRLF on Windows, and a rewrite would show as a change with an empty diff."""
+    if _reader(root)(PRISTINE) != text:
+        _put(root, PRISTINE, text)
+
+
 def _remove_moved(target):
     """Deletes a moved file's old copy, then its folder once nothing else is in it."""
     if os.path.lexists(target):
@@ -384,7 +391,7 @@ def run_update(root, bind_with, version, state_json):
             _put(root, path, text, exclusive=True)
     for path in plan["remove"]:
         _remove_moved(at(path))
-    _put(root, PRISTINE, record)
+    _put_record(root, record)
     _mark_local_record_done(root, settled)
     out = {o: plan[o] for o in OUTCOMES}
     out.update(renamed=plan["renamed"], owned_changed=plan["owned_changed"], skipped=skipped,
@@ -583,5 +590,5 @@ def keep_base(root, paths, state_json):
     # The record the last update wrote keeps the newer bases, which would undo the hold of a
     # git-ignored file.
     _unsettle(root, paths)
-    _put(root, PRISTINE, state_json(state))
+    _put_record(root, state_json(state))
     return result

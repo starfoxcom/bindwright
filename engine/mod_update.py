@@ -150,11 +150,19 @@ def _is_newer(installed, shipped):
     return version_key(installed) > version_key(shipped)
 
 
+def _holds_shipped(versions, folder, files):
+    """True when the installed copy names the shipped version and matches every shipped file, so an update has
+    nothing to bring: only files the mod no longer ships may differ, and they wait for the next version."""
+    is_same = versions["version"] is not None and versions["version"] == versions["shipped_version"]
+    return is_same and not set(files) & set(_shipped_files(folder))
+
+
 def mod_status(home, folder):
     """The installed copy's state and differing files, with its version and the shipped one's. A whole copy, one
     with its install record and no update stopped part-way, whose version is higher than the shipped one's reads
     as newer, with no files, so an update never takes it back. A copy that may be half-written reads by its files,
-    since its manifest can name a version the rest of it never reached."""
+    since its manifest can name a version the rest of it never reached. A whole copy at the shipped version reads as
+    current when only files the mod no longer ships differ."""
     _check_mod_folder(folder)
     target = _mod_target(home, folder)
     versions = {"version": None, "shipped_version": _version_of(folder)}
@@ -168,6 +176,8 @@ def mod_status(home, folder):
     if is_whole and _is_newer(versions["version"], versions["shipped_version"]):
         return dict(versions, installed=target, state="newer", files={})
     files = _differences(folder, target, record)
+    if is_whole and _holds_shipped(versions, folder, files):
+        return dict(versions, installed=target, state="current", files={})
     state = _state(record, files, _shipped_hashes(folder))
     if state == "current" and _has_pending_reload(target):
         state = "older"
