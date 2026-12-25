@@ -226,6 +226,23 @@ const LONG_LINES_IN_A_NARROW_PANEL = `${PANEL}${LONG_LINES}</div>`;
 const LONG_LINES_IN_A_SCROLLING_BODY =
   `<style>html{overflow:hidden}body{height:100vh;overflow:auto}</style>${LONG_LINES}`;
 
+const LONG_LINES_IN_A_TURNED_PANEL = `${PANEL}${LONG_LINES}</div>`.replace("height:300px;width:300px",
+  "width:100px;height:300px;padding-left:10px;margin-left:120px;transform:rotate(90deg)")
+  .replaceAll("a".repeat(200), "a".repeat(40));
+
+// The section is painted as one layer, so its z-index cannot lift the text above the card.
+const CARD_OVER_A_SECTION = '<div style="font:700 64px/1 sans-serif">' +
+  '<section style="content-visibility:auto"><b style="position:relative;z-index:1">Crispy</b></section>' +
+  '<div style="position:relative;margin-top:-12px;background:#eee"><i>sauces</i></div></div>';
+
+const HIDDEN_TAB_OVER_THE_TEXT = `<div style="position:relative">${WRAPPED_BESIDE_NUMBER}` +
+  '<div style="position:absolute;inset:0;content-visibility:hidden">' +
+  '<p style="background:gold;height:300px">Tab</p></div></div>';
+
+const MOVED_APART_WHEN_TOUCHED = INLINE_OVERLAP.replace("<span", '<span id="away"') +
+  '<script>new MutationObserver(() => { away.style.marginLeft = "40px"; })' +
+  '.observe(away, { attributeFilter: ["data-layout-check-text"] });</script>';
+
 const SCALED_DOWN_CHART = '<svg width="300" height="100" viewBox="0 0 3000 1000" ' +
   'style="font:700 160px sans-serif"><text y="200"><tspan x="0">Quarterly</tspan>' +
   '<tspan x="0" dy="60">Bagels</tspan></text></svg>';
@@ -318,6 +335,7 @@ const TIGHT_TEXT = {
   "the same text whose colours change slowly": `<div id="page">${SLOW_COLOURS}${WRAPPED_BESIDE_NUMBER}</div>`,
   "the same text on sections as tall as the screen": TIGHT_HEADING_ON_FULL_SCREENS,
   "the same text in a closed panel": IN_A_CLOSED_PANEL,
+  "the same text under a tab the browser does not paint": HIDDEN_TAB_OVER_THE_TEXT,
   "tightly spaced lines of an SVG text": TIGHT_SVG_LINES,
   "a card pulled up whose background lies behind the letters it meets": CARD_OVER_HEADING,
 };
@@ -351,6 +369,9 @@ const HIDDEN_TEXT = {
   "a label over text in a panel that could scroll it away": LABEL_OVER_A_PANEL,
   "lines longer than the panel that scrolls them": LONG_LINES_IN_A_NARROW_PANEL,
   "lines longer than the body that scrolls them": LONG_LINES_IN_A_SCROLLING_BODY,
+  "lines longer than a panel turned on its side": LONG_LINES_IN_A_TURNED_PANEL,
+  "a card over a section the browser paints as one layer": CARD_OVER_A_SECTION,
+  "text that a script moves away once the check marks it": MOVED_APART_WHEN_TOUCHED,
   "text over text in a section with inverted colours": INVERTED_OVERLAP,
   "text over text in a section whose filter paints all of it white": WHITENED_OVERLAP,
   "text over text in a chart drawn smaller than its font size": SCALED_DOWN_CHART,

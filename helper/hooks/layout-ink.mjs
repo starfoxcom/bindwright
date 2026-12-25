@@ -7,7 +7,8 @@
 // Ink is lost when the page shows less than half of what shows with the rest of the page hidden.
 // Two texts overlap when one loses ink, or when the ink of both lies on the same pixels. A pair is
 // cleared only on that proof, at every place where its boxes cross; without it the boxes count.
-// Nothing is scrolled or moved for a capture, since that could part a text from its cover.
+// On the page itself only the letters change colour and what floats is hidden: any other change,
+// such as a scroll, could part a text from its cover or lift it above it.
 
 /** The attribute that numbers the texts to compare, set by the in-page half. */
 export const TEXT_MARK = "data-layout-check-text";
@@ -30,9 +31,7 @@ function inkStyles(mark) {
   // Text in an SVG takes its colour from `fill`.
   const letters = (colour) => `[${mark}]${every} { fill: ${colour} !important; }
     :is([${mark}], [${mark}] *)${every} { -webkit-text-fill-color: ${colour} !important; }
-    :is([${mark}], [${mark}] *, :has([${mark}]))${every} { mix-blend-mode: normal !important; }
-    ${float}, ${float}::before, ${float}::after { visibility: hidden !important; }
-    ${every} { content-visibility: visible !important; }`;
+    ${float}, ${float}::before, ${float}::after { visibility: hidden !important; }`;
   const alone = `:is(html, body, #layout-check) { background: #808080 !important; }
     ${rest}, ${rest}::before, ${rest}::after { visibility: hidden !important; }
     [${mark}]${every} { visibility: visible !important; }
@@ -50,9 +49,10 @@ function dressPage(sheetName, css) {
     document.adoptedStyleSheets.push(window[sheetName]);
   }
   window[sheetName].replaceSync(css);
-  // The new colours can start transitions, which the captures need at their end. An element that
+  // The style sheet can start transitions, which the captures need at their end. An element that
   // takes its colour from another starts its own only once that one's has ended.
-  const running = () => document.getAnimations().filter((one) => one instanceof CSSTransition);
+  const running = () => document.getAnimations().filter((one) =>
+    /fill|visibility|background/.test(one.transitionProperty) && one.playState !== "finished");
   for (let moving = running(); moving.length > 0; moving = running()) {
     for (const transition of moving) transition.finish();
   }
@@ -63,28 +63,34 @@ function dressPage(sheetName, css) {
   }
 }
 
-// Runs in the page: whether each panel that scrolls the text shows all of the place.
+// Runs in the page: whether each panel that scrolls the text shows all of the place. A panel that
+// is turned or resized, by itself or by what holds it, has no plain edges to compare with.
 function panelsShow(place, text) {
   // Until the root sets an overflow of its own, the window scrolls what the body would.
   const root = document.documentElement;
-  const last = getComputedStyle(root).overflow === "visible" ? document.body : root;
-  for (let node = text.parentElement; node && node !== last; node = node.parentElement) {
-    if (!/auto|scroll/.test(getComputedStyle(node).overflow)) continue;
-    const box = node.getBoundingClientRect();
-    // The inside of the panel, without borders and scroll bars, at the size it is painted.
-    const scale = box.width / node.offsetWidth;
-    const left = box.left + node.clientLeft * scale;
-    const top = box.top + node.clientTop * scale;
-    const isInside = place.left >= left && place.top >= top &&
-      place.right <= left + node.clientWidth * scale && place.bottom <= top + node.clientHeight * scale;
-    if (!isInside) return false;
+  const windowScrolls = getComputedStyle(root).overflow === "visible" ? [root, document.body] : [root];
+  const turns = ["transform", "rotate", "scale", "offsetPath"];
+  let isInPanel = false;
+  for (let node = text.parentElement; node; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    if (!windowScrolls.includes(node) && /auto|scroll/.test(style.overflow)) {
+      isInPanel = true;
+      const box = node.getBoundingClientRect();
+      const left = box.left + node.clientLeft;
+      const top = box.top + node.clientTop;
+      const isInside = place.left >= left && place.right <= left + node.clientWidth &&
+        place.top >= top && place.bottom <= top + node.clientHeight;
+      if (!isInside) return false;
+    }
+    const isPlain = turns.every((name) => style[name] === "none") && node.currentCSSZoom === 1;
+    if (isInPanel && !isPlain) return false;
   }
   return true;
 }
 
 // Runs in the page: the part of the page to capture around a crossing, which is placed from the
-// first text's box. Null when a script has replaced a text or moved one away from the other, or
-// when a panel hides part of the crossing.
+// first text's box. Null when a script has replaced a text or moved one away from the other, when
+// a panel hides part of the crossing, or when the browser skips painting a text out of view.
 function frameCrossing(selectors, { rect, apart, margin }) {
   const texts = selectors.map((selector) => document.querySelector(selector));
   if (texts.includes(null)) return null;
@@ -92,7 +98,9 @@ function frameCrossing(selectors, { rect, apart, margin }) {
   const moved = Math.max(
     Math.abs(other.left - box.left - apart.x), Math.abs(other.top - box.top - apart.y));
   const place = new DOMRect(box.left + rect.x, box.top + rect.y, rect.width, rect.height);
-  if (moved > 1 || !texts.every((text) => panelsShow(place, text))) return null;
+  const isPaintedWhole = (text) =>
+    text.checkVisibility({ contentVisibilityAuto: true }) && panelsShow(place, text);
+  if (moved > 1 || !texts.every(isPaintedWhole)) return null;
   // The margin takes in an outline or a layer that covers letters just past the crossing.
   const left = place.left + scrollX - margin;
   const top = place.top + scrollY - margin;
