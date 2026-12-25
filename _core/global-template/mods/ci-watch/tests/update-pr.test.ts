@@ -244,11 +244,6 @@ const UPDATE_ROWS: UpdateRow[] = [
     refused: true,
   },
   {
-    name: 'a head that lacks the base tip is refused',
-    state: { ...UPDATE, fileCompare: { status: 'diverged', behindBy: 1, files: [RECORD] } },
-    refused: true,
-  },
-  {
     name: 'a compare listing as many files as GitHub shows at most is refused',
     state: withFiles(Array.from({ length: 299 }, () => RULES[0]!)),
     refused: true,
@@ -350,11 +345,6 @@ const HELD_ROWS: UpdateRow[] = [
   {
     name: 'a held file on a base without the pull request rule is refused',
     state: { ...HELD_UPDATE, prRuleBranches: ['main'] },
-    refused: true,
-  },
-  {
-    name: 'a held file on a head that lacks the base tip is refused',
-    state: { ...HELD_UPDATE, fileCompare: { status: 'diverged', behindBy: 1, files: [WORKFLOW] } },
     refused: true,
   },
   {
@@ -583,6 +573,20 @@ for (const row of [...UPDATE_ROWS, ...HELD_ROWS, ...PIN_ROWS, ...NO_PIN_ROWS, ..
     else expect(answer).not.toHaveProperty('deny')
     if (row.names !== undefined) expect(String(answer.deny)).toContain(`these files keep the research`)
     if (row.names !== undefined) expect(String(answer.deny)).toContain(`\`${row.names}\``)
+  })
+}
+
+for (const [name, state, file] of [
+  ['the rest of an update', UPDATE, RECORD],
+  ['a held file', HELD_UPDATE, WORKFLOW],
+] as const) {
+  test(`${name} from a branch behind its base is told to merge the base in, not to research`, async ($, on) => {
+    const { seen } = world(on)
+    await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+    Object.assign(seen, { ...state, fileCompare: { status: 'diverged', behindBy: 1, files: [file] } })
+    const answer = (await $.tool.call({ tool: 'Bash', command: OPEN } as never)) as { deny?: string }
+    expect(String(answer.deny)).toContain('`feature/x` is behind `develop`. Merge `develop` into it')
+    expect(String(answer.deny)).not.toContain('more to go')
   })
 }
 

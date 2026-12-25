@@ -3,10 +3,10 @@ import type { EngineInterface } from 'claude-code'
 import type { Watch } from '../types'
 import { gitIn, isSessionFolder } from './branch'
 import { systemPath } from './command'
-import { pushLandsHeldFiles } from './held-pr'
 import { ghApi, tipOf } from './nothing-new'
 import { plainPushNames } from './plain'
 import { prRefsOf, type PrRefs } from './pr-view'
+import { pushLandsUpdate } from './update-pr'
 
 type PlainPush = NonNullable<ReturnType<typeof plainPushNames>>
 
@@ -16,8 +16,8 @@ type PlainPush = NonNullable<ReturnType<typeof plainPushNames>>
 // carries other own work than its head on GitHub: its diff from where it leaves its base branch, at the tip GitHub
 // shows now, read as git's patch ID of each file. Line numbers do not count, so a push that only merges the base in
 // leaves it as it was, while whitespace and the context lines keep what each change holds and where it sits; only in
-// a file the base changed too may the context lines differ. A push after which the PR holds only files a bind record
-// holds back, at their held text, brings no work of its own either. Any answer that is not a clean yes counts as a
+// a file the base changed too may the context lines differ. A push after which the PR holds only what a Bindwright
+// update wrote (update-pr.ts) brings no work of its own either. Any answer that is not a clean yes counts as a
 // change.
 
 /**
@@ -195,10 +195,10 @@ async function isSameWork(
 }
 
 // Whether the updates leave the PR's own work as GitHub shows it: none lands on its branch in its head repo, or each
-// one that does carries the same patch ID as its head or leaves the PR only held-back files. Deleting the branch
-// changes it, and so does a push after a commit in the same command, whose work the branch does not hold yet, or a
-// push from another folder to its head repo, whose refs the shell's clone does not read. The base branch lives in
-// `baseRepo`.
+// one that does carries the same patch ID as its head or leaves the PR only a Bindwright update's own files. Deleting
+// the branch changes it, and so does a push after a commit in the same command, whose work the branch does not hold
+// yet, or a push from another folder to its head repo, whose refs the shell's clone does not read. The base branch
+// lives in `baseRepo`.
 async function leavesWork(
   $: EngineInterface, baseRepo: string, pr: PrRefs, updates: readonly Update[], push: PlainPush,
 ) {
@@ -216,7 +216,7 @@ async function leavesWork(
   const refs = { base: pr.base, baseTip, head: pr.branch }
   for (const { from } of onPr) {
     const isSame = await isSameWork($, baseTip, pr.head, theirs, from)
-    if (!isSame && !(await pushLandsHeldFiles($, baseRepo, refs, from))) return false
+    if (!isSame && !(await pushLandsUpdate($, baseRepo, refs, from))) return false
   }
   return true
 }

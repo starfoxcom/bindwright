@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-import { isAfter, jsonLines, type Listed, listedText, PIN, pinAt, VERSION } from './bind-reads'
+import { isAfter, jsonLines, type Listed, PIN, pinAt, type ReadText, VERSION } from './bind-reads'
 import { ghApi } from './nothing-new'
 
 // Whether a PR moves the helper pin to a published release of Bindwright and changes nothing else. The pin names each
@@ -61,12 +61,6 @@ export async function releaseDigests(
   return digests
 }
 
-// The head's helper.json the PR lists, as parsed JSON, or undefined.
-async function headPinDoc($: EngineInterface, repo: string, headTip: string, file: Listed): Promise<unknown> {
-  const text = await listedText($, repo, headTip, file)
-  return text === undefined ? undefined : jsonLines([text])?.[0]
-}
-
 // Whether an entry names the release's asset of its file, at the release's download URL, with that asset's digest.
 function entryMatches(entry: PinEntry, version: string, digests: ReadonlyMap<string, string>): boolean {
   const url = `https://github.com/${UPSTREAM}/releases/download/v${version}/${entry.file}`
@@ -78,18 +72,20 @@ const isPinChange = ({ paths, status }: Listed) =>
   paths.length === 1 && paths[0] === PIN && (status === 'modified' || status === 'added')
 
 /**
- * Whether `listed` is the helper pin alone and the head's pin names a published release of Bindwright, each entry
- * matching that release's asset. A base that holds a pin takes the head's only if it is a later version.
+ * Whether `listed` is the helper pin alone and the head's pin, which `textOf` reads, names a published release of
+ * Bindwright, each entry matching that release's asset. A base that holds a pin takes the head's only if it is a later
+ * version.
  */
 export async function landsPublishedPin(
   $: EngineInterface,
   repo: string,
   baseTip: string,
-  headTip: string,
+  textOf: ReadText,
   listed: readonly Listed[],
 ): Promise<boolean> {
   if (listed.length !== 1 || !isPinChange(listed[0]!)) return false
-  const pin = pinOf(await headPinDoc($, repo, headTip, listed[0]!))
+  const text = await textOf(listed[0]!)
+  const pin = text === undefined ? undefined : pinOf(jsonLines([text])?.[0])
   if (pin === undefined) return false
   const basePin = await pinAt($, repo, baseTip)
   if (basePin === undefined || (basePin !== null && !isAfter(pin.version, basePin))) return false

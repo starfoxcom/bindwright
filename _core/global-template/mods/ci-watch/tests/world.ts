@@ -174,6 +174,10 @@ export type Seen = {
   pushRemote?: Record<string, string | null>
   /** The files the commit being pushed changes past the PR's base, as git's raw diff lists them in this clone. */
   pushedFiles?: { path: string; status: 'A' | 'M' | 'D'; text: string }[]
+  /** The bind record the commit being pushed holds in this clone: its version, and the text it keeps for each path. */
+  pushedRecord?: { version: string; files: Record<string, string> }
+  /** The folders `git` finds in no repository, or in one it cannot open, by what it prints for each. */
+  gitErrors?: Record<string, string>
   /** The PR's head repo `gh pr view` reports (REPO by default): a fork's for a PR from one. */
   headRepo?: string
   /** What GitHub reports as a repo's name now, by the name asked for (the same name without an entry). */
@@ -821,6 +825,9 @@ function pushedFilesAnswer(seen: Seen, words: readonly string[]): [number, strin
       `:100644 100644 ${'0'.repeat(40)} ${blobIdOf(at)} ${status}\t${path}\n`)
     return [0, lines.join('')]
   }
+  if (verb === 'cat-file' && words[2]?.endsWith(':.bindwright/pristine.json')) {
+    return seen.pushedRecord === undefined ? [128, ''] : [0, JSON.stringify(seen.pushedRecord)]
+  }
   if (verb === 'cat-file' && words[1] === 'blob') {
     const file = seen.pushedFiles?.find((_, at) => blobIdOf(at) === words[2])
     return file === undefined ? [128, ''] : [0, file.text]
@@ -867,6 +874,8 @@ function gitAnswer(
     ({ exitCode, stdout, stderr: '', isStdoutTruncated: seen.isGitCut === true, isStderrTruncated: false })
   seen.gitCalls.push(args.join(' '))
   if (seen.isGitDown) return answer(128)
+  const error = seen.gitErrors?.[folder]
+  if (error !== undefined) return { ...answer(128), stderr: `${error}\n` }
   const words = subcommandOf(args)
   const [verb] = words
   const pushRead = pushCheckAnswer(seen, folder, words, stdin)

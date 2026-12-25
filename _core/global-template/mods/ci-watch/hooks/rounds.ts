@@ -160,15 +160,25 @@ export function prCreateRefusal(topics: readonly string[]): string {
   )
 }
 
-/** The refusal for a push that changes the own work of the open PRs `prs` before that round's research. */
-export function laterPushText(prs: readonly string[], topics: readonly string[]): string {
+/**
+ * The refusal for a push that changes the own work of the open PRs `prs` before that round's research. A push that is
+ * not `isReadable` may carry any branch, and the text says so first, since the PRs named may not be its own.
+ */
+export function laterPushText(prs: readonly string[], topics: readonly string[], isReadable: boolean): string {
+  const names = prs.join(' and ')
+  const why = isReadable
+    ? `This push changes the work ${names} shows, so it`
+    : 'ci-watch cannot tell which branch this push carries, since its command holds more than plain git steps, so it ' +
+      `counts as new work on ${names}. If it is for another branch, run that \`git push\` as a Bash command of its ` +
+      'own, and it goes through. Otherwise it'
   return (
-    `This push changes the work ${prs.join(' and ')} shows, so it waits for that round's research, as opening ` +
+    `${why} waits for that round's research, as opening ` +
     `a PR does. Look up at least ${SOURCES_NEEDED} different ways others solved this problem ` +
     `(${SOURCES_NEEDED - topics.length} more to go; each WebSearch, WebFetch or web-fetch agent call on a new ` +
     'topic since the last PR opened or took new work counts once), compare them, build the change on the ' +
     'simplest one that removes the whole class, tell the user which one won and why, then push; the push ' +
     "spends them. A push that leaves each PR's own diff as it was, such as a merge of its base, needs none, " +
+    'nor does one that leaves the PR only what a Bindwright update wrote, ' +
     "and so does one git's dry run shows sends nothing to the PR's branch, such as a tag push. Only a plain " +
     '`git push` on the Bash tool, run on its own after the commit (a `cd <absolute path> &&` before it or a ' +
     '`-C <absolute path>` on it, naming the folder the shell is in already, changes nothing), is dry-run and ' +

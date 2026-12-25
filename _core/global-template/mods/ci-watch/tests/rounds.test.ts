@@ -238,6 +238,20 @@ test('a latched step back holds until five lookups ran, whatever the count file 
   expect(await $.tool.call(editInput as never)).not.toHaveProperty('deny')
 })
 
+test('a step back lets an edit outside any repository through, and holds one git cannot place', async ($, on) => {
+  const w = world(on)
+  on('tool.call', { tool: 'Edit' }, async () => ({ result: 'done' }))
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  await redRound($, w, 5)
+  w.seen.gitErrors = {
+    'C:/notes': 'fatal: not a git repository (or any of the parent directories): .git',
+    'C:/broken': 'fatal: not a git repository: C:/gone/.git/worktrees/broken',
+  }
+  const edit = (path: string) => $.tool.call({ ...editInput, file_path: path } as never)
+  expect(await edit('C:/notes/review.md')).not.toHaveProperty('deny')
+  expect(await edit('C:/broken/a.ts')).toHaveProperty('deny')
+})
+
 // The step back is about the red PR, so work on another branch goes on; an unreadable branch still waits.
 test("a step back holds only work on the red PR's branch", async ($, on) => {
   const w = world(on)

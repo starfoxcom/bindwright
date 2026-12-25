@@ -13,8 +13,8 @@ export type WorkStep = { folder?: string; isPush?: boolean }
 /** The red PR's head branch and its commits as GitHub lists them now; a branch built on its work holds one. */
 export type RedPr = { branch: string; commits: readonly string[] }
 
-type GitAnswer = { exitCode: number; out: string }
-const NO_ANSWER: GitAnswer = { exitCode: -1, out: '' }
+type GitAnswer = { exitCode: number; out: string; error: string }
+const NO_ANSWER: GitAnswer = { exitCode: -1, out: '', error: '' }
 type GitOptions = { globals?: readonly string[]; env?: Record<string, string>; stdin?: string; isTrimmed?: boolean }
 
 // What git answers in `folder`, or in the shell's folder when undefined: the one its last `cd` left it in,
@@ -32,7 +32,7 @@ export async function gitIn(
     const argv = ['git', '--no-replace-objects', '-C', folder ?? cwd, ...globals, ...args]
     const run = await $.process.run(argv, { cwd, timeoutMs: 10_000, env, stdin })
     const out = isTrimmed ? run.stdout.trim() : run.stdout
-    return run.isStdoutTruncated ? NO_ANSWER : { exitCode: run.exitCode, out }
+    return run.isStdoutTruncated ? NO_ANSWER : { exitCode: run.exitCode, out, error: run.stderr }
   } catch {
     return NO_ANSWER
   }
@@ -56,6 +56,12 @@ export async function isSessionFolder($: EngineInterface, folder: string): Promi
     return false
   }
 }
+
+// git's words for a folder in no repository at all. A repository it finds but cannot open, such as a `.git` file whose
+// target is gone or a folder another user owns, reads differently, and so does a folder that does not exist.
+const NO_REPOSITORY = /^fatal: not a git repository \(or any /m
+// git prints its messages untranslated.
+const PLAIN_MESSAGES = { LC_ALL: 'C' }
 
 // Whether the folder's history holds any of `commits`. `git merge-base --is-ancestor` exits 0 for yes and
 // 1 for no; anything else (a commit the repo lacks, a failure) is no answer, which counts as yes.
@@ -120,6 +126,7 @@ async function mayPushRedWork($: EngineInterface, folder: string | undefined, re
 /**
  * Whether the work may be the red PR's: in the folder of any of `steps`, its branch is checked out or the
  * history holds any of its commits, a push there may carry its work, or the command names its branch.
+ * A folder in no repository holds no PR's work.
  * Branch names compare without case, as refs do on Windows and macOS. An unknown PR, unread steps or any
  * answer from git that is not a clean no count as yes, so a hold never lifts on a guess.
  */
@@ -132,7 +139,8 @@ export async function mayBeOn(
   const wanted = red?.branch.toLowerCase()
   if (!red || !wanted || !steps || command.toLowerCase().includes(wanted)) return true
   for (const { folder, isPush } of steps) {
-    const name = await gitIn($, folder, ['branch', '--show-current'])
+    const name = await gitIn($, folder, ['branch', '--show-current'], { env: PLAIN_MESSAGES })
+    if (name.exitCode === 128 && NO_REPOSITORY.test(name.error)) continue
     if (name.exitCode !== 0 || name.out.toLowerCase() === wanted) return true
     // A shallow clone gives its oldest commits no parents, so a commit test there may answer a false no.
     const shallow = await gitIn($, folder, ['rev-parse', '--is-shallow-repository'])

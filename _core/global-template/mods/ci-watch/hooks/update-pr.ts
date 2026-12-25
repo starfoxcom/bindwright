@@ -1,19 +1,11 @@
 import type { EngineInterface } from 'claude-code'
 
 import {
-  isAfter,
-  isDocEdit,
-  isKeptText,
-  jsonLines,
-  jsonStrings,
-  listedText,
-  PIN,
-  pinAt,
-  RECORD,
-  readAt,
-  versionAt,
+  isAfter, isDocEdit, jsonLines, jsonStrings, type Listed, PIN, pinAt, RECORD, readAt, versionAt,
 } from './bind-reads'
-import { landsHeldFiles } from './held-pr'
+import { gitIn } from './branch'
+import { cloneHead, filesPast, gitHubHead, type Head } from './head-reads'
+import { landsHeldFiles, type PrBranches } from './held-pr'
 import { landsMarketplacePin } from './marketplace-pin'
 import { ghApi, requiresPullRequest, tipOf } from './nothing-new'
 import { landsPublishedPin, releaseDigests } from './pin-pr'
@@ -29,7 +21,8 @@ import { landsPublishedPin, releaseDigests } from './pin-pr'
 // pin that a recorded workflow file of the same PR swaps, as when a doc names it, or a file it adds with exactly the
 // text the head's record keeps for it, as the release wrote it. The base requires a pull request, so its files went
 // through one; the head holds the base's tip. Any answer that is not a clean yes is no, so an update that adds a file
-// of its own, or changes an added file after the update wrote it, keeps the research.
+// of its own, or changes an added file after the update wrote it, keeps the research. A push to an open PR is judged
+// the same way, its files read from the session's clone, since GitHub does not hold them yet.
 
 // GitHub's compare lists at most this many files, so a list this long may be cut.
 const MAX_FILES = 300
@@ -46,46 +39,35 @@ const isListedFile = (file: unknown): file is Omit<ChangedFile, 'patch'> => {
   return isPaths && typeof status === 'string' && (sha === null || typeof sha === 'string')
 }
 
-/**
- * The files the head changes since it left the base, without their patches, when GitHub listed every file and, unless
- * `mayBeBehind`, the head holds the base's tip. Undefined otherwise.
- */
-export async function changedFiles(
-  $: EngineInterface,
-  compare: string,
-  mayBeBehind = false,
-): Promise<ChangedFile[] | undefined> {
+/** The files a PR changes since its head left its base, and whether the head lacks the base's tip. */
+type Changes = { files: ChangedFile[]; isBehind: boolean }
+
+/** The PR's changes as GitHub's `compare` lists them, without their patches. Undefined unless it listed every file. */
+export async function changedFiles($: EngineInterface, compare: string): Promise<Changes | undefined> {
   const summary = String.raw`"\(.status) \(.behind_by) \(.files | length)"`
   const jq = `${summary}, (.files[] | {paths: [.filename, .previous_filename // empty], status, sha} | tojson)`
   const text = await ghApi($, compare, jq)
   const [header = '', ...lines] = (text ?? '').split('\n')
-  const counts = (mayBeBehind ? /^(?:ahead 0|diverged \d+) (\d+)$/ : /^ahead 0 (\d+)$/).exec(header)
-  if (!counts || Number(counts[1]) >= MAX_FILES || lines.length !== Number(counts[1])) return undefined
+  const [, state, count = ''] = /^(ahead 0|diverged \d+) (\d+)$/.exec(header) ?? []
+  if (state === undefined || Number(count) >= MAX_FILES || lines.length !== Number(count)) return undefined
   const files = jsonLines(lines)
-  return files?.every(isListedFile) ? files.map(file => ({ ...file, patch: null })) : undefined
+  if (!files?.every(isListedFile)) return undefined
+  return { files: files.map(file => ({ ...file, patch: null })), isBehind: state !== 'ahead 0' }
 }
 
 /**
- * The files with GitHub's patch filled in for each one `isWanted` names, asked for by name so a large update's
+ * The files with the head's patch filled in for each one `isWanted` names, asked for by name so a large update's
  * answer holds only those. Undefined when the answer misses a wanted file or cannot be read.
  */
 async function withPatches(
-  $: EngineInterface,
-  compare: string,
+  head: Head,
   files: readonly ChangedFile[],
   isWanted: (file: ChangedFile) => boolean,
 ): Promise<ChangedFile[] | undefined> {
   const names = files.filter(isWanted).map(file => file.paths[0]!)
   if (names.length === 0) return [...files]
-  // A JSON string is a jq string literal: both escape the same characters, and JSON writes no `\(`.
-  const wanted = names.map(name => `.filename == ${JSON.stringify(name)}`).join(' or ')
-  const text = await ghApi($, compare, `.files[] | select(${wanted}) | [.filename, (.patch // null)] | tojson`)
-  const rows = text === undefined ? undefined : jsonLines(text === '' ? [] : text.split('\n'))
-  const isRow = (row: unknown): row is [string, string | null] =>
-    Array.isArray(row) && typeof row[0] === 'string' && (row[1] === null || typeof row[1] === 'string')
-  if (!rows?.every(isRow)) return undefined
-  const patches = new Map(rows)
-  if (names.some(name => !patches.has(name))) return undefined
+  const patches = await head.patchesOf(names)
+  if (patches === undefined || names.some(name => !patches.has(name))) return undefined
   return files.map(file => (isWanted(file) ? { ...file, patch: patches.get(file.paths[0]!) ?? null } : file))
 }
 
@@ -160,9 +142,9 @@ function onlySwapsPins({ status, patch }: ChangedFile, swaps: ReadonlyMap<string
 
 // Whether the head's bind record moves forward from the base's: to the version the base's pin names, or, when the base
 // has no pin, to a version GitHub holds as a published release.
-async function landsRecord($: EngineInterface, repo: string, baseTip: string, headTip: string): Promise<boolean> {
+async function landsRecord($: EngineInterface, repo: string, baseTip: string, head: Head): Promise<boolean> {
   const before = await versionAt($, repo, RECORD, baseTip)
-  const after = before && (await versionAt($, repo, RECORD, headTip))
+  const after = before && (await head.recordVersion())
   if (!before || !after) return false
   const pinned = await pinAt($, repo, baseTip)
   if (pinned === undefined) return false
@@ -177,21 +159,17 @@ const isBindStateEdit = (file: ChangedFile) =>
   file.status === 'modified' && file.paths.every(path => BIND_STATE.has(path))
 
 // Whether a file the PR adds holds exactly the text the head's bind record keeps for its path, as the update wrote it.
-async function isRecordText($: EngineInterface, repo: string, headTip: string, file: ChangedFile): Promise<boolean> {
+async function isRecordText(head: Head, file: ChangedFile): Promise<boolean> {
   if (file.status !== 'added' || file.paths.length !== 1) return false
-  const textOf = () => listedText($, repo, headTip, file)
-  return isKeptText($, repo, { key: 'files', recordTip: headTip, textOf }, file)
+  const text = await head.recordText(file.paths[0]!)
+  return text !== undefined && (await head.textOf(file)) === text
 }
 
 // The paths the PR changes that keep the research: each one neither the head's record nor the base's names, except a
 // Markdown doc edited in place, the bind's answers or owned list edited in place, a file whose only change swaps a pin
 // its workflow files swap, and a file added with the text the head's record keeps for it.
 async function keptPaths(
-  $: EngineInterface,
-  repo: string,
-  { compare, headTip }: { compare: string; headTip: string },
-  listed: readonly ChangedFile[],
-  recorded: ReadonlySet<string>,
+  head: Head, listed: readonly ChangedFile[], recorded: ReadonlySet<string>,
 ): Promise<string[]> {
   const isRecorded = (path: string) => path === RECORD || recorded.has(path)
   const isOutside = (file: ChangedFile) =>
@@ -200,50 +178,73 @@ async function keptPaths(
   const isWorkflow = isRecordedWorkflow(recorded)
   const isPinSource = (file: ChangedFile) => file.status === 'modified' && file.paths.every(isWorkflow)
   const files = listed.some(mayBeSwap)
-    ? await withPatches($, compare, listed, file => mayBeSwap(file) || isPinSource(file))
+    ? await withPatches(head, listed, file => mayBeSwap(file) || isPinSource(file))
     : listed
   const swaps = files === undefined ? new Map<string, string>() : pinSwaps(files, recorded)
   const outside = (files ?? listed).filter(file => isOutside(file) && !(mayBeSwap(file) && onlySwapsPins(file, swaps)))
   const kept: ChangedFile[] = []
-  for (const file of outside) if (!(await isRecordText($, repo, headTip, file))) kept.push(file)
+  for (const file of outside) if (!(await isRecordText(head, file))) kept.push(file)
   return kept.flatMap(file => file.paths.filter(path => !isRecorded(path)))
 }
 
 // The rest of an update whose pin the base holds: the paths the PR changes past what its record covers, or undefined.
 async function restOfUpdate(
-  $: EngineInterface,
-  repo: string,
-  baseTip: string,
-  headTip: string,
-  compare: string,
-  listed: readonly ChangedFile[],
+  $: EngineInterface, repo: string, baseTip: string, head: Head, listed: readonly ChangedFile[],
 ): Promise<string[] | undefined> {
-  if (!(await landsRecord($, repo, baseTip, headTip))) return undefined
+  if (!(await landsRecord($, repo, baseTip, head))) return undefined
   const recorded = await recordedPaths($, repo, baseTip)
-  return recorded === undefined ? undefined : keptPaths($, repo, { compare, headTip }, listed, recorded)
+  return recorded === undefined ? undefined : keptPaths(head, listed, recorded)
 }
 
+// The paths of a PR's changes past the update they land, by the first exemption that covers any: none for held-back
+// files, a helper pin moved to a published release and a marketplace pin moved to a later release, else those of the
+// rest of an update whose pin the base holds. Undefined when no exemption applies.
+async function pathsPastUpdate(
+  $: EngineInterface, repo: string, branches: PrBranches, head: Head, listed: readonly ChangedFile[],
+): Promise<string[] | undefined> {
+  if (await landsHeldFiles($, repo, branches, head.textOf, listed)) return []
+  if (await landsPublishedPin($, repo, branches.baseTip, head.textOf, listed)) return []
+  if (await landsMarketplacePin($, repo, branches.baseTip, head.textOf, listed)) return []
+  return restOfUpdate($, repo, branches.baseTip, head, listed)
+}
+
+/** The paths of a PR that keep its research, and whether its branch lacks the base's tip, which keeps it too. */
+export type Kept = { paths: string[]; isBehind: boolean }
+
 /**
- * For a PR from `head` into `base` of `repo` that lands a Bindwright update, by one of its exemptions (held-back files,
- * a helper pin moved to a published release, a marketplace pin moved to a later release, or the rest of an update
- * whose pin the base holds), the paths it keeps
- * for research: empty when it opens without research. Undefined for any other PR.
+ * For a PR from `head` into `base` of `repo` that lands a Bindwright update by one of its exemptions, the paths it
+ * keeps for research: it opens without any when there are none and its branch holds the base's tip. Undefined for any
+ * other PR.
  */
 export async function pathsKeepingResearch(
   $: EngineInterface,
   repo: string,
   base: string,
   head: string,
-): Promise<string[] | undefined> {
+): Promise<Kept | undefined> {
   if (!(await requiresPullRequest($, repo, base))) return undefined
   const baseTip = await tipOf($, repo, base)
   const headTip = await tipOf($, repo, head)
   if (baseTip === undefined || headTip === undefined) return undefined
   const compare = `repos/${repo}/compare/${baseTip}...${headTip}`
-  const listed = await changedFiles($, compare)
-  if (listed === undefined) return undefined
-  if (await landsHeldFiles($, repo, { base, baseTip, head, headTip }, listed)) return []
-  if (await landsPublishedPin($, repo, baseTip, headTip, listed)) return []
-  if (await landsMarketplacePin($, repo, baseTip, headTip, listed)) return []
-  return restOfUpdate($, repo, baseTip, headTip, compare, listed)
+  const changes = await changedFiles($, compare)
+  if (changes === undefined) return undefined
+  const reads = gitHubHead($, repo, compare, headTip)
+  const paths = await pathsPastUpdate($, repo, { base, baseTip, head }, reads, changes.files)
+  return paths && { paths, isBehind: changes.isBehind }
+}
+
+/**
+ * Whether a PR whose head becomes the local commit `tip` lands only what a Bindwright update wrote, as a PR that opens
+ * without research does. The commit must hold the base's tip, and its files are read from the session's clone.
+ */
+export async function pushLandsUpdate(
+  $: EngineInterface, repo: string, branches: PrBranches, tip: string,
+): Promise<boolean> {
+  const commits = { baseTip: branches.baseTip, tip }
+  const contains = await gitIn($, undefined, ['merge-base', '--is-ancestor', commits.baseTip, tip])
+  const listed: Listed[] | undefined = contains.exitCode === 0 ? await filesPast($, commits) : undefined
+  if (listed === undefined || !(await requiresPullRequest($, repo, branches.base))) return false
+  const files = listed.map(file => ({ ...file, patch: null }))
+  return (await pathsPastUpdate($, repo, branches, cloneHead($, commits), files))?.length === 0
 }

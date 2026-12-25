@@ -349,6 +349,64 @@ for (const row of HELD_ROWS) {
   })
 }
 
+// An open PR with the rest of an update moves to a newer release: the base's pin already names it, and the push brings
+// the head's record and the files it names to that release.
+const RULE = '.claude/rules/git.md'
+const ADDED = '.claude/hooks/new.py'
+const RECORD_FILE = { path: '.bindwright/pristine.json', status: 'M', text: '{}' } as const
+const RULE_FILE = { path: RULE, status: 'M', text: 'new rule\n' } as const
+const ADDED_FILE = { path: ADDED, status: 'A', text: 'print(1)\n' } as const
+const MOVED_UPDATE: Partial<Seen> = {
+  branchTips: { develop: DEVELOP_SHA },
+  pins: { [DEVELOP_SHA]: '8.28.1' },
+  records: { [DEVELOP_SHA]: { version: '8.27.0', paths: [RULE] } },
+  pushedRecord: { version: '8.28.1', files: { [RULE]: RULE_FILE.text, [ADDED]: ADDED_FILE.text } },
+  pushedFiles: [RECORD_FILE, RULE_FILE, ADDED_FILE],
+}
+const MOVED_ROWS: { name: string; state?: Partial<Seen>; refused: boolean }[] = [
+  { name: 'at the release its base pins goes on', refused: false },
+  {
+    name: 'with a recorded file the release dropped goes on',
+    state: { pushedFiles: [RECORD_FILE, { ...RULE_FILE, status: 'D' }] },
+    refused: false,
+  },
+  {
+    name: 'beside a file of its own is refused',
+    state: { pushedFiles: [RECORD_FILE, RULE_FILE, { path: 'src/x.ts', status: 'M', text: 'x' }] },
+    refused: true,
+  },
+  {
+    name: 'with an added file changed after the update wrote it is refused',
+    state: { pushedFiles: [RECORD_FILE, { ...ADDED_FILE, text: 'print(2)\n' }] },
+    refused: true,
+  },
+  {
+    name: 'at another release than its base pins is refused',
+    state: { pushedRecord: { version: '8.28.2', files: {} } },
+    refused: true,
+  },
+]
+for (const row of MOVED_ROWS) {
+  test(`a push that leaves the PR an update ${row.name}`, async ($, on) => {
+    const { seen } = await openPr($, on)
+    Object.assign(seen, { ...NEW_WORK, ...MOVED_UPDATE, ...row.state })
+    const answer = (await $.tool.call({ tool: 'Bash', command: PUSH } as never)) as { deny?: string }
+    expect(answer.deny !== undefined).toBe(row.refused)
+  })
+}
+
+test('a push among steps that are not plain git is told to run on its own, as its branch is not known', async (
+  $, on,
+) => {
+  await openPr($, on)
+  const mixed = 'python check.py; git push -u origin feature/y'
+  const answer = (await $.tool.call({ tool: 'Bash', command: mixed } as never)) as { deny?: string }
+  expect(String(answer.deny)).toContain('cannot tell which branch this push carries')
+  expect(String(answer.deny)).toContain('run that `git push` as a Bash command of its own')
+  const alone = { tool: 'Bash', command: 'git push -u origin feature/y' }
+  expect(await $.tool.call(alone as never)).not.toHaveProperty('deny')
+})
+
 // Only one `-C <absolute folder>` right before `push`, and no `cd` beside it, is read as the push's folder. Each
 // refused row names a folder that would go on if read as the push's folder (the session's own, or a clone that sends
 // to another repo), so only the reading itself refuses it.
