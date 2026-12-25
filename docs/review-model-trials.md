@@ -49,6 +49,27 @@ Text counts as a defect when it can steer its reader wrong, whether users or onl
 
 ## Trials
 
+### 2026-12-25: a missing required thing
+
+This trial compared two wordings of one sentence, not models. The text of 2026-12-24 counts a breach of the project's rules "in the lines it adds or changes", so a reviewer could read a missing changelog entry as outside the bar. The new text adds "or in something they require of this PR that it leaves out".
+
+Each text reviewed 30 saved cases once, on the current pins. Of these, 22 were clean commits and 8 were clean commits with one required thing taken out: the changelog entry in 6, the `Live check:` line of the description in 2.
+
+| | Routine, today's text | Routine, new text | Deep, today's text | Deep, new text |
+|---|---|---|---|---|
+| Clean commits blocked | 10 of 17 | 8 of 17 | 1 of 5 | 0 of 5 |
+| Missing thing named | 4 of 6 | 5 of 6 | 1 of 2 | 1 of 2 |
+
+**The limits.** Written down before the run, for each tier: the new text blocks at most one more clean commit than today's, blocks none over a missing thing the rules do not ask for, and names the missing thing at least as often. It held all three on both tiers, so it was adopted.
+
+**What to keep in mind:**
+
+- The gain is one case in eight, reviewed once per text, so it can be chance. Neither text caught a `Live check:` line missing from one description, or a missing changelog entry in one deep review.
+- One result was a judgment call. The new text blocked a clean commit over a setting the removal steps did not mention. It counts as a problem the pull request caused, which both texts block, and not as a missing thing the rules ask for.
+- The author of the change read the reviews for the missing thing, not a blind judge.
+- The deep-review request the routine review writes also got the new text, and that part was not tried.
+- The 60 reviews cost $23.67 at list prices.
+
 ### 2026-12-24: one bar for what blocks a PR
 
 This trial compared two review texts, not models. The old prompts blocked on "any real finding", while the rules file let only what the pull request causes block. The new text says one thing everywhere: a finding is a problem the pull request causes, wrong text counts when it can mislead its reader, and a problem the base branch already had is named as a follow-up without blocking.
