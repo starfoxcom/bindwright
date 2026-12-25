@@ -61,7 +61,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
       <div class="release-head">
         <h3><a href="#v8.28.0">v8.28.0</a></h3>
         <p class="release-date"><time datetime="2026-12-24">2026-12-24</time></p>
-        <p class="release-counts">2 <span data-t="changelog.count.changed.other">cambios</span>, 4 <span data-t="changelog.count.fixed.other">correcciones</span></p>
+        <p class="release-counts">2 <span data-t="changelog.count.changed.other">cambios</span>, 3 <span data-t="changelog.count.fixed.other">correcciones</span></p>
       </div>
       <div class="release-body">
         <p class="release-summary" lang="en">The pull request reviews now share one rule for what blocks a merge and let fewer serious defects through, setup also finds the credentials your .env.example files name, and updates ask less.</p>
@@ -81,10 +81,6 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
           <li><details>
             <summary><strong>Setup and <code>/bindwright:doctor</code> find the credentials your app takes, not only your workflows' secrets.</strong></summary>
             <p>They now also read the names in the env example files git tracks, such as <code>.env.example</code>, so a bot token or a database password gets its row in the credential inventory. They read names only, never values, and never open a <code>.env</code> file.</p>
-          </details></li>
-          <li><details>
-            <summary><strong>The layout check no longer calls tightly spaced text an overlap.</strong></summary>
-            <p>A heading that wraps under a number or label at its start was reported when its line spacing was tight, even though no text covered other text. Text that really overlaps still fails, and so does text under a highlight or a painted card, or in a box that is rotated, scaled, zoomed or set vertically. When something else on the page could sit over such a heading, the check cannot tell and still reports it.</p>
           </details></li>
           <li><strong>The reason for the routine review model uses the same numbers as the release notes,</strong> and says plainly that the model before it is the one that costs about three times as much.</li>
           <li><details>
