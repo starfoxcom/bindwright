@@ -13,7 +13,7 @@ export const TEXT_MARK = "data-layout-check-text";
 export const FLOAT_MARK = "data-layout-check-float";
 
 const SHEET_NAME = "layoutCheckSheet";
-// Lost ink that counts, as a share of a square as tall as the font: about a twentieth of a letter.
+// Lost or shared ink that counts, as a share of a square as tall as the font: about a twentieth of a letter.
 // A share of the whole text would let a cover over two letters of a paragraph through.
 const LOST_SHARE = 0.01;
 
