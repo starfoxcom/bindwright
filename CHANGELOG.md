@@ -8,6 +8,14 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.28.2] — 2026-12-24
+
+The review instructions now say outright that a synonym still blocks when it breaks one of your project's rules.
+
+### Fixed
+
+- **The review instructions now say that a synonym can still break your project's rules.** They said a synonym "never is" a finding, which a strict reviewer could read as passing a second name for something your rules want named one way. A synonym is still no finding by itself, and a breach of your project's rules still always is one. Own docs to check: `wording that means the same, never is`.
+
 ## [v8.28.1] — 2026-12-24
 
 The review instructions can no longer be read as letting a problem through when the reviewer cannot tell whether it was already there.
