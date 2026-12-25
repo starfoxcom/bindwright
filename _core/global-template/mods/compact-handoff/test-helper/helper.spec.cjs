@@ -152,3 +152,38 @@ test('the helper and the hooks module carry the same mark and the same injected-
     assert.ok(!INJECTED_LINE.test(line), line)
   }
 })
+
+const call = (id, name, input) => ({
+  type: 'assistant',
+  message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] },
+})
+const result = (id, content, toolUseResult) => ({
+  type: 'user',
+  message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] },
+  toolUseResult,
+})
+
+test('recall finds a tool answer where its row keeps it', () => {
+  const config = configWith([
+    call('t1', 'Bash', { command: 'a' }),
+    result('t1', 'the plain answer', { stdout: 'kept beside it' }),
+    call('repl_1', 'Bash', { command: 'b' }),
+    result('repl_1', '', { stdout: 'a script answer', stderr: '', interrupted: false }),
+    call('repl_2', 'mcp__docs__search', { query: 'c' }),
+    result('repl_2', '', 'a string answer'),
+    call('repl_3', 'Edit', { file_path: 'a.ts' }),
+    result('repl_3', '', { filePath: 'a.ts', originalFile: 'the file before' }),
+    call('repl_4', 'mcp__compact-handoff__recall', { query: 'old' }),
+    result('repl_4', '', 'an echoed query'),
+  ])
+  const recalled = query =>
+    execFileSync(process.execPath, [HELPER, 'recall', 's1', '8000', query], {
+      env: { ...process.env, CLAUDE_CONFIG_DIR: config },
+      encoding: 'utf8',
+    })
+  const found = ['plain answer', 'script answer', 'string answer']
+  for (const query of found) assert.match(recalled(query), /\[line \d+ /, query)
+  // The text beside a filled block, a file an edit replaced and the recall tool's own answers are not hits.
+  const unshown = ['kept beside', 'file before', 'echoed query']
+  for (const query of unshown) assert.doesNotMatch(recalled(query), /\[line /, query)
+})

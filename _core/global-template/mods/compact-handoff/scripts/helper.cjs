@@ -25,6 +25,17 @@ function findTranscript(sessionId) {
 const RECALL_TOOL = 'mcp__compact-handoff__recall'
 const recallCallIds = new Set()
 
+// An edit's answer holds the whole file as it was before, which the tool never showed.
+const UNSHOWN_KEY = 'originalFile'
+
+// Every text in a tool's own result, one per line.
+function leafTexts(value) {
+  if (typeof value === 'string') return value
+  if (value === null || typeof value !== 'object') return ''
+  const shown = Object.entries(value).filter(([key]) => key !== UNSHOWN_KEY)
+  return shown.map(([, part]) => leafTexts(part)).filter(Boolean).join('\n')
+}
+
 function textsOf(record) {
   const content = record.message && record.message.content
   if (typeof content === 'string') return [content]
@@ -40,6 +51,8 @@ function textsOf(record) {
       const inner = block.content
       if (typeof inner === 'string') out.push(inner)
       else if (Array.isArray(inner)) for (const part of inner) if (part.type === 'text') out.push(part.text)
+      // A tool run from a script answers the script: its block is empty and the row keeps the result.
+      if (inner === '') out.push(leafTexts(record.toolUseResult))
     }
   }
   return out
