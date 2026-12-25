@@ -155,9 +155,16 @@ const DECORATED_LETTERS = [
   ["<span>", '<span style="-webkit-text-stroke:2px red">'],
   ["<h2 ", '<h2 class="line" '],
   ["</span>", '<i style="visibility:hidden;position:absolute;left:0">Tip</i></span>'],
-  ["1.", "\u{1F680}"],
+  ["<span>", '<span style="opacity:0.4">'],
+  ["<h2 ", '<h2 class="blend" '],
 ].reduce((page, [plain, decorated]) => page + WRAPPED_BESIDE_NUMBER.replace(plain, decorated),
-  "<style>.line{text-decoration:underline}</style>");
+  "<style>.line{text-decoration:underline}.blend{background:gray;mix-blend-mode:multiply}</style>");
+
+// No rule of the check's own sheet outranks this one.
+const SLOW_COLOURS = "<style>#page#page :is(*, #page) { transition: all 60s !important; }</style>";
+
+const TIGHT_HEADING_ON_FULL_SCREENS =
+  `<section style="height:100vh">${WRAPPED_BESIDE_NUMBER}</section>`.repeat(2);
 
 const TIGHT_SVG_LINES =
   '<svg width="300" height="160" style="font:700 64px sans-serif"><text y="60">' +
@@ -193,6 +200,9 @@ const VERTICAL_LABEL_COVERED =
 const INLINE_OVERLAP =
   '<p style="font:700 40px/1 sans-serif"><b>First</b>' +
   '<span style="margin-left:-60px">Second</span></p>';
+
+const SEE_THROUGH_OVERLAP = INLINE_OVERLAP
+  .replace("margin-left:-60px", "margin-left:-60px;color:rgba(0,0,0,.87)");
 
 function runCheck(body, head) {
   const folder = mkdtempSync(join(tmpdir(), "layout-check-page-"));
@@ -276,6 +286,8 @@ const TIGHT_TEXT = {
   "the same text moved by an animation a script started": MOVED_BY_ANIMATION,
   "the same text under a fixed banner and an ignored sticker": COVERED_ON_PURPOSE,
   "the same text with borders, gradients and other decorations": DECORATED_LETTERS,
+  "the same text whose colours change slowly": `<div id="page">${SLOW_COLOURS}${WRAPPED_BESIDE_NUMBER}</div>`,
+  "the same text on sections as tall as the screen": TIGHT_HEADING_ON_FULL_SCREENS,
   "tightly spaced lines of an SVG text": TIGHT_SVG_LINES,
   "a card pulled up whose background lies behind the letters it meets": CARD_OVER_HEADING,
 };
@@ -302,6 +314,7 @@ const HIDDEN_TEXT = {
   "a bar beside the heading, pulled over its last line": BAR_BESIDE_THE_HEADING,
   "an outline over the line above it": OUTLINE_OVER_LINE_ABOVE,
   "a painted card pulled up on top of the heading before it": CARD_ON_TOP_OF_HEADING,
+  "slightly see-through text over other text": SEE_THROUGH_OVERLAP,
   "two letters over a long text": LONG_TEXT_COVERED,
   "a highlight over text that a script replaces once the check marks it": REPLACED_WHEN_TOUCHED,
   "text over the end of a rotated label": ROTATED_LABEL_COVERED,

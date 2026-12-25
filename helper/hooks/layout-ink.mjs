@@ -3,8 +3,8 @@
 // letter covers another. Only the painted page tells the two apart, whatever lies on top.
 //
 // A text's ink is every pixel that changes when only the colour of its letters does, so borders,
-// images and backgrounds never count. Ink is lost when it shows with the rest of the page hidden
-// but not on the page itself.
+// images and backgrounds never count, and the size of the change says how much of the letter shows.
+// Ink is lost when the page shows less than half of what shows with the rest of the page hidden.
 
 /** The attribute that numbers the texts to compare, set by the in-page half. */
 export const TEXT_MARK = "data-layout-check-text";
@@ -16,8 +16,8 @@ const SHEET_NAME = "layoutCheckSheet";
 // A share of the whole text would let a cover over two letters of a paragraph through.
 const LOST_SHARE = 0.01;
 
-// The page and then the text alone, each with its letters in other colours. Black against white
-// shows a letter on any background; clear letters show emoji, which keep colours of their own.
+// The page and then the text alone, each with its letters in black and in white, which tell a
+// letter on any background. The text alone keeps the page's opacity, so faded text is no loss.
 function inkStyles(mark) {
   // The id outranks the page's own !important classes.
   const every = ":is(*, #layout-check)";
@@ -26,14 +26,14 @@ function inkStyles(mark) {
   // Text in an SVG takes its colour from `fill`.
   const letters = (colour) => `[${mark}]${every} { fill: ${colour} !important; }
     :is([${mark}], [${mark}] *)${every} { -webkit-text-fill-color: ${colour} !important; }
+    :is([${mark}], [${mark}] *, :has([${mark}]))${every} { mix-blend-mode: normal !important; }
     ${float}, ${float}::before, ${float}::after { visibility: hidden !important; }`;
   const alone = `:is(html, body, #layout-check) { background: #fff !important; }
-    ${rest}, ${rest}::before, ${rest}::after { visibility: hidden !important; opacity: 1 !important; }
-    [${mark}]${every} { visibility: visible !important; opacity: 1 !important; }
+    ${rest}, ${rest}::before, ${rest}::after { visibility: hidden !important; }
+    [${mark}]${every} { visibility: visible !important; }
     :is([${mark}], [${mark}] *)${every} { background: none !important; }`;
   return [
-    letters("#000"), letters("#fff"), letters("transparent"),
-    alone + letters("#000"), alone + letters("transparent"),
+    letters("#000"), letters("#fff"), alone + letters("#000"), alone + letters("#fff"),
   ];
 }
 
@@ -45,8 +45,13 @@ function dressPage(sheetName, css, selector) {
     window[sheetName] = new CSSStyleSheet();
     document.adoptedStyleSheets.push(window[sheetName]);
   }
-  window[sheetName].replaceSync(`*, *::before, *::after { transition: none !important; } ${css}`);
+  window[sheetName].replaceSync(css);
   for (const animation of document.getAnimations()) {
+    // The new colours can start a transition, which the captures need at its end.
+    if (animation instanceof CSSTransition) {
+      animation.finish();
+      continue;
+    }
     animation.pause();
     // Setting the time ends the pause at once instead of on the next frame.
     animation.currentTime = animation.currentTime;
@@ -75,16 +80,21 @@ async function losesInk(captures, limit) {
     context.drawImage(image, 0, 0);
     pixels.push(context.getImageData(0, 0, image.width, image.height).data);
   }
-  const [black, white, clear, blackAlone, clearAlone] = pixels;
+  const [black, white, blackAlone, whiteAlone] = pixels;
   const difference = (a, b, at) =>
     Math.max(...[0, 1, 2].map((channel) => Math.abs(a[at + channel] - b[at + channel])));
+  let strongest = 0;
+  for (let at = 0; at < black.length; at += 4) {
+    strongest = Math.max(strongest, difference(blackAlone, whiteAlone, at));
+  }
   let ink = 0;
   let lost = 0;
   for (let at = 0; at < black.length; at += 4) {
-    // Past half black the pixel is a letter's body, not its soft edge.
-    if (difference(blackAlone, clearAlone, at) <= 128) continue;
+    const shown = difference(blackAlone, whiteAlone, at);
+    // Past half the strongest the pixel is a letter's body, not its soft edge.
+    if (shown <= strongest / 2) continue;
     ink++;
-    if (difference(black, white, at) < 16 && difference(black, clear, at) < 16) lost++;
+    if (difference(black, white, at) < shown / 2) lost++;
   }
   // A text without ink cannot be told, so the boxes keep their word.
   return ink === 0 || lost > limit;
