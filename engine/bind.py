@@ -15,6 +15,7 @@
 #   python engine/bind.py --export DIR < choices.json    -> the project's setup object written (share.py)
 #   python engine/bind.py --remember DIR --layer L < choices.json -> one person's choices written to layer L
 #   python engine/bind.py --doctor DIR [--memory-index FILE] -> a health check of that repo and this machine (doctor.py)
+#   python engine/bind.py --report DIR < facts.json       -> a bug report drafted without personal data (report.py)
 #   python engine/bind.py --remove-plan DIR              -> what setup wrote, sorted for removal
 #   python engine/bind.py --remove-files DIR < {"paths": [...], "state": true} -> files removed
 #   python engine/bind.py --clean-staging DIR [--discard-incoming] -> setup's staging folders removed
