@@ -8,7 +8,7 @@
 /** The attribute that numbers the texts to compare, set by the in-page half. */
 export const TEXT_MARK = "data-layout-check-text";
 
-const STYLE_ID = "layout-check-ink";
+const SHEET_NAME = "layoutCheckSheet";
 // A share of a text's ink: letters that only touch lose none, two crossing letters about 3%.
 const LOST_SHARE = 0.01;
 
@@ -29,16 +29,15 @@ function inkStyles(mark) {
   };
 }
 
-// Runs in the page: swaps the style sheet of the capture in, and returns the text's area.
-function dressPage(styleId, css, selector) {
-  let style = document.getElementById(styleId);
-  if (!style) {
-    style = document.createElement("style");
-    style.id = styleId;
-    document.head.append(style);
+// Runs in the page: swaps the style sheet of the capture in, and returns the text's area. A sheet
+// built in script passes a content policy that refuses a style element.
+function dressPage(sheetName, css, selector) {
+  if (!window[sheetName]) {
+    window[sheetName] = new CSSStyleSheet();
+    document.adoptedStyleSheets.push(window[sheetName]);
   }
-  style.textContent = `*, *::before, *::after { animation-play-state: paused !important;
-    transition: none !important; } ${css}`;
+  window[sheetName].replaceSync(`*, *::before, *::after { animation-play-state: paused !important;
+    transition: none !important; } ${css}`);
   const box = document.querySelector(selector).getBoundingClientRect();
   return {
     x: Math.floor(box.left + scrollX), y: Math.floor(box.top + scrollY),
@@ -89,7 +88,7 @@ export async function coveredTexts(send, count) {
     const mark = `${TEXT_MARK}="${number}"`;
     const captures = [];
     for (const css of Object.values(inkStyles(mark))) {
-      const area = await evaluate(callOf(dressPage, STYLE_ID, css, `[${mark}]`));
+      const area = await evaluate(callOf(dressPage, SHEET_NAME, css, `[${mark}]`));
       const { data } = await send("Page.captureScreenshot",
         { format: "png", clip: { ...area, scale: 1 }, captureBeyondViewport: true });
       captures.push(data);

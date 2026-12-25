@@ -51,8 +51,8 @@ test("findBrowser returns null when no browser is on PATH", () => {
 
 const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">';
 
-function pageHtml(body) {
-  return `<!doctype html><html><head><meta charset="utf-8">${VIEWPORT}` +
+function pageHtml(body, head = "") {
+  return `<!doctype html><html><head><meta charset="utf-8">${VIEWPORT}${head}` +
     `<title>Layout</title></head><body>${body}</body></html>`;
 }
 
@@ -139,6 +139,15 @@ const OUTLINE_OVER_LINE_ABOVE = HIGHLIGHT_OVER_LINE_ABOVE
 const WRAPPED_OVER_BACKDROP =
   `<section style="position:relative;z-index:0">${LAYER}${WRAPPED_BESIDE_NUMBER}</section>`;
 
+const MOVED_BY_SCRIPT = `<div id="moving">${WRAPPED_BESIDE_NUMBER}</div><script>` +
+  "const move = () => { moving.style.transform = `translateY(${Math.random() * 40}px)`;" +
+  " requestAnimationFrame(move); }; move();</script>";
+
+// The policy refuses style attributes too, so the heading is styled by a sheet with its nonce.
+const STRICT_POLICY = '<meta http-equiv="Content-Security-Policy" ' +
+  "content=\"default-src 'none'; style-src 'nonce-page'\">" +
+  '<style nonce="page">h2{font:700 64px/1 sans-serif;width:300px}</style>';
+
 const COVER = '<div style="position:absolute;top:262px;left:55px;width:80px;font:16px/20px sans-serif">Cover</div>';
 
 const ROTATED_LABEL_COVERED =
@@ -153,11 +162,11 @@ const INLINE_OVERLAP =
   '<p style="font:700 40px/1 sans-serif"><b>First</b>' +
   '<span style="margin-left:-60px">Second</span></p>';
 
-function runCheck(body) {
+function runCheck(body, head) {
   const folder = mkdtempSync(join(tmpdir(), "layout-check-page-"));
   try {
     const file = join(folder, "index.html");
-    writeFileSync(file, pageHtml(body));
+    writeFileSync(file, pageHtml(body, head));
     return spawnSync(process.execPath, [CLI, pathToFileURL(file).href], {
       encoding: "utf8",
       timeout: SPAWN_TIMEOUT_MS,
@@ -231,6 +240,7 @@ const TIGHT_TEXT = {
   "tightly spaced text that wraps under the inline number before it": WRAPPED_BESIDE_NUMBER,
   "the same text in a heading with a background and a border": WRAPPED_IN_PAINTED_HEADING,
   "the same text over an empty backdrop that holds all of it": WRAPPED_OVER_BACKDROP,
+  "the same text moved by a script on every frame": MOVED_BY_SCRIPT,
   "a card pulled up whose background lies behind the letters it meets": CARD_OVER_HEADING,
 };
 
@@ -240,6 +250,11 @@ for (const [name, body] of Object.entries(TIGHT_TEXT)) {
     assert.equal(run.status, 0, run.stdout + run.stderr);
   });
 }
+
+test("the same text on a page whose content policy refuses added styles passes", { skip: SKIP }, () => {
+  const run = runCheck(WRAPPED_BESIDE_NUMBER.replace(/ style="[^"]*"/, ""), STRICT_POLICY);
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+});
 
 const HIDDEN_TEXT = {
   "a highlight over the line above it": HIGHLIGHT_OVER_LINE_ABOVE,
