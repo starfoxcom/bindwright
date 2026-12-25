@@ -151,9 +151,9 @@ def _is_newer(installed, shipped):
 
 
 def _holds_shipped(versions, record, files, hashes):
-    """True when the installed copy names the shipped version and no shipped file has a text its record lacks, so an
-    update has nothing to bring. Still different may be a user's edit whose shipped text was offered already, and files
-    the mod no longer ships, which wait for the next version."""
+    """True when the installed copy names the shipped version, lacks no shipped file, and its record holds every
+    shipped text, so an update has nothing to bring. Two things may still differ: a user's edit whose shipped text was
+    offered already, and files the mod no longer ships, which wait for the next version."""
     is_same = versions["version"] is not None and versions["version"] == versions["shipped_version"]
     return is_same and not files.keys() & hashes.keys() and hashes.items() <= record.items()
 
@@ -163,7 +163,7 @@ def mod_status(home, folder):
     with its install record and no update stopped part-way, whose version is higher than the shipped one's reads
     as newer, with no files, so an update never takes it back. A copy that may be half-written reads by its files,
     since its manifest can name a version the rest of it never reached. A whole copy at the shipped version reads as
-    current when no shipped file has anything new to bring, whatever files the mod no longer ships sit beside them."""
+    current when no shipped file is missing or new, whatever files the mod no longer ships sit beside them."""
     _check_mod_folder(folder)
     target = _mod_target(home, folder)
     versions = {"version": None, "shipped_version": _version_of(folder)}

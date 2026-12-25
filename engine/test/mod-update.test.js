@@ -66,6 +66,8 @@ test("leftover files never make a mod at the shipped version ask, and a new ship
     writeFileSync(recordPath(installed), JSON.stringify(behind));
     assert.notEqual(modStatus(dir, mod).state, "current");
     writeFileSync(recordPath(installed), JSON.stringify(record));
+    rmSync(join(installed, "hooks", "rules.ts"));
+    assert.equal(modStatus(dir, mod).files["hooks/rules.ts"], "add", "a deleted file comes back");
     writeFileSync(join(installed, "hooks", "rules.ts"), "mine");
     writeFileSync(join(mod, "hooks", "rules.ts"), "v1 again");
     const edited = modStatus(dir, mod);
