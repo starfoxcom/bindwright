@@ -60,6 +60,12 @@ test("leftover files alone never make a mod at the shipped version ask, and a re
     writeFileSync(join(installed, "tests", "a.test.ts"), "changed");
     const status = modStatus(dir, mod);
     assert.deepEqual([status.state, status.files], ["current", {}]);
+    // A record behind the files is one an update stopped part-way left: the next one still has to write it.
+    const record = JSON.parse(readFileSync(recordPath(installed), "utf8"));
+    const behind = { sha256: { ...record.sha256, "hooks/rules.ts": "0".repeat(64) } };
+    writeFileSync(recordPath(installed), JSON.stringify(behind));
+    assert.notEqual(modStatus(dir, mod).state, "current");
+    writeFileSync(recordPath(installed), JSON.stringify(record));
     writeFileSync(join(installed, "hooks", "rules.ts"), "mine");
     writeFileSync(join(mod, "hooks", "rules.ts"), "v1 again");
     const edited = modStatus(dir, mod);

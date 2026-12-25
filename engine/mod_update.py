@@ -150,11 +150,11 @@ def _is_newer(installed, shipped):
     return version_key(installed) > version_key(shipped)
 
 
-def _holds_shipped(versions, folder, files):
-    """True when the installed copy names the shipped version and matches every shipped file, so an update has
-    nothing to bring: only files the mod no longer ships may differ, and they wait for the next version."""
+def _holds_shipped(versions, record, files, hashes):
+    """True when the installed copy names the shipped version, and it and its record match every shipped file, so an
+    update has nothing to bring: only files the mod no longer ships may differ, and they wait for the next version."""
     is_same = versions["version"] is not None and versions["version"] == versions["shipped_version"]
-    return is_same and not set(files) & set(_shipped_files(folder))
+    return is_same and not files.keys() & hashes.keys() and hashes.items() <= record.items()
 
 
 def mod_status(home, folder):
@@ -176,9 +176,10 @@ def mod_status(home, folder):
     if is_whole and _is_newer(versions["version"], versions["shipped_version"]):
         return dict(versions, installed=target, state="newer", files={})
     files = _differences(folder, target, record)
-    if is_whole and _holds_shipped(versions, folder, files):
+    hashes = _shipped_hashes(folder)
+    if is_whole and _holds_shipped(versions, record, files, hashes):
         return dict(versions, installed=target, state="current", files={})
-    state = _state(record, files, _shipped_hashes(folder))
+    state = _state(record, files, hashes)
     if state == "current" and _has_pending_reload(target):
         state = "older"
     return dict(versions, installed=target, state=state, files=files)
