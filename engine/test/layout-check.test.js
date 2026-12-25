@@ -84,6 +84,75 @@ const WRAPPED_CODE_SPANS =
   "<code>a code span long enough to wrap onto the next line</code> " +
   "and <code>third</code> after it.</p>";
 
+const WRAPPED_BESIDE_NUMBER =
+  '<h2 style="font:700 64px/1 sans-serif;width:300px"><b>1.</b> ' +
+  "<span>A fresh session already knows what comes next</span></h2>";
+
+const WRAPPED_IN_PAINTED_HEADING = WRAPPED_BESIDE_NUMBER
+  .replace("width:300px", "width:300px;background:#eee;border-bottom:1px solid");
+
+const CARD_OVER_HEADING =
+  '<div style="font:700 64px/1 sans-serif"><div><b>Crispy</b></div>' +
+  '<div style="background:#eee;margin-top:-4px"><div><i>jumping</i></div></div></div>';
+
+// Without a position of its own the card's background is painted behind the heading's letters.
+const CARD_ON_TOP_OF_HEADING = CARD_OVER_HEADING
+  .replace("margin-top:-4px", "position:relative;margin-top:-12px");
+
+const HIGHLIGHT_OVER_LINE_ABOVE =
+  '<h2 style="font:700 64px/1 sans-serif;width:300px"><b>Crispy</b> ' +
+  "<mark>jumping</mark></h2>";
+
+const HIGHLIGHT_AROUND_INNER_ELEMENT =
+  '<h2 style="font:700 64px/1 sans-serif;width:300px"><b>Crispy</b> ' +
+  "<mark><i>jumping</i></mark></h2>";
+
+const HIGHLIGHT_BY_PSEUDO_ELEMENT =
+  '<style>.hl{position:relative;z-index:0}.hl::before{content:"";position:absolute;inset:0;' +
+  "z-index:-1;background:gold}</style>" +
+  HIGHLIGHT_OVER_LINE_ABOVE.replace("<mark>", '<span class="hl">').replace("</mark>", "</span>");
+
+const LAYER = '<i style="position:absolute;inset:0;z-index:-1;background:gold"></i>';
+
+const HIGHLIGHT_BY_EMPTY_LAYER = HIGHLIGHT_OVER_LINE_ABOVE
+  .replace("<mark>", `<span style="position:relative;z-index:0">${LAYER}`)
+  .replace("</mark>", "</span>");
+
+const HIGHLIGHT_BY_EMPTY_ELEMENTS_PSEUDO = HIGHLIGHT_BY_PSEUDO_ELEMENT
+  .replace(".hl::before", ".hl i::before")
+  .replace('<span class="hl">', '<span class="hl"><i></i>');
+
+const HIGHLIGHT_ON_THE_HEADING =
+  '<style>h2{position:relative}h2::before{content:"";position:absolute;left:0;bottom:0;' +
+  "width:100%;height:72px;background:gold}h2 span{position:relative}</style>" +
+  HIGHLIGHT_OVER_LINE_ABOVE.replace("<mark>", "<span>").replace("</mark>", "</span>");
+
+const BAR_BESIDE_THE_HEADING =
+  '<div style="position:relative;width:300px">' +
+  HIGHLIGHT_OVER_LINE_ABOVE.replace("<mark>", "<i>").replace("</mark>", "</i>") +
+  '<div style="position:absolute;left:0;bottom:0;width:100%;height:72px;background:gold"></div></div>';
+
+const OUTLINE_OVER_LINE_ABOVE = HIGHLIGHT_OVER_LINE_ABOVE
+  .replace("<mark>", '<span style="outline:6px solid gold">')
+  .replace("</mark>", "</span>");
+
+const WRAPPED_OVER_BACKDROP =
+  `<section style="position:relative;z-index:0">${LAYER}${WRAPPED_BESIDE_NUMBER}</section>`;
+
+const COVER = '<div style="position:absolute;top:262px;left:55px;width:80px;font:16px/20px sans-serif">Cover</div>';
+
+const ROTATED_LABEL_COVERED =
+  '<div style="position:absolute;top:200px;left:0;width:150px;font:16px/20px sans-serif;' +
+  `transform:rotate(-90deg)"><span>A long axis label</span></div>${COVER}`;
+
+const VERTICAL_LABEL_COVERED =
+  '<div style="position:absolute;top:150px;left:60px;font:16px/20px sans-serif;' +
+  `writing-mode:vertical-rl"><span>A long axis label here</span></div>${COVER}`;
+
+const INLINE_OVERLAP =
+  '<p style="font:700 40px/1 sans-serif"><b>First</b>' +
+  '<span style="margin-left:-60px">Second</span></p>';
+
 function runCheck(body) {
   const folder = mkdtempSync(join(tmpdir(), "layout-check-page-"));
   try {
@@ -156,6 +225,48 @@ test("two overlapping text boxes fail as overlap", { skip: SKIP }, () => {
 test("code spans in a paragraph where one wraps onto a second line pass", { skip: SKIP }, () => {
   const run = runCheck(WRAPPED_CODE_SPANS);
   assert.equal(run.status, 0, run.stdout + run.stderr);
+});
+
+const TIGHT_TEXT = {
+  "tightly spaced text that wraps under the inline number before it": WRAPPED_BESIDE_NUMBER,
+  "the same text in a heading with a background and a border": WRAPPED_IN_PAINTED_HEADING,
+  "the same text over an empty backdrop that holds all of it": WRAPPED_OVER_BACKDROP,
+  "a card pulled up whose background lies behind the letters it meets": CARD_OVER_HEADING,
+};
+
+for (const [name, body] of Object.entries(TIGHT_TEXT)) {
+  test(`${name} passes`, { skip: SKIP }, () => {
+    const run = runCheck(body);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+  });
+}
+
+const HIDDEN_TEXT = {
+  "a highlight over the line above it": HIGHLIGHT_OVER_LINE_ABOVE,
+  "a highlight around an inner element, over the line above it": HIGHLIGHT_AROUND_INNER_ELEMENT,
+  "a highlight drawn by a pseudo-element": HIGHLIGHT_BY_PSEUDO_ELEMENT,
+  "a highlight drawn by an empty layer": HIGHLIGHT_BY_EMPTY_LAYER,
+  "a highlight drawn by the pseudo-element of an empty element": HIGHLIGHT_BY_EMPTY_ELEMENTS_PSEUDO,
+  "a highlight drawn by the heading that holds both texts": HIGHLIGHT_ON_THE_HEADING,
+  "a bar beside the heading, pulled over its last line": BAR_BESIDE_THE_HEADING,
+  "an outline over the line above it": OUTLINE_OVER_LINE_ABOVE,
+  "a painted card pulled up on top of the heading before it": CARD_ON_TOP_OF_HEADING,
+  "text over the end of a rotated label": ROTATED_LABEL_COVERED,
+  "text over the end of a vertical label": VERTICAL_LABEL_COVERED,
+};
+
+for (const [name, body] of Object.entries(HIDDEN_TEXT)) {
+  test(`${name} fails as overlap`, { skip: SKIP }, () => {
+    const run = runCheck(body);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout, /^390px overlap: /m);
+  });
+}
+
+test("two inline texts that cover each other fail as overlap", { skip: SKIP }, () => {
+  const run = runCheck(INLINE_OVERLAP);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /^390px overlap: b and span$/m);
 });
 
 test("a 2000 px wide element fails as sideways scroll", { skip: SKIP }, () => {

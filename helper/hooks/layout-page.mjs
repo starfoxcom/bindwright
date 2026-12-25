@@ -2,8 +2,12 @@
 // functions inside the page as source text, so none may use a binding from this
 // module: every constant lives inside the function that reads it.
 
-/** The script the CLI evaluates in each loaded page. It resolves to the page's findings. */
-export function pageCheckScript() {
+/**
+ * The script the CLI evaluates in each loaded page. It resolves to the page's findings and the
+ * number of texts it marked with `mark`: an overlap with `texts` stands only when one of those
+ * two is painted over.
+ */
+export function pageCheckScript(mark) {
   const parts = [
     runLayoutCheck,
     sidewaysFinding,
@@ -15,14 +19,15 @@ export function pageCheckScript() {
     floats,
     selectorOf,
     overlapFindings,
+    isInlineText,
     overlaps,
     rectsMeet,
   ];
   const sources = parts.map((part) => part.toString()).join("\n");
-  return `(async () => {\n${sources}\nreturn runLayoutCheck();\n})()`;
+  return `(async () => {\n${sources}\nreturn runLayoutCheck(${JSON.stringify(mark)});\n})()`;
 }
 
-async function runLayoutCheck() {
+async function runLayoutCheck(mark) {
   // Scripts fill in text after the load event (translations, counters), so the page is read
   // once it has stopped changing: 300 ms without a DOM change, 3 s at most.
   await new Promise((done) => {
@@ -50,8 +55,10 @@ async function runLayoutCheck() {
   for (const box of boxes) {
     if (overflowsItsBox(box.el)) findings.push({ kind: "overflow", selectors: [box.selector] });
   }
-  findings.push(...overlapFindings(boxes));
-  return findings;
+  const texts = [];
+  findings.push(...overlapFindings(boxes, texts));
+  texts.forEach((el, number) => el.setAttribute(mark, number));
+  return { findings, textCount: texts.length };
 }
 
 function sidewaysFinding() {
@@ -133,16 +140,26 @@ function selectorOf(el) {
   return owner ? `#${owner.id} ${own}` : own;
 }
 
-function overlapFindings(boxes) {
+// Lists the elements of each pair of inline texts in `texts`, whose boxes say too little: they are as
+// tall as the font, so tight lines make them cross.
+function overlapFindings(boxes, texts) {
   const findings = [];
+  const numberOf = (el) => (texts.includes(el) ? texts.indexOf(el) : texts.push(el) - 1);
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
       if (overlaps(boxes[i], boxes[j])) {
-        findings.push({ kind: "overlap", selectors: [boxes[i].selector, boxes[j].selector] });
+        const pair = [boxes[i], boxes[j]];
+        const finding = { kind: "overlap", selectors: pair.map((box) => box.selector) };
+        if (pair.every((box) => isInlineText(box.el))) finding.texts = pair.map((box) => numberOf(box.el));
+        findings.push(finding);
       }
     }
   }
   return findings;
+}
+
+function isInlineText(el) {
+  return hasDirectText(el) && getComputedStyle(el).display === "inline";
 }
 
 function overlaps(first, second) {
