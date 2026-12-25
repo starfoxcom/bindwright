@@ -103,9 +103,10 @@ const VERDICT_RULES = `Verdict rules, binary:
 - 🟢 LGTM only when the review has no finding. Any finding, however small and however it is
   framed, makes the verdict 🔴 Blocking; there is no non-blocking tier.
 - A finding is a problem the change causes: something the base got right and the change breaks,
-  something it says it does and does not do, or a breach of the project's rules or review guide in
-  the lines it adds or changes. A defect in code or text the change adds is its own, even when the
-  base has the same mistake elsewhere.
+  something it says it does and does not do, or a breach of the project's rules or review guide,
+  whether in the lines it adds or changes or in something they require of the change that it
+  leaves out. A defect in code or text the change adds is its own, even when the base has the same
+  mistake elsewhere.
 - Wrong text is a finding when it can mislead its reader, users or maintainers. A synonym is not
   wrong text, though it is still a finding when it causes a problem named above.
 - A problem the base already has is not a finding when the change neither causes it nor makes it
