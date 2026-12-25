@@ -175,15 +175,25 @@ test('recall finds a tool answer where its row keeps it', () => {
     result('repl_3', '', { filePath: 'a.ts', originalFile: 'the file before' }),
     call('repl_4', 'mcp__compact-handoff__recall', { query: 'old' }),
     result('repl_4', '', 'an echoed query'),
+    call('repl_5', 'Read', { file_path: 'a.png' }),
+    result('repl_5', [], { type: 'image', file: { base64: 'imagebytes'.repeat(30), type: 'image/png' } }),
+    call('repl_7', 'Bash', { command: 'c' }),
+    result('repl_7', '', { stdout: `data:image/png;base64,${'bashbytes'.repeat(30)}==`, isImage: true }),
+    call('repl_8', 'mcp__docs__shot', {}),
+    result('repl_8', '', [{ type: 'image', data: `${'mcpbytes'.repeat(30)}=` }]),
+    call('repl_6', 'NotebookEdit', { notebook_path: 'a.ipynb' }),
+    result('repl_6', '', { new_source: 'the new cell', original_file: 'cells before', updated_file: 'cells after' }),
   ])
   const recalled = query =>
     execFileSync(process.execPath, [HELPER, 'recall', 's1', '8000', query], {
       env: { ...process.env, CLAUDE_CONFIG_DIR: config },
       encoding: 'utf8',
     })
-  const found = ['plain answer', 'script answer', 'string answer']
+  const found = ['plain answer', 'script answer', 'string answer', 'image/png', 'new cell']
   for (const query of found) assert.match(recalled(query), /\[line \d+ /, query)
-  // The text beside a filled block, a file an edit replaced and the recall tool's own answers are not hits.
-  const unshown = ['kept beside', 'file before', 'echoed query']
+  // The text beside a filled block, what a result keeps but never showed and recall's own answers are not hits.
+  const unshown = [
+    'kept beside', 'file before', 'echoed query', 'cells before', 'cells after', 'imagebytes', 'bashbytes', 'mcpbytes',
+  ]
   for (const query of unshown) assert.doesNotMatch(recalled(query), /\[line /, query)
 })

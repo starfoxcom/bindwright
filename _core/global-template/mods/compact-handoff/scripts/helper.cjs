@@ -25,14 +25,16 @@ function findTranscript(sessionId) {
 const RECALL_TOOL = 'mcp__compact-handoff__recall'
 const recallCallIds = new Set()
 
-// An edit's answer holds the whole file as it was before, which the tool never showed.
-const UNSHOWN_KEY = 'originalFile'
+// The whole file before and after an edit, which its result keeps but the tool never showed.
+const UNSHOWN_KEYS = new Set(['originalFile', 'original_file', 'updated_file'])
+// The bytes of an image or a PDF as base64, under whatever key a tool keeps them: a short term matches them by chance.
+const ENCODED_BYTES = /^(?:data:[^,]*,)?[A-Za-z0-9+/_-]{200,}={0,2}\s*$/
 
 // Every text in a tool's own result, one per line.
 function leafTexts(value) {
-  if (typeof value === 'string') return value
+  if (typeof value === 'string') return ENCODED_BYTES.test(value) ? '' : value
   if (value === null || typeof value !== 'object') return ''
-  const shown = Object.entries(value).filter(([key]) => key !== UNSHOWN_KEY)
+  const shown = Object.entries(value).filter(([key]) => !UNSHOWN_KEYS.has(key))
   return shown.map(([, part]) => leafTexts(part)).filter(Boolean).join('\n')
 }
 
@@ -52,7 +54,7 @@ function textsOf(record) {
       if (typeof inner === 'string') out.push(inner)
       else if (Array.isArray(inner)) for (const part of inner) if (part.type === 'text') out.push(part.text)
       // A tool run from a script answers the script: its block is empty and the row keeps the result.
-      if (inner === '') out.push(leafTexts(record.toolUseResult))
+      if (inner === '' || (Array.isArray(inner) && inner.length === 0)) out.push(leafTexts(record.toolUseResult))
     }
   }
   return out
