@@ -33,7 +33,7 @@ const FORCE_OPTION = /^(?:-f|--force|--force-with-lease|--force-if-includes)$/
 const DELETE_OPTION = /^(?:-d|--delete)$/
 const PUSH_NAME = /^\w[\w./-]*$/
 // Git steps that stage or read in the shell's folder and leave the branch where it is.
-const STAYS_PUT = new Set(['add', 'status', 'log', 'diff', 'show'])
+const STAYS_PUT = new Set(['add', 'status', 'log', 'diff', 'show', 'rev-parse'])
 // Commands that only read the output piped into them and print part of it.
 const FILTERS = new Set(['grep', 'head', 'tail', 'cat'])
 // A path from the root, which `cd` takes as it stands: CDPATH applies only to a relative one.

@@ -1,7 +1,7 @@
 import { atom, update, type EngineInterface, type Hook, type Register } from 'claude-code'
 
 import type { Watch } from '../types'
-import { commandSteps, folderOf, mayBeOn, type WorkStep } from './branch'
+import { commandSteps, editSteps, mayBeOn, type WorkStep } from './branch'
 import { isCommitOrPush, isPreview, isPushOrPr, mergedNumber, targetFolder } from './command'
 import { laterPushRefusal, noteFirstRoundLookup, noteOpened, notePushed, openingRefusal } from './first-round'
 import { gh, headOf, isClosed, prOfBranch, prWorkOf, PR_URL } from './pr-view'
@@ -196,6 +196,11 @@ async function owedResearch(
     return researchRefusal(`${w.repo}#${w.number}`, await redRoundsOf($, w), w.stepBackNeeded, w.stepBackTopics)
   }
   return undefined
+}
+
+// The refusal for an edit owed a step back, judged by the folder its file really is in.
+async function editRefusal($: EngineInterface, e: unknown): Promise<string | undefined> {
+  return owedResearch($, await editSteps($, e))
 }
 
 // The refusal for a commit or push while a PR this session watches is still open at the hard stop, or
@@ -713,7 +718,7 @@ export const register: Register = (on, options) => {
     await startPolling($)
     if (await isRetired($)) return next(e)
     const isEdit = ['Edit', 'Write', 'NotebookEdit'].includes(String((e as { tool?: unknown }).tool))
-    const refusal = e.agentId === undefined && isEdit ? await owedResearch($, [{ folder: folderOf(e) }]) : undefined
+    const refusal = e.agentId === undefined && isEdit ? await editRefusal($, e) : undefined
     if (refusal) return { deny: refusal }
     const result = await next(e)
     if (e.agentId !== undefined || 'deny' in result) return result
