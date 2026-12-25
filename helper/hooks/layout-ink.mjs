@@ -5,7 +5,8 @@
 // A text's ink is every pixel that changes when only the colour of its letters does, so borders,
 // images and backgrounds never count, and the size of the change says how much of the letter shows.
 // Ink is lost when the page shows less than half of what shows with the rest of the page hidden.
-// Two texts overlap when one loses ink, or when the ink of both lies on the same pixels.
+// Two texts overlap when one loses ink, or when the ink of both lies on the same pixels. A pair is
+// cleared only on that proof, at every place where its boxes cross; without it the boxes count.
 
 /** The attribute that numbers the texts to compare, set by the in-page half. */
 export const TEXT_MARK = "data-layout-check-text";
@@ -13,12 +14,13 @@ export const TEXT_MARK = "data-layout-check-text";
 export const FLOAT_MARK = "data-layout-check-float";
 
 const SHEET_NAME = "layoutCheckSheet";
-// Lost or shared ink that counts, as a share of a square as tall as the font: about a twentieth of a letter.
-// A share of the whole text would let a cover over two letters of a paragraph through.
+// Lost or shared ink that counts, as a share of a square as tall as the font: about a twentieth
+// of a letter. A share of the whole text would let a cover over two letters of a paragraph through.
 const LOST_SHARE = 0.01;
 
 // The page and then the text alone, each with its letters in black and in white, which tell a
-// letter on any background. The text alone keeps the page's opacity, so faded text is no loss.
+// letter on any background. The text alone keeps the page's opacity, so faded text is no loss, and
+// stands on grey, so letters that a filter turns black or white still show.
 function inkStyles(mark) {
   // The id outranks the page's own !important classes.
   const every = ":is(*, #layout-check)";
@@ -29,7 +31,7 @@ function inkStyles(mark) {
     :is([${mark}], [${mark}] *)${every} { -webkit-text-fill-color: ${colour} !important; }
     :is([${mark}], [${mark}] *, :has([${mark}]))${every} { mix-blend-mode: normal !important; }
     ${float}, ${float}::before, ${float}::after { visibility: hidden !important; }`;
-  const alone = `:is(html, body, #layout-check) { background: #fff !important; }
+  const alone = `:is(html, body, #layout-check) { background: #808080 !important; }
     ${rest}, ${rest}::before, ${rest}::after { visibility: hidden !important; }
     [${mark}]${every} { visibility: visible !important; }
     :is([${mark}], [${mark}] *)${every} { background: none !important; }`;
@@ -38,10 +40,9 @@ function inkStyles(mark) {
   ];
 }
 
-// Runs in the page: swaps the style sheet of the capture in, and returns the text's area and font
-// size, or null when a script has replaced the text. A sheet built in script passes a content
-// policy that refuses a style element.
-function dressPage(sheetName, css, selector) {
+// Runs in the page: swaps the style sheet of the capture in and holds every animation still. A
+// sheet built in script passes a content policy that refuses a style element.
+function dressPage(sheetName, css) {
   if (!window[sheetName]) {
     window[sheetName] = new CSSStyleSheet();
     document.adoptedStyleSheets.push(window[sheetName]);
@@ -58,19 +59,24 @@ function dressPage(sheetName, css, selector) {
     // Setting the time ends the pause at once instead of on the next frame.
     animation.currentTime = animation.currentTime;
   }
-  const text = document.querySelector(selector);
-  if (!text) return null;
-  const box = text.getBoundingClientRect();
-  // Nothing past the page's start can be seen, and a capture that begins there comes out shifted.
-  const x = Math.max(0, Math.floor(box.left + scrollX));
-  const y = Math.max(0, Math.floor(box.top + scrollY));
+}
+
+// Runs in the page: the part of the page to capture around a crossing, which is placed from the
+// first text's box, or null when a script has replaced a text. The margin takes in an outline or a
+// layer that covers letters just past the crossing.
+function frameCrossing(selectors, { rect, margin }) {
+  const texts = selectors.map((selector) => document.querySelector(selector));
+  if (texts.includes(null)) return null;
+  const box = texts[0].getBoundingClientRect();
+  const left = box.left + scrollX + rect.x - margin;
+  const top = box.top + scrollY + rect.y - margin;
+  // A capture that begins before the page does comes out shifted.
+  const x = Math.max(0, Math.floor(left));
+  const y = Math.max(0, Math.floor(top));
   return {
-    fontSize: parseFloat(getComputedStyle(text).fontSize),
-    area: {
-      x, y,
-      width: Math.max(1, Math.ceil(box.right + scrollX) + 1 - x),
-      height: Math.max(1, Math.ceil(box.bottom + scrollY) + 1 - y),
-    },
+    x, y,
+    width: Math.max(1, Math.ceil(left + rect.width + 2 * margin) - x),
+    height: Math.max(1, Math.ceil(top + rect.height + 2 * margin) - y),
   };
 }
 
@@ -99,97 +105,99 @@ function letterPixels(shown) {
   return shown.map((one) => (one > strongest / 2 ? 1 : 0));
 }
 
-// Runs in the page: "blank" for a text that paints nothing, such as one a parent clips away,
-// "hidden" when the page shows too little of its letters, "unknown" for one without ink.
-async function judgeText({ captures, limit }) {
+// Runs in the page: where a text's letters are and what became of them: "blank" where it paints
+// nothing, "hidden" when the page shows too little of them, "unknown" for a text without ink.
+async function judgeText(captures, limit) {
   const [black, white, blackAlone, whiteAlone] = await Promise.all(captures.map(pixelsOf));
-  const empty = { data: new Uint8Array(blackAlone.data.length).fill(255) };
-  if (differences(blackAlone, empty).filter((one) => one > 0).length <= limit) return "blank";
+  const grey = { data: new Uint8Array(blackAlone.data.length).fill(128) };
+  const isPainted = (capture) =>
+    differences(capture, grey).filter((one) => one > 1).length > limit;
+  if (!isPainted(blackAlone) && !isPainted(whiteAlone)) return { verdict: "blank" };
   const alone = differences(blackAlone, whiteAlone);
   const letters = letterPixels(alone);
-  if (!letters.includes(1)) return "unknown";
+  if (!letters.includes(1)) return { verdict: "unknown" };
   const onPage = differences(black, white);
   const lost = letters.filter((isLetter, pixel) => isLetter && onPage[pixel] < alone[pixel] / 2);
-  return lost.length > limit ? "hidden" : "shown";
+  return { verdict: lost.length > limit ? "hidden" : "shown", letters };
 }
 
-// Runs in the page: whether letters of two texts are painted on the same pixels.
-async function lettersMeet(first, second) {
-  const [a, b] = await Promise.all([first, second].map(async ({ captures, area }) => {
-    const [black, white] = await Promise.all(captures.slice(2).map(pixelsOf));
-    return { letters: letterPixels(differences(black, white)), width: black.width, area };
-  }));
-  const shared = a.letters.filter((isLetter, pixel) => {
-    const x = (pixel % a.width) + a.area.x - b.area.x;
-    const y = Math.floor(pixel / a.width) + a.area.y - b.area.y;
-    return isLetter && x >= 0 && x < b.width && b.letters[y * b.width + x] === 1;
-  });
-  return shared.length > Math.min(first.limit, second.limit);
-}
-
-// Runs in the page: whether a pair of texts overlaps on the painted page. Without a capture, as of
-// a text that a script has replaced, the boxes keep their word.
-async function pairOverlaps(first, second) {
-  if (!first || !second) return true;
-  const verdicts = await Promise.all([first, second].map(judgeText));
+// Runs in the page: whether the captures leave the overlap of two texts standing.
+async function overlapStands(first, second, limit) {
+  const [a, b] = await Promise.all([first, second].map((captures) => judgeText(captures, limit)));
+  const verdicts = [a.verdict, b.verdict];
+  if (verdicts.includes("hidden") || verdicts.includes("unknown")) return true;
   if (verdicts.includes("blank")) return false;
-  return verdicts.some((verdict) => verdict !== "shown") || lettersMeet(first, second);
+  return a.letters.filter((isLetter, pixel) => isLetter && b.letters[pixel]).length > limit;
 }
 
-// Runs in the page: a text further down a scrolling panel is painted only once it is scrolled to.
-// The smaller text of a pair lies closest to where the two cross.
-function scrollToPair(...selectors) {
-  const sizeOf = (el) => el.getBoundingClientRect().width * el.getBoundingClientRect().height;
-  const texts = selectors.map((selector) => document.querySelector(selector)).filter(Boolean);
-  const [smaller] = texts.sort((a, b) => sizeOf(a) - sizeOf(b));
-  smaller?.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-}
-
-const PAGE_HELPERS = [pixelsOf, differences, letterPixels, judgeText, lettersMeet].join("\n");
+const PAGE_HELPERS = [pixelsOf, differences, letterPixels, judgeText].join("\n");
 const callOf = (fn, ...args) =>
   `(() => { ${PAGE_HELPERS}
     return (${fn})(${args.map((arg) => JSON.stringify(arg)).join(", ")}); })()`;
 
-/**
- * The findings that stand once the page is painted, out of `findings`, whose `texts` number two
- * marked texts. `send` calls the page, whose scripts stand still during the captures, so nothing
- * moves between two of them.
- */
-export async function paintedOverlaps(send, findings) {
-  if (!findings.some(({ texts }) => texts)) return findings;
-  const evaluate = async (expression) => {
-    const answer = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-    if (answer.exceptionDetails) throw new Error(`the pixel check failed: ${answer.exceptionDetails.text}`);
-    return answer.result.value;
-  };
-  const inkOf = async (mark) => {
-    const captures = [];
-    let text = null;
-    for (const css of inkStyles(mark)) {
-      text = await evaluate(callOf(dressPage, SHEET_NAME, css, `[${mark}]`));
-      if (!text) return null;
-      const { data } = await send("Page.captureScreenshot",
-        { format: "png", clip: { ...text.area, scale: 1 }, captureBeyondViewport: true });
-      captures.push(data);
-    }
-    return { captures, area: text.area, limit: LOST_SHARE * text.fontSize ** 2 };
-  };
-  const inkOfPair = async (texts) => {
-    const marks = texts.map((number) => `${TEXT_MARK}="${number}"`);
-    await evaluate(callOf(scrollToPair, ...marks.map((mark) => `[${mark}]`)));
-    return [await inkOf(marks[0]), await inkOf(marks[1])];
-  };
-  const inks = new Map();
+async function evaluate(send, expression) {
+  const answer = await send("Runtime.evaluate",
+    { expression, awaitPromise: true, returnByValue: true });
+  if (answer.exceptionDetails) {
+    throw new Error(`the pixel check failed: ${answer.exceptionDetails.text}`);
+  }
+  return answer.result.value;
+}
+
+// A scrolling panel paints a crossing further down only once it is scrolled to. One in view stays
+// where it is, since scrolling could move a text out from under its cover.
+async function scrollToCrossing(send, selector, rect) {
+  const { result } = await send("Runtime.evaluate",
+    { expression: `document.querySelector(${JSON.stringify(selector)})` });
+  // A text that lost its box cannot be scrolled to, and its captures say so.
+  if (result.objectId) {
+    await send("DOM.scrollIntoViewIfNeeded", { objectId: result.objectId, rect }).catch(() => {});
+  }
+}
+
+// The four captures of each of two texts at one crossing, or null when a script replaced one.
+async function captureCrossing(send, marks, crossing) {
+  const selectors = marks.map((mark) => `[${mark}]`);
+  await scrollToCrossing(send, selectors[0], crossing.rect);
+  const captures = [];
+  for (const css of marks.flatMap(inkStyles)) {
+    await evaluate(send, callOf(dressPage, SHEET_NAME, css));
+    const area = await evaluate(send, callOf(frameCrossing, selectors, crossing));
+    if (!area) return null;
+    const { data } = await send("Page.captureScreenshot",
+      { format: "png", clip: { ...area, scale: 1 }, captureBeyondViewport: true });
+    captures.push(data);
+  }
+  return [captures.slice(0, 4), captures.slice(4)];
+}
+
+async function crossingStands(send, texts, crossing) {
+  const marks = texts.map((number) => `${TEXT_MARK}="${number}"`);
+  let captured;
+  // Scripts stand still during the captures, so nothing moves between two of them.
   await send("Emulation.setScriptExecutionDisabled", { value: true });
   try {
-    for (const { texts } of findings) if (texts) inks.set(texts, await inkOfPair(texts));
+    captured = await captureCrossing(send, marks, crossing);
   } finally {
     await send("Emulation.setScriptExecutionDisabled", { value: false });
   }
+  if (!captured) return true;
+  const limit = LOST_SHARE * crossing.letterSize ** 2;
+  return evaluate(send, callOf(overlapStands, ...captured, limit));
+}
+
+/**
+ * The findings that stand once the page is painted, out of `findings`. One with `texts` stands
+ * when the two marked texts overlap in one of its `crossings`. `send` calls the page.
+ */
+export async function paintedOverlaps(send, findings) {
   const standing = [];
   for (const finding of findings) {
-    const pair = inks.get(finding.texts);
-    if (!pair || await evaluate(callOf(pairOverlaps, ...pair))) standing.push(finding);
+    let stands = !finding.texts;
+    for (const crossing of finding.crossings ?? []) {
+      stands ||= await crossingStands(send, finding.texts, crossing);
+    }
+    if (stands) standing.push(finding);
   }
   return standing;
 }

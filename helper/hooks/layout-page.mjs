@@ -21,8 +21,9 @@ export function pageCheckScript(textMark, floatMark) {
     selectorOf,
     overlapFindings,
     isInlineText,
-    overlaps,
-    rectsMeet,
+    fitsItsScrollers,
+    crossingsOf,
+    crossingOf,
   ];
   const sources = parts.map((part) => part.toString()).join("\n");
   const marks = JSON.stringify([textMark, floatMark]);
@@ -123,6 +124,7 @@ function measure(el) {
     // One box per line: a wrapped inline element's bounding box spans every line it sits on,
     // so it would cover the other inline elements on those lines.
     rects: [...el.getClientRects()],
+    fontSize: parseFloat(getComputedStyle(el).fontSize),
     // Headers and floating buttons sit over content on purpose, and so does their text.
     floating: floats(el),
     selector: selectorOf(el),
@@ -149,18 +151,25 @@ function selectorOf(el) {
 }
 
 // Lists the elements of each pair of inline texts in `texts`, whose boxes say too little: they are as
-// tall as the font, so tight lines make them cross.
+// tall as the font, so tight lines make them cross. A crossing is placed from the first one's box.
 function overlapFindings(boxes, texts) {
   const findings = [];
   const numberOf = (el) => (texts.includes(el) ? texts.indexOf(el) : texts.push(el) - 1);
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
-      if (overlaps(boxes[i], boxes[j])) {
-        const pair = [boxes[i], boxes[j]];
-        const finding = { kind: "overlap", selectors: pair.map((box) => box.selector) };
-        if (pair.every((box) => isInlineText(box.el))) finding.texts = pair.map((box) => numberOf(box.el));
-        findings.push(finding);
+      const pair = [boxes[i], boxes[j]];
+      const crossings = crossingsOf(...pair);
+      if (crossings.length === 0) continue;
+      const finding = { kind: "overlap", selectors: pair.map((box) => box.selector) };
+      if (pair.every(({ el }) => isInlineText(el) && crossings.every(({ rect }) => fitsItsScrollers(rect, el)))) {
+        const { left, top } = pair[0].el.getBoundingClientRect();
+        finding.texts = pair.map((box) => numberOf(box.el));
+        finding.crossings = crossings.map(({ rect, letterSize, margin }) => ({
+          rect: { x: rect.x - left, y: rect.y - top, width: rect.width, height: rect.height },
+          letterSize, margin,
+        }));
       }
+      findings.push(finding);
     }
   }
   return findings;
@@ -170,18 +179,41 @@ function isInlineText(el) {
   return hasDirectText(el) && getComputedStyle(el).display === "inline";
 }
 
-function overlaps(first, second) {
-  if (first.floating || second.floating) return false;
-  if (first.el.contains(second.el) || second.el.contains(first.el)) return false;
-  return first.rects.some((a) => second.rects.some((b) => rectsMeet(a, b)));
+// A panel shows a crossing larger than itself only in parts, so no single picture proves it clear.
+function fitsItsScrollers(rect, el) {
+  const scrolls = (overflow) => overflow === "auto" || overflow === "scroll";
+  for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(node);
+    if (scrolls(overflowX) && rect.width > node.clientWidth) return false;
+    if (scrolls(overflowY) && rect.height > node.clientHeight) return false;
+  }
+  return true;
 }
 
-function rectsMeet(a, b) {
+function crossingsOf(first, second) {
+  if (first.floating || second.floating) return [];
+  if (first.el.contains(second.el) || second.el.contains(first.el)) return [];
+  const crossings = [];
+  for (const a of first.rects) {
+    for (const b of second.rects) {
+      const rect = crossingOf(a, b);
+      if (!rect) continue;
+      // A drawing can paint its text at another size than the font size says.
+      const letters = [[a, first], [b, second]].map(([line, { fontSize }]) =>
+        Math.min(line.width, line.height, fontSize));
+      crossings.push({ rect, letterSize: Math.min(...letters), margin: Math.max(a.height, b.height) });
+    }
+  }
+  return crossings;
+}
+
+function crossingOf(a, b) {
   // Four pixels: subpixel rounding and touching edges are not overlaps.
   const minimumPx = 4;
   const right = Math.min(a.right, b.right);
   const left = Math.max(a.left, b.left);
   const bottom = Math.min(a.bottom, b.bottom);
   const top = Math.max(a.top, b.top);
-  return right - left > minimumPx && bottom - top > minimumPx;
+  if (right - left <= minimumPx || bottom - top <= minimumPx) return null;
+  return new DOMRect(left, top, right - left, bottom - top);
 }
