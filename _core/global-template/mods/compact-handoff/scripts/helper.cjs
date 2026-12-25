@@ -26,7 +26,8 @@ const RECALL_TOOL = 'mcp__compact-handoff__recall'
 const recallCallIds = new Set()
 
 // What a tool changed on disk is kept for the diff view and was never shown as its answer. A file edit's result holds
-// the file as it was, null for a new one; a shell command's keeps its edits under a key of their own.
+// the file as it was, null for a new one, and answers only with an error; a shell command's keeps its edits under a key
+// of their own.
 const FILE_BEFORE_KEYS = ['originalFile', 'original_file']
 const SHELL_EDITS_KEY = 'bashEditDiff'
 
@@ -42,7 +43,7 @@ function isEncodedBytes(text) {
 function leafTexts(value) {
   if (typeof value === 'string') return isEncodedBytes(value) ? '' : value
   if (value === null || typeof value !== 'object') return ''
-  if (FILE_BEFORE_KEYS.some(key => key in value)) return ''
+  if (FILE_BEFORE_KEYS.some(key => key in value)) return typeof value.error === 'string' ? value.error : ''
   const shown = Object.entries(value).filter(([key]) => key !== SHELL_EDITS_KEY)
   return shown.map(([, part]) => leafTexts(part)).filter(Boolean).join('\n')
 }

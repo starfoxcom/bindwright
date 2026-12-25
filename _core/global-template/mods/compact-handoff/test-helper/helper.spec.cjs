@@ -190,13 +190,15 @@ test('recall finds a tool answer where its row keeps it', () => {
     result('repl_8', '', [{ type: 'image', data: `${'mcpbytes'.repeat(30)}=` }]),
     call('repl_6', 'NotebookEdit', { notebook_path: 'a.ipynb' }),
     result('repl_6', '', { new_source: 'the new cell', original_file: 'cells before', updated_file: 'cells after' }),
+    call('repl_11', 'NotebookEdit', { notebook_path: 'b.ipynb' }),
+    result('repl_11', '', { error: 'no such cell', original_file: '', updated_file: '' }),
   ])
   const recalled = query =>
     execFileSync(process.execPath, [HELPER, 'recall', 's1', '8000', query], {
       env: { ...process.env, CLAUDE_CONFIG_DIR: config },
       encoding: 'utf8',
     })
-  const found = ['plain answer', 'script answer', 'string answer', 'image/png', 'edited by sed']
+  const found = ['plain answer', 'script answer', 'string answer', 'image/png', 'edited by sed', 'no such cell']
   for (const query of found) assert.match(recalled(query), /\[line \d+ /, query)
   // The text beside a filled block, what a result keeps but never showed and recall's own answers are not hits.
   const unshown = [
