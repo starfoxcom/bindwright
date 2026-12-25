@@ -18,7 +18,7 @@ import {
   profilePrefix, removeProfile, stopBrowserProcesses, stopOnSignals, stopProfile, sweepStaleProfiles,
   waitWhileRunning,
 } from "./browser-cleanup.mjs";
-import { coveredTexts, FLOAT_MARK, TEXT_MARK } from "./layout-ink.mjs";
+import { paintedOverlaps, FLOAT_MARK, TEXT_MARK } from "./layout-ink.mjs";
 import { pageCheckScript } from "./layout-page.mjs";
 
 const DEFAULT_WIDTHS = [390, 1280];
@@ -359,10 +359,7 @@ async function checkWidth(client, sessionId, options, width) {
   if (evaluation.exceptionDetails) {
     throw new Error(`the check failed inside the page: ${evaluation.exceptionDetails.text}`);
   }
-  const { findings, textCount } = evaluation.result.value;
-  if (textCount === 0) return findings;
-  const covered = await coveredTexts(send, textCount);
-  return findings.filter(({ texts }) => !texts || texts.some((number) => covered.has(number)));
+  return paintedOverlaps(send, evaluation.result.value);
 }
 
 async function checkPage(browserPath, options) {

@@ -1,3 +1,3 @@
 ### Fixed
 
-- **The layout check no longer reports two texts as overlapping when only their boxes cross,** as on a tightly spaced heading that wraps. Where two inline texts cross, it now recolours the letters of each, compares captures of the painted page, and reports the two only when letters are hidden. Overlapping blocks, images and controls are judged by their boxes as before.
+- **The layout check no longer reports two texts as overlapping when only their boxes cross,** as on a tightly spaced heading that wraps. Where two inline texts cross, it now recolours the letters of each, compares captures of the painted page, and reports the two only when letters are hidden or land on each other. Overlapping blocks, images and controls are judged by their boxes as before.

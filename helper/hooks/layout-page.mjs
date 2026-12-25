@@ -3,9 +3,9 @@
 // module: every constant lives inside the function that reads it.
 
 /**
- * The script the CLI evaluates in each loaded page. It resolves to the page's findings and the
- * number of texts it numbered with `textMark`: an overlap with `texts` stands only when one of
- * those two is painted over. What covers content on purpose gets `floatMark`.
+ * The script the CLI evaluates in each loaded page. It resolves to the page's findings: an
+ * overlap with `texts` names two elements by their `textMark` number and stands only when the
+ * painted page shows it. What covers content on purpose gets `floatMark`.
  */
 export function pageCheckScript(textMark, floatMark) {
   const parts = [
@@ -63,7 +63,7 @@ async function runLayoutCheck(textMark, floatMark) {
   for (const el of document.querySelectorAll("body *")) {
     if (el.matches("[data-layout-ignore]") || isPinned(el)) el.setAttribute(floatMark, "");
   }
-  return { findings, textCount: texts.length };
+  return findings;
 }
 
 function sidewaysFinding() {
