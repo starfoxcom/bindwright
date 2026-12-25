@@ -7,6 +7,7 @@
 // Ink is lost when the page shows less than half of what shows with the rest of the page hidden.
 // Two texts overlap when one loses ink, or when the ink of both lies on the same pixels. A pair is
 // cleared only on that proof, at every place where its boxes cross; without it the boxes count.
+// Nothing is scrolled or moved for a capture, since that could part a text from its cover.
 
 /** The attribute that numbers the texts to compare, set by the in-page half. */
 export const TEXT_MARK = "data-layout-check-text";
@@ -30,7 +31,8 @@ function inkStyles(mark) {
   const letters = (colour) => `[${mark}]${every} { fill: ${colour} !important; }
     :is([${mark}], [${mark}] *)${every} { -webkit-text-fill-color: ${colour} !important; }
     :is([${mark}], [${mark}] *, :has([${mark}]))${every} { mix-blend-mode: normal !important; }
-    ${float}, ${float}::before, ${float}::after { visibility: hidden !important; }`;
+    ${float}, ${float}::before, ${float}::after { visibility: hidden !important; }
+    ${every} { content-visibility: visible !important; }`;
   const alone = `:is(html, body, #layout-check) { background: #808080 !important; }
     ${rest}, ${rest}::before, ${rest}::after { visibility: hidden !important; }
     [${mark}]${every} { visibility: visible !important; }
@@ -61,15 +63,39 @@ function dressPage(sheetName, css) {
   }
 }
 
+// Runs in the page: whether each panel that scrolls the text shows all of the place.
+function panelsShow(place, text) {
+  // Until the root sets an overflow of its own, the window scrolls what the body would.
+  const root = document.documentElement;
+  const last = getComputedStyle(root).overflow === "visible" ? document.body : root;
+  for (let node = text.parentElement; node && node !== last; node = node.parentElement) {
+    if (!/auto|scroll/.test(getComputedStyle(node).overflow)) continue;
+    const box = node.getBoundingClientRect();
+    // The inside of the panel, without borders and scroll bars, at the size it is painted.
+    const scale = box.width / node.offsetWidth;
+    const left = box.left + node.clientLeft * scale;
+    const top = box.top + node.clientTop * scale;
+    const isInside = place.left >= left && place.top >= top &&
+      place.right <= left + node.clientWidth * scale && place.bottom <= top + node.clientHeight * scale;
+    if (!isInside) return false;
+  }
+  return true;
+}
+
 // Runs in the page: the part of the page to capture around a crossing, which is placed from the
-// first text's box, or null when a script has replaced a text. The margin takes in an outline or a
-// layer that covers letters just past the crossing.
-function frameCrossing(selectors, { rect, margin }) {
+// first text's box. Null when a script has replaced a text or moved one away from the other, or
+// when a panel hides part of the crossing.
+function frameCrossing(selectors, { rect, apart, margin }) {
   const texts = selectors.map((selector) => document.querySelector(selector));
   if (texts.includes(null)) return null;
-  const box = texts[0].getBoundingClientRect();
-  const left = box.left + scrollX + rect.x - margin;
-  const top = box.top + scrollY + rect.y - margin;
+  const [box, other] = texts.map((text) => text.getBoundingClientRect());
+  const moved = Math.max(
+    Math.abs(other.left - box.left - apart.x), Math.abs(other.top - box.top - apart.y));
+  const place = new DOMRect(box.left + rect.x, box.top + rect.y, rect.width, rect.height);
+  if (moved > 1 || !texts.every((text) => panelsShow(place, text))) return null;
+  // The margin takes in an outline or a layer that covers letters just past the crossing.
+  const left = place.left + scrollX - margin;
+  const top = place.top + scrollY - margin;
   // A capture that begins before the page does comes out shifted.
   const x = Math.max(0, Math.floor(left));
   const y = Math.max(0, Math.floor(top));
@@ -130,7 +156,7 @@ async function overlapStands(first, second, limit) {
   return a.letters.filter((isLetter, pixel) => isLetter && b.letters[pixel]).length > limit;
 }
 
-const PAGE_HELPERS = [pixelsOf, differences, letterPixels, judgeText].join("\n");
+const PAGE_HELPERS = [pixelsOf, differences, letterPixels, judgeText, panelsShow].join("\n");
 const callOf = (fn, ...args) =>
   `(() => { ${PAGE_HELPERS}
     return (${fn})(${args.map((arg) => JSON.stringify(arg)).join(", ")}); })()`;
@@ -144,21 +170,9 @@ async function evaluate(send, expression) {
   return answer.result.value;
 }
 
-// A scrolling panel paints a crossing further down only once it is scrolled to. One in view stays
-// where it is, since scrolling could move a text out from under its cover.
-async function scrollToCrossing(send, selector, rect) {
-  const { result } = await send("Runtime.evaluate",
-    { expression: `document.querySelector(${JSON.stringify(selector)})` });
-  // A text that lost its box cannot be scrolled to, and its captures say so.
-  if (result.objectId) {
-    await send("DOM.scrollIntoViewIfNeeded", { objectId: result.objectId, rect }).catch(() => {});
-  }
-}
-
-// The four captures of each of two texts at one crossing, or null when a script replaced one.
+// The four captures of each of two texts at one crossing, or null when they cannot show all of it.
 async function captureCrossing(send, marks, crossing) {
   const selectors = marks.map((mark) => `[${mark}]`);
-  await scrollToCrossing(send, selectors[0], crossing.rect);
   const captures = [];
   for (const css of marks.flatMap(inkStyles)) {
     await evaluate(send, callOf(dressPage, SHEET_NAME, css));

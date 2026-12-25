@@ -21,7 +21,6 @@ export function pageCheckScript(textMark, floatMark) {
     selectorOf,
     overlapFindings,
     isInlineText,
-    fitsItsScrollers,
     crossingsOf,
     crossingOf,
   ];
@@ -161,11 +160,12 @@ function overlapFindings(boxes, texts) {
       const crossings = crossingsOf(...pair);
       if (crossings.length === 0) continue;
       const finding = { kind: "overlap", selectors: pair.map((box) => box.selector) };
-      if (pair.every(({ el }) => isInlineText(el) && crossings.every(({ rect }) => fitsItsScrollers(rect, el)))) {
-        const { left, top } = pair[0].el.getBoundingClientRect();
+      if (pair.every(({ el }) => isInlineText(el))) {
+        const [{ left, top }, other] = pair.map(({ el }) => el.getBoundingClientRect());
         finding.texts = pair.map((box) => numberOf(box.el));
         finding.crossings = crossings.map(({ rect, letterSize, margin }) => ({
           rect: { x: rect.x - left, y: rect.y - top, width: rect.width, height: rect.height },
+          apart: { x: other.left - left, y: other.top - top },
           letterSize, margin,
         }));
       }
@@ -177,17 +177,6 @@ function overlapFindings(boxes, texts) {
 
 function isInlineText(el) {
   return hasDirectText(el) && getComputedStyle(el).display === "inline";
-}
-
-// A panel shows a crossing larger than itself only in parts, so no single picture proves it clear.
-function fitsItsScrollers(rect, el) {
-  const scrolls = (overflow) => overflow === "auto" || overflow === "scroll";
-  for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
-    const { overflowX, overflowY } = getComputedStyle(node);
-    if (scrolls(overflowX) && rect.width > node.clientWidth) return false;
-    if (scrolls(overflowY) && rect.height > node.clientHeight) return false;
-  }
-  return true;
 }
 
 function crossingsOf(first, second) {

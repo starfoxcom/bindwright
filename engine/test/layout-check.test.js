@@ -219,14 +219,12 @@ const LABEL_OVER_A_PANEL = `${PANEL}<div style="height:220px">List</div><b>Total
   '<div style="height:900px">More</div></div>' +
   '<div style="position:absolute;top:228px;left:0"><mark>A wide label</mark></div>';
 
-const TWO_LONG_TEXTS_IN_A_PANEL = (() => {
-  const words = "Plain words fill many lines. ".repeat(60);
-  return `${PANEL}<div><b>${words}</b></div><div style="margin-top:-18px"><i>${words}</i></div></div>`;
-})();
-
 // Only the letters at the end of the two lines touch.
-const LONG_LINES_IN_A_NARROW_PANEL = `${PANEL}<div style="white-space:nowrap;line-height:10px">` +
-  `<b>${"a".repeat(100)}ggggg</b><br><b>${"a".repeat(100)}lllll</b></div></div>`;
+const LONG_LINES = '<div style="white-space:nowrap;font:16px/10px sans-serif">' +
+  `<b>${"a".repeat(200)}ggggg</b><br><b>${"a".repeat(200)}lllll</b></div>`;
+const LONG_LINES_IN_A_NARROW_PANEL = `${PANEL}${LONG_LINES}</div>`;
+const LONG_LINES_IN_A_SCROLLING_BODY =
+  `<style>html{overflow:hidden}body{height:100vh;overflow:auto}</style>${LONG_LINES}`;
 
 const SCALED_DOWN_CHART = '<svg width="300" height="100" viewBox="0 0 3000 1000" ' +
   'style="font:700 160px sans-serif"><text y="200"><tspan x="0">Quarterly</tspan>' +
@@ -351,8 +349,8 @@ const HIDDEN_TEXT = {
   "a highlight over text that starts past the page's left edge": PAST_THE_LEFT_EDGE,
   "a highlight far down a scrolling panel": FAR_DOWN_A_SCROLLING_PANEL,
   "a label over text in a panel that could scroll it away": LABEL_OVER_A_PANEL,
-  "two long texts that cross far from their middles in a panel": TWO_LONG_TEXTS_IN_A_PANEL,
   "lines longer than the panel that scrolls them": LONG_LINES_IN_A_NARROW_PANEL,
+  "lines longer than the body that scrolls them": LONG_LINES_IN_A_SCROLLING_BODY,
   "text over text in a section with inverted colours": INVERTED_OVERLAP,
   "text over text in a section whose filter paints all of it white": WHITENED_OVERLAP,
   "text over text in a chart drawn smaller than its font size": SCALED_DOWN_CHART,
