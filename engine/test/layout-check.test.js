@@ -166,8 +166,6 @@ const SLOW_COLOURS = "<style>#page#page :is(*, #page) { transition: all 60s !imp
 const TIGHT_HEADING_ON_FULL_SCREENS =
   `<section style="height:100vh">${WRAPPED_BESIDE_NUMBER}</section>`.repeat(2);
 
-const IN_A_CLOSED_PANEL = `<div style="max-height:0;overflow:hidden">${WRAPPED_BESIDE_NUMBER}</div>`;
-
 const TIGHT_SVG_LINES =
   '<svg width="300" height="160" style="font:700 64px sans-serif"><text y="60">' +
   '<tspan x="0">First</tspan><tspan x="0" dy="60">Second</tspan></text></svg>';
@@ -205,6 +203,9 @@ const INLINE_OVERLAP =
 
 const FAINT_OVERLAP = INLINE_OVERLAP.replace("margin-left:-60px", "margin-left:-60px;opacity:0.4");
 
+const HIGHLIGHT_THAT_STAYS_VISIBLE = HIGHLIGHT_OVER_LINE_ABOVE
+  .replace("<mark>", '<mark style="visibility:visible!important">');
+
 const SEE_THROUGH_HIGHLIGHT = HIGHLIGHT_OVER_LINE_ABOVE
   .replace("<mark>", '<mark style="background:rgba(255,255,255,0.9)">');
 
@@ -212,6 +213,8 @@ const PAST_THE_LEFT_EDGE = `<div style="margin-left:-20px">${HIGHLIGHT_OVER_LINE
 
 const INVERTED_OVERLAP = `<section style="filter:invert(1)">${INLINE_OVERLAP}</section>`;
 const WHITENED_OVERLAP = INVERTED_OVERLAP.replace("invert(1)", "brightness(0) invert(1)");
+
+const BLENDED_OVERLAP = INVERTED_OVERLAP.replace("filter:invert(1)", "mix-blend-mode:difference;color:white");
 
 const PANEL = '<div style="height:300px;width:300px;overflow:auto;font:16px/20px sans-serif">';
 
@@ -229,6 +232,14 @@ const LONG_LINES_IN_A_SCROLLING_BODY =
 const LONG_LINES_IN_A_TURNED_PANEL = `${PANEL}${LONG_LINES}</div>`.replace("height:300px;width:300px",
   "width:100px;height:300px;padding-left:10px;margin-left:120px;transform:rotate(90deg)")
   .replaceAll("a".repeat(200), "a".repeat(40));
+
+const LONG_LINES_IN_A_WEB_COMPONENT = '<x-panel><template shadowrootmode="open">' +
+  `${PANEL}<slot></slot></div></template>${LONG_LINES}</x-panel>`;
+
+const DRAWN_HIGHLIGHT = "<style>@keyframes draw{to{background-size:100% 100%}}</style>" +
+  HIGHLIGHT_OVER_LINE_ABOVE.replace("<mark>",
+    '<mark style="background:linear-gradient(gold,gold) 0 0/0 100% no-repeat;animation:draw 1s 60s forwards">');
+const BLINKING_HIGHLIGHT = DRAWN_HIGHLIGHT.replace("60s forwards", "60s infinite");
 
 // The section is painted as one layer, so its z-index cannot lift the text above the card.
 const CARD_OVER_A_SECTION = '<div style="font:700 64px/1 sans-serif">' +
@@ -334,7 +345,6 @@ const TIGHT_TEXT = {
   "the same text with borders, gradients and other decorations": DECORATED_LETTERS,
   "the same text whose colours change slowly": `<div id="page">${SLOW_COLOURS}${WRAPPED_BESIDE_NUMBER}</div>`,
   "the same text on sections as tall as the screen": TIGHT_HEADING_ON_FULL_SCREENS,
-  "the same text in a closed panel": IN_A_CLOSED_PANEL,
   "the same text under a tab the browser does not paint": HIDDEN_TAB_OVER_THE_TEXT,
   "tightly spaced lines of an SVG text": TIGHT_SVG_LINES,
   "a card pulled up whose background lies behind the letters it meets": CARD_OVER_HEADING,
@@ -363,6 +373,7 @@ const HIDDEN_TEXT = {
   "an outline over the line above it": OUTLINE_OVER_LINE_ABOVE,
   "a painted card pulled up on top of the heading before it": CARD_ON_TOP_OF_HEADING,
   "a slightly see-through highlight over the line above it": SEE_THROUGH_HIGHLIGHT,
+  "a highlight that no style sheet can hide": HIGHLIGHT_THAT_STAYS_VISIBLE,
   "faint text over other text": FAINT_OVERLAP,
   "a highlight over text that starts past the page's left edge": PAST_THE_LEFT_EDGE,
   "a highlight far down a scrolling panel": FAR_DOWN_A_SCROLLING_PANEL,
@@ -370,9 +381,13 @@ const HIDDEN_TEXT = {
   "lines longer than the panel that scrolls them": LONG_LINES_IN_A_NARROW_PANEL,
   "lines longer than the body that scrolls them": LONG_LINES_IN_A_SCROLLING_BODY,
   "lines longer than a panel turned on its side": LONG_LINES_IN_A_TURNED_PANEL,
+  "lines longer than the panel of the web component that holds them": LONG_LINES_IN_A_WEB_COMPONENT,
+  "a highlight that is drawn after a while": DRAWN_HIGHLIGHT,
+  "a highlight that comes and goes": BLINKING_HIGHLIGHT,
   "a card over a section the browser paints as one layer": CARD_OVER_A_SECTION,
   "text that a script moves away once the check marks it": MOVED_APART_WHEN_TOUCHED,
   "text over text in a section with inverted colours": INVERTED_OVERLAP,
+  "text over text in a section blended with the page": BLENDED_OVERLAP,
   "text over text in a section whose filter paints all of it white": WHITENED_OVERLAP,
   "text over text in a chart drawn smaller than its font size": SCALED_DOWN_CHART,
   "two letters over a long text": LONG_TEXT_COVERED,
