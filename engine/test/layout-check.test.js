@@ -109,6 +109,20 @@ const HIGHLIGHT_BY_EMPTY_LAYER = HIGHLIGHT_OVER_LINE_ABOVE
   .replace("<mark>", `<span style="position:relative;z-index:0">${LAYER}`)
   .replace("</mark>", "</span>");
 
+const HIGHLIGHT_BY_EMPTY_ELEMENTS_PSEUDO = HIGHLIGHT_BY_PSEUDO_ELEMENT
+  .replace(".hl::before", ".hl i::before")
+  .replace('<span class="hl">', '<span class="hl"><i></i>');
+
+const HIGHLIGHT_ON_THE_HEADING =
+  '<style>h2{position:relative}h2::before{content:"";position:absolute;left:0;bottom:0;' +
+  "width:100%;height:72px;background:gold}h2 span{position:relative}</style>" +
+  HIGHLIGHT_OVER_LINE_ABOVE.replace("<mark>", "<span>").replace("</mark>", "</span>");
+
+const BAR_BESIDE_THE_HEADING =
+  '<div style="position:relative;width:300px">' +
+  HIGHLIGHT_OVER_LINE_ABOVE.replace("<mark>", "<i>").replace("</mark>", "</i>") +
+  '<div style="position:absolute;left:0;bottom:0;width:100%;height:72px;background:gold"></div></div>';
+
 const OUTLINE_OVER_LINE_ABOVE = HIGHLIGHT_OVER_LINE_ABOVE
   .replace("<mark>", '<span style="outline:6px solid gold">')
   .replace("</mark>", "</span>");
@@ -227,6 +241,9 @@ const HIDDEN_TEXT = {
   "a highlight around an inner element, over the line above it": HIGHLIGHT_AROUND_INNER_ELEMENT,
   "a highlight drawn by a pseudo-element": HIGHLIGHT_BY_PSEUDO_ELEMENT,
   "a highlight drawn by an empty layer": HIGHLIGHT_BY_EMPTY_LAYER,
+  "a highlight drawn by the pseudo-element of an empty element": HIGHLIGHT_BY_EMPTY_ELEMENTS_PSEUDO,
+  "a highlight drawn by the heading that holds both texts": HIGHLIGHT_ON_THE_HEADING,
+  "a bar beside the heading, pulled over its last line": BAR_BESIDE_THE_HEADING,
   "an outline over the line above it": OUTLINE_OVER_LINE_ABOVE,
   "a painted card pulled up over the heading before it": CARD_OVER_HEADING,
   "text over the end of a rotated label": ROTATED_LABEL_COVERED,

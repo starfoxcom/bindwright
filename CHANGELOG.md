@@ -20,7 +20,7 @@ The pull request reviews now share one rule for what blocks a merge and let fewe
 ### Fixed
 
 - **Setup and `/bindwright:doctor` find the credentials your app takes, not only your workflows' secrets.** They now also read the names in the env example files git tracks, such as `.env.example`, so a bot token or a database password gets its row in the credential inventory. They read names only, never values, and never open a `.env` file.
-- **The layout check no longer calls tightly spaced text an overlap.** A heading that wraps under a number or label at its start was reported when its line spacing was tight, even though no text covered other text. Text that really overlaps still fails, and so does text under a highlight or a painted card, or in a box that is rotated, scaled, zoomed or set vertically.
+- **The layout check no longer calls tightly spaced text an overlap.** A heading that wraps under a number or label at its start was reported when its line spacing was tight, even though no text covered other text. Text that really overlaps still fails, and so does text under a highlight or a painted card, or in a box that is rotated, scaled, zoomed or set vertically. When something else on the page could sit over such a heading, the check cannot tell and still reports it.
 - **The reason for the routine review model uses the same numbers as the release notes,** and says plainly that the model before it is the one that costs about three times as much.
 - **`/bindwright:update` asks less and says more:**
   - It gives reasons only for the review models it asks about.

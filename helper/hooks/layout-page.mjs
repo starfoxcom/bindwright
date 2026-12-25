@@ -14,16 +14,16 @@ export function pageCheckScript() {
     measure,
     lineBoxes,
     isDrawnToSize,
-    paintedBoxes,
-    paintsItsBox,
-    generatesBox,
-    emptyLayers,
     floats,
     selectorOf,
     overlapFindings,
     overlaps,
     countsByLine,
-    coversOneOf,
+    blockOf,
+    isPlainInline,
+    paintsBesideLetters,
+    pseudoMayCover,
+    layerMayCover,
     rectsMeet,
   ];
   const sources = parts.map((part) => part.toString()).join("\n");
@@ -120,7 +120,6 @@ function measure(el) {
     // so it would cover the other inline elements on those lines.
     rects: [...el.getClientRects()],
     lineRects: hasDirectText(el) && isDrawnToSize(el) ? lineBoxes(el) : null,
-    painted: paintedBoxes(el),
     // Headers and floating buttons sit over content on purpose, and so does their text.
     floating: floats(el),
     selector: selectorOf(el),
@@ -151,43 +150,6 @@ function isDrawnToSize(el) {
   return Math.abs(box.width - el.offsetWidth) <= 1 && Math.abs(box.height - el.offsetHeight) <= 1;
 }
 
-/** The element and its ancestors that paint something behind their content. */
-function paintedBoxes(el) {
-  const painted = [];
-  for (let node = el; node; node = node.parentElement) {
-    if (paintsItsBox(node) || generatesBox(node)) painted.push(node);
-  }
-  return painted;
-}
-
-function paintsItsBox(el) {
-  const style = getComputedStyle(el);
-  const color = style.backgroundColor;
-  const hasColor = !(color.startsWith("rgba(") && color.endsWith(", 0)")) && !color.endsWith("/ 0)");
-  const { borderTopWidth, borderRightWidth, borderBottomWidth, borderLeftWidth } = style;
-  const borders = [borderTopWidth, borderRightWidth, borderBottomWidth, borderLeftWidth];
-  const hasBorder = borders.some((width) => parseFloat(width) > 0);
-  const hasOutline = style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
-  const hasImage = style.backgroundImage !== "none" || style.boxShadow !== "none";
-  return hasColor || hasBorder || hasOutline || hasImage;
-}
-
-// The page cannot measure a pseudo-element, so any that exists counts as paint over the whole box.
-function generatesBox(el) {
-  return ["::before", "::after"].some((part) => {
-    const { content, display } = getComputedStyle(el, part);
-    return content !== "none" && content !== "normal" && display !== "none";
-  });
-}
-
-/** The boxes of elements that hold no text and paint, such as the layer behind a highlight. */
-function emptyLayers() {
-  return [...document.querySelectorAll("body *")]
-    .filter((el) => el.textContent.trim() === "" && !el.closest("[data-layout-ignore]"))
-    .filter((el) => (paintsItsBox(el) || generatesBox(el)) && isRendered(el))
-    .map((el) => el.getBoundingClientRect());
-}
-
 function floats(el) {
   for (let node = el; node && node !== document.documentElement; node = node.parentElement) {
     const { position } = getComputedStyle(node);
@@ -206,10 +168,10 @@ function selectorOf(el) {
 
 function overlapFindings(boxes) {
   const findings = [];
-  const layers = emptyLayers();
+  const elements = [...document.querySelectorAll("body *")];
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
-      if (overlaps(boxes[i], boxes[j], layers)) {
+      if (overlaps(boxes[i], boxes[j], elements)) {
         findings.push({ kind: "overlap", selectors: [boxes[i].selector, boxes[j].selector] });
       }
     }
@@ -217,32 +179,79 @@ function overlapFindings(boxes) {
   return findings;
 }
 
-function overlaps(first, second, layers) {
+function overlaps(first, second, elements) {
   if (first.floating || second.floating) return false;
   if (first.el.contains(second.el) || second.el.contains(first.el)) return false;
   const meet = (key) => first[key].some((a) => second[key].some((b) => rectsMeet(a, b)));
   if (!meet("rects")) return false;
-  const byLine = countsByLine(first, second) && countsByLine(second, first) &&
-    !layers.some((layer) => coversOneOf(layer, first, second));
-  return byLine ? meet("lineRects") : true;
+  return countsByLine(first, second, elements) ? meet("lineRects") : true;
 }
 
-// A painted box covers all of its area. A block that holds both texts paints once, behind them
-// both, so it hides neither; an inline one paints line by line, over the line above it.
-function countsByLine(box, other) {
-  const canCover = (node) =>
-    getComputedStyle(node).display === "inline" || !node.contains(other.el);
-  return box.lineRects !== null && !box.painted.some(canCover);
+// Two texts count at their line height only where the page shows that nothing can be painted over
+// their letters: both sit in one block of plain inline text, and nothing else reaches them. In every
+// other case the whole boxes count, since the check cannot tell what covers what.
+function countsByLine(first, second, elements) {
+  if (first.lineRects === null || second.lineRects === null) return false;
+  const block = blockOf(first.el);
+  if (block !== blockOf(second.el)) return false;
+  if (![...block.querySelectorAll("*")].every(isPlainInline)) return false;
+  for (let node = block; node; node = node.parentElement) {
+    const hasOverline = getComputedStyle(node).textDecorationLine.includes("overline");
+    if (hasOverline || pseudoMayCover(node, node === block)) return false;
+  }
+  return !elements.some((el) => layerMayCover(el, block, [first, second]));
 }
 
-// A layer that reaches both texts hides neither when it holds both, as a section's backdrop does.
-function coversOneOf(layer, first, second) {
-  const reaches = (box) => box.rects.some((rect) => rectsMeet(layer, rect));
+/** The closest element around a text that is not inline: the block that lays out its lines. */
+function blockOf(el) {
+  let node = el;
+  while (node.parentElement && getComputedStyle(node).display === "inline") node = node.parentElement;
+  return node;
+}
+
+function isPlainInline(el) {
+  const replacedTags = ["img", "svg", "video", "canvas", "iframe", "object", "embed"];
+  const { display, position } = getComputedStyle(el);
+  const isInFlow = display === "inline" && position === "static";
+  return isInFlow && !replacedTags.includes(el.localName) && !paintsBesideLetters(el) &&
+    !pseudoMayCover(el, true);
+}
+
+function paintsBesideLetters(el) {
+  const style = getComputedStyle(el);
+  const color = style.backgroundColor;
+  const hasColor = !(color.startsWith("rgba(") && color.endsWith(", 0)")) && !color.endsWith("/ 0)");
+  const hasEdge = ["borderTop", "borderRight", "borderBottom", "borderLeft", "outline"].some(
+    (edge) => style[`${edge}Style`] !== "none" && parseFloat(style[`${edge}Width`]) > 0,
+  );
+  const effects = ["backgroundImage", "boxShadow", "textShadow", "filter", "backdropFilter"];
+  const hasEffect = effects.some((name) => style[name] !== "none");
+  return hasColor || hasEdge || hasEffect || style.textDecorationLine.includes("overline");
+}
+
+// The page cannot measure a pseudo-element, so any that exists may cover the text. Two kinds cannot:
+// one with a negative z-index, painted before the lines, and one in the flow of another block.
+function pseudoMayCover(el, isInTextFlow) {
+  return ["::before", "::after"].some((part) => {
+    const { content, display, position, zIndex } = getComputedStyle(el, part);
+    if (content === "none" || content === "normal" || display === "none") return false;
+    return position === "static" ? isInTextFlow : !(parseInt(zIndex, 10) < 0);
+  });
+}
+
+// An element outside the block that reaches both texts may cover one of them, unless it holds both,
+// as a section's backdrop does. A pseudo-element of its own may lie anywhere in its offset parent.
+function layerMayCover(el, block, texts) {
+  if (el.contains(block) || block.contains(el) || !el.checkVisibility()) return false;
+  const isAnchor = getComputedStyle(el).position !== "static";
+  if (!isAnchor && el.offsetParent?.contains(block) && pseudoMayCover(el, false)) return true;
+  const layer = el.getBoundingClientRect();
   // One pixel: subpixel rounding.
-  const holds = (box) => box.lineRects.every((rect) =>
+  const holds = (rect) =>
     rect.left >= layer.left - 1 && rect.right <= layer.right + 1 &&
-    rect.top >= layer.top - 1 && rect.bottom <= layer.bottom + 1);
-  return reaches(first) && reaches(second) && !(holds(first) && holds(second));
+    rect.top >= layer.top - 1 && rect.bottom <= layer.bottom + 1;
+  const reachesAll = texts.every((text) => text.rects.some((rect) => rectsMeet(layer, rect)));
+  return reachesAll && !texts.every((text) => text.lineRects.every(holds));
 }
 
 function rectsMeet(a, b) {
