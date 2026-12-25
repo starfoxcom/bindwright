@@ -25,16 +25,25 @@ function findTranscript(sessionId) {
 const RECALL_TOOL = 'mcp__compact-handoff__recall'
 const recallCallIds = new Set()
 
-// The whole file before and after an edit, which its result keeps but the tool never showed.
-const UNSHOWN_KEYS = new Set(['originalFile', 'original_file', 'updated_file'])
-// The bytes of an image or a PDF as base64, under whatever key a tool keeps them: a short term matches them by chance.
-const ENCODED_BYTES = /^(?:data:[^,]*,)?[A-Za-z0-9+/_-]{200,}={0,2}\s*$/
+// What a tool changed on disk is kept for the diff view and was never shown as its answer. A file edit's result holds
+// the file as it was, null for a new one; a shell command's keeps its edits under a key of their own.
+const FILE_BEFORE_KEYS = ['originalFile', 'original_file']
+const SHELL_EDITS_KEY = 'bashEditDiff'
 
-// Every text in a tool's own result, one per line.
+// The bytes of an image or a PDF as base64, under whatever key a tool keeps them: a short term matches them by chance.
+// It looks for one character that does not fit, since a pattern that matches the whole string overflows on megabytes.
+const ENCODED_MIN_LENGTH = 200
+function isEncodedBytes(text) {
+  const bytes = text.replace(/^data:[^,]{0,200},/, '').trimEnd()
+  return bytes.length >= ENCODED_MIN_LENGTH && !/[^A-Za-z0-9+/_=-]/.test(bytes)
+}
+
+// Every text a tool's own result answered with, one per line.
 function leafTexts(value) {
-  if (typeof value === 'string') return ENCODED_BYTES.test(value) ? '' : value
+  if (typeof value === 'string') return isEncodedBytes(value) ? '' : value
   if (value === null || typeof value !== 'object') return ''
-  const shown = Object.entries(value).filter(([key]) => !UNSHOWN_KEYS.has(key))
+  if (FILE_BEFORE_KEYS.some(key => key in value)) return ''
+  const shown = Object.entries(value).filter(([key]) => key !== SHELL_EDITS_KEY)
   return shown.map(([, part]) => leafTexts(part)).filter(Boolean).join('\n')
 }
 

@@ -173,10 +173,17 @@ test('recall finds a tool answer where its row keeps it', () => {
     result('repl_2', '', 'a string answer'),
     call('repl_3', 'Edit', { file_path: 'a.ts' }),
     result('repl_3', '', { filePath: 'a.ts', originalFile: 'the file before' }),
+    call('repl_9', 'Write', { file_path: 'b.ts' }),
+    result('repl_9', '', { type: 'create', filePath: 'b.ts', content: 'the written file', originalFile: null }),
+    call('repl_10', 'Bash', { command: 'd' }),
+    result('repl_10', '', {
+      stdout: 'edited by sed',
+      bashEditDiff: { files: [{ filePath: 'c.ts', hunks: [{ lines: ['+the patched line'] }] }] },
+    }),
     call('repl_4', 'mcp__compact-handoff__recall', { query: 'old' }),
     result('repl_4', '', 'an echoed query'),
     call('repl_5', 'Read', { file_path: 'a.png' }),
-    result('repl_5', [], { type: 'image', file: { base64: 'imagebytes'.repeat(30), type: 'image/png' } }),
+    result('repl_5', [], { type: 'image', file: { base64: 'imagebytes'.repeat(1_500_000), type: 'image/png' } }),
     call('repl_7', 'Bash', { command: 'c' }),
     result('repl_7', '', { stdout: `data:image/png;base64,${'bashbytes'.repeat(30)}==`, isImage: true }),
     call('repl_8', 'mcp__docs__shot', {}),
@@ -189,11 +196,12 @@ test('recall finds a tool answer where its row keeps it', () => {
       env: { ...process.env, CLAUDE_CONFIG_DIR: config },
       encoding: 'utf8',
     })
-  const found = ['plain answer', 'script answer', 'string answer', 'image/png', 'new cell']
+  const found = ['plain answer', 'script answer', 'string answer', 'image/png', 'edited by sed']
   for (const query of found) assert.match(recalled(query), /\[line \d+ /, query)
   // The text beside a filled block, what a result keeps but never showed and recall's own answers are not hits.
   const unshown = [
-    'kept beside', 'file before', 'echoed query', 'cells before', 'cells after', 'imagebytes', 'bashbytes', 'mcpbytes',
+    'kept beside', 'file before', 'written file', 'patched line', 'echoed query', 'new cell', 'cells before',
+    'cells after', 'imagebytes', 'bashbytes', 'mcpbytes',
   ]
   for (const query of unshown) assert.doesNotMatch(recalled(query), /\[line /, query)
 })
