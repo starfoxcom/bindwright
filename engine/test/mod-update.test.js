@@ -50,7 +50,7 @@ test("mod-status names the installed version and the shipped one", { skip }, () 
   });
 });
 
-test("leftover files alone never make a mod at the shipped version ask, and a real edit still does", { skip }, () => {
+test("leftover files never make a mod at the shipped version ask, and a new shipped text still does", { skip }, () => {
   withHome((dir) => {
     const shipped = { ".claude-plugin/plugin.json": '{"version": "1.2.0"}', "hooks/rules.ts": "v1" };
     const mod = shipMod(dir, { ...shipped, "tests/a.test.ts": "t", "tests/b.test.ts": "t" });
