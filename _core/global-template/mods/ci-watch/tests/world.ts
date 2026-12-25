@@ -241,8 +241,8 @@ export type Seen = {
   isRunListRefused?: boolean
   /** The runs `gh run list --branch` reports, by branch or tag. */
   runList?: Record<string, { databaseId: number; createdAt: string; workflowName: string }[]>
-  /** Where each link leads, by its path. */
-  links?: Record<string, string>
+  /** Where each link leads, by its path, or null for one whose end cannot be read. */
+  links?: Record<string, string | null>
   /** Each file's size as `fs.stat` reports it; a file without an entry cannot be read. */
   sizes: Map<string, number>
   /**
@@ -473,6 +473,7 @@ function fakeWritesAndStats(on: On, seen: Seen): void {
     const path = e.path.replaceAll('\\', '/')
     if (!path.endsWith('.owner')) await seen.duringStat?.()
     const realPath = seen.links?.[path]
+    if (realPath === null) return { value: { kind: 'other', size: 0, mtimeMs: 1, isLink: true } }
     if (realPath !== undefined) return { value: { kind: 'file', size: 1, mtimeMs: 1, isLink: true, realPath } }
     if (seen.versions && seen.files.has(path)) {
       return { value: { size: seen.sizes.get(path) ?? 0, version: seen.versions.get(path) ?? 1 } as never }

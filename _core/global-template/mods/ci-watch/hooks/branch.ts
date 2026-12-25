@@ -93,20 +93,25 @@ function pushesMore(config: GitAnswer): boolean {
   })
 }
 
+// The folder in a path, or undefined for a bare name. A root keeps its separator: `/a.ts` is in `/` and `C:\a.ts` in
+// `C:\`, while a bare `C:` is that drive's current folder instead.
+function folderIn(path: string): string | undefined {
+  if (!/[\\/]/.test(path)) return undefined
+  const folder = path.replace(/[\\/][^\\/]*$/, '')
+  return folder === '' || /^[a-zA-Z]:$/.test(folder) ? folder + path[folder.length] : folder
+}
+
 /**
- * The folder holding the file an edit names, links followed, or undefined without a path. A file that does not exist
- * yet, or that cannot be read, is taken where its path says. A root keeps its separator.
+ * An edit as one step in the folder holding the file it names, links followed. A file that does not exist yet, or that
+ * cannot be read, is taken where its path says; a link whose end cannot be read may lead anywhere, so it is null.
  */
-export async function folderOf($: EngineInterface, e: unknown): Promise<string | undefined> {
+export async function editSteps($: EngineInterface, e: unknown): Promise<WorkStep[] | null> {
   const input = e as { file_path?: unknown; notebook_path?: unknown }
   const named = typeof input.file_path === 'string' ? input.file_path : input.notebook_path
-  if (typeof named !== 'string') return undefined
+  if (typeof named !== 'string') return [{}]
   const stat = await $.fs.stat(named, { resolve: true }).catch(() => undefined)
   const path = stat?.isLink ? stat.realPath : named
-  if (typeof path !== 'string' || !/[\\/]/.test(path)) return undefined
-  const folder = path.replace(/[\\/][^\\/]*$/, '')
-  // `/a.ts` is in `/` and `C:\a.ts` in `C:\`; a bare `C:` is that drive's current folder instead.
-  return folder === '' || /^[a-zA-Z]:$/.test(folder) ? folder + path[folder.length] : folder
+  return path === undefined ? null : [{ folder: folderIn(path) }]
 }
 
 /**

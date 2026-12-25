@@ -278,10 +278,11 @@ test("a step back holds only work on the red PR's branch", async ($, on) => {
   const refusal = expect.objectContaining({ deny: expect.any(String) })
   const denied = (command: string) => expect.arrayContaining([command, refusal])
   for (const command of passes) expect([command, await bash(command)]).not.toEqual(denied(command))
-  expect(await call({ ...editInput, file_path: 'C:/other/b.ts' })).not.toHaveProperty('deny')
-  expect(await call({ ...editInput, file_path: 'C:\\other\\b.ts' })).not.toHaveProperty('deny')
-  expect(await call(editInput)).toHaveProperty('deny')
-  expect(await call({ ...editInput, file_path: 'C:\\repo\\a.ts' })).toHaveProperty('deny')
+  w.seen.links = { 'C:/other/gone.ts': null }
+  const edit = (path: string) => call({ ...editInput, file_path: path })
+  for (const path of ['C:/other/b.ts', 'C:\\other\\b.ts']) expect(await edit(path)).not.toHaveProperty('deny')
+  const held = [editInput.file_path, 'C:\\repo\\a.ts', 'C:/other/gone.ts']
+  for (const path of held) expect(await edit(path)).toHaveProperty('deny')
   // The PowerShell tool keeps its own folder, so its commits wait.
   expect(await call({ tool: 'PowerShell', command: 'git commit -m x' })).toHaveProperty('deny')
   // Every shape whose branch the reader cannot see in full waits, and so does any forced push.

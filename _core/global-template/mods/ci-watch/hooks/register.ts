@@ -1,7 +1,7 @@
 import { atom, update, type EngineInterface, type Hook, type Register } from 'claude-code'
 
 import type { Watch } from '../types'
-import { commandSteps, folderOf, mayBeOn, type WorkStep } from './branch'
+import { commandSteps, editSteps, mayBeOn, type WorkStep } from './branch'
 import { isCommitOrPush, isPreview, isPushOrPr, mergedNumber, targetFolder } from './command'
 import { laterPushRefusal, noteFirstRoundLookup, noteOpened, notePushed, openingRefusal } from './first-round'
 import { gh, headOf, isClosed, prOfBranch, prWorkOf, PR_URL } from './pr-view'
@@ -200,7 +200,7 @@ async function owedResearch(
 
 // The refusal for an edit owed a step back, judged by the folder its file really is in.
 async function editRefusal($: EngineInterface, e: unknown): Promise<string | undefined> {
-  return owedResearch($, [{ folder: await folderOf($, e) }])
+  return owedResearch($, await editSteps($, e))
 }
 
 // The refusal for a commit or push while a PR this session watches is still open at the hard stop, or
