@@ -152,3 +152,58 @@ test('the helper and the hooks module carry the same mark and the same injected-
     assert.ok(!INJECTED_LINE.test(line), line)
   }
 })
+
+const call = (id, name, input) => ({
+  type: 'assistant',
+  message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] },
+})
+const result = (id, content, toolUseResult) => ({
+  type: 'user',
+  message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] },
+  toolUseResult,
+})
+
+test('recall finds a tool answer where its row keeps it', () => {
+  const config = configWith([
+    call('t1', 'Bash', { command: 'a' }),
+    result('t1', 'the plain answer', { stdout: 'kept beside it' }),
+    call('repl_1', 'Bash', { command: 'b' }),
+    result('repl_1', '', { stdout: 'a script answer', stderr: '', interrupted: false }),
+    call('repl_2', 'mcp__docs__search', { query: 'c' }),
+    result('repl_2', '', 'a string answer'),
+    call('repl_3', 'Edit', { file_path: 'a.ts' }),
+    result('repl_3', '', { filePath: 'a.ts', originalFile: 'the file before' }),
+    call('repl_9', 'Write', { file_path: 'b.ts' }),
+    result('repl_9', '', { type: 'create', filePath: 'b.ts', content: 'the written file', originalFile: null }),
+    call('repl_10', 'Bash', { command: 'd' }),
+    result('repl_10', '', {
+      stdout: 'edited by sed',
+      bashEditDiff: { files: [{ filePath: 'c.ts', hunks: [{ lines: ['+the patched line'] }] }] },
+    }),
+    call('repl_4', 'mcp__compact-handoff__recall', { query: 'old' }),
+    result('repl_4', '', 'an echoed query'),
+    call('repl_5', 'Read', { file_path: 'a.png' }),
+    result('repl_5', [], { type: 'image', file: { base64: 'imagebytes'.repeat(1_500_000), type: 'image/png' } }),
+    call('repl_7', 'Bash', { command: 'c' }),
+    result('repl_7', '', { stdout: `data:image/png;base64,${'bashbytes'.repeat(30)}==`, isImage: true }),
+    call('repl_8', 'mcp__docs__shot', {}),
+    result('repl_8', '', [{ type: 'image', data: `${'mcpbytes'.repeat(30)}=` }]),
+    call('repl_6', 'NotebookEdit', { notebook_path: 'a.ipynb' }),
+    result('repl_6', '', { new_source: 'the new cell', original_file: 'cells before', updated_file: 'cells after' }),
+    call('repl_11', 'NotebookEdit', { notebook_path: 'b.ipynb' }),
+    result('repl_11', '', { error: 'no such cell', original_file: '', updated_file: '' }),
+  ])
+  const recalled = query =>
+    execFileSync(process.execPath, [HELPER, 'recall', 's1', '8000', query], {
+      env: { ...process.env, CLAUDE_CONFIG_DIR: config },
+      encoding: 'utf8',
+    })
+  const found = ['plain answer', 'script answer', 'string answer', 'image/png', 'edited by sed', 'no such cell']
+  for (const query of found) assert.match(recalled(query), /\[line \d+ /, query)
+  // The text beside a filled block, what a result keeps but never showed and recall's own answers are not hits.
+  const unshown = [
+    'kept beside', 'file before', 'written file', 'patched line', 'echoed query', 'new cell', 'cells before',
+    'cells after', 'imagebytes', 'bashbytes', 'mcpbytes',
+  ]
+  for (const query of unshown) assert.doesNotMatch(recalled(query), /\[line /, query)
+})

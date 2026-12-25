@@ -25,6 +25,29 @@ function findTranscript(sessionId) {
 const RECALL_TOOL = 'mcp__compact-handoff__recall'
 const recallCallIds = new Set()
 
+// What a tool changed on disk is kept for the diff view and was never shown as its answer. A file edit's result holds
+// the file as it was, null for a new one, and answers only with an error; a shell command's keeps its edits under a key
+// of their own.
+const FILE_BEFORE_KEYS = ['originalFile', 'original_file']
+const SHELL_EDITS_KEY = 'bashEditDiff'
+
+// The bytes of an image or a PDF as base64, under whatever key a tool keeps them: a short term matches them by chance.
+// It looks for one character that does not fit, since a pattern that matches the whole string overflows on megabytes.
+const ENCODED_MIN_LENGTH = 200
+function isEncodedBytes(text) {
+  const bytes = text.replace(/^data:[^,]{0,200},/, '').trimEnd()
+  return bytes.length >= ENCODED_MIN_LENGTH && !/[^A-Za-z0-9+/_=-]/.test(bytes)
+}
+
+// Every text a tool's own result answered with, one per line.
+function leafTexts(value) {
+  if (typeof value === 'string') return isEncodedBytes(value) ? '' : value
+  if (value === null || typeof value !== 'object') return ''
+  if (FILE_BEFORE_KEYS.some(key => key in value)) return typeof value.error === 'string' ? value.error : ''
+  const shown = Object.entries(value).filter(([key]) => key !== SHELL_EDITS_KEY)
+  return shown.map(([, part]) => leafTexts(part)).filter(Boolean).join('\n')
+}
+
 function textsOf(record) {
   const content = record.message && record.message.content
   if (typeof content === 'string') return [content]
@@ -40,6 +63,8 @@ function textsOf(record) {
       const inner = block.content
       if (typeof inner === 'string') out.push(inner)
       else if (Array.isArray(inner)) for (const part of inner) if (part.type === 'text') out.push(part.text)
+      // A tool run from a script answers the script: its block is empty and the row keeps the result.
+      if (inner === '' || (Array.isArray(inner) && inner.length === 0)) out.push(leafTexts(record.toolUseResult))
     }
   }
   return out
