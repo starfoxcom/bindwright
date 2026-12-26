@@ -643,6 +643,19 @@ const ROUTINE_ROWS: UpdateRow[] = [
     refused: false,
   },
   {
+    name: 'the review workflow into a branch whose record is behind its copy opens by another branch\'s record',
+    state: routineState(routineText('new'), [ROUTINE], {
+      branchTips: { main: MAIN_SHA },
+      records: {
+        [MAIN_SHA]: { version: '8.28.0', paths: [ROUTINE], texts: { [ROUTINE]: routineText('older') } },
+        [DEVELOP_SHA]: { version: '8.29.0', paths: [ROUTINE], texts: { [ROUTINE]: routineText('old') } },
+      },
+      baseFiles: { [MAIN_SHA]: { [ROUTINE]: routineText('old') } },
+    }),
+    command: OPEN_INTO_MAIN,
+    refused: false,
+  },
+  {
     name: 'the review workflow that drops a line of the project\'s own is refused',
     state: routineState(routineText('new'), [ROUTINE], {
       baseFiles: { [DEVELOP_SHA]: { [ROUTINE]: `${routineText('old')}  # mine\n` } },

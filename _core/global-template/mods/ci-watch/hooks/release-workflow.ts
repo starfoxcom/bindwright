@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import { isDocEdit, keptText, type Listed, type ReadText, textAt } from './bind-reads'
+import { type PrBranches, someRecordTip } from './held-pr'
 import { ghApi } from './nothing-new'
 import { UPSTREAM } from './pin-pr'
 
@@ -26,27 +27,30 @@ function isReleaseText(template: string, base: string, head: string): boolean {
   return BRANCHES.test(line) && base.includes(`\n${line}`) && head === before + line + after
 }
 
-// Whether the base's copy is, to the character, what its bind record keeps for it: the text the last update wrote, or
-// the one that update held back for a later PR.
-async function isUnedited($: EngineInterface, repo: string, baseTip: string, base: string): Promise<boolean> {
-  if ((await keptText($, repo, { key: 'files', recordTip: baseTip }, WORKFLOW)) === base) return true
-  return (await keptText($, repo, { key: 'held', recordTip: baseTip }, WORKFLOW)) === base
+// Whether the base's copy is, to the character, what a bind record keeps for it: the text an update wrote, or the one
+// it held back for a later PR. The base's own record can be behind its copy, as when this file went to the default
+// branch ahead of an update that landed on another one, whose record then keeps the text.
+function isUnedited($: EngineInterface, repo: string, branches: PrBranches, base: string): Promise<boolean> {
+  return someRecordTip($, repo, branches, async recordTip =>
+    (await keptText($, repo, { key: 'files', recordTip }, WORKFLOW)) === base
+    || (await keptText($, repo, { key: 'held', recordTip }, WORKFLOW)) === base)
 }
 
 /**
- * Whether `listed` modifies the routine review's workflow, from a text the base's bind record keeps to exactly the
- * newest published release's text as `textOf` reads it at the head, beside nothing but Markdown docs edited in place.
+ * Whether `listed` modifies the routine review's workflow, from a text a bind record the PR cannot write keeps for
+ * it to exactly the newest published release's text as `textOf` reads it at the head, beside nothing but Markdown docs
+ * edited in place.
  */
 export async function landsReleaseWorkflow(
-  $: EngineInterface, repo: string, baseTip: string, textOf: ReadText, listed: readonly Listed[],
+  $: EngineInterface, repo: string, branches: PrBranches, textOf: ReadText, listed: readonly Listed[],
 ): Promise<boolean> {
   const workflow = listed.find(({ paths }) => paths[0] === WORKFLOW)
   if (workflow?.status !== 'modified' || !listed.every(file => file === workflow || isDocEdit(file))) return false
   const tag = await ghApi($, `repos/${UPSTREAM}/releases/latest`, '.tag_name')
   if (tag === undefined || !TAG.test(tag)) return false
   const template = await textAt($, UPSTREAM, TEMPLATE, tag)
-  const base = await textAt($, repo, WORKFLOW, baseTip)
+  const base = await textAt($, repo, WORKFLOW, branches.baseTip)
   const head = await textOf(workflow)
   if (template === undefined || base === undefined || head === undefined) return false
-  return isReleaseText(template, base, head) && isUnedited($, repo, baseTip, base)
+  return isReleaseText(template, base, head) && isUnedited($, repo, branches, base)
 }

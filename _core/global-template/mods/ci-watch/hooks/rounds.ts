@@ -153,8 +153,8 @@ export function prCreateRefusal(topics: readonly string[]): string {
     'and so do a PR of only files the review gate passes without a review (Markdown, images and fonts outside its ' +
     'always-reviewed paths) and a later PR of a Bindwright update that lands only what its release wrote (the ' +
     'helper pin, the files the update held back with any Markdown docs it edits in place, ' +
-    '`claude-code-review.yml` ahead of the rest with any Markdown docs edited in place, when it goes from a copy the ' +
-    "project never edited to the newest release's text, or the rest of the " +
+    '`claude-code-review.yml` ahead of the rest with any Markdown docs edited in place, when it goes from ' +
+    "exactly a text a protected branch's bind record keeps for it to the newest release's text, or the rest of the " +
     'update with the Markdown docs, bind answers and owned list it edits in place) ' +
     'or a plugin marketplace PR that only moves one plugin to a later release, when the command ' +
     'also names `--base <branch>`. Each is the whole command, run on its own with no step before it but a ' +
