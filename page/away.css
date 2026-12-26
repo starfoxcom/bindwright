@@ -20,6 +20,6 @@
 
 @media (max-width: 900px) {
   .away { grid-template-columns: minmax(0, 1fr); gap: 28px; }
-  .away-typed { padding: 14px 18px; font-size: var(--type-s); }
+  .away-typed { padding: 14px 18px; }
   .away-board ul { padding: 0 18px; }
 }

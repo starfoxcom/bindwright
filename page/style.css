@@ -465,7 +465,7 @@ footer .version a:hover { color: var(--text); }
    growing number has the whole width and never pushes its label. */
 @media (max-width: 720px) {
   .stats { grid-template-columns: minmax(0, 1fr); gap: 24px; margin-top: 28px; }
-  .stat-label { margin-top: 6px; font-size: var(--type-m); }
+  .stat-label { margin-top: 6px; }
 }
 
 @media (max-width: 560px) {
