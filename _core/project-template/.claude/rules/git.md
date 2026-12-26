@@ -164,7 +164,7 @@ CI watching lives in `token-efficiency.md`.
 
 `releases.md` holds how releases are numbered and tagged. It loads when a session reads a changelog or a file that carries the version (`VERSION`, `package.json`, `pyproject.toml` and the like); read it before cutting a release or bumping a version.
 <!-- TOGGLE:changelog_fragments START -->
-A PR's changelog entry goes in a file of its own under `changelog.d/`, never under `[Unreleased]` in `CHANGELOG.md`; `releases.md` says how a release folds them in.
+A PR that changes what users get puts its changelog entry in a file of its own under `changelog.d/`, never under `[Unreleased]` in `CHANGELOG.md`, and any other PR needs none; `releases.md` says how a release folds them in.
 <!-- TOGGLE:changelog_fragments END -->
 <!-- TOGGLE:code_host_local:off START -->
 <!-- TOGGLE:branching_model_gitflow START -->

@@ -74,10 +74,10 @@ Edit only the lines for items this session touched:
 - An item whose work started gets the branch in brackets and moves to Now. Now holds at most five items; ask which one waits when a sixth would join.
 <!-- TOGGLE:code_host_local:off END -->
 <!-- TOGGLE:changelog_fragments START -->
-- A finished item is deleted here, and its changelog entry is added as a file under `changelog.d/` in the same commit.
+- A finished item is deleted here. When it changes what users get, its changelog entry is added as a file under `changelog.d/` in the same commit.
 <!-- TOGGLE:changelog_fragments END -->
 <!-- TOGGLE:changelog_by_hand START -->
-- A finished item is deleted here and added to `CHANGELOG.md` in the same commit.
+- A finished item is deleted here. When it changes what users get, it is added to `CHANGELOG.md` in the same commit.
 <!-- TOGGLE:changelog_by_hand END -->
 <!-- TOGGLE:changelog:off START -->
 - A finished item is deleted here.
