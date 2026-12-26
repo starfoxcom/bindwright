@@ -1,6 +1,7 @@
 // What a shell command does, read from its text: a push or `gh pr create` (which starts a watch), a
 // `gh pr merge` (which drops one), and the folder it ran in. Pure, no engine access.
 
+import { isDryRunPush } from './plain'
 import { maskCommand } from './shellmask'
 
 // Matched on the command with its message text hidden (`shellmask.ts`), and on the subcommand word:
@@ -17,9 +18,13 @@ const PUSH_OR_PR = new RegExp(`${PUSH}|${PR_CREATE}`)
 const PR_CREATE_ONLY = new RegExp(PR_CREATE)
 const PR_MERGE = new RegExp(`${AT_START}gh${GH_OPTS}\\s+pr${GH_OPTS}\\s+merge\\b([^|;&\\n]*)`)
 
+// A plain Bash command whose every push is a dry run sends nothing, so nothing holds it and it spends no lookups.
+// Any other shape, a PowerShell one included, counts as a real push.
+const sendsNothing = (command: string, isPowerShell: boolean) => !isPowerShell && isDryRunPush(command)
+
 const PUSH_ONLY = new RegExp(PUSH)
 export function isPush(command: string, isPowerShell = false): boolean {
-  return PUSH_ONLY.test(maskCommand(command, isPowerShell))
+  return PUSH_ONLY.test(maskCommand(command, isPowerShell)) && !sendsNothing(command, isPowerShell)
 }
 
 export function isPushOrPr(command: string, isPowerShell = false): boolean {
@@ -40,7 +45,7 @@ export function isPrCreate(command: string, isPowerShell = false): boolean {
 
 // A step back holds these until it is done: the fix waits for the research.
 export function isCommitOrPush(command: string, isPowerShell = false): boolean {
-  return COMMIT_OR_PUSH.test(maskCommand(command, isPowerShell))
+  return COMMIT_OR_PUSH.test(maskCommand(command, isPowerShell)) && !sendsNothing(command, isPowerShell)
 }
 
 // A merged PR's watch is noise: the chat already says it merged. Returns the
