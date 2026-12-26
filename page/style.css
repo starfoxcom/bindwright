@@ -18,6 +18,11 @@
   --purple: oklch(0.74 0.14 310);
   --indigo: oklch(0.62 0.16 280);
   --gray: oklch(0.64 0.01 240);
+  --type-xs: 12px;
+  --type-s: 14px;
+  --type-m: 16px;
+  --type-l: 19px;
+  --type-xl: 24px;
   color-scheme: dark;
   scroll-padding: 96px 0;
 }
@@ -31,7 +36,7 @@
 body {
   background: var(--canvas);
   color: var(--text);
-  font: 400 16px/1.55 "Hubot Sans", system-ui, sans-serif;
+  font: 400 var(--type-m)/1.55 "Hubot Sans", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -58,7 +63,7 @@ header {
 
 .mark {
   display: flex; align-items: center; gap: 10px;
-  font-weight: 700; font-stretch: 112%; font-size: 20px; letter-spacing: -0.01em; text-decoration: none;
+  font-weight: 700; font-stretch: 112%; font-size: var(--type-l); letter-spacing: -0.01em; text-decoration: none;
 }
 /* The cursor block between two brackets, drawn in the accent through a mask so it follows the theme. */
 .mark::before {
@@ -67,7 +72,7 @@ header {
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='176 196 672 632'%3E%3Cpath d='M340 240H220V784H340M684 240H804V784H684' fill='none' stroke='%23000' stroke-width='88' stroke-linecap='round' stroke-linejoin='round'/%3E%3Crect x='432' y='352' width='160' height='320' rx='36'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
-header nav { display: flex; gap: 28px; font-size: 15px; color: var(--text-2); }
+header nav { display: flex; gap: 28px; font-size: var(--type-m); color: var(--text-2); }
 header nav a { display: inline-block; padding: 4px 0; text-decoration: none; white-space: nowrap; }
 header nav a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
 header nav:first-of-type { margin-left: auto; }
@@ -87,15 +92,15 @@ h1 {
   font-weight: 700; font-stretch: 118%; letter-spacing: -0.03em;
 }
 
-.lede { margin-top: 22px; max-width: 46ch; font-size: 19px; color: var(--text-2); }
+.lede { margin-top: 22px; max-width: 46ch; font-size: var(--type-l); color: var(--text-2); }
 
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; margin-top: 34px; }
-.source { font-size: 14px; color: var(--text-2); text-underline-offset: 4px; }
+.source { font-size: var(--type-s); color: var(--text-2); text-underline-offset: 4px; }
 .source:hover { color: var(--text); }
 
 .go {
   display: inline-flex; align-items: center; min-height: 52px; padding: 0 26px;
-  font: 650 17px/1 "Hubot Sans", sans-serif; text-decoration: none;
+  font: 650 var(--type-m)/1 "Hubot Sans", sans-serif; text-decoration: none;
   border-radius: 12px; background: var(--accent); color: var(--on-accent);
   box-shadow: inset 0 -3px 0 var(--accent-deep); transition: transform .08s, box-shadow .08s;
 }
@@ -107,9 +112,9 @@ h1 {
 .changes ul {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; padding: 0; list-style: none;
 }
-.changes li { padding: 22px 0; border-top: 1px solid var(--rule); font-size: 17px; color: var(--text-2); }
+.changes li { padding: 22px 0; border-top: 1px solid var(--rule); font-size: var(--type-m); color: var(--text-2); }
 .changes .was, .stories .was {
-  font-size: 15px; color: var(--del);
+  font-size: var(--type-m); color: var(--del);
   text-decoration: line-through; text-decoration-color: oklch(0.72 0.15 25 / .55);
 }
 .changes .was { display: block; }
@@ -132,7 +137,7 @@ h1 {
   font-weight: 700; font-stretch: 112%; letter-spacing: -0.03em;
 }
 .out-head h2:focus { outline: none; }
-.preview-note { max-width: 640px; margin: -4px 0 18px; font-size: 15px; color: var(--text-2); }
+.preview-note { max-width: 640px; margin: -4px 0 18px; font-size: var(--type-m); color: var(--text-2); }
 
 /* Evidence: five totals, a bar per project split by how many rounds its pull requests took, and the stories of mistakes that became rules. */
 .evidence h2, .mods h2 { margin-bottom: 14px; }
@@ -149,16 +154,16 @@ h1 {
 .stat-purple { color: var(--purple); }
 .stat-indigo { color: var(--indigo); }
 .stat-gray { color: var(--gray); }
-.stat-label { margin-top: 12px; font-size: 17px; color: var(--text-2); }
-.evidence-detail { margin-top: 28px; max-width: 72ch; font-size: 15px; color: var(--text-2); }
-.chart-title { margin-top: 48px; font-size: 15px; color: var(--text-2); }
+.stat-label { margin-top: 12px; font-size: var(--type-m); color: var(--text-2); }
+.evidence-detail { margin-top: 28px; max-width: 72ch; font-size: var(--type-m); color: var(--text-2); }
+.chart-title { margin-top: 48px; font-size: var(--type-m); color: var(--text-2); }
 .projects { display: grid; gap: 14px; margin-top: 36px; padding: 0; list-style: none; }
 .chart-title + .projects { margin-top: 16px; }
 .project {
   display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; align-items: center; gap: 16px;
 }
-.project-name { font-size: 14px; color: var(--text-2); }
-.project-review { display: block; font-size: 12px; line-height: 1.3; color: var(--gray); }
+.project-name { font-size: var(--type-s); color: var(--text-2); }
+.project-review { display: block; font-size: var(--type-xs); line-height: 1.3; color: var(--gray); }
 .project-track { min-width: 0; }
 /* Each row starts 80 ms after the one above it (--row is its index) and takes 900 ms. */
 .project-bar {
@@ -177,48 +182,48 @@ h1 {
 .seg-dropped { background: var(--del); }
 .seg-retired { background: var(--gray); }
 .project-count {
-  font-size: 14px; color: var(--text-2);
+  font-size: var(--type-s); color: var(--text-2);
   font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap;
 }
 /* Under the bar: each part's exact count; the parts wrap whole, never mid-part. */
 .project-breakdown {
   grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: -8px;
-  font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums;
+  font-size: var(--type-s); color: var(--text-2); font-variant-numeric: tabular-nums;
 }
 .project-part { white-space: nowrap; }
 .project-part b { font-weight: 650; }
 .legend {
   display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 20px; padding: 0; list-style: none;
-  font-size: 14px; color: var(--text-2);
+  font-size: var(--type-s); color: var(--text-2);
 }
 .legend-item { display: flex; align-items: center; gap: 8px; }
 .swatch { width: 10px; height: 10px; border-radius: 3px; }
 .stories { width: 100%; margin-top: 16px; border-collapse: collapse; text-align: left; }
-.stories th { padding: 0 24px 10px 0; font-size: 13px; font-weight: 500; color: var(--text-2); }
+.stories th { padding: 0 24px 10px 0; font-size: var(--type-s); font-weight: 500; color: var(--text-2); }
 .stories td { width: 50%; padding: 14px 24px 14px 0; border-top: 1px solid var(--rule); vertical-align: top; }
-.stories .now { font-size: 16px; line-height: 1.35; font-weight: 700; color: var(--text); }
+.stories .now { font-size: var(--type-m); line-height: 1.35; font-weight: 700; color: var(--text); }
 .stories a { color: var(--accent); text-underline-offset: 4px; }
 
 /* Mods: one card per mod the setup can add. The default chip sits at the foot of every card. */
-.mods-lede { max-width: 640px; font-size: 17px; color: var(--text-2); }
+.mods-lede { max-width: 640px; font-size: var(--type-m); color: var(--text-2); }
 .mod-cards { margin: 0; padding: 0; list-style: none; }
 .mod-card[hidden] { display: none; }
 .mod-card {
   display: flex; flex-direction: column; align-items: flex-start; padding: 20px 0;
   border-top: 1px solid var(--rule);
 }
-.mod-card h3 { font-size: 17px; font-weight: 650; }
-.mod-card h3 code { font: 400 15px/1.4 "Fragment Mono", ui-monospace, monospace; color: var(--text); }
-.mod-card p { flex: 1; margin-top: 8px; font-size: 15px; color: var(--text-2); }
+.mod-card h3 { font-size: var(--type-l); font-weight: 650; }
+.mod-card h3 code { font: 400 var(--type-m)/1.4 "Fragment Mono", ui-monospace, monospace; color: var(--text); }
+.mod-card p { flex: 1; margin-top: 8px; font-size: var(--type-m); color: var(--text-2); }
 .mod-card .setting-value {
   margin-top: 18px; padding: 4px 12px; border-radius: 999px; white-space: nowrap;
-  background: var(--key); color: var(--text); font-size: 13px;
+  background: var(--key); color: var(--text); font-size: var(--type-s);
 }
 .mod-card .setting-value b { font-weight: 600; }
 .mod-card .setting-label {
-  margin-right: 4px; color: var(--text-2); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
+  margin-right: 4px; color: var(--text-2); font-size: var(--type-xs); letter-spacing: 0.06em; text-transform: uppercase;
 }
-.mods-more { margin-top: 28px; font-size: 15px; }
+.mods-more { margin-top: 28px; font-size: var(--type-m); }
 .mods-more a { color: var(--accent); text-underline-offset: 4px; }
 
 /* The mods: the selected mod's card beside its terminal, the terminal between its arrows and
@@ -240,8 +245,8 @@ h1 {
   font: 500 clamp(24px, 2.4vw, 34px)/1.1 "Fragment Mono", ui-monospace, monospace;
   color: var(--accent);
 }
-.mods-carousel .mod-card p { margin-top: 14px; font-size: 19px; line-height: 1.45; color: var(--text); }
-.mods-carousel .mod-card .setting-value { margin-top: 18px; font-size: 15px; }
+.mods-carousel .mod-card p { margin-top: 14px; font-size: var(--type-l); line-height: 1.45; color: var(--text); }
+.mods-carousel .mod-card .setting-value { margin-top: 18px; font-size: var(--type-m); }
 .mods-viewer { display: contents; }
 #mods-prev { grid-area: 1 / 2; }
 .stage .mods-viewer .term { grid-area: 1 / 3; margin: 0; }
@@ -260,7 +265,7 @@ h1 {
 }
 .mods-step {
   width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--rule); background: none;
-  color: var(--text); font-size: 22px; line-height: 1; cursor: pointer;
+  color: var(--text); font-size: var(--type-xl); line-height: 1; cursor: pointer;
 }
 .mods-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .mods-dot {
@@ -274,9 +279,9 @@ h1 {
 /* The title on the left, the CLI / desktop app switch on the right; the switch wraps below on a phone. */
 .install-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 24px; }
 .ask-list { padding-top: 22px; border-top: 1px solid var(--rule); }
-.ask-list h3 { font-size: 17px; font-weight: 650; }
-.ask-list p { margin-top: 8px; font-size: 15px; color: var(--text-2); }
-.asks-more { margin-top: 20px; font-size: 15px; }
+.ask-list h3 { font-size: var(--type-l); font-weight: 650; }
+.ask-list p { margin-top: 8px; font-size: var(--type-m); color: var(--text-2); }
+.asks-more { margin-top: 20px; font-size: var(--type-m); }
 .asks-more a { color: var(--accent); text-underline-offset: 4px; }
 
 .frame { display: grid; }
@@ -289,7 +294,7 @@ h1 {
 /* The quiet button under the scene; its chevron turns when the files are open. */
 .browse {
   display: inline-flex; align-items: center; gap: 10px; min-height: 40px; margin-top: 18px; padding: 0;
-  font: 600 14px/1 "Hubot Sans", sans-serif; color: var(--text-2); background: none; border: 0; cursor: pointer;
+  font: 600 var(--type-s)/1 "Hubot Sans", sans-serif; color: var(--text-2); background: none; border: 0; cursor: pointer;
 }
 .browse:hover { color: var(--text); }
 .browse:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -316,10 +321,10 @@ h1 {
 .command-steps > li { position: relative; counter-increment: step; }
 .command-steps > li::before {
   content: counter(step); position: absolute; left: 0; top: 0; display: grid; place-items: center;
-  width: 28px; height: 28px; border-radius: 50%; font-weight: 700; font-size: 14px;
+  width: 28px; height: 28px; border-radius: 50%; font-weight: 700; font-size: var(--type-s);
   color: var(--on-accent); background: var(--accent);
 }
-.command-sub { font-size: 15px; color: var(--text-2); }
+.command-sub { font-size: var(--type-m); color: var(--text-2); }
 .command-sub b { display: block; min-height: 28px; padding: 3px 0 0 40px; color: var(--text); }
 .command-sub span { display: block; margin-top: 8px; }
 /* Min height fits the 36px icon button with its 8px inset top and bottom. */
@@ -328,7 +333,7 @@ h1 {
   padding: 8px 52px 8px 14px; border-radius: 12px; background: var(--panel);
 }
 .install-line code {
-  flex: 1; min-width: 0; font: 400 14px/1.5 "Fragment Mono", ui-monospace, monospace;
+  flex: 1; min-width: 0; font: 400 var(--type-s)/1.5 "Fragment Mono", ui-monospace, monospace;
   overflow-wrap: anywhere; user-select: all;
 }
 /* Claude Code CLI or the desktop app: two equal halves, the thumb slides under the chosen one. */
@@ -344,7 +349,7 @@ h1 {
   transform: translateX(100%);
 }
 .install-switch button, .view-switch button {
-  position: relative; min-height: 40px; padding: 0 18px; font: 600 14px/1 "Hubot Sans", sans-serif;
+  position: relative; min-height: 40px; padding: 0 18px; font: 600 var(--type-s)/1 "Hubot Sans", sans-serif;
   color: var(--text-2); background: none; border: 0; border-radius: 999px; cursor: pointer;
 }
 .install-switch button[aria-selected="true"], .view-switch button[aria-checked="true"] { color: var(--on-accent); }
@@ -360,7 +365,7 @@ h1 {
   background: oklch(0.245 0.007 240 / .92); border: 1px solid var(--rule);
   box-shadow: 0 16px 40px -12px oklch(0 0 0 / .7); backdrop-filter: blur(10px);
 }
-.view-switch button { min-height: 36px; padding: 0 14px; font-size: 13px; white-space: nowrap; }
+.view-switch button { min-height: 36px; padding: 0 14px; font-size: var(--type-s); white-space: nowrap; }
 @media (max-width: 640px) {
   .view-switch { left: 0; right: 0; width: max-content; margin-inline: auto; bottom: 12px; }
 }
@@ -375,7 +380,7 @@ h1 {
 .out-body.arrive { animation: view-in 220ms ease both; }
 .out-body > * { min-height: 0; }
 
-.tree { overflow: auto; padding: 10px 10px 10px 0; border-right: 1px solid var(--rule); font-size: 14px; }
+.tree { overflow: auto; padding: 10px 10px 10px 0; border-right: 1px solid var(--rule); font-size: var(--type-s); }
 .tree .dir, .tree .file {
   position: relative; display: block; width: 100%; padding: 3px 8px 3px calc(10px + var(--d) * 14px);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -394,16 +399,17 @@ h1 {
 .tree .file[aria-current="true"] { background: var(--key); box-shadow: inset 2px 0 0 var(--accent); }
 
 .view { display: flex; flex-direction: column; min-width: 0; }
-.view .path { padding: 12px 16px 8px; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.view .path { padding: 12px 16px 8px; font-size: var(--type-s); font-weight: 600; overflow-wrap: anywhere; }
 .view pre {
   flex: 1; overflow: auto; padding: 0 16px 16px;
-  font: 400 13px/1.6 "Fragment Mono", ui-monospace, monospace; color: var(--text); white-space: pre-wrap;
+  font: 400 var(--type-s)/1.6 "Fragment Mono", ui-monospace, monospace; color: var(--text); white-space: pre-wrap;
   overflow-wrap: anywhere; tab-size: 4;
 }
+.tree, .view pre { scrollbar-width: thin; scrollbar-color: var(--gray) transparent; }
 .view.swap, .tree.swap { animation: swap-in 160ms ease both; }
 .back-files {
   display: none; align-self: flex-start; min-height: 40px; margin: 8px 0 0; padding: 0 16px;
-  font: 600 14px/1 "Hubot Sans", sans-serif; color: var(--text-2); background: none; border: 0; cursor: pointer;
+  font: 600 var(--type-s)/1 "Hubot Sans", sans-serif; color: var(--text-2); background: none; border: 0; cursor: pointer;
 }
 .back-files:hover { color: var(--text); }
 @keyframes swap-in { from { opacity: 0; } }
@@ -411,7 +417,7 @@ h1 {
 
 footer {
   max-width: 1360px; margin: 0 auto; padding: 24px 40px 40px;
-  border-top: 1px solid var(--rule); font-size: 14px; color: var(--text-2);
+  border-top: 1px solid var(--rule); font-size: var(--type-s); color: var(--text-2);
 }
 footer .version { margin-top: 8px; }
 footer .version a { text-underline-offset: 4px; }
@@ -459,8 +465,7 @@ footer .version a:hover { color: var(--text); }
    growing number has the whole width and never pushes its label. */
 @media (max-width: 720px) {
   .stats { grid-template-columns: minmax(0, 1fr); gap: 24px; margin-top: 28px; }
-  .stat-num { font-size: 48px; }
-  .stat-label { margin-top: 6px; font-size: 15px; }
+  .stat-label { margin-top: 6px; }
 }
 
 @media (max-width: 560px) {
