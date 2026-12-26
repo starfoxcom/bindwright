@@ -1,7 +1,3 @@
-### Changed
-
-- **An update lands the helper pin without a stash.** `/bindwright:update` now carries the uncommitted update along while it commits the one pin file on its own branch, instead of stashing the rest and copying the pin back. Changes of your own that were there before stay uncommitted.
-
 ### Fixed
 
 - **The two local reviewers of a review workflow PR see where a tied edit ships.** The rule told the author to name that edit in the PR's body "so the reviewers know where it is", but gave each reviewer only the diff and its own prompt, so a review could block on the edit as missing. They now get those lines of the body, and nothing else from it. Own docs to check: `only the PR's diff and its own prompt`, `only the PR's diff`.
