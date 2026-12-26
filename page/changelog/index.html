@@ -57,6 +57,42 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
   <section id="releases" aria-labelledby="releases-title">
     <h2 id="releases-title" class="visually-hidden" data-t="changelog.releases">Releases</h2>
     <!-- changelog:releases -->
+    <article class="release" id="v8.31.0">
+      <div class="release-head">
+        <h3><a href="#v8.31.0">v8.31.0</a></h3>
+        <p class="release-date"><time datetime="2026-12-26">2026-12-26</time></p>
+        <p class="release-counts">1 <span data-t="changelog.count.changed.one">change</span>, 4 <span data-t="changelog.count.fixed.other">fixes</span></p>
+      </div>
+      <div class="release-body">
+        <p class="release-summary" lang="en">A review no longer blocks your PR on Bindwright's own text in a file you edited, and a practice push no longer uses up the research the real one needs.</p>
+        <h4 data-t="changelog.section.changed">Changed</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>Bindwright's own text in a Markdown file you edited no longer blocks your PR.</strong></summary>
+            <p>A review sends a mistake in Bindwright's template text upstream instead of blocking your PR on it, but only when the file was untouched, so keeping one section of a rule file made every mistake in the rest of it yours to fix. The template check now also lists the lines of an edited Markdown file that still equal the template, and a finding that rests on those lines alone goes upstream. Your own lines, how the template's text fits your project, and all code are reviewed as before. Reviews use it once an update has put the new check on the PR's base branch. Own docs to check: <code>How this project's own files fit a listed file</code>, <code>A file the check does not list gets the normal review</code>, <code>Only the files the workflow's own template check lists count</code>.</p>
+          </details></li>
+        </ul>
+        <h4 data-t="changelog.section.fixed">Fixed</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>A practice push no longer spends the research the real push needs.</strong></summary>
+            <p>After a red review round, the <code>ci-watch</code> mod holds the next push until five lookups ran, and it counted a <code>git push --dry-run</code> as that push, so the real one right after it was refused until five more were done. A plain <code>git push --dry-run</code> or <code>git push -n</code> on the Bash tool now passes at once and spends nothing. One that also commits, sends a real push, carries an option the mod does not know, or runs in PowerShell still counts as a real push (mod 1.16.7).</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The two local reviewers of a review workflow PR see where a tied edit ships.</strong></summary>
+            <p>The rule told the author to name that edit in the PR's body &quot;so the reviewers know where it is&quot;, but gave each reviewer only the diff and its own prompt, so a review could block on the edit as missing. They now get those lines of the body, and nothing else from it. Own docs to check: <code>only the PR's diff and its own prompt</code>, <code>only the PR's diff</code>.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>A project with its own text size scale no longer breaks the list of careless screen signs.</strong></summary>
+            <p>The line on text sizes asked for steps that are each clearly larger than the one below, which read as a fault in a scale with close sizes. It now asks for the project's own scale, and for clear steps only where there is none yet. Own docs to check: <code>short scale defined once</code>, <code>clearly larger than the one below</code>.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>Internal work stays out of the changelog.</strong></summary>
+            <p><code>git.md</code> and the <code>ROADMAP.md</code> step of <code>/close-session</code> asked for a changelog entry for every finished item. They now ask for one only when the item changes what users get, as <code>releases.md</code> already did. Own docs to check: <code>changelog entry goes in a file of its own</code>, <code>its changelog entry is added as a file</code>, <code>deleted here and added to</code>.</p>
+          </details></li>
+        </ul>
+      </div>
+    </article>
     <article class="release" id="v8.30.0">
       <div class="release-head">
         <h3><a href="#v8.30.0">v8.30.0</a></h3>
@@ -5196,7 +5232,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
 <footer>
   <p data-t="footer.note">Bindwright works with Claude Code. It is not made by, endorsed by or
     affiliated with Anthropic.</p>
-  <p class="version"><span data-t="footer.version">Version</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.30.0" data-version>8.30.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Send feedback</a></p>
+  <p class="version"><span data-t="footer.version">Version</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.31.0" data-version>8.31.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Send feedback</a></p>
 </footer>
 </body>
 </html>
