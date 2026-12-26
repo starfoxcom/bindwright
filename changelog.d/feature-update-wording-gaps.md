@@ -1,0 +1,3 @@
+### Fixed
+
+- **The update instructions no longer leave seven points to guess.** `/bindwright:update` now says to open no env file or env example file while it fills the credential inventory, which pull request the filled cells go in, whether a rule file the project owns counts for the merge order, and where a personal settings conflict on a branch cut from `main` comes from. A doc the project's own rules tie to the review workflow goes in that workflow's pull request. `releases.md` asks for a changelog entry only from a pull request that changes what users get. An answer about when keys are changed is written only for keys that expire. Own docs to check: `Each PR puts its changelog entry`, `changes nothing else but their tests`.
