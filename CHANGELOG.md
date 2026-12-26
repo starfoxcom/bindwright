@@ -10,10 +10,11 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.31.0] — 2026-12-26
 
-A review no longer blocks your PR on Bindwright's own text in a file you edited, and a practice push no longer uses up the research the real one needs.
+A review no longer blocks your PR on Bindwright's own text in a file you edited, the list of careless screen signs gets seven more, and a practice push no longer uses up the research the real one needs.
 
 ### Changed
 
+- **The list of careless screen signs has seven more lines.** The section in `visual.md` now also asks for no coloured strip along one edge of a card, row or menu entry, a badge only on the exception, no text anywhere on a screen that repeats or says nothing, words the screen's users know, one dialog at a time, rows that open from anywhere on them, and a page that does not jump while it loads. The project's own design rules still win over any of them.
 - **Bindwright's own text in a Markdown file you edited no longer blocks your PR.** A review sends a mistake in Bindwright's template text upstream instead of blocking your PR on it, but only when the file was untouched, so keeping one section of a rule file made every mistake in the rest of it yours to fix. The template check now also lists the lines of an edited Markdown file that still equal the template, and a finding that rests on those lines alone goes upstream. Your own lines, how the template's text fits your project, and all code are reviewed as before. Reviews use it once an update has put the new check on the PR's base branch. Own docs to check: `How this project's own files fit a listed file`, `A file the check does not list gets the normal review`, `Only the files the workflow's own template check lists count`.
 
 ### Fixed
