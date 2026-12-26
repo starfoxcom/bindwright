@@ -48,6 +48,16 @@ const withAdded = (headText: string, isKept = true): Partial<Seen> => ({
   },
   headFiles: { [ADDED]: headText },
 })
+// A recorded file the release moved: the PR renames it, and the head's record keeps its text at the new path.
+const MOVED = '.claude/rules/release-steps.md'
+const withMoved = (headText: string, from = RULES[0]!): Partial<Seen> => ({
+  ...withFiles([[MOVED, from]]),
+  records: {
+    ...records('7.25.0', '7.25.2'),
+    [HEAD_SHA]: { version: '7.25.2', paths: [RULES[1]!, MOVED], texts: { [MOVED]: ADDED_TEXT } },
+  },
+  headFiles: { [MOVED]: headText },
+})
 // Two actions whose refs chain: one moves v1 to v2, the other v2 to v3.
 const CHAINED = '@@ -4,2 +4,2 @@\n-  - uses: a/x@v1\n-  - uses: b/x@v2\n+  - uses: a/x@v2\n+  - uses: b/x@v3'
 const DOC_SWAP = ['-Runs `a/review@v1.0.1`, pinned at v1.0.1.', '+Runs `a/review@v1.0.2`, pinned at v1.0.2.']
@@ -105,6 +115,28 @@ const WORKFLOW_HELD = { [WORKFLOW]: WORKFLOW_TEXT }
 const OPEN_INTO_MAIN = OPEN.replace('--base develop', '--base main')
 const HELD_INTO_MAIN: Partial<Seen> = { ...HELD_UPDATE, branchTips: { main: MAIN_SHA } }
 const BOTH_HELD = { [WORKFLOW]: WORKFLOW_TEXT, [DOC]: DOC_TEXT }
+
+// The routine review's workflow, merged before the rest of its update: the newest release's template leaves the line of
+// branches open, and the base's copy holds the project's own, as the base's record keeps it.
+const ROUTINE = '.github/workflows/claude-code-review.yml'
+const TEMPLATE_CHOICE = [
+  '<!-- TOGGLE:gitflow START -->', '    branches: [{{DEV_BRANCH}}, {{MAIN_BRANCH}}]', '<!-- TOGGLE:gitflow END -->',
+  '<!-- TOGGLE:gitflow:off START -->', '    branches: [{{MAIN_BRANCH}}]', '<!-- TOGGLE:gitflow:off END -->', '',
+].join('\n')
+const routineText = (prompt: string, branches = '    branches: [develop, main]\n') =>
+  `on:\n  pull_request:\n${branches}jobs:\n  prompt: ${prompt}\n`
+const routineState = (headText: string, files: CompareFile[] = [ROUTINE], more: Partial<Seen> = {}): Partial<Seen> => ({
+  branchTips: { develop: DEVELOP_SHA },
+  fileCompare: { status: 'ahead', behindBy: 0, files },
+  latestRelease: {
+    tag: 'v8.30.0',
+    files: { [`_core/project-template/${ROUTINE}.template`]: routineText('new', TEMPLATE_CHOICE) },
+  },
+  records: { [DEVELOP_SHA]: { version: '8.29.0', paths: [ROUTINE], texts: { [ROUTINE]: routineText('old') } } },
+  baseFiles: { [DEVELOP_SHA]: { [ROUTINE]: routineText('old') } },
+  headFiles: { [ROUTINE]: headText },
+  ...more,
+})
 
 type UpdateRow = { name: string; state?: Partial<Seen>; command?: string; refused: boolean; names?: string }
 // An update whose base has no ruleset requiring a pull request, only classic protection that counts or does not.
@@ -215,6 +247,22 @@ const UPDATE_ROWS: UpdateRow[] = [
     state: withAdded(ADDED_TEXT, false),
     refused: true,
   },
+  {
+    name: 'a recorded file moved with the text the head record keeps opens',
+    state: withMoved(ADDED_TEXT),
+    refused: false,
+  },
+  {
+    name: 'a recorded file moved and changed is refused, and the refusal names it',
+    state: withMoved('print("mine")\n'),
+    refused: true,
+    names: MOVED,
+  },
+  {
+    name: 'a file no record names, moved to a path the head record keeps, is refused',
+    state: withMoved(ADDED_TEXT, 'src/rules.md'),
+    refused: true,
+  },
   { name: 'a rename from a path no record names is refused', state: withFiles([[RULES[0]!, 'x.md']]), refused: true },
   {
     name: 'a path holding a line break is read whole and refused',
@@ -286,7 +334,11 @@ const UPDATE_ROWS: UpdateRow[] = [
 ]
 
 const HELD_ROWS: UpdateRow[] = [
-  { name: 'the held workflow file whose head content equals the held text opens', state: HELD_UPDATE, refused: false },
+  {
+    name: 'the held workflow file whose head content equals the held text opens',
+    state: HELD_UPDATE,
+    refused: false,
+  },
   {
     name: 'a held path that is a link to another file with the held text is refused, as GitHub serves another blob',
     state: heldState([WORKFLOW], WORKFLOW_HELD, { [WORKFLOW]: { text: WORKFLOW_TEXT, servedFrom: DOC } }),
@@ -509,7 +561,11 @@ const movedTo = (version: string, source: Record<string, unknown> = {}, extra: R
     pluginOf('findwright', '2.8.0'),
   ])
 const MARKET_ROWS: UpdateRow[] = [
-  { name: 'one plugin moved to its next release archive opens', state: marketState(movedTo('8.12.0')), refused: false },
+  {
+    name: 'one plugin moved to its next release archive opens',
+    state: marketState(movedTo('8.12.0')),
+    refused: false,
+  },
   {
     name: 'a plugin moved beside a changed description is refused',
     state: marketState(movedTo('8.12.0', {}, { description: 'Other.' })),
@@ -525,7 +581,11 @@ const MARKET_ROWS: UpdateRow[] = [
     state: marketState(movedTo('8.11.0', { sha256: 'c'.repeat(64) })),
     refused: true,
   },
-  { name: 'a plugin moved back to an older version is refused', state: marketState(movedTo('8.10.0')), refused: true },
+  {
+    name: 'a plugin moved back to an older version is refused',
+    state: marketState(movedTo('8.10.0')),
+    refused: true,
+  },
   {
     name: 'an archive from another repo is refused',
     state: marketState(movedTo('8.12.0', { url: archiveUrl('someone/bindwright', 'bindwright', '8.12.0') })),
@@ -563,7 +623,73 @@ const MARKET_ROWS: UpdateRow[] = [
   },
 ]
 
-for (const row of [...UPDATE_ROWS, ...HELD_ROWS, ...PIN_ROWS, ...NO_PIN_ROWS, ...MARKET_ROWS]) {
+const ROUTINE_ROWS: UpdateRow[] = [
+  {
+    name: 'the review workflow at the newest release\'s text opens',
+    state: routineState(routineText('new')),
+    refused: false,
+  },
+  {
+    name: 'the review workflow beside a Markdown doc edited in place opens',
+    state: routineState(routineText('new'), [ROUTINE, 'docs/reviews.md']),
+    refused: false,
+  },
+  {
+    name: 'the review workflow over the text an earlier update held back opens',
+    state: routineState(routineText('new'), [ROUTINE], {
+      held: { [DEVELOP_SHA]: { [ROUTINE]: routineText('held') } },
+      baseFiles: { [DEVELOP_SHA]: { [ROUTINE]: routineText('held') } },
+    }),
+    refused: false,
+  },
+  {
+    name: 'the review workflow into a branch whose record is behind its copy opens by another branch\'s record',
+    state: routineState(routineText('new'), [ROUTINE], {
+      branchTips: { main: MAIN_SHA },
+      records: {
+        [MAIN_SHA]: { version: '8.28.0', paths: [ROUTINE], texts: { [ROUTINE]: routineText('older') } },
+        [DEVELOP_SHA]: { version: '8.29.0', paths: [ROUTINE], texts: { [ROUTINE]: routineText('old') } },
+      },
+      baseFiles: { [MAIN_SHA]: { [ROUTINE]: routineText('old') } },
+    }),
+    command: OPEN_INTO_MAIN,
+    refused: false,
+  },
+  {
+    name: 'the review workflow that drops a line of the project\'s own is refused',
+    state: routineState(routineText('new'), [ROUTINE], {
+      baseFiles: { [DEVELOP_SHA]: { [ROUTINE]: `${routineText('old')}  # mine\n` } },
+    }),
+    refused: true,
+  },
+  {
+    name: 'the review workflow with a line of the project\'s own is refused',
+    state: routineState(`${routineText('new')}  # mine\n`),
+    refused: true,
+  },
+  {
+    name: 'the review workflow that also changes which branches it runs for is refused',
+    state: routineState(routineText('new', '    branches: [develop]\n')),
+    refused: true,
+  },
+  {
+    name: 'the review workflow with more than the branches where the template leaves them open is refused',
+    state: routineState(routineText('new', '    branches: [develop, main]\n    types: [opened]\n')),
+    refused: true,
+  },
+  {
+    name: 'the review workflow beside another file is refused',
+    state: routineState(routineText('new'), [ROUTINE, '.github/workflows/claude.yml']),
+    refused: true,
+  },
+  {
+    name: 'the review workflow is refused while the newest release cannot be read',
+    state: routineState(routineText('new'), [ROUTINE], { latestRelease: undefined }),
+    refused: true,
+  },
+]
+
+for (const row of [...UPDATE_ROWS, ...ROUTINE_ROWS, ...HELD_ROWS, ...PIN_ROWS, ...NO_PIN_ROWS, ...MARKET_ROWS]) {
   test(`opening a PR with ${row.name}`, async ($, on) => {
     const { seen } = world(on)
     await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
