@@ -1,3 +1,3 @@
 ### Changed
 
-- **The list of careless screen signs covers seven more.** The section in `visual.md` had nothing on coloured strips along a card's edge, badges on every row, text that repeats or says nothing, technical words, a dialog on top of another, rows that open from one small spot, or a page that jumps while it loads. It now has a line for each, and the project's own design rules still win over any of them.
+- **The list of careless screen signs has seven more lines.** The section in `visual.md` now also asks for no coloured strip along one edge of a card, row or menu entry, a badge only on the exception, no text anywhere on a screen that repeats or says nothing, words the screen's users know, one dialog at a time, rows that open from anywhere on them, and a page that does not jump while it loads. The project's own design rules still win over any of them.
