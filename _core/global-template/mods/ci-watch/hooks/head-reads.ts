@@ -61,13 +61,15 @@ async function localRecord($: EngineInterface, tip: string): Promise<BindRecord 
   return typeof record === 'object' && record !== null ? record : undefined
 }
 
-// A file's patch as GitHub shows it: git's hunks without the header before them, null for a change without any.
+// A file's patch as GitHub shows it: git's hunks without the header before them, null for a change without any and for
+// one that also changes the file's mode, which the hunks do not show.
 async function localPatch($: EngineInterface, { baseTip, tip }: Commits, path: string) {
   const options = ['-r', '-p', '--no-renames', '--no-ext-diff', '--no-textconv', '--unified=3']
   const diff = await gitIn($, undefined, ['diff-tree', ...options, baseTip, tip, '--', path], { isTrimmed: false })
   if (diff.exitCode !== 0 || diff.out.includes('\uFFFD')) return undefined
   const hunks = diff.out.indexOf('\n@@ ')
-  return hunks < 0 ? null : diff.out.slice(hunks + 1).replace(/\n$/, '')
+  const hasNewMode = /^old mode \d/m.test(diff.out.slice(0, hunks))
+  return hunks < 0 || hasNewMode ? null : diff.out.slice(hunks + 1).replace(/\n$/, '')
 }
 
 async function localPatches($: EngineInterface, commits: Commits, paths: readonly string[]) {

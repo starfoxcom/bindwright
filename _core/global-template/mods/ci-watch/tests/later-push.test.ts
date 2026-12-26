@@ -465,13 +465,15 @@ const MOVED_ROWS: { name: string; state?: Partial<Seen>; refused: boolean }[] = 
 ]
 // The update's PR is open at the release its base pins, and the push changes one row of the credential inventory.
 const INVENTORY = 'docs/security-posture.md'
-const inventoryPush = (old: string, next: string, more: NonNullable<Seen['pushChanges']> = []): Partial<Seen> => {
+const inventoryPush = (
+  old: string, next: string, more: NonNullable<Seen['pushChanges']> = [], header = '',
+): Partial<Seen> => {
   const file = { path: INVENTORY, status: 'M', text: `${next}\n` } as const
   return {
     records: { ...MOVED_UPDATE.records, [HEAD_SHA]: { version: '8.28.1', paths: [RULE] } },
     pushedFiles: [...MOVED_UPDATE.pushedFiles!, file],
     pushChanges: [file, ...more],
-    localPatches: { [INVENTORY]: `@@ -9,2 +9,2 @@\n |---|---|---|\n-${old}\n+${next}` },
+    localPatches: { [INVENTORY]: `${header}@@ -9,2 +9,2 @@\n |---|---|---|\n-${old}\n+${next}` },
   }
 }
 const INVENTORY_ROWS: typeof MOVED_ROWS = [
@@ -483,6 +485,16 @@ const INVENTORY_ROWS: typeof MOVED_ROWS = [
   {
     name: 'with a filled cell of its inventory rewritten is refused',
     state: inventoryPush('| Code host | The owner | |', '| Code host | The team | No schedule |'),
+    refused: true,
+  },
+  {
+    name: 'with a "not known yet" cell of its inventory cleared is refused',
+    state: inventoryPush('| Code host | Not known yet |', '| Code host | |'),
+    refused: true,
+  },
+  {
+    name: 'with its inventory filled and its mode changed is refused',
+    state: inventoryPush('| Code host | |', '| Code host | The owner |', [], 'old mode 100644\nnew mode 100755\n'),
     refused: true,
   },
   {
