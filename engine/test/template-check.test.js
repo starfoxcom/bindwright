@@ -112,9 +112,15 @@ async function pullRequest(folder, digest, row) {
   }
   git(root, "commit", "-q", "-m", "update");
   // The merge commit is built from objects alone, so no checkout ever writes a link to disk:
-  // a link whose target is a whole file is past what a filesystem allows. `main` has not
-  // moved, so the merged tree is the PR's own.
-  const merge = git(root, "commit-tree", "pr^{tree}", "-p", "main", "-p", "pr", "-m", "merge");
+  // a link whose target is a whole file is past what a filesystem allows. The merged tree is the
+  // PR's own, unless the row has the base change the edited file too.
+  let tree = "pr^{tree}";
+  if (row.isMovedByBase) {
+    put(root, EDITED, `A line the base gained.\n${git(root, "show", `pr:${EDITED}`)}\n`);
+    git(root, "add", EDITED);
+    tree = git(root, "write-tree");
+  }
+  const merge = git(root, "commit-tree", tree, "-p", "main", "-p", "pr", "-m", "merge");
   git(root, "update-ref", "--no-deref", "HEAD", merge);
   put(folder, "files.txt", [UNEDITED, EDITED, EDITED_CODE, ".bindwright/pristine.json"].join("\n") + "\n");
   return root;
@@ -225,6 +231,12 @@ const CASES = [
     kept: () => null,
   },
   {
+    name: "a file the base changed too lists no lines, since the PR's own copy numbers them otherwise",
+    listed: [UNEDITED],
+    isMovedByBase: true,
+    kept: () => null,
+  },
+  {
     name: "an edited file too long to align gets the normal review",
     listed: [UNEDITED],
     edit: (text) => text + `${OWN_LINE}\n`.repeat(2000),
@@ -268,12 +280,12 @@ for (const row of CASES) {
 
 test("template check: a long line list ends between files", { skip: !python && "needs Python 3.8+" }, () => {
   const script = "import sys; sys.path.insert(0, sys.argv[1]); import bindwright_templates as check; "
-    + "print('\\n'.join(check.line_list([('a.md', [(1, 2), (4, 4)]), ('b.md', [(10, 120)])], 24)))";
+    + "print('\\n'.join(check.line_list([('longer.md', [(10, 120)]), ('b.md', [(1, 2), (4, 4)])], 24)))";
   const r = spawnSync(python, ["-B", "-c", script, CHECK], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   const lines = r.stdout.trim().split(/\r?\n/);
   const note = "(edited files not listed for length, which get the normal review: 1)";
-  assert.deepEqual(lines, ["- a.md: lines 1-2, 4", note]);
+  assert.deepEqual(lines, ["- b.md: lines 1-2, 4", note]);
 });
 
 test("template check: the file list splits on newlines alone", { skip: !python && "needs Python 3.8+" }, () => {

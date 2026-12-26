@@ -225,7 +225,8 @@ def kept_ranges(text, render):
 
 def template_text(changed, rendered, base):
     """The changed files whose head text equals the render, and each edited Markdown file with the
-    line ranges that still do."""
+    line ranges that still do. The deep review reads the PR's own commit, not the merge commit, so a
+    file whose two copies differ gets no ranges: they would name other lines there."""
     whole, partly = [], []
     for path in changed:
         if path not in rendered or not is_regular_file("HEAD", path):
@@ -236,7 +237,7 @@ def template_text(changed, rendered, base):
         expected = in_head_endings(text, rendered[path], text_at(base, path))
         if text == expected:
             whole.append(path)
-        elif path.endswith(".md"):
+        elif path.endswith(".md") and text_at("HEAD^2", path) == text:
             ranges = kept_ranges(text, expected)
             if ranges:
                 partly.append((path, ranges))
@@ -249,9 +250,10 @@ def line_list(partly, room):
     for path, ranges in partly:
         spans = ", ".join(str(a) if a == b else "%d-%d" % (a, b) for a, b in ranges)
         entry = "- %s: lines %s" % (path, spans)
-        size += len(entry.encode("utf-8")) + 1
-        if size <= room:
+        cost = len(entry.encode("utf-8")) + 1
+        if size + cost <= room:
             entries.append(entry)
+            size += cost
     left_out = len(partly) - len(entries)
     if left_out:
         entries.append("(edited files not listed for length, which get the normal review: %d)" % left_out)
