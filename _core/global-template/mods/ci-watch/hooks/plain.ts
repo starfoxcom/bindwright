@@ -158,6 +158,22 @@ function withoutGitFolder(step: Step): { step: Step; folder?: string } {
   return { step: { ...step, words: [git!, verb!, ...rest] }, folder: folder.text }
 }
 
+const isDryRunWord = (w: Word) => isBare(w, '--dry-run') || isBare(w, '-n')
+
+/**
+ * Whether a plain Bash command only pushes dry runs, which send nothing: it commits nothing, and every push in it
+ * asks for one. An option that takes a value is not plain, so `-o -n` is no dry run.
+ */
+export function isDryRunPush(command: string): boolean {
+  const all = wordSteps(command)
+  if (!all) return false
+  const steps = (cdFolder(all) === undefined ? all : all.slice(1)).map(entry => withoutGitFolder(entry).step)
+  const pushes = steps.filter(isPushStep)
+  if (pushes.length === 0 || steps.some(isCommitStep)) return false
+  if (!pushes.every(step => step.words.some(isDryRunWord))) return false
+  return steps.every(step => isPlainStep({ ...step, words: step.words.filter(word => !isDryRunWord(word)) }))
+}
+
 /**
  * For a plain command with one `git push` step, the names it pushes, its options left out, the force options it
  * gives, whether it deletes those names on the remote, whether a step before it commits, and the folder a first
