@@ -1,7 +1,8 @@
 // The pre-screen check that lists a PR's unedited template files: it renders
 // the setup with the release the base's helper pin names and the base's
-// answers, lists only the changed files equal to that render, and lists
-// nothing, with its reason, when the base has no pin, the pin is older than
+// answers, lists only the changed files equal to that render and the lines an
+// edited Markdown file kept from it, and lists nothing, with its reason,
+// when the base has no pin, the pin is older than
 // the base's record, the download fails, or the wheel does not match the pin's
 // hash. Nothing in the PR's head steers the render.
 
@@ -26,6 +27,8 @@ const URL = `${RELEASES}/v${VERSION}/bindwright-${VERSION}-py3-none-any.whl`;
 const ANSWERS = defaults({ team: true });
 const UNEDITED = ".claude/rules/git.md";
 const EDITED = ".claude/rules/testing.md";
+const EDITED_CODE = ".github/scripts/size_check.py";
+const OWN_LINE = "A line of the project's own.";
 
 const git = (cwd, ...args) => {
   // autocrlf off: the line-ending rows need each file committed byte for byte.
@@ -96,7 +99,9 @@ async function pullRequest(folder, digest, row) {
   git(root, "commit", "-q", "-m", "base");
   git(root, "checkout", "-q", "-b", "pr");
   put(root, UNEDITED, ending(rendered.get(UNEDITED), headEnding));
-  put(root, EDITED, rendered.get(EDITED) + "\nA line of the project's own.\n");
+  const append = (text) => text + `\n${OWN_LINE}\n`;
+  put(root, EDITED, (row.edit ?? append)(rendered.get(EDITED)));
+  put(root, EDITED_CODE, rendered.get(EDITED_CODE) + "\n# A line of the project's own.\n");
   put(root, ".bindwright/pristine.json", JSON.stringify({ version: headVersion, year: 2026, files: {} }));
   putPin(root, headPin);
   git(root, "add", "-A");
@@ -107,11 +112,17 @@ async function pullRequest(folder, digest, row) {
   }
   git(root, "commit", "-q", "-m", "update");
   // The merge commit is built from objects alone, so no checkout ever writes a link to disk:
-  // a link whose target is a whole file is past what a filesystem allows. `main` has not
-  // moved, so the merged tree is the PR's own.
-  const merge = git(root, "commit-tree", "pr^{tree}", "-p", "main", "-p", "pr", "-m", "merge");
+  // a link whose target is a whole file is past what a filesystem allows. The merged tree is the
+  // PR's own, unless the row has the base change the edited file too.
+  let tree = "pr^{tree}";
+  if (row.isMovedByBase) {
+    put(root, EDITED, `A line the base gained.\n${git(root, "show", `pr:${EDITED}`)}\n`);
+    git(root, "add", EDITED);
+    tree = git(root, "write-tree");
+  }
+  const merge = git(root, "commit-tree", tree, "-p", "main", "-p", "pr", "-m", "merge");
   git(root, "update-ref", "--no-deref", "HEAD", merge);
-  put(folder, "files.txt", [UNEDITED, EDITED, ".bindwright/pristine.json"].join("\n") + "\n");
+  put(folder, "files.txt", [UNEDITED, EDITED, EDITED_CODE, ".bindwright/pristine.json"].join("\n") + "\n");
   return root;
 }
 
@@ -207,7 +218,34 @@ const CASES = [
     headPin: { version: "999.0.0", sha256: "0".repeat(64) },
     listed: [UNEDITED],
   },
+  {
+    name: "an edited Markdown file lists the lines on both sides of a changed one",
+    listed: [UNEDITED],
+    edit: (text) => text.replace(/^A test is code .*$/m, OWN_LINE),
+    kept: (lines) => `1-${lines.indexOf(OWN_LINE) - 1}, ${lines.indexOf(OWN_LINE) + 3}-${lines.length - 1}`,
+  },
+  {
+    name: "a Markdown file with no line of the render lists nothing",
+    listed: [UNEDITED],
+    edit: () => `${OWN_LINE}\n\n${OWN_LINE}\n`,
+    kept: () => null,
+  },
+  {
+    name: "a file the base changed too lists no lines, since the PR's own copy numbers them otherwise",
+    listed: [UNEDITED],
+    isMovedByBase: true,
+    kept: () => null,
+  },
+  {
+    name: "an edited file too long to align gets the normal review",
+    listed: [UNEDITED],
+    edit: (text) => text + `${OWN_LINE}\n`.repeat(2000),
+    kept: () => null,
+  },
 ];
+
+// The lines an edited file keeps when a row only appends to it: all but its own last two.
+const keptByDefault = (lines) => `1-${lines.length - 3}`;
 
 // One wheel for every row: packing the templates is the slow part.
 let shared;
@@ -228,14 +266,27 @@ for (const row of CASES) {
       const { wheel, digest } = sharedWheel();
       const root = await pullRequest(folder, digest, row);
       const out = runCheck(root, folder, row.missingWheel ? join(folder, "missing.whl") : wheel);
-      const listed = out.split(/\r?\n/).filter((l) => l.startsWith("- ")).map((l) => l.slice(2));
-      assert.deepEqual(listed, row.listed ?? [], out);
+      const entries = out.split(/\r?\n/).filter((l) => l.startsWith("- ")).map((l) => l.slice(2));
+      const lines = git(root, "show", `pr:${EDITED}`).concat("\n").split("\n");
+      const kept = row.reason ? null : (row.kept ?? keptByDefault)(lines);
+      const expected = [...(row.listed ?? []), ...(kept ? [`${EDITED}: lines ${kept}`] : [])];
+      assert.deepEqual(entries, expected, out);
       if (row.reason) assert.ok(out.includes(row.reason), out);
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
   });
 }
+
+test("template check: a long line list ends between files", { skip: !python && "needs Python 3.8+" }, () => {
+  const script = "import sys; sys.path.insert(0, sys.argv[1]); import bindwright_templates as check; "
+    + "print('\\n'.join(check.line_list([('longer.md', [(10, 120)]), ('b.md', [(1, 2), (4, 4)])], 24)))";
+  const r = spawnSync(python, ["-B", "-c", script, CHECK], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const lines = r.stdout.trim().split(/\r?\n/);
+  const note = "(edited files not listed for length, which get the normal review: 1)";
+  assert.deepEqual(lines, ["- b.md: lines 1-2, 4", note]);
+});
 
 test("template check: the file list splits on newlines alone", { skip: !python && "needs Python 3.8+" }, () => {
   const folder = mkdtempSync(join(tmpdir(), "template-list-"));
