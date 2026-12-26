@@ -191,13 +191,16 @@ test('a step back holds edits, commits and pushes until five distinct lookups ra
     () => call({ tool: 'PowerShell', command: 'git push' }),
     () => bash('git -C . commit -m "fix it"'),
     () => bash('git commit>commit.log -m "fix it"'),
+    () => bash('git commit -m "fix it" && git push --dry-run'),
+    () => bash('git commit -m "try --dry-run" && git push'),
     () => call(editInput),
     () => call({ tool: 'Write', file_path: 'C:/repo/a.ts', content: 'b' }),
   ]
   for (const attempt of held) expect(await attempt()).toHaveProperty('deny')
   expect(String(((await bash('git push')) as { deny?: string }).deny)).toContain('5 more to go')
   const notHeld = ['git log --grep push', 'git stash push', 'echo "then git push"', 'git commit-graph write',
-    'git -c commit.gpgsign=false rebase --continue', 'git -c push.default=current status']
+    'git -c commit.gpgsign=false rebase --continue', 'git -c push.default=current status',
+    'git push --dry-run origin feature/x']
   for (const command of notHeld) {
     expect(await bash(command)).not.toHaveProperty('deny')
   }

@@ -648,6 +648,20 @@ test('a push with no open watched PR makes no dry run', async ($, on) => {
   expect(seen.dryRuns).toBeUndefined()
 })
 
+// A dry run sends nothing, but only a command whose every push is one: a real push beside it spends as ever.
+test('a dry-run push spends no lookups and waits for none', async ($, on) => {
+  const { seen, search } = await openPr($, on)
+  seen.ownWork = { [LOCAL]: 'other' }
+  const run = (command: string) => $.tool.call({ tool: 'Bash', command } as never)
+  for (const dryRun of ['git push --dry-run origin feature/x', 'git push -n', 'git -C C:/repo push --dry-run']) {
+    expect(await run(dryRun)).not.toHaveProperty('deny')
+  }
+  expect(await run(`git push --dry-run && ${PUSH}`)).toHaveProperty('deny')
+  for (const query of ['f', 'g', 'h', 'i', 'j']) await search(query)
+  expect(await run('git push --dry-run origin feature/x')).not.toHaveProperty('deny')
+  expect(await run(PUSH)).not.toHaveProperty('deny')
+})
+
 test('a push of new work spends the lookups, so the next one waits for its own', async ($, on) => {
   const { seen, search } = await openPr($, on)
   seen.ownWork = { [LOCAL]: 'other' }
