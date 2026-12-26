@@ -10,23 +10,23 @@
   padding: 40px 0; border-bottom: 1px solid var(--rule);
 }
 .release-head { align-self: start; position: sticky; top: 24px; }
-.release h3 { font: 500 22px/1.2 "Fragment Mono", ui-monospace, monospace; letter-spacing: -0.01em; }
+.release h3 { font: 500 var(--type-xl)/1.2 "Fragment Mono", ui-monospace, monospace; letter-spacing: -0.01em; }
 .release h3 a { color: var(--accent); text-decoration: none; }
 .release h3 a:hover { text-decoration: underline; text-underline-offset: 4px; }
-.release-date { margin-top: 6px; font-size: 14px; color: var(--text-2); }
-.release-counts { margin-top: 10px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.release-date { margin-top: 6px; font-size: var(--type-s); color: var(--text-2); }
+.release-counts { margin-top: 10px; font-size: var(--type-s); line-height: 1.5; color: var(--text-2); }
 
 .release-body { max-width: 72ch; }
 .release-title { font-weight: 650; }
-.release-summary { font-size: 18px; line-height: 1.5; }
+.release-summary { font-size: var(--type-l); line-height: 1.5; }
 .release-title + .release-summary { margin-top: 6px; }
 .release h4 {
   margin-top: 28px; color: var(--text-2);
-  font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  font-size: var(--type-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
 }
 
 .entries { list-style: none; margin: 10px 0 0; padding: 0; }
-.entries > li { padding: 12px 0; border-top: 1px solid var(--rule); font-size: 15px; }
+.entries > li { padding: 12px 0; border-top: 1px solid var(--rule); font-size: var(--type-m); }
 /* The headline flows as text; the chevron sits apart from it at the right edge. */
 .entries summary { display: block; position: relative; padding-right: 32px; cursor: pointer; }
 .entries summary::-webkit-details-marker { display: none; }
@@ -42,7 +42,7 @@
 
 /* A section that is not a plain list of entries (migration steps, grouped notes) shows whole. */
 .section-text {
-  margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 15px; color: var(--text-2);
+  margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--rule); font-size: var(--type-m); color: var(--text-2);
 }
 .section-text > * + *, .release li > * + * { margin-top: 8px; }
 .release-summary + .release-summary { margin-top: 10px; }
@@ -70,5 +70,5 @@
   }
   .release-date, .release-counts { margin-top: 0; }
   .release-counts { flex-basis: 100%; margin-top: 4px; }
-  .release-summary { font-size: 16px; }
+  .release-summary { font-size: var(--type-m); }
 }

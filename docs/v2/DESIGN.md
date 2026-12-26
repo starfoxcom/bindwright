@@ -34,6 +34,7 @@ Radii: 12 px for keys and buttons, 18 px for panels. No other values.
 
 - **Hubot Sans** (OFL, variable width and weight) for all interface text. Headline: weight 700, width 118%, tracking -0.03em.
 - **Fragment Mono** (OFL) only inside real file contents. Never for labels.
+- Fixed sizes come from five steps, set as `--type-xs` to `--type-xl` in `page/style.css`: 12, 14, 16, 19 and 24 px. Headings and the terminal scene scale with the width instead.
 
 ## Controls
 
