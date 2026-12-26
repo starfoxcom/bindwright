@@ -7,7 +7,7 @@ import { ghApi } from './nothing-new'
 // file of the release by URL and SHA-256, and both must match the release's own asset, whose digest GitHub computed
 // when the asset was uploaded.
 
-const UPSTREAM = 'starfoxcom/bindwright'
+export const UPSTREAM = 'starfoxcom/bindwright'
 const HEX64 = /^[0-9a-f]{64}$/
 // The keys of one pin entry, sorted, as `Object.keys` lists them.
 const ENTRY_KEYS = 'file,sha256,url'

@@ -68,6 +68,16 @@ function servedRow(output: string | undefined): [string, string] | undefined {
   return isRow ? (row as [string, string]) : undefined
 }
 
+// The blob id and text GitHub serves for a path at a commit or tag, or undefined when it serves no regular file.
+async function servedAt($: EngineInterface, repo: string, path: string, ref: string) {
+  return servedRow(await ghApi($, `repos/${repo}/contents/${contentsPath(path)}?ref=${ref}`, SERVED))
+}
+
+/** The text of a file at a commit or tag of `repo`, or undefined when it cannot be read cleanly. */
+export async function textAt($: EngineInterface, repo: string, path: string, ref: string) {
+  return (await servedAt($, repo, path, ref))?.[1]
+}
+
 /**
  * The text of a file the PR lists, read at the head: undefined unless GitHub served exactly the blob listed at its
  * path, as a regular file. Every read of the head's files goes through here, so the bytes checked are the PR's own.
@@ -79,8 +89,7 @@ export async function listedText(
   { paths, sha }: Listed,
 ): Promise<string | undefined> {
   if (sha === null) return undefined
-  const output = await ghApi($, `repos/${repo}/contents/${contentsPath(paths[0]!)}?ref=${headTip}`, SERVED)
-  const [served, text] = servedRow(output) ?? []
+  const [served, text] = (await servedAt($, repo, paths[0]!, headTip)) ?? []
   return served === sha ? text : undefined
 }
 
