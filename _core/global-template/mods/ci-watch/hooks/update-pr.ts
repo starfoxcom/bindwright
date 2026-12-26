@@ -202,7 +202,7 @@ async function landsExactly(
 ): Promise<boolean> {
   if (await landsHeldFiles($, repo, branches, head.textOf, listed)) return true
   if (await landsPublishedPin($, repo, branches.baseTip, head.textOf, listed)) return true
-  if (await landsReleaseWorkflow($, repo, branches.baseTip, head.textOf, listed)) return true
+  if (await landsReleaseWorkflow($, repo, branches, head.textOf, listed)) return true
   return landsMarketplacePin($, repo, branches.baseTip, head.textOf, listed)
 }
 

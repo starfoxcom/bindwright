@@ -19,7 +19,7 @@ Downstream projects install these templates verbatim, so a malicious change land
 - Required checks on `main` and `develop`: `Review gate` and `No AI attribution`; on `develop` also `Engine and hook tests` and `Mod tests`, which run on every PR. Zero required approvals, and no bypass actors: nobody, admins included, merges past the gates. Never `gh pr merge --admin`; `BLOCKED` means find and fix the cause.
 - The deep review fires by itself on any PR touching `_core/` (its hooks included) or `engine/`, the surfaces with the widest reach.
 - Our own PRs merge on green without waiting for the maintainer. A PR carrying a commit from outside our sessions also needs the maintainer's read of its whole diff.
-- A PR that edits `.github/workflows/claude-code-review.yml` holds only that file and merges as `.claude/rules/review-workflow.md` says.
+- A PR that edits `.github/workflows/claude-code-review.yml` holds only what `.claude/rules/review-workflow.md` allows in it, and merges as that file says.
 - `.claude/` and any `CLAUDE.md`, `AGENTS.md` or `REVIEW.md` always get a review, even in an otherwise docs-only PR.
 
 The live `claude-code-review.yml` and `claude.yml` are the resolved bind of `_core/project-template/.github/workflows/*.yml.template`.

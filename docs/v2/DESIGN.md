@@ -34,6 +34,13 @@ Radii: 12 px for keys and buttons, 18 px for panels. No other values.
 
 - **Hubot Sans** (OFL, variable width and weight) for all interface text. Headline: weight 700, width 118%, tracking -0.03em.
 - **Fragment Mono** (OFL) only inside real file contents. Never for labels.
+- Fixed sizes come from five steps, set in `page/style.css`. The list gives the common uses; anything new takes the step of the closest thing already on the page:
+  - `--type-xs`, 12 px: small labels, such as the one before a setting's value, and the group headings inside a release on the changelog page.
+  - `--type-s`, 14 px: small buttons, column headings, code and file contents, chart rows, dates and counts, the source line and the footer.
+  - `--type-m`, 16 px: running text, section intros and notes included, plus the header links, the main button and the headings of short groups.
+  - `--type-l`, 19 px: the lead paragraph at the top of each page and of each release, the text of the mod on show, card headings and the site name. A release's lead drops to 16 px on a phone.
+  - `--type-xl`, 24 px: the version headings on the changelog page, and the arrows of the mod viewer.
+- Only the largest text scales with the width: the page and section titles, the big figures, the "after" lines of the before and after list, and the name of the mod on show. The terminal scene scales with its own box.
 
 ## Controls
 
