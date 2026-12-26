@@ -12,9 +12,9 @@ file can change what an untouched line does. The render uses:
   starfoxcom/bindwright's release page and never older than the base's
   `.bindwright/pristine.json` record, so a PR picks neither the release nor
   the hash. A wheel that does not match is never opened, so a swapped release
-  file cannot run here. A PR that moves the release (an update) lists only
-  files equal to the pinned release's text; the PRs after it merges list as
-  usual. A PR into a branch whose pin moved ahead of its record, as a split
+  file cannot run here. A PR that moves the release (an update) is compared
+  with the pinned release's text, for whole files and for lines; the PRs after
+  it merges list as usual. A PR into a branch whose pin moved ahead of its record, as a split
   update leaves the default branch, lists against the pin;
 - the base's `.bindwright/project.json` answers and `.bindwright/pristine.json`
   year, so a PR cannot steer what the render fills in.
