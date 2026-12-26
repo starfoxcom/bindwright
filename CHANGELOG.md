@@ -8,6 +8,30 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.29.0] — 2026-12-25
+
+Updates ask fewer questions, ci-watch stops asking for research where none is due, a review can block a pull request over a required thing it leaves out, and the layout check no longer reports texts whose boxes only cross.
+
+### Changed
+
+- **`/bindwright:update` says in which order an update's pull requests merge.** When a release changes the review workflow, merging its pull request too early makes every other open one fail its review. The update now names the order that avoids it, the one case that takes another order, and when to cut each branch.
+- **`/bindwright:update` settles blank cells in `docs/security-posture.md` once.** In a private repo it fills what the code shows, asks one question for the rest, and writes "not known yet" where you leave a cell open, so the next update does not ask again. In a copy your project owns it only names the blanks.
+- **`/bindwright:update` looks for a test run your own rules tie to a review prompt.** When a release changes a prompt, it names that run before any pull request opens.
+
+### Fixed
+
+- **`ci-watch` 1.16.5 no longer asks for research when an open Bindwright update moves to a newer release.** A push that only brings what the later release wrote goes through, as opening such a pull request already did. A hand edit to a file the release wrote still waits, and so does undoing one of its changes.
+- **`ci-watch` says when an update's branch is only behind its base.** Opening such a pull request now asks you to merge the base in, instead of asking for five lookups that would not have helped. The message for a push names the same fix.
+- **`ci-watch` says when it cannot tell which branch a push carries.** A push it cannot read is told which form it reads, instead of being named as new work on a pull request it has nothing to do with.
+- **`ci-watch` lets you save notes while a red review round waits for its research.** An edit in a folder outside any git repository, such as a scratch folder, is no longer refused.
+- **The layout check no longer reports two texts as overlapping when only their boxes cross,** as on a tightly spaced heading that wraps. Where two inline texts cross, it now recolours the letters of each, compares captures of the painted page, and reports the two only when letters are hidden or land on each other. Overlapping blocks, images and controls are judged by their boxes as before, and so is a text it cannot compare, such as one made only of emoji or one that is cut off, and any text on a page with web components or an endless animation.
+- **The local review of a review workflow pull request now parses each workflow file it changes.** `review-workflow.md` names two commands that install nothing globally, one for Node and one for uv, since many computers have no YAML parser at hand and a syntax error could pass the one review that pull request gets. When neither can run, the pull request says so.
+- **`compact-handoff` 1.1.1 finds what a tool answered when a script ran it.** Its `recall` tool read only the usual place for a tool's answer, which Claude Code leaves empty for a tool run from inside a script, so those answers could not be found after a compaction.
+- **A second update on Windows no longer marks `.bindwright/pristine.json` as changed.** The update rewrote the file with other line endings even when nothing in it had changed, so git listed it with an empty diff and could refuse to switch branches.
+- **An update no longer asks about a mod that is already current.** A mod at the shipped version whose files all match was offered as an update again in every project, only because old files the package no longer ships sat beside them. When a mod's shipped files did change under the same version number, the question says so instead of naming that version twice.
+- **`/bindwright:update` says what to do when a review of a workflow pull request into `main` blocks on Bindwright's own text.** `main` still names the older release there, so the review cannot tell which text is Bindwright's.
+- **A review can now block a pull request over a required thing it leaves out,** such as the changelog entry or the `Live check:` line your rules ask for. The review prompts and rules counted a breach only "in the lines it adds or changes", so a missing one could pass. On 30 saved cases, each reviewed once per text, the new one named the missing thing in 6 of 8 cases against 5, and blocked 8 of 22 clean commits against 11, so a missing thing can still slip through. Own docs to check: `in the lines it adds or changes`.
+
 ## [v8.28.2] — 2026-12-24
 
 The review instructions now say outright that a synonym still blocks when it breaks one of your project's rules.
