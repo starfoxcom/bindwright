@@ -117,7 +117,7 @@ const HELD_INTO_MAIN: Partial<Seen> = { ...HELD_UPDATE, branchTips: { main: MAIN
 const BOTH_HELD = { [WORKFLOW]: WORKFLOW_TEXT, [DOC]: DOC_TEXT }
 
 // The routine review's workflow, merged before the rest of its update: the newest release's template leaves the line of
-// branches open, and the base's copy holds the project's own.
+// branches open, and the base's copy holds the project's own, as the base's record keeps it.
 const ROUTINE = '.github/workflows/claude-code-review.yml'
 const TEMPLATE_CHOICE = [
   '<!-- TOGGLE:gitflow START -->', '    branches: [{{DEV_BRANCH}}, {{MAIN_BRANCH}}]', '<!-- TOGGLE:gitflow END -->',
@@ -132,6 +132,7 @@ const routineState = (headText: string, files: CompareFile[] = [ROUTINE], more: 
     tag: 'v8.30.0',
     files: { [`_core/project-template/${ROUTINE}.template`]: routineText('new', TEMPLATE_CHOICE) },
   },
+  records: { [DEVELOP_SHA]: { version: '8.29.0', paths: [ROUTINE], texts: { [ROUTINE]: routineText('old') } } },
   baseFiles: { [DEVELOP_SHA]: { [ROUTINE]: routineText('old') } },
   headFiles: { [ROUTINE]: headText },
   ...more,
@@ -632,6 +633,21 @@ const ROUTINE_ROWS: UpdateRow[] = [
     name: 'the review workflow beside a Markdown doc edited in place opens',
     state: routineState(routineText('new'), [ROUTINE, 'docs/reviews.md']),
     refused: false,
+  },
+  {
+    name: 'the review workflow over the text an earlier update held back opens',
+    state: routineState(routineText('new'), [ROUTINE], {
+      held: { [DEVELOP_SHA]: { [ROUTINE]: routineText('held') } },
+      baseFiles: { [DEVELOP_SHA]: { [ROUTINE]: routineText('held') } },
+    }),
+    refused: false,
+  },
+  {
+    name: 'the review workflow that drops a line of the project\'s own is refused',
+    state: routineState(routineText('new'), [ROUTINE], {
+      baseFiles: { [DEVELOP_SHA]: { [ROUTINE]: `${routineText('old')}  # mine\n` } },
+    }),
+    refused: true,
   },
   {
     name: 'the review workflow with a line of the project\'s own is refused',
