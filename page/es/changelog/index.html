@@ -57,6 +57,78 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
   <section id="releases" aria-labelledby="releases-title">
     <h2 id="releases-title" class="visually-hidden" data-t="changelog.releases">Versiones</h2>
     <!-- changelog:releases -->
+    <article class="release" id="v8.29.0">
+      <div class="release-head">
+        <h3><a href="#v8.29.0">v8.29.0</a></h3>
+        <p class="release-date"><time datetime="2026-12-25">2026-12-25</time></p>
+        <p class="release-counts">3 <span data-t="changelog.count.changed.other">cambios</span>, 11 <span data-t="changelog.count.fixed.other">correcciones</span></p>
+      </div>
+      <div class="release-body">
+        <p class="release-summary" lang="en">Updates ask fewer questions, ci-watch stops asking for research where none is due, a review can block a pull request over a required thing it leaves out, and the layout check no longer reports texts whose boxes only cross.</p>
+        <h4 data-t="changelog.section.changed">Cambios</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong><code>/bindwright:update</code> says in which order an update's pull requests merge.</strong></summary>
+            <p>When a release changes the review workflow, merging its pull request too early makes every other open one fail its review. The update now names the order that avoids it, the one case that takes another order, and when to cut each branch.</p>
+          </details></li>
+          <li><details>
+            <summary><strong><code>/bindwright:update</code> settles blank cells in <code>docs/security-posture.md</code> once.</strong></summary>
+            <p>In a private repo it fills what the code shows, asks one question for the rest, and writes &quot;not known yet&quot; where you leave a cell open, so the next update does not ask again. In a copy your project owns it only names the blanks.</p>
+          </details></li>
+          <li><details>
+            <summary><strong><code>/bindwright:update</code> looks for a test run your own rules tie to a review prompt.</strong></summary>
+            <p>When a release changes a prompt, it names that run before any pull request opens.</p>
+          </details></li>
+        </ul>
+        <h4 data-t="changelog.section.fixed">Correcciones</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong><code>ci-watch</code> 1.16.5 no longer asks for research when an open Bindwright update moves to a newer release.</strong></summary>
+            <p>A push that only brings what the later release wrote goes through, as opening such a pull request already did. A hand edit to a file the release wrote still waits, and so does undoing one of its changes.</p>
+          </details></li>
+          <li><details>
+            <summary><strong><code>ci-watch</code> says when an update's branch is only behind its base.</strong></summary>
+            <p>Opening such a pull request now asks you to merge the base in, instead of asking for five lookups that would not have helped. The message for a push names the same fix.</p>
+          </details></li>
+          <li><details>
+            <summary><strong><code>ci-watch</code> says when it cannot tell which branch a push carries.</strong></summary>
+            <p>A push it cannot read is told which form it reads, instead of being named as new work on a pull request it has nothing to do with.</p>
+          </details></li>
+          <li><details>
+            <summary><strong><code>ci-watch</code> lets you save notes while a red review round waits for its research.</strong></summary>
+            <p>An edit in a folder outside any git repository, such as a scratch folder, is no longer refused.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The layout check no longer reports two texts as overlapping when only their boxes cross,</strong> as on a tightly spaced heading that wraps.</summary>
+            <p>Where two inline texts cross, it now recolours the letters of each, compares captures of the painted page, and reports the two only when letters are hidden or land on each other. Overlapping blocks, images and controls are judged by their boxes as before, and so is a text it cannot compare, such as one made only of emoji or one that is cut off, and any text on a page with web components or an endless animation.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The local review of a review workflow pull request now parses each workflow file it changes.</strong></summary>
+            <p><code>review-workflow.md</code> names two commands that install nothing globally, one for Node and one for uv, since many computers have no YAML parser at hand and a syntax error could pass the one review that pull request gets. When neither can run, the pull request says so.</p>
+          </details></li>
+          <li><details>
+            <summary><strong><code>compact-handoff</code> 1.1.1 finds what a tool answered when a script ran it.</strong></summary>
+            <p>Its <code>recall</code> tool read only the usual place for a tool's answer, which Claude Code leaves empty for a tool run from inside a script, so those answers could not be found after a compaction.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>A second update on Windows no longer marks <code>.bindwright/pristine.json</code> as changed.</strong></summary>
+            <p>The update rewrote the file with other line endings even when nothing in it had changed, so git listed it with an empty diff and could refuse to switch branches.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>An update no longer asks about a mod that is already current.</strong></summary>
+            <p>A mod at the shipped version whose files all match was offered as an update again in every project, only because old files the package no longer ships sat beside them. When a mod's shipped files did change under the same version number, the question says so instead of naming that version twice.</p>
+          </details></li>
+          <li><details>
+            <summary><strong><code>/bindwright:update</code> says what to do when a review of a workflow pull request into <code>main</code> blocks on Bindwright's own text.</strong></summary>
+            <p><code>main</code> still names the older release there, so the review cannot tell which text is Bindwright's.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>A review can now block a pull request over a required thing it leaves out,</strong> such as the changelog entry or the <code>Live check:</code> line your rules ask for.</summary>
+            <p>The review prompts and rules counted a breach only &quot;in the lines it adds or changes&quot;, so a missing one could pass. On 30 saved cases, each reviewed once per text, the new one named the missing thing in 6 of 8 cases against 5, and blocked 8 of 22 clean commits against 11, so a missing thing can still slip through. Own docs to check: <code>in the lines it adds or changes</code>.</p>
+          </details></li>
+        </ul>
+      </div>
+    </article>
     <article class="release" id="v8.28.2">
       <div class="release-head">
         <h3><a href="#v8.28.2">v8.28.2</a></h3>
@@ -5088,7 +5160,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
 </main>
 <footer>
   <p data-t="footer.note">Bindwright funciona con Claude Code. No está hecho ni respaldado por Anthropic, ni afiliado a ella.</p>
-  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.28.2" data-version>8.28.2</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
+  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.29.0" data-version>8.29.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
 </footer>
 </body>
 </html>
