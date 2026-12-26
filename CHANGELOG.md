@@ -8,6 +8,23 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.30.0] — 2026-12-26
+
+Projects with something to look at get a short list of the signs of a careless screen, updates ask for less research and leave less to guess, and the page settles on five text sizes.
+
+### Added
+
+- **The visual rule lists the signs of a careless screen.** Projects with something to look at get eight checks for each screen a change adds or edits, such as no glow that means nothing, no emoji as an icon, no "live" dot without a live source, no invented numbers, buttons that name their action and one short scale of text sizes. The project's own design rules win over the list.
+
+### Changed
+
+- **The page uses five fixed text sizes instead of twelve.** Text that sat a pixel apart now shares one size, and the two scrolling panes of the file preview have a thin scrollbar that fits the dark page.
+
+### Fixed
+
+- **ci-watch 1.16.6 asks for no web lookups on three more update steps.** Landing a Bindwright update no longer waits for research when the release moved one of its files and the new copy holds exactly the text the release wrote, when the `claude-code-review.yml` pull request goes before the rest of the update and takes that file from a text a protected branch's bind record keeps for it to the newest published release's own text, or when a push to the open update only fills cells of the credential inventory that were blank or said "not known yet". Markdown docs edited in place in the first two need none either, but a pull request that adds lines of the project's own to the review workflow, or drops them, still asks for it. Own docs to check: `a file the update held back, or the bind record's move`.
+- **The update instructions no longer leave seven points to guess.** `/bindwright:update` now says to open no env file or env example file while it fills the credential inventory, which pull request the filled cells go in, whether a rule file the project owns counts for the merge order, and where a personal settings conflict on a branch cut from `main` comes from. The review workflow's pull request takes, of the edits the project's own rules tie to that workflow, only those to a Markdown doc that needs no review; any other, such as a version bump, a `CLAUDE.md` or a file under `.claude/`, goes in the update's pull request. A pull request that repairs a broken review gate may hold such a Markdown doc too. `releases.md` asks for a changelog entry only from a pull request that changes what users get. An answer about when keys are changed is written only for keys that expire. Own docs to check: `Each PR puts its changelog entry`, `Each pull request adds its entry`, `holds only that file`, `changes nothing else but their tests`.
+
 ## [v8.29.0] — 2026-12-25
 
 Updates ask fewer questions, ci-watch stops asking for research where none is due, a review can block a pull request over a required thing it leaves out, and the layout check no longer reports texts whose boxes only cross.
