@@ -246,6 +246,14 @@ const COVER_NOT_PAINTED_YET = '<div style="height:9000px"></div>' + BAR_BESIDE_T
   .replace("height:72px;background:gold\"></div>",
     'height:72px;content-visibility:auto"><p style="margin:0;height:72px;background:gold"></p></div>');
 
+const DECORATION_NOT_PAINTED_YET = COVER_NOT_PAINTED_YET.replace(/<p style="margin:0.*?<\/p>/, "")
+  .replace("<div style=\"position:absolute", '<div class="late" style="position:absolute') +
+  '<style>.late::before{content:"";display:block;height:72px;background:gold}</style>';
+
+const EVEN_LAYER_THAT_STAYS_VISIBLE = `<div style="position:relative">${WRAPPED_BESIDE_NUMBER}` +
+  '<div style="position:absolute;inset:-100px 0 -100px -8px;visibility:visible!important;' +
+  'background:rgba(128,128,128,.8)"></div></div>';
+
 const FADED_TAILS_COVERED = HIGHLIGHT_OVER_LINE_ABOVE
   .replace("<b>", '<b style="mask:linear-gradient(#000 75%,rgba(0,0,0,.4) 75%)">')
   .replace("<mark>", '<mark style="position:relative">');
@@ -394,6 +402,8 @@ const HIDDEN_TEXT = {
   "a highlight that a web component draws after a while": HIGHLIGHT_BY_A_WEB_COMPONENT,
   "lines that their drawing covers after a while": LINES_OF_AN_ANIMATED_DRAWING,
   "a bar the browser paints only once it is near": COVER_NOT_PAINTED_YET,
+  "a bar whose decoration the browser paints only once it is near": DECORATION_NOT_PAINTED_YET,
+  "text under an even layer that no style sheet can hide": EVEN_LAYER_THAT_STAYS_VISIBLE,
   "a highlight over letters that a mask fades": FADED_TAILS_COVERED,
   "a card over a section the browser paints as one layer": CARD_OVER_A_SECTION,
   "text that a script moves away once the check marks it": MOVED_APART_WHEN_TOUCHED,

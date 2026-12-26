@@ -27,7 +27,6 @@ const EVERY = ":is(*, #layout-check)";
 const hide = (elements) =>
   `${elements}, ${elements}::before, ${elements}::after { visibility: hidden !important; }`;
 const PLAIN_PAGE = ":is(html, body, #layout-check) { background: #808080 !important; }";
-// Whatever this one still shows would pass for a part of a text alone.
 const EMPTY_PAGE = PLAIN_PAGE + hide(EVERY);
 
 // The page and then the text alone, each with its letters in black and in white, which tell a
@@ -40,7 +39,8 @@ function inkStyles(mark) {
     ${hide(`:is([${FLOAT_MARK}], [${FLOAT_MARK}] *)${EVERY}`)}`;
   const alone = `${PLAIN_PAGE} ${hide(`${EVERY}:not([${mark}], [${mark}] *)`)}
     [${mark}]${EVERY} { visibility: visible !important; }
-    :is([${mark}], [${mark}] *)${EVERY} { background: none !important; }`;
+    ${["", "::before", "::after"].map((part) => `:is([${mark}], [${mark}] *)${EVERY}${part}`)}
+      { background: none !important; }`;
   return [
     letters("#000"), letters("#fff"), alone + letters("#000"), alone + letters("#fff"),
   ];
@@ -66,12 +66,20 @@ function dressPage(sheetName, css) {
 }
 
 // Runs in the page: whether it can still paint something else: an animation in a style sheet, a script
-// or an SVG that has not come to its end, or a section the browser paints only once it is near.
+// or an SVG that has not come to its end, or a section the browser may paint only once it is near.
 function canStillChange() {
-  const isSkipped = (el) => el.checkVisibility() && !el.checkVisibility({ contentVisibilityAuto: true });
   return document.getAnimations().some((animation) => animation.playState !== "finished") ||
     document.querySelector("animate, animateMotion, animateTransform, set") !== null ||
-    [...document.querySelectorAll("body *")].some(isSkipped);
+    [...document.querySelectorAll("*")]
+      .some((el) => getComputedStyle(el).contentVisibility === "auto");
+}
+
+// Runs in the page: whether the style sheet of the empty page hides everything. A page's own
+// !important can keep a layer visible, which would then weaken a text alone as much as on the page.
+function isEverythingHidden() {
+  return [...document.querySelectorAll("*")].every((el) =>
+    [null, "::before", "::after"].every((part) =>
+      getComputedStyle(el, part).visibility !== "visible"));
 }
 
 // Runs in the page: whether nothing that scrolls or clips cuts off a part of either text. The
@@ -153,7 +161,9 @@ async function readText(empty, captures, limit) {
 // Runs in the page: whether the captures leave the overlap of two texts standing.
 async function overlapStands(emptyPage, first, second, limit) {
   const empty = await pixelsOf(emptyPage);
-  if (empty.data.some((value, at) => value !== empty.data[at % 4])) return true;
+  // Any other colour than the sheet's grey comes from a layer that the sheet does not reach.
+  const isGrey = (value, at) => at % 4 === 3 || Math.abs(value - 128) <= 1;
+  if (!empty.data.every(isGrey)) return true;
   const [a, b] = await Promise.all(
     [first, second].map((captures) => readText(empty, captures, limit)));
   if (!a.isIntact || !b.isIntact) return true;
@@ -185,6 +195,8 @@ async function hasWebComponents(send) {
 // The capture of the empty page and the four of each of two texts at one crossing, or null when
 // they could not prove it clear.
 async function captureCrossing(send, marks, selectors, crossing) {
+  await evaluate(send, callOf(dressPage, SHEET_NAME, EMPTY_PAGE));
+  if (!await evaluate(send, callOf(isEverythingHidden))) return null;
   const captures = [];
   for (const css of [EMPTY_PAGE, ...marks.flatMap(inkStyles)]) {
     await evaluate(send, callOf(dressPage, SHEET_NAME, css));
