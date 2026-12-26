@@ -648,7 +648,7 @@ test('a push with no open watched PR makes no dry run', async ($, on) => {
   expect(seen.dryRuns).toBeUndefined()
 })
 
-// A dry run sends nothing, but only a command whose every push is one: a real push beside it spends as ever.
+// Only a command that commits nothing and whose every push is a dry run is free: a real push beside it spends.
 test('a dry-run push spends no lookups and waits for none', async ($, on) => {
   const { seen, search } = await openPr($, on)
   seen.ownWork = { [LOCAL]: 'other' }

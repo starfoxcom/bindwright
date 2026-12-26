@@ -18,7 +18,8 @@ const PUSH_OR_PR = new RegExp(`${PUSH}|${PR_CREATE}`)
 const PR_CREATE_ONLY = new RegExp(PR_CREATE)
 const PR_MERGE = new RegExp(`${AT_START}gh${GH_OPTS}\\s+pr${GH_OPTS}\\s+merge\\b([^|;&\\n]*)`)
 
-// A plain Bash command whose every push is a dry run sends nothing, so nothing holds it and it spends no lookups.
+// A plain Bash command that commits nothing and whose every push is a dry run sends nothing, so nothing holds it
+// and it spends no lookups.
 // Any other shape, a PowerShell one included, counts as a real push.
 const sendsNothing = (command: string, isPowerShell: boolean) => !isPowerShell && isDryRunPush(command)
 
