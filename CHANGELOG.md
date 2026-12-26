@@ -10,7 +10,7 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.31.0] — 2026-12-26
 
-A review no longer blocks your PR on Bindwright's own text in a file you edited, the list of careless screen signs gets seven more, and a practice push no longer uses up the research the real one needs.
+A mistake in Bindwright's own text no longer blocks your PR when it sits in a Markdown file you edited, the list of careless screen signs has seven more lines, and a plain practice push in Bash no longer spends the research the real push needs.
 
 ### Changed
 
