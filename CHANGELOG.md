@@ -8,6 +8,22 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.31.0] — 2026-12-26
+
+Fewer reviews block your PR on a mistake in Bindwright's own text, the list of careless screen signs has seven more lines, and a plain practice push in Bash no longer spends the research the real push needs.
+
+### Changed
+
+- **The list of careless screen signs has seven more lines.** The section in `visual.md` now also asks for no coloured strip along one edge of a card, row or menu entry, a badge only on the exception, no text anywhere on a screen that repeats or says nothing, words the screen's users know, one dialog at a time, rows that open from anywhere on them, and a page that does not jump while it loads. The project's own design rules still win over any of them.
+- **Fewer reviews block your PR on Bindwright's own text in a Markdown file you edited.** A review sends a mistake in Bindwright's template text upstream instead of blocking your PR on it, but only when the file was untouched, so keeping one section of a rule file made every mistake in the rest of it yours to fix. The template check now also lists lines of an edited Markdown file that still equal the template, and a mistake in the text of those lines alone goes upstream. Whatever it does not list is reviewed as before: your own lines, code files you edited, and at times a whole edited Markdown file, such as one your base branch changed after you branched, until you merge the base in. So is how the template's text fits your project. Reviews use it once an update has put the new check on the PR's base branch. Own docs to check: `How this project's own files fit a listed file`, `A file the check does not list gets the normal review`, `Only the files the workflow's own template check lists count`.
+
+### Fixed
+
+- **A practice push no longer spends the research the real push needs.** After a red review round, the `ci-watch` mod holds the next push until five lookups ran, and it counted a `git push --dry-run` as that push, so the real one right after it was refused until five more were done. A plain `git push --dry-run` or `git push -n` on the Bash tool now passes at once and spends nothing. One that also commits, sends a real push, carries an option the mod does not know, or runs in PowerShell still counts as a real push (mod 1.16.7).
+- **The two local reviewers of a review workflow PR see where a tied edit ships.** The rule told the author to name that edit in the PR's body "so the reviewers know where it is", but gave each reviewer only the diff and its own prompt, so a review could block on the edit as missing. They now get those lines of the body, and nothing else from it. Own docs to check: `only the PR's diff and its own prompt`, `only the PR's diff`.
+- **A project with its own text size scale no longer breaks the list of careless screen signs.** The line on text sizes asked for steps that are each clearly larger than the one below, which read as a fault in a scale with close sizes. It now asks for the project's own scale, and for clear steps only where there is none yet. Own docs to check: `short scale defined once`, `clearly larger than the one below`.
+- **Internal work stays out of the changelog.** `git.md` and the `ROADMAP.md` step of `/close-session` asked for a changelog entry for every finished item. They now ask for one only when the item changes what users get, as `releases.md` already did. Own docs to check: `changelog entry goes in a file of its own`, `its changelog entry is added as a file`, `deleted here and added to`.
+
 ## [v8.30.0] — 2026-12-26
 
 Projects with something to look at get a short list of the signs of a careless screen, updates ask for less research and leave less to guess, and the page settles on five text sizes.
