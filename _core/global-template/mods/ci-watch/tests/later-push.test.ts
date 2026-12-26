@@ -463,7 +463,40 @@ const MOVED_ROWS: { name: string; state?: Partial<Seen>; refused: boolean }[] = 
     refused: true,
   },
 ]
-for (const row of MOVED_ROWS) {
+// The update's PR is open at the release its base pins, and the push changes one row of the credential inventory.
+const INVENTORY = 'docs/security-posture.md'
+const inventoryPush = (old: string, next: string, more: NonNullable<Seen['pushChanges']> = []): Partial<Seen> => {
+  const file = { path: INVENTORY, status: 'M', text: `${next}\n` } as const
+  return {
+    records: { ...MOVED_UPDATE.records, [HEAD_SHA]: { version: '8.28.1', paths: [RULE] } },
+    pushedFiles: [...MOVED_UPDATE.pushedFiles!, file],
+    pushChanges: [file, ...more],
+    localPatches: { [INVENTORY]: `@@ -9,2 +9,2 @@\n |---|---|---|\n-${old}\n+${next}` },
+  }
+}
+const INVENTORY_ROWS: typeof MOVED_ROWS = [
+  {
+    name: 'with blank and "not known yet" cells of its inventory filled goes on',
+    state: inventoryPush('| Code host | | Not known yet |', '| Code host | The owner | No schedule |'),
+    refused: false,
+  },
+  {
+    name: 'with a filled cell of its inventory rewritten is refused',
+    state: inventoryPush('| Code host | The owner | |', '| Code host | The team | No schedule |'),
+    refused: true,
+  },
+  {
+    name: 'with a column added to its inventory is refused',
+    state: inventoryPush('| Code host | |', '| Code host | The owner | Yearly |'),
+    refused: true,
+  },
+  {
+    name: 'with its inventory filled beside other work is refused',
+    state: inventoryPush('| Code host | |', '| Code host | The owner |', [RULE_FILE]),
+    refused: true,
+  },
+]
+for (const row of [...MOVED_ROWS, ...INVENTORY_ROWS]) {
   test(`a push that leaves the PR an update ${row.name}`, async ($, on) => {
     const { seen } = await openPr($, on)
     Object.assign(seen, { ...NEW_WORK, ...MOVED_UPDATE, ...row.state })
