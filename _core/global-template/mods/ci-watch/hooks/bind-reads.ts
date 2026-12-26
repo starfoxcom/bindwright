@@ -88,19 +88,17 @@ export async function listedText(
 export type ReadText = (file: Listed) => Promise<string | undefined>
 
 /**
- * Whether a file the PR lists, read through `textOf`, holds exactly the text the bind record at `recordTip` keeps
- * under `key` for its path: `files` for what the bind wrote, `held` for what it holds back for a later PR. Every
- * unclear read is a no.
+ * The text the bind record at `recordTip` on GitHub keeps under `key` for `path`: `files` for what the bind wrote,
+ * `held` for what it holds back for a later PR. Undefined when it keeps none or the read is unclear.
  */
-export async function isKeptText(
+export async function keptText(
   $: EngineInterface,
   repo: string,
-  { key, recordTip, textOf }: { key: 'files' | 'held'; recordTip: string; textOf: ReadText },
-  file: Listed,
-): Promise<boolean> {
-  const kept = await readAt($, repo, RECORD, recordTip, `.${key}[${JSON.stringify(file.paths[0])}] | tojson`)
-  const [keptText] = (kept === undefined ? undefined : jsonStrings([kept])) ?? []
-  return keptText !== undefined && (await textOf(file)) === keptText
+  { key, recordTip }: { key: 'files' | 'held'; recordTip: string },
+  path: string,
+): Promise<string | undefined> {
+  const kept = await readAt($, repo, RECORD, recordTip, `.${key}[${JSON.stringify(path)}] | tojson`)
+  return (kept === undefined ? undefined : jsonStrings([kept]))?.[0]
 }
 
 // How many entries named helper.json the `.bindwright` folder listing holds: 0 or 1.

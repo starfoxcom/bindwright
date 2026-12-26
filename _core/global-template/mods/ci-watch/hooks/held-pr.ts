@@ -1,10 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
-import {
-  isDocEdit, isKeptText, jsonStrings, type Listed, listedText, type ReadText, RECORD, readAt,
-} from './bind-reads'
-import { gitIn } from './branch'
-import { gatedBranches, requiresPullRequest } from './nothing-new'
+import { isDocEdit, jsonStrings, keptText, type Listed, type ReadText, RECORD, readAt } from './bind-reads'
+import { gatedBranches } from './nothing-new'
 
 // Whether a PR lands files a bind record holds back for a later PR: the update wrote each one's exact text there, and
 // the PR changes those files, each to that text, and otherwise only edits Markdown docs in place, as the update asks
@@ -39,18 +36,22 @@ async function holdsEveryFile(
   const heldFiles = listed.filter(({ paths }) => held.has(paths[0]!))
   if (heldFiles.length === 0 || !listed.every(file => heldFiles.includes(file) || isDocEdit(file))) return false
   for (const file of heldFiles) {
-    if (!(await isKeptText($, repo, { key: 'held', recordTip, textOf }, file))) return false
+    const text = await keptText($, repo, { key: 'held', recordTip }, file.paths[0]!)
+    if (text === undefined || (await textOf(file)) !== text) return false
   }
   return true
 }
 
 /** A PR's base branch with its tip on GitHub, and its head branch. */
-type PrBranches = { base: string; baseTip: string; head: string }
+export type PrBranches = { base: string; baseTip: string; head: string }
 
-// Whether a record a PR cannot write holds back at least one file of `listed`, the PR's changes past its base, and
-// `holdsEveryFile` for that record: the base's, or else that of another branch of `repo` whose rules require a pull
-// request, neither `base` nor `head`.
-async function isHeldList(
+/**
+ * Whether `listed`, the PR's changes past its base, names at least one file a bind record the PR cannot write holds
+ * back, every such file changed to exactly the held text `textOf` reads at the head, and no other file changed but
+ * Markdown docs edited in place. The record is the base's, or else that of another branch of `repo` whose rules
+ * require a pull request, neither `base` nor `head`. An empty list is no.
+ */
+export async function landsHeldFiles(
   $: EngineInterface, repo: string, { base, baseTip, head }: PrBranches, textOf: ReadText, listed: readonly Listed[],
 ): Promise<boolean> {
   if (listed.length === 0 || !listed.every(isHeldShape)) return false
@@ -60,57 +61,4 @@ async function isHeldList(
     if (await holdsEveryFile($, repo, other.sha, textOf, listed)) return true
   }
   return false
-}
-
-/**
- * Whether `listed` names at least one file a bind record holds back, every such file changed to exactly the held text
- * at `headTip` on GitHub, and no other file changed but Markdown docs edited in place. `listed` is the PR's changes
- * past the base, and an empty list is no.
- */
-export async function landsHeldFiles(
-  $: EngineInterface,
-  repo: string,
-  { headTip, ...branches }: PrBranches & { headTip: string },
-  listed: readonly Listed[],
-): Promise<boolean> {
-  return isHeldList($, repo, branches, file => listedText($, repo, headTip, file), listed)
-}
-
-// A regular file git's raw diff lists as added or modified: its blob, how it changed, and its path.
-const RAW_LINE = /^:\d{6} 100(?:644|755) [0-9a-f]+ ([0-9a-f]{40,64}) ([AM])\t(.+)$/
-
-// The files `tip` changes past `baseTip` in the session's clone, or undefined when git cannot say or any of them is
-// not a regular file added or modified.
-async function filesPast($: EngineInterface, baseTip: string, tip: string): Promise<Listed[] | undefined> {
-  const options = ['-r', '--raw', '--no-abbrev', '--no-renames', '--ignore-submodules=none']
-  const diff = await gitIn($, undefined, ['diff-tree', ...options, baseTip, tip, '--'])
-  if (diff.exitCode !== 0) return undefined
-  const listed: Listed[] = []
-  for (const line of diff.out.split(/\r?\n/).filter(text => text !== '')) {
-    const [, sha, letter, path] = RAW_LINE.exec(line) ?? []
-    if (sha === undefined || path === undefined) return undefined
-    listed.push({ paths: [path], status: letter === 'A' ? 'added' : 'modified', sha })
-  }
-  return listed
-}
-
-// The text of a file's blob in the session's clone, or undefined when it is not there or is not UTF-8, which reads as
-// U+FFFD.
-async function blobText($: EngineInterface, { sha }: Listed): Promise<string | undefined> {
-  const blob = await gitIn($, undefined, ['cat-file', 'blob', sha ?? ''], { isTrimmed: false })
-  return blob.exitCode === 0 && !blob.out.includes('\uFFFD') ? blob.out : undefined
-}
-
-/**
- * Whether a PR whose head becomes the local commit `tip` changes only what `landsHeldFiles` covers. GitHub does not
- * hold that commit before the push, so its files are read from the session's clone, and the bind records from GitHub.
- * The base's rules must require a pull request, and `tip` must contain the base's tip, as for a PR that opens.
- */
-export async function pushLandsHeldFiles(
-  $: EngineInterface, repo: string, branches: PrBranches, tip: string,
-): Promise<boolean> {
-  const contains = await gitIn($, undefined, ['merge-base', '--is-ancestor', branches.baseTip, tip])
-  const listed = contains.exitCode === 0 ? await filesPast($, branches.baseTip, tip) : undefined
-  if (listed === undefined || !(await requiresPullRequest($, repo, branches.base))) return false
-  return isHeldList($, repo, branches, file => blobText($, file), listed)
 }

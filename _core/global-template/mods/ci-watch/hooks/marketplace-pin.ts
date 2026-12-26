@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-import { isAfter, jsonLines, type Listed, listedText, readAt, VERSION } from './bind-reads'
+import { isAfter, jsonLines, type Listed, type ReadText, readAt, VERSION } from './bind-reads'
 
 // Whether a PR moves one plugin of a marketplace to a later release and changes nothing else. A plugin installed from
 // its GitHub release archive names that archive's download URL and SHA-256; the PR moves the plugin's version and both
@@ -65,20 +65,20 @@ function movesOnePlugin(base: unknown, head: unknown): boolean {
 }
 
 /**
- * Whether `listed` is the marketplace file alone, modified, and the head's copy moves one plugin to a later release of
- * its own repo, changing nothing else in the file.
+ * Whether `listed` is the marketplace file alone, modified, and the head's copy, which `textOf` reads, moves one
+ * plugin to a later release of its own repo, changing nothing else in the file.
  */
 export async function landsMarketplacePin(
   $: EngineInterface,
   repo: string,
   baseTip: string,
-  headTip: string,
+  textOf: ReadText,
   listed: readonly Listed[],
 ): Promise<boolean> {
   const [file] = listed
   if (listed.length !== 1 || file!.status !== 'modified' || file!.paths.join() !== MARKETPLACE) return false
   const baseText = await readAt($, repo, MARKETPLACE, baseTip, 'tojson')
-  const headText = await listedText($, repo, headTip, file!)
+  const headText = await textOf(file!)
   if (baseText === undefined || headText === undefined) return false
   const [base, head] = [jsonLines([baseText])?.[0], jsonLines([headText])?.[0]]
   return movesOnePlugin(base, head)

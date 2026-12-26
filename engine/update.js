@@ -356,6 +356,12 @@ function put(root, path, text, flag = "w") {
   writeFileSync(target, text, { encoding: "utf8", flag });
 }
 
+// Saves the bind record, leaving a file that differs from it in line endings alone as it is: git
+// checks it out with CRLF on Windows, and a rewrite would show as a change with an empty diff.
+function putRecord(root, text) {
+  if (reader(root)(PRISTINE) !== text) put(root, PRISTINE, text);
+}
+
 // Deletes a moved file's old copy, then its folder once nothing else is in it.
 function removeMoved(root, path) {
   const target = join(root, ...path.split("/"));
@@ -422,7 +428,7 @@ export async function runUpdate(root, { bindWith, version }) {
     if (!skipped.includes(path.slice(STAGING.length))) put(root, path, text, "wx");
   }
   for (const path of plan.remove) removeMoved(root, path);
-  put(root, PRISTINE, record);
+  putRecord(root, record);
   markLocalRecordDone(root, settled);
   return {
     ...Object.fromEntries(OUTCOMES.map((o) => [o, plan[o]])),
@@ -630,6 +636,6 @@ export function keepBase(root, paths) {
   // The record the last update wrote keeps the newer bases, which would undo the hold of a
   // git-ignored file.
   unsettle(root, paths);
-  put(root, PRISTINE, stateJson(state));
+  putRecord(root, stateJson(state));
   return result;
 }

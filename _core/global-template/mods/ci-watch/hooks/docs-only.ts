@@ -103,8 +103,8 @@ export async function changesOnlyDocs(
   const baseTip = await tipOf($, repo, base)
   const headTip = await tipOf($, repo, head)
   if (baseTip === undefined || headTip === undefined) return false
-  const files = await changedFiles($, `repos/${repo}/compare/${baseTip}...${headTip}`, true)
-  const paths = files?.flatMap(file => file.paths) ?? []
+  const changes = await changedFiles($, `repos/${repo}/compare/${baseTip}...${headTip}`)
+  const paths = changes?.files.flatMap(file => file.paths) ?? []
   const isDoc = (path: string) => PLAIN_PATH.test(path) && SKIPPABLE.test(path) && !ALWAYS_REVIEWED.test(path)
   if (paths.length === 0 || !paths.every(isDoc)) return false
   const globs = await projectGlobs($, repo, baseTip)

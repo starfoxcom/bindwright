@@ -2,8 +2,12 @@
 // functions inside the page as source text, so none may use a binding from this
 // module: every constant lives inside the function that reads it.
 
-/** The script the CLI evaluates in each loaded page. It resolves to the page's findings. */
-export function pageCheckScript() {
+/**
+ * The script the CLI evaluates in each loaded page. It resolves to the page's findings: an
+ * overlap with `texts` names two elements by their `textMark` number and stands only when the
+ * painted page shows it. What covers content on purpose gets `floatMark`.
+ */
+export function pageCheckScript(textMark, floatMark) {
   const parts = [
     runLayoutCheck,
     sidewaysFinding,
@@ -13,16 +17,19 @@ export function pageCheckScript() {
     overflowsItsBox,
     measure,
     floats,
+    isPinned,
     selectorOf,
     overlapFindings,
-    overlaps,
-    rectsMeet,
+    isInlineText,
+    crossingsOf,
+    crossingOf,
   ];
   const sources = parts.map((part) => part.toString()).join("\n");
-  return `(async () => {\n${sources}\nreturn runLayoutCheck();\n})()`;
+  const marks = JSON.stringify([textMark, floatMark]);
+  return `(async () => {\n${sources}\nreturn runLayoutCheck(...${marks});\n})()`;
 }
 
-async function runLayoutCheck() {
+async function runLayoutCheck(textMark, floatMark) {
   // Scripts fill in text after the load event (translations, counters), so the page is read
   // once it has stopped changing: 300 ms without a DOM change, 3 s at most.
   await new Promise((done) => {
@@ -50,7 +57,12 @@ async function runLayoutCheck() {
   for (const box of boxes) {
     if (overflowsItsBox(box.el)) findings.push({ kind: "overflow", selectors: [box.selector] });
   }
-  findings.push(...overlapFindings(boxes));
+  const texts = [];
+  findings.push(...overlapFindings(boxes, texts));
+  texts.forEach((el, number) => el.setAttribute(textMark, number));
+  for (const el of document.querySelectorAll("body *")) {
+    if (el.matches("[data-layout-ignore]") || isPinned(el)) el.setAttribute(floatMark, "");
+  }
   return findings;
 }
 
@@ -111,6 +123,7 @@ function measure(el) {
     // One box per line: a wrapped inline element's bounding box spans every line it sits on,
     // so it would cover the other inline elements on those lines.
     rects: [...el.getClientRects()],
+    fontSize: parseFloat(getComputedStyle(el).fontSize),
     // Headers and floating buttons sit over content on purpose, and so does their text.
     floating: floats(el),
     selector: selectorOf(el),
@@ -119,10 +132,13 @@ function measure(el) {
 
 function floats(el) {
   for (let node = el; node && node !== document.documentElement; node = node.parentElement) {
-    const { position } = getComputedStyle(node);
-    if (position === "fixed" || position === "sticky") return true;
+    if (isPinned(node)) return true;
   }
   return false;
+}
+
+function isPinned(el) {
+  return ["fixed", "sticky"].includes(getComputedStyle(el).position);
 }
 
 function selectorOf(el) {
@@ -133,30 +149,60 @@ function selectorOf(el) {
   return owner ? `#${owner.id} ${own}` : own;
 }
 
-function overlapFindings(boxes) {
+// Lists the elements of each pair of inline texts in `texts`, whose boxes say too little: they are as
+// tall as the font, so tight lines make them cross. A crossing is placed from the first one's box.
+function overlapFindings(boxes, texts) {
   const findings = [];
+  const numberOf = (el) => (texts.includes(el) ? texts.indexOf(el) : texts.push(el) - 1);
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
-      if (overlaps(boxes[i], boxes[j])) {
-        findings.push({ kind: "overlap", selectors: [boxes[i].selector, boxes[j].selector] });
+      const pair = [boxes[i], boxes[j]];
+      const crossings = crossingsOf(...pair);
+      if (crossings.length === 0) continue;
+      const finding = { kind: "overlap", selectors: pair.map((box) => box.selector) };
+      if (pair.every(({ el }) => isInlineText(el))) {
+        const [{ left, top }, other] = pair.map(({ el }) => el.getBoundingClientRect());
+        finding.texts = pair.map((box) => numberOf(box.el));
+        finding.crossings = crossings.map(({ rect, letterSize, margin }) => ({
+          rect: { x: rect.x - left, y: rect.y - top, width: rect.width, height: rect.height },
+          apart: { x: other.left - left, y: other.top - top },
+          letterSize, margin,
+        }));
       }
+      findings.push(finding);
     }
   }
   return findings;
 }
 
-function overlaps(first, second) {
-  if (first.floating || second.floating) return false;
-  if (first.el.contains(second.el) || second.el.contains(first.el)) return false;
-  return first.rects.some((a) => second.rects.some((b) => rectsMeet(a, b)));
+function isInlineText(el) {
+  return hasDirectText(el) && getComputedStyle(el).display === "inline";
 }
 
-function rectsMeet(a, b) {
+function crossingsOf(first, second) {
+  if (first.floating || second.floating) return [];
+  if (first.el.contains(second.el) || second.el.contains(first.el)) return [];
+  const crossings = [];
+  for (const a of first.rects) {
+    for (const b of second.rects) {
+      const rect = crossingOf(a, b);
+      if (!rect) continue;
+      // A drawing can paint its text at another size than the font size says.
+      const letters = [[a, first], [b, second]].map(([line, { fontSize }]) =>
+        Math.min(line.width, line.height, fontSize));
+      crossings.push({ rect, letterSize: Math.min(...letters), margin: Math.max(a.height, b.height) });
+    }
+  }
+  return crossings;
+}
+
+function crossingOf(a, b) {
   // Four pixels: subpixel rounding and touching edges are not overlaps.
   const minimumPx = 4;
   const right = Math.min(a.right, b.right);
   const left = Math.max(a.left, b.left);
   const bottom = Math.min(a.bottom, b.bottom);
   const top = Math.max(a.top, b.top);
-  return right - left > minimumPx && bottom - top > minimumPx;
+  if (right - left <= minimumPx || bottom - top <= minimumPx) return null;
+  return new DOMRect(left, top, right - left, bottom - top);
 }

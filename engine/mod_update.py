@@ -150,11 +150,20 @@ def _is_newer(installed, shipped):
     return version_key(installed) > version_key(shipped)
 
 
+def _holds_shipped(versions, record, files, hashes):
+    """True when the installed copy names the shipped version, lacks no shipped file, and its record holds every
+    shipped text, so an update has nothing to bring. Two things may still differ: a user's edit whose shipped text was
+    offered already, and files the mod no longer ships, which wait for the next version."""
+    is_same = versions["version"] is not None and versions["version"] == versions["shipped_version"]
+    return is_same and not files.keys() & hashes.keys() and hashes.items() <= record.items()
+
+
 def mod_status(home, folder):
     """The installed copy's state and differing files, with its version and the shipped one's. A whole copy, one
     with its install record and no update stopped part-way, whose version is higher than the shipped one's reads
     as newer, with no files, so an update never takes it back. A copy that may be half-written reads by its files,
-    since its manifest can name a version the rest of it never reached."""
+    since its manifest can name a version the rest of it never reached. A whole copy at the shipped version reads as
+    current when no shipped file is missing or new, whatever files the mod no longer ships sit beside them."""
     _check_mod_folder(folder)
     target = _mod_target(home, folder)
     versions = {"version": None, "shipped_version": _version_of(folder)}
@@ -168,7 +177,10 @@ def mod_status(home, folder):
     if is_whole and _is_newer(versions["version"], versions["shipped_version"]):
         return dict(versions, installed=target, state="newer", files={})
     files = _differences(folder, target, record)
-    state = _state(record, files, _shipped_hashes(folder))
+    hashes = _shipped_hashes(folder)
+    if is_whole and _holds_shipped(versions, record, files, hashes):
+        return dict(versions, installed=target, state="current", files={})
+    state = _state(record, files, hashes)
     if state == "current" and _has_pending_reload(target):
         state = "older"
     return dict(versions, installed=target, state=state, files=files)

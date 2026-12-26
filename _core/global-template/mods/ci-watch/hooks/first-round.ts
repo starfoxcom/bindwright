@@ -14,9 +14,9 @@ import { isPrCreate, isPush } from './command'
 import { changesOnlyDocs } from './docs-only'
 import { prsChangedBy } from './later-push'
 import { bringsNothingNew } from './nothing-new'
-import { lonePlainWords } from './plain'
+import { lonePlainWords, plainPushNames } from './plain'
 import { laterPushText, prCreateRefusal, SOURCES_NEEDED, withTopic } from './rounds'
-import { pathsKeepingResearch } from './update-pr'
+import { type Kept, pathsKeepingResearch } from './update-pr'
 
 const counted = { topics: [] as string[] }
 // One entry per opening whose check passed, its command, until that opening's run is noted: it keeps the lookups.
@@ -69,16 +69,17 @@ function namedBase(words: readonly string[]): string | undefined {
   return bases.length === 1 && base !== '' && !base.startsWith('-') ? base : undefined
 }
 
-// The paths that keep a PR's research: none when it brings nothing new or changes only files the review gate passes
-// without a review, else those of a Bindwright update that its exemptions do not cover, empty when they cover them
-// all. Undefined when none applies.
-async function pathsKeeping($: EngineInterface, words: readonly string[]): Promise<string[] | undefined> {
+const NOTHING_KEPT: Kept = { paths: [], isBehind: false }
+
+// What keeps a PR's research: nothing when it brings nothing new or changes only files the review gate passes
+// without a review, else what its exemptions leave of a Bindwright update. Undefined when none applies.
+async function pathsKeeping($: EngineInterface, words: readonly string[]): Promise<Kept | undefined> {
   const named = namedRepoAndHead(words)
   if (named === undefined) return undefined
-  if (await bringsNothingNew($, named.repo, named.head)) return []
+  if (await bringsNothingNew($, named.repo, named.head)) return NOTHING_KEPT
   const base = namedBase(words)
   if (base === undefined) return undefined
-  if (await changesOnlyDocs($, named.repo, base, named.head)) return []
+  if (await changesOnlyDocs($, named.repo, base, named.head)) return NOTHING_KEPT
   return await pathsKeepingResearch($, named.repo, base, named.head)
 }
 
@@ -92,6 +93,13 @@ function keptText(paths: readonly string[]): string {
   return ` This PR lands the rest of a Bindwright update, but these files keep the research, since its base's bind ` +
     `record does not name them, they are not a Markdown doc or the bind's answers or owned list edited in place, ` +
     `and their change is more than a workflow pin this PR swaps: ${shown}${more}.`
+}
+
+// The refusal for a PR that an exemption covers but for its branch, which lacks its base's newest commits.
+function behindText(words: readonly string[]): string {
+  const [head, base] = [namedRepoAndHead(words)?.head, namedBase(words)]
+  return `This PR needs no research, but its branch \`${head}\` is ` +
+    `behind \`${base}\`. Merge \`${base}\` into it, push it, then open the PR with the same command.`
 }
 
 // The words after `gh pr create` when the command is exactly one such step in the session's folder, or undefined.
@@ -120,14 +128,16 @@ export async function openingRefusal(
   if (!isOpening(agentId, command, isPowerShell)) return undefined
   const words = await plainCreateWords($, command, isPowerShell)
   const kept = await pathsKeeping($, words ?? [])
-  if (kept?.length === 0) {
+  const isCovered = kept?.paths.length === 0
+  if (isCovered && !kept.isBehind) {
     passed.push(command)
     return undefined
   }
   // An entry an earlier run of the same command left, refused before it ran, must not count for this one.
   while (takeEntry(passed, command));
   if (counted.topics.length >= SOURCES_NEEDED) return undefined
-  const why = kept === undefined ? '' : keptText(kept)
+  if (isCovered) return behindText(words ?? [])
+  const why = kept === undefined ? '' : keptText(kept.paths)
   return prCreateRefusal(counted.topics) + why + (words === undefined && command.includes('--head') ? NOT_PLAIN : '')
 }
 
@@ -163,7 +173,7 @@ export async function laterPushRefusal(
     changing.push(command)
     return undefined
   }
-  return laterPushText(changed, counted.topics)
+  return laterPushText(changed, counted.topics, !isPowerShell && plainPushNames(command) !== null)
 }
 
 /** A main-session push ran, cleanly when `isClean`: one that changed a PR's own work spends the lookups. */

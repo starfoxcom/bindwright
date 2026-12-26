@@ -1,6 +1,6 @@
 import { type Engine, expect, test } from 'claude-code/testing'
 
-import { DEVELOP_SHA, OWN_WORK, type Seen, world } from './world'
+import { DEVELOP_SHA, HEAD_SHA, OWN_WORK, type Seen, world } from './world'
 
 // A push that changes the own work of an open PR this session watches waits for that round's research, as opening
 // the PR did; a push that leaves the PR's own diff as it was, or sends nothing to its branch, goes on.
@@ -348,6 +348,141 @@ for (const row of HELD_ROWS) {
     expect(answer.deny !== undefined).toBe(row.refused)
   })
 }
+
+// An open PR with the rest of an update at 8.28.0 moves to 8.28.1: the base's pin already names it, and the push brings
+// the head's record and the files it names to that release.
+const RULE = '.claude/rules/git.md'
+const ADDED = '.claude/hooks/new.py'
+const RECORD_FILE = { path: '.bindwright/pristine.json', status: 'M', text: '{}' } as const
+const RULE_FILE = { path: RULE, status: 'M', text: 'new rule\n' } as const
+const ADDED_FILE = { path: ADDED, status: 'A', text: 'print(1)\n' } as const
+const MOVED_UPDATE: Partial<Seen> = {
+  branchTips: { develop: DEVELOP_SHA },
+  pins: { [DEVELOP_SHA]: '8.28.1' },
+  head: HEAD_SHA,
+  records: { [DEVELOP_SHA]: { version: '8.27.0', paths: [RULE] }, [HEAD_SHA]: { version: '8.28.0', paths: [RULE] } },
+  pushedRecord: { version: '8.28.1', files: { [RULE]: RULE_FILE.text, [ADDED]: ADDED_FILE.text } },
+  pushedFiles: [RECORD_FILE, RULE_FILE, ADDED_FILE],
+}
+const MOVED_ROWS: { name: string; state?: Partial<Seen>; refused: boolean }[] = [
+  { name: 'at the release its base pins goes on', refused: false },
+  {
+    name: 'with a recorded file the release dropped goes on',
+    state: {
+      pushedFiles: [RECORD_FILE, { ...RULE_FILE, status: 'D' }],
+      pushedRecord: { version: '8.28.1', files: {} },
+    },
+    refused: false,
+  },
+  {
+    name: 'without a recorded file the release still ships is refused',
+    state: { pushedFiles: [RECORD_FILE, { ...RULE_FILE, status: 'D' }] },
+    refused: true,
+  },
+  {
+    name: 'with a recorded file edited by hand is refused',
+    state: { pushedFiles: [RECORD_FILE, { ...RULE_FILE, text: 'mine\n' }] },
+    refused: true,
+  },
+  {
+    name: 'with a file tuned by hand before, which this push leaves alone, goes on',
+    state: {
+      pushedFiles: [RECORD_FILE, { ...RULE_FILE, text: 'mine\n' }, ADDED_FILE],
+      pushChanges: [RECORD_FILE, ADDED_FILE],
+    },
+    refused: false,
+  },
+  {
+    name: 'without a file it added before, which the release still ships, is refused',
+    state: {
+      pushedFiles: [RECORD_FILE, RULE_FILE],
+      pushChanges: [RECORD_FILE, { ...ADDED_FILE, status: 'D' }],
+      shownFiles: [RECORD_FILE, RULE_FILE, ADDED_FILE],
+    },
+    refused: true,
+  },
+  {
+    name: 'with a recorded file put back to the base\'s older copy is refused',
+    state: {
+      pushedFiles: [RECORD_FILE, ADDED_FILE],
+      pushChanges: [RECORD_FILE, { ...RULE_FILE, text: 'old rule\n' }],
+      shownFiles: [RECORD_FILE, RULE_FILE, ADDED_FILE],
+    },
+    refused: true,
+  },
+  {
+    name: 'with a file only a merge of the base brought in goes on',
+    state: {
+      pushedFiles: [RECORD_FILE, RULE_FILE],
+      pushChanges: [RECORD_FILE, RULE_FILE, { path: 'src/x.ts', status: 'M', text: 'x' }],
+      shownFiles: [RECORD_FILE, RULE_FILE],
+    },
+    refused: false,
+  },
+  {
+    name: 'with a submodule only a merge of the base moved goes on',
+    state: {
+      pushedFiles: [RECORD_FILE, RULE_FILE],
+      pushChanges: [RECORD_FILE, RULE_FILE, { path: 'vendor/lib', status: 'M', mode: '160000', text: '' }],
+      shownFiles: [RECORD_FILE, RULE_FILE],
+    },
+    refused: false,
+  },
+  {
+    name: 'with a recorded file put back to the base\'s symlink is refused',
+    state: {
+      pushedFiles: [RECORD_FILE, ADDED_FILE],
+      pushChanges: [RECORD_FILE, { ...RULE_FILE, status: 'T', mode: '120000' }],
+      shownFiles: [RECORD_FILE, RULE_FILE, ADDED_FILE],
+    },
+    refused: true,
+  },
+  {
+    name: 'already at the release its PR shows is refused',
+    state: {
+      records: {
+        [DEVELOP_SHA]: { version: '8.27.0', paths: [RULE] },
+        [HEAD_SHA]: { version: '8.28.1', paths: [RULE] },
+      },
+    },
+    refused: true,
+  },
+  {
+    name: 'beside a file of its own is refused',
+    state: { pushedFiles: [RECORD_FILE, RULE_FILE, { path: 'src/x.ts', status: 'M', text: 'x' }] },
+    refused: true,
+  },
+  {
+    name: 'with an added file changed after the update wrote it is refused',
+    state: { pushedFiles: [RECORD_FILE, { ...ADDED_FILE, text: 'print(2)\n' }] },
+    refused: true,
+  },
+  {
+    name: 'at another release than its base pins is refused',
+    state: { pushedRecord: { version: '8.28.2', files: {} } },
+    refused: true,
+  },
+]
+for (const row of MOVED_ROWS) {
+  test(`a push that leaves the PR an update ${row.name}`, async ($, on) => {
+    const { seen } = await openPr($, on)
+    Object.assign(seen, { ...NEW_WORK, ...MOVED_UPDATE, ...row.state })
+    const answer = (await $.tool.call({ tool: 'Bash', command: PUSH } as never)) as { deny?: string }
+    expect(answer.deny !== undefined).toBe(row.refused)
+  })
+}
+
+test('a push among steps that are not plain git is told to run on its own, as its branch is not known', async (
+  $, on,
+) => {
+  await openPr($, on)
+  const mixed = 'python check.py; git push -u origin feature/y'
+  const answer = (await $.tool.call({ tool: 'Bash', command: mixed } as never)) as { deny?: string }
+  expect(String(answer.deny)).toContain('cannot tell which branch it carries')
+  expect(String(answer.deny)).toContain('write it as `git push <remote> <branch>`')
+  const alone = { tool: 'Bash', command: 'git push -u origin feature/y' }
+  expect(await $.tool.call(alone as never)).not.toHaveProperty('deny')
+})
 
 // Only one `-C <absolute folder>` right before `push`, and no `cd` beside it, is read as the push's folder. Each
 // refused row names a folder that would go on if read as the push's folder (the session's own, or a clone that sends

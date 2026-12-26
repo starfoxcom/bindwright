@@ -50,6 +50,31 @@ test("mod-status names the installed version and the shipped one", { skip }, () 
   });
 });
 
+test("leftover files never make a mod at the shipped version ask, and a new shipped text still does", { skip }, () => {
+  withHome((dir) => {
+    const shipped = { ".claude-plugin/plugin.json": '{"version": "1.2.0"}', "hooks/rules.ts": "v1" };
+    const mod = shipMod(dir, { ...shipped, "tests/a.test.ts": "t", "tests/b.test.ts": "t" });
+    const installed = home(dir, "add-mod", mod).out.installed;
+    // The mod no longer ships its tests; one of the installed copies differs from what was installed.
+    rmSync(join(mod, "tests"), { recursive: true });
+    writeFileSync(join(installed, "tests", "a.test.ts"), "changed");
+    const status = modStatus(dir, mod);
+    assert.deepEqual([status.state, status.files], ["current", {}]);
+    // A record behind the files is one an update stopped part-way left: the next one still has to write it.
+    const record = JSON.parse(readFileSync(recordPath(installed), "utf8"));
+    const behind = { sha256: { ...record.sha256, "hooks/rules.ts": "0".repeat(64) } };
+    writeFileSync(recordPath(installed), JSON.stringify(behind));
+    assert.notEqual(modStatus(dir, mod).state, "current");
+    writeFileSync(recordPath(installed), JSON.stringify(record));
+    rmSync(join(installed, "hooks", "rules.ts"));
+    assert.equal(modStatus(dir, mod).files["hooks/rules.ts"], "add", "a deleted file comes back");
+    writeFileSync(join(installed, "hooks", "rules.ts"), "mine");
+    writeFileSync(join(mod, "hooks", "rules.ts"), "v1 again");
+    const edited = modStatus(dir, mod);
+    assert.deepEqual([edited.state, edited.files["hooks/rules.ts"]], ["edited", "edited"]);
+  });
+});
+
 test("a copy newer than the shipped one reads as newer, and update-mod leaves it as it is", { skip }, () => {
   withHome((dir) => {
     const mod = shipMod(dir, { ".claude-plugin/plugin.json": '{"version": "1.10.0"}', "hooks/rules.ts": "v2" });
