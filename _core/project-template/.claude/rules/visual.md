@@ -67,7 +67,7 @@ Check each screen a change adds or edits against this list. The project's own de
 - Nothing pretends. No pulsing "live" dot without a live source behind it, and no invented figure, customer, quote or rating. Missing data shows as missing, and sample data is labelled as sample data.
 - A heading stands on its own, with no small label above it that repeats it or only decorates it.
 - A button or link names what it does: "Save invoice", not "Submit" or "OK".
-- Text takes its size from a short scale defined once, where each step is clearly larger than the one below it.
+- Text takes its size from the project's own scale. Where it has none yet, define a short one once, with each step clearly larger than the one below it.
 - A scrollbar the page shows fits the design, and the area still scrolls by mouse, touch and keyboard.
 - Labels use plain characters: no arrows, stars or other symbols as ornament.
 
