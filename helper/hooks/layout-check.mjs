@@ -7,7 +7,7 @@
 // Exit 0 when clean, 1 with one line per finding, 2 when the check cannot run (no
 // browser, the URL does not load, bad arguments). BROWSER_PATH picks the browser.
 // Node 22+ for the global WebSocket; no dependencies. The in-page checks live in
-// layout-page.mjs.
+// layout-page.mjs, and the comparison of painted text in layout-ink.mjs.
 
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -18,6 +18,7 @@ import {
   profilePrefix, removeProfile, stopBrowserProcesses, stopOnSignals, stopProfile, sweepStaleProfiles,
   waitWhileRunning,
 } from "./browser-cleanup.mjs";
+import { paintedOverlaps, FLOAT_MARK, TEXT_MARK } from "./layout-ink.mjs";
 import { pageCheckScript } from "./layout-page.mjs";
 
 const DEFAULT_WIDTHS = [390, 1280];
@@ -351,14 +352,14 @@ async function checkWidth(client, sessionId, options, width) {
   await send("Page.enable");
   await navigate(client, sessionId, options.url);
   const evaluation = await send("Runtime.evaluate", {
-    expression: pageCheckScript(),
+    expression: pageCheckScript(TEXT_MARK, FLOAT_MARK),
     awaitPromise: true,
     returnByValue: true,
   });
   if (evaluation.exceptionDetails) {
     throw new Error(`the check failed inside the page: ${evaluation.exceptionDetails.text}`);
   }
-  return evaluation.result.value;
+  return paintedOverlaps(send, evaluation.result.value);
 }
 
 async function checkPage(browserPath, options) {
