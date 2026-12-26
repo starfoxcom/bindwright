@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## How to maintain this file
 
 <!-- TOGGLE:changelog_fragments START -->
-- Each pull request adds its entry as a file of its own under `changelog.d/`, never under `[Unreleased]`, so pull requests open at the same time never conflict here. `changelog.d/README.md` holds the format.
+- Each pull request that changes what users get adds its entry as a file of its own under `changelog.d/`, never under `[Unreleased]`, so pull requests open at the same time never conflict here. `changelog.d/README.md` holds the format.
 - On release: `python3 .github/scripts/changelog_compile.py X.Y.Z YYYY-MM-DD` (`python` on Windows) folds the fragments, and any entry still under `[Unreleased]`, into a new `[X.Y.Z] - YYYY-MM-DD` section below `[Unreleased]`.
 <!-- TOGGLE:changelog_fragments END -->
 <!-- TOGGLE:changelog_fragments:off START -->

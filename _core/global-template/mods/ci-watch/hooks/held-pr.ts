@@ -46,19 +46,27 @@ async function holdsEveryFile(
 export type PrBranches = { base: string; baseTip: string; head: string }
 
 /**
- * Whether `listed`, the PR's changes past its base, names at least one file a bind record the PR cannot write holds
- * back, every such file changed to exactly the held text `textOf` reads at the head, and no other file changed but
- * Markdown docs edited in place. The record is the base's, or else that of another branch of `repo` whose rules
- * require a pull request, neither `base` nor `head`. An empty list is no.
+ * Whether `test` accepts the tip of a branch whose bind record the PR cannot write: the base's, or else that of another
+ * branch of `repo` whose rules require a pull request, neither `base` nor `head`.
  */
-export async function landsHeldFiles(
-  $: EngineInterface, repo: string, { base, baseTip, head }: PrBranches, textOf: ReadText, listed: readonly Listed[],
+export async function someRecordTip(
+  $: EngineInterface, repo: string, { base, baseTip, head }: PrBranches, test: (tip: string) => Promise<boolean>,
 ): Promise<boolean> {
-  if (listed.length === 0 || !listed.every(isHeldShape)) return false
-  if (await holdsEveryFile($, repo, baseTip, textOf, listed)) return true
+  if (await test(baseTip)) return true
   for (const other of await gatedBranches($, repo, head)) {
-    if (other.name.toLowerCase() === base.toLowerCase()) continue
-    if (await holdsEveryFile($, repo, other.sha, textOf, listed)) return true
+    if (other.name.toLowerCase() !== base.toLowerCase() && (await test(other.sha))) return true
   }
   return false
+}
+
+/**
+ * Whether `listed`, the PR's changes past its base, names at least one file a bind record the PR cannot write holds
+ * back, every such file changed to exactly the held text `textOf` reads at the head, and no other file changed but
+ * Markdown docs edited in place. An empty list is no.
+ */
+export async function landsHeldFiles(
+  $: EngineInterface, repo: string, branches: PrBranches, textOf: ReadText, listed: readonly Listed[],
+): Promise<boolean> {
+  if (listed.length === 0 || !listed.every(isHeldShape)) return false
+  return someRecordTip($, repo, branches, tip => holdsEveryFile($, repo, tip, textOf, listed))
 }

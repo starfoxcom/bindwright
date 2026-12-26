@@ -123,6 +123,12 @@ export type Seen = {
    * or prerelease is flagged. Unset, every release read fails.
    */
   releases?: Record<string, { draft?: boolean; prerelease?: boolean; assets: Record<string, string | null> }>
+  /** The newest published release of the upstream repo: its tag and the text of its files. Unset, its read fails. */
+  latestRelease?: { tag: string; files: Record<string, string> }
+  /** Each file's text at a commit that is not the head, by commit id and path, read as its decoded JSON string. */
+  baseFiles?: Record<string, Record<string, string>>
+  /** Each file's hunks between two local commits, by path, for the diff that names one file. */
+  localPatches?: Record<string, string>
   // Every git call's words, in order, so a test can tell which reads happened.
   gitCalls: string[]
   // The lines `git config --get-regexp` prints for a `merge.<name>.driver` (none by default), and the clone's info
@@ -527,6 +533,7 @@ function repoAnswer(seen: Seen, args: string) {
   const asked = /api repos\/([^/\s]+\/[^/\s]+) --jq \.full_name/.exec(args)?.[1]
   if (asked !== undefined) return ghAnswer(true, `${seen.renamedRepos?.[asked] ?? asked}\n`)
   if (args.includes(`repos/${UPSTREAM}/releases/tags/`)) return releaseAnswer(seen, args)
+  if (args.includes(`repos/${UPSTREAM}/`)) return latestReleaseAnswer(seen, args)
   const isRead = /branches\?protected=true|rules\/branches\/|\/compare\/|\/git\/(?:commits|blobs|trees)\/|\/branches\//
     .test(args)
   const isHeadText = isHeadTextRead(args)
@@ -623,13 +630,29 @@ function heldAnswer(seen: Seen, sha: string, args: string): string | undefined {
 function headTextAnswer(seen: Seen, args: string) {
   const match = /contents\/([^\s?]+)\?ref=([0-9a-f]{40})/.exec(args)
   const path = decodeURIComponent(match?.[1] ?? '')
+  const baseText = seen.baseFiles?.[match?.[2] ?? '']?.[path]
+  if (baseText !== undefined) return servedAnswer(args, path, baseText)
   const pinDoc = path === '.bindwright/helper.json' ? seen.pinDocs?.[HEAD_SHA] : undefined
   const file = seen.headFiles?.[path] ?? (pinDoc === undefined ? undefined : JSON.stringify(pinDoc))
+  if (!match || match[2] !== HEAD_SHA || file === undefined) return ghAnswer(false, '')
+  const { text, servedFrom = path } = typeof file === 'string' ? { text: file } : file
+  return servedAnswer(args, servedFrom, text)
+}
+
+// The blob id and text of one file as the contents API's JSON row; a read of any other form fails.
+function servedAnswer(args: string, path: string, text: string) {
   const isJsonForm = args.includes('.encoding == "base64"') && args.includes('[.sha, (.content | @base64d)] | tojson')
   const isRaw = args.includes('Accept: application/vnd.github.raw')
-  if (!match || match[2] !== HEAD_SHA || !isJsonForm || isRaw || file === undefined) return ghAnswer(false, '')
-  const { text, servedFrom = path } = typeof file === 'string' ? { text: file } : file
-  return ghAnswer(true, `${JSON.stringify([blobOf(servedFrom), text])}\n`)
+  return ghAnswer(isJsonForm && !isRaw, `${JSON.stringify([blobOf(path), text])}\n`)
+}
+
+// The newest release's tag, or one of its files at that tag. Any other read of the upstream repo fails.
+function latestReleaseAnswer(seen: Seen, args: string) {
+  const { tag, files } = seen.latestRelease ?? { tag: '', files: {} }
+  if (args.includes('/releases/latest --jq .tag_name')) return ghAnswer(tag !== '', `${tag}\n`)
+  const [, path = '', ref] = /contents\/([^\s?]+)\?ref=(\S+)/.exec(args) ?? []
+  const text = files[decodeURIComponent(path)]
+  return text === undefined || ref !== tag ? ghAnswer(false, '') : servedAnswer(args, path, text)
 }
 
 // A published release of the upstream repo, as its jq prints the header and each asset's name and digest. Any tag the
@@ -804,15 +827,20 @@ function pushCheckAnswer(
     const out = given === null || isForced ? given : given.replace(/^\+(\t[^\t]+\t).*$/gm, rejected)
     return out === null ? [128, ''] : [/^!/m.test(out) ? 1 : 0, `${out}\n`]
   }
-  if (verb === 'diff-tree' && !words.includes('--raw')) {
-    const [fork = '', tip = ''] = words.slice(words.indexOf('--') - 2, words.indexOf('--'))
-    seen.diffRanges = [...(seen.diffRanges ?? []), `${fork}..${tip}`]
-    const bare = words.includes('--unified=0') ? seen.bareWork?.[tip] : undefined
-    const work = bare ?? (seen.ownWork?.[tip] === undefined ? OWN_WORK : seen.ownWork[tip])
-    return work === null ? [128, ''] : [0, `${work}\n`]
-  }
+  if (verb === 'diff-tree' && !words.includes('--raw')) return patchTextAnswer(seen, words)
   if (verb === 'patch-id') return patchIdAnswer(seen, words.slice(1), stdin ?? '')
   return remotesAnswer(seen, folder, words) ?? pushedFilesAnswer(seen, words)
+}
+
+// The patch between two commits: of the one file the call names, or of the PR's whole own work.
+function patchTextAnswer(seen: Seen, words: readonly string[]): [number, string] {
+  const patch = seen.localPatches?.[words[words.indexOf('--') + 1] ?? '']
+  if (patch !== undefined) return [0, `diff --git a/x b/x\n${patch}\n`]
+  const [fork = '', tip = ''] = words.slice(words.indexOf('--') - 2, words.indexOf('--'))
+  seen.diffRanges = [...(seen.diffRanges ?? []), `${fork}..${tip}`]
+  const bare = words.includes('--unified=0') ? seen.bareWork?.[tip] : undefined
+  const work = bare ?? (seen.ownWork?.[tip] === undefined ? OWN_WORK : seen.ownWork[tip])
+  return work === null ? [128, ''] : [0, `${work}\n`]
 }
 
 // Where a folder's pushes go: its remotes, the one its config names for the checked-out branch, and their push URLs.

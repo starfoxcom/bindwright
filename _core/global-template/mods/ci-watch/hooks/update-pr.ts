@@ -4,26 +4,31 @@ import {
   isAfter, isDocEdit, jsonLines, jsonStrings, type Listed, PIN, pinAt, RECORD, readAt, versionAt,
 } from './bind-reads'
 import { gitIn } from './branch'
+import { fillsOpenCells } from './filled-cells'
 import { cloneHead, type Commits, filesPast, gitHubHead, type Head } from './head-reads'
 import { landsHeldFiles, type PrBranches } from './held-pr'
 import { landsMarketplacePin } from './marketplace-pin'
 import { ghApi, requiresPullRequest, tipOf } from './nothing-new'
+import { onlyRewritesLines } from './patch-lines'
 import { landsPublishedPin, releaseDigests } from './pin-pr'
+import { landsReleaseWorkflow } from './release-workflow'
 
-// Whether a PR takes the research off the files of a Bindwright update, by one of four exemptions, each a clean yes
+// Whether a PR takes the research off the files of a Bindwright update, by one of five exemptions, each a clean yes
 // or no. Files a bind record holds back, the base's or another branch's that requires a pull request, each changed to
 // its held text, beside any Markdown docs edited in place (held-pr.ts). A helper pin moved to a published release,
 // the only file changed (pin-pr.ts). A marketplace's pin of one plugin moved to a later release, the only change
-// (marketplace-pin.ts). The rest of an update whose pin the base already holds: the head's bind record moves forward
-// to the version the base's pin names, or to a published release when the base has no pin, and every path the PR
-// changes is the bind record or a file the base's record names, a Markdown doc or the bind's answers or owned list
-// (.bindwright/project.json, .bindwright/owned) edited in place, or a project file whose only change swaps a workflow
-// pin that a recorded workflow file of the same PR swaps, as when a doc names it, or a file it adds with exactly the
-// text the head's record keeps for it, as the release wrote it. The base requires a pull request, so its files went
-// through one; the head holds the base's tip. Any answer that is not a clean yes is no, so an update that adds a file
-// of its own, or changes an added file after the update wrote it, keeps the research. A push to an open PR is judged
-// the same way, its files read from the session's clone, since GitHub does not hold them yet, and one to the rest of an
-// update must also move it to a later release, with each of its files as that release wrote it (movesRelease).
+// (marketplace-pin.ts). The routine review's workflow at the newest release's own text (release-workflow.ts). The
+// rest of an update whose pin the base already holds: the head's bind record moves forward to the version the base's
+// pin names, or to a published release when the base has no pin, and every path the PR changes is the bind record or
+// a file the base's record names, a Markdown doc or the bind's answers or owned list (.bindwright/project.json,
+// .bindwright/owned) edited in place, or a project file whose only change swaps a workflow pin that a recorded
+// workflow file of the same PR swaps, as when a doc names it, or a file it adds, or moves from a path the base's
+// record names, with exactly the text the head's record keeps for it, as the release wrote it. The base requires a
+// pull request, so its files went through one; the head holds the base's tip. Any answer that is not a clean yes is
+// no, so an update that adds a file of its own, or changes an added file after the update wrote it, keeps the
+// research. A push to an open PR is judged the same way, its files read from the session's clone, since GitHub does
+// not hold them yet, and one to the rest of an update must also move it to a later release, with each of its files as
+// that release wrote it (movesRelease), or only fill open cells of the credential inventory (filled-cells.ts).
 
 // GitHub's compare lists at most this many files, so a list this long may be cut.
 const MAX_FILES = 300
@@ -124,22 +129,10 @@ function swapped(line: string, swaps: ReadonlyMap<string, string>): string {
   return line.replace(new RegExp(String.raw`(?<![\w.@/-])(?:${escaped})(?![\w-]|\.\w)`, 'g'), old => swaps.get(old)!)
 }
 
-// Whether a modified file's patch only swaps pins: every run of removed lines is followed by as many added lines,
-// each the removed line at its place with the swaps made, and at least one line changes.
-function onlySwapsPins({ status, patch }: ChangedFile, swaps: ReadonlyMap<string, string>): boolean {
-  if (status !== 'modified' || patch === null || swaps.size === 0) return false
-  let removed: string[] = []
-  let added = 0
-  for (const line of patch.split('\n')) {
-    const mark = line[0]
-    if (mark === '-' && added > 0) return false
-    if (mark === '-') removed.push(line.slice(1))
-    else if (mark === '+' && swapped(removed[added] ?? '', swaps) === line.slice(1)) added++
-    else if (mark === '+' || mark === '\\' || added !== removed.length) return false
-    else [removed, added] = [[], 0]
-  }
-  return added === removed.length && /^\+/m.test(patch)
-}
+// Whether a modified file's patch only swaps pins: each changed line is the old one with the swaps made.
+const onlySwapsPins = ({ status, patch }: ChangedFile, swaps: ReadonlyMap<string, string>): boolean =>
+  status === 'modified' && patch !== null && swaps.size > 0
+  && onlyRewritesLines(patch, (old, next) => swapped(old, swaps) === next)
 
 // Whether the head's bind record moves forward from the base's: to the version the base's pin names, or, when the base
 // has no pin, to a version GitHub holds as a published release.
@@ -159,16 +152,20 @@ const BIND_STATE = new Set(['.bindwright/project.json', '.bindwright/owned'])
 const isBindStateEdit = (file: Listed) =>
   file.status === 'modified' && file.paths.every(path => BIND_STATE.has(path))
 
-// Whether a file the PR adds holds exactly the text the head's bind record keeps for its path, as the update wrote it.
-async function isRecordText(head: Head, file: ChangedFile): Promise<boolean> {
-  if (file.status !== 'added' || file.paths.length !== 1) return false
+// Whether a file the PR adds, or renames from a path the base's record names, holds exactly the text the head's bind
+// record keeps for its path, as the update wrote it.
+async function isRecordText(head: Head, file: ChangedFile, recorded: ReadonlySet<string>): Promise<boolean> {
+  const isAdded = file.status === 'added' && file.paths.length === 1
+  const isMoved = file.status === 'renamed' && file.paths.length === 2 && recorded.has(file.paths[1]!)
+  if (!isAdded && !isMoved) return false
   const text = await head.recordText(file.paths[0]!)
   return text !== undefined && (await head.textOf(file)) === text
 }
 
 // The paths the PR changes that keep the research: each one neither the head's record nor the base's names, except a
 // Markdown doc edited in place, the bind's answers or owned list edited in place, a file whose only change swaps a pin
-// its workflow files swap, and a file added with the text the head's record keeps for it.
+// its workflow files swap, and a file added, or moved from a recorded path, with the text the head's
+// record keeps for it.
 async function keptPaths(
   head: Head, listed: readonly ChangedFile[], recorded: ReadonlySet<string>,
 ): Promise<string[]> {
@@ -184,7 +181,7 @@ async function keptPaths(
   const swaps = files === undefined ? new Map<string, string>() : pinSwaps(files, recorded)
   const outside = (files ?? listed).filter(file => isOutside(file) && !(mayBeSwap(file) && onlySwapsPins(file, swaps)))
   const kept: ChangedFile[] = []
-  for (const file of outside) if (!(await isRecordText(head, file))) kept.push(file)
+  for (const file of outside) if (!(await isRecordText(head, file, recorded))) kept.push(file)
   return kept.flatMap(file => file.paths.filter(path => !isRecorded(path)))
 }
 
@@ -198,12 +195,14 @@ async function restOfUpdate(
 }
 
 // Whether a PR's changes are, text for text, what one of the exact exemptions allows: held-back files, a helper pin
-// moved to a published release, or a marketplace pin moved to a later release.
+// moved to a published release, the review workflow at the newest release's text, or a marketplace pin moved to a later
+// release.
 async function landsExactly(
   $: EngineInterface, repo: string, branches: PrBranches, head: Head, listed: readonly ChangedFile[],
 ): Promise<boolean> {
   if (await landsHeldFiles($, repo, branches, head.textOf, listed)) return true
   if (await landsPublishedPin($, repo, branches.baseTip, head.textOf, listed)) return true
+  if (await landsReleaseWorkflow($, repo, branches, head.textOf, listed)) return true
   return landsMarketplacePin($, repo, branches.baseTip, head.textOf, listed)
 }
 
@@ -265,8 +264,9 @@ async function movesRelease(
 
 /**
  * Whether a push of the local commit `tip` to an open PR, whose head on GitHub is `prHead`, only lands what a
- * Bindwright update wrote: it leaves the PR one of the exact exemptions, or moves the rest of an update to a later
- * release. The commit must hold the base's tip, and its files are read from the session's clone.
+ * Bindwright update wrote: it leaves the PR one of the exact exemptions, moves the rest of an update to a later
+ * release, or only fills open cells of its credential inventory. The commit must hold the base's tip, and its files
+ * are read from the session's clone.
  */
 export async function pushLandsUpdate(
   $: EngineInterface, repo: string, branches: PrBranches, { prHead, tip }: { prHead: string; tip: string },
@@ -279,5 +279,6 @@ export async function pushLandsUpdate(
   const head = cloneHead($, commits)
   if (await landsExactly($, repo, branches, head, files)) return true
   const kept = await restOfUpdate($, repo, branches.baseTip, head, files)
-  return kept?.length === 0 && (await movesRelease($, repo, commits, head, files))
+  if (kept?.length !== 0) return false
+  return (await movesRelease($, repo, commits, head, files)) || fillsOpenCells($, commits)
 }
