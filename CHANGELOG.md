@@ -10,12 +10,12 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.31.0] — 2026-12-26
 
-A mistake in Bindwright's own text no longer blocks your PR when it sits in a Markdown file you edited, the list of careless screen signs has seven more lines, and a plain practice push in Bash no longer spends the research the real push needs.
+Fewer reviews block your PR on a mistake in Bindwright's own text, the list of careless screen signs has seven more lines, and a plain practice push in Bash no longer spends the research the real push needs.
 
 ### Changed
 
 - **The list of careless screen signs has seven more lines.** The section in `visual.md` now also asks for no coloured strip along one edge of a card, row or menu entry, a badge only on the exception, no text anywhere on a screen that repeats or says nothing, words the screen's users know, one dialog at a time, rows that open from anywhere on them, and a page that does not jump while it loads. The project's own design rules still win over any of them.
-- **Bindwright's own text in a Markdown file you edited no longer blocks your PR.** A review sends a mistake in Bindwright's template text upstream instead of blocking your PR on it, but only when the file was untouched, so keeping one section of a rule file made every mistake in the rest of it yours to fix. The template check now also lists the lines of an edited Markdown file that still equal the template, and a finding that rests on those lines alone goes upstream. Your own lines, how the template's text fits your project, and all code are reviewed as before. Reviews use it once an update has put the new check on the PR's base branch. Own docs to check: `How this project's own files fit a listed file`, `A file the check does not list gets the normal review`, `Only the files the workflow's own template check lists count`.
+- **Fewer reviews block your PR on Bindwright's own text in a Markdown file you edited.** A review sends a mistake in Bindwright's template text upstream instead of blocking your PR on it, but only when the file was untouched, so keeping one section of a rule file made every mistake in the rest of it yours to fix. The template check now also lists lines of an edited Markdown file that still equal the template, and a mistake in the text of those lines alone goes upstream. Whatever it does not list is reviewed as before: your own lines, code files you edited, and at times a whole edited Markdown file, such as one your base branch changed after you branched, until you merge the base in. So is how the template's text fits your project. Reviews use it once an update has put the new check on the PR's base branch. Own docs to check: `How this project's own files fit a listed file`, `A file the check does not list gets the normal review`, `Only the files the workflow's own template check lists count`.
 
 ### Fixed
 
