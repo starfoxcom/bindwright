@@ -19,8 +19,8 @@ import { missingReport, staleReport, unlinkedReport } from "./missing.js";
 import { shippedBases } from "./shipped.js";
 
 // The file in git's folder that holds the bases the last update decided against: the record it
-// replaced, with this clone's own base for a git-ignored file it took one for, and develop's for a
-// file its branch got ahead of its record.
+// replaced, with this clone's own base for a git-ignored file it took one for, develop's for a file
+// its branch got ahead of its record, and the base of a file already moved under its new name.
 const BEFORE = "bindwright-pristine-before.json";
 // The one holding the record the last update wrote, which the live-check hook reads on any branch.
 const AFTER = "bindwright-pristine-after.json";
