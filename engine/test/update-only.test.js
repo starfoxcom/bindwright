@@ -168,7 +168,7 @@ const beforeRename = (from, to) => (r) => {
   r.write(from, `${old}MINE\n`);
 };
 
-test("--update-only moves a renamed file named by its old path, and its base holds on every later run", needsPython, async () => {
+test("--update-only moves a renamed file, and its base holds on every later run", needsPython, async () => {
   const [from, to] = Object.entries(RENAMES)[0];
   const want = await makeRepo(() => {});
   const outs = [];
