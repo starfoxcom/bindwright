@@ -94,11 +94,14 @@ const REBUILD =
   "base branch in a new PR, with this round's findings fixed in the rebuild and a `Rebuilds #<old number>` " +
   'line in its body; the new PR starts its own count.'
 
-// What the hold still waits for as the wake goes out: it counts no lookup the mod could not place in time.
+// Where this step back's own count stands: it holds no lookup the mod could not place in time. The hold on
+// pushing the fix keeps another count, which opening or pushing to another PR empties, so only its own refusal
+// says how far that one is.
 function lookupsLeft({ stepBackTopics: topics, stepBackNeeded: needed = SOURCES_NEEDED }: StepBack): string {
-  if (!topics) return 'no hold waits for more of it'
+  const push = 'the push of the fix keeps a count of its own'
+  if (!topics) return `this step back waits for no more of it; ${push}`
   const counted = topics.length > 0 ? `, ${topics.length} counted already` : ''
-  return `${needed - topics.length} more lookup(s) to go${counted}`
+  return `${needed - topics.length} more lookup(s) to go for this step back${counted}; ${push}`
 }
 
 export function researchText(pr: string, red: number, stepBack: StepBack): string {
