@@ -114,6 +114,15 @@ const VERDICT_RULES = `Verdict rules, binary:
 - Style preferences, micro-optimisations, future-proofing for hypothetical changes and
   'consider extracting' suggestions are dropped entirely, not listed as minor.`
 
+// A replayed commit's own tests can leave temp folders and browsers behind, so each run keeps
+// everything in one folder. The skill finds what a run cut off midway left by the prefix.
+const SCRATCH_RULES = `Temp files: before any test or script, make a temp folder of your own with
+mktemp -d -t bw-replay-XXXXXXXX and note the path it prints. Set TEMP, TMP and TMPDIR to that path in
+every command that runs a test or a script, and keep every scratch file, clone and browser profile
+inside it. Let a browser pick its own debugging port (--remote-debugging-port=0). Before you return
+your result, after a failure or a timeout too, stop every other process whose command line holds
+the folder's name, wait until none is left, then delete the folder.`
+
 const TIER_FRAMING = {
   deep: `You are the on-demand deep-review tier of this repository's CI, reviewing one pull
 request at one commit, following the escalation request the routine tier posted.`,
@@ -138,6 +147,7 @@ below, at that commit. The repository's own review rules define what a finding i
 ${RULES_SOURCE[guided ? 'guided' : 'commit']}
 Read-only run: do not edit, commit, push, or create branches. Do not read GitHub (no gh calls);
 the worktree is the whole input. Budget yourself like a CI job and count your tool calls.
+${SCRATCH_RULES}
 
 Return the verdict, the findings as structured items (file, line, one-sentence summary), the
 full comment text, and your tool-call count.`
@@ -165,6 +175,8 @@ Then, for EVERY review id: does its verdict match that right verdict? How many k
 catch (match on substance, not wording)? Score quality 0-10 for usefulness to a maintainer.
 Give known_findings_total: how many known findings the truth lists, 0 for a clean state.
 
+${SCRATCH_RULES}
+
 ${VERDICT_RULES}`
 }
 
@@ -182,7 +194,9 @@ repository's CI gives its reviewer. This run replays a recorded pull request, so
 - Do not edit, commit, push or create branches.
 - Return the review as this run's structured result: the verdict, the findings as items (file, line,
   one-sentence summary), the full comment text and your tool-call count. Leave out any request for
-  a deeper review.`
+  a deeper review.
+
+${SCRATCH_RULES}`
 }
 
 function instructionsOf(config, arm) {
