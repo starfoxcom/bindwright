@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bind, STAGING, ANSWERS } from "../bind.js";
@@ -12,6 +11,7 @@ import {
 import { listCore } from "../list-core.js";
 import { withoutGithub } from "./code-host.js";
 import { toRegex, settingsOf, bashRules } from "./rules.js";
+import { tempFolder } from "./temp-folder.js";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const readFile = async (p) => readFileSync(join(repo, p), "utf8");
@@ -465,7 +465,7 @@ test("the adherence script counts only code searches", { skip: !python && "needs
     ["PowerShell", { command: "Get-Content x.log | Select-String err" }, null],
     ["Read", { file_path: "src/a.ts" }, null],
   ];
-  const dir = mkdtempSync(join(tmpdir(), "adherence-"));
+  const dir = tempFolder("adherence-");
   const script = join(dir, "research_adherence.py");
   writeFileSync(script, text);
   const transcript = join(dir, "session.jsonl");
@@ -505,7 +505,7 @@ test("the push guard blocks force pushes in any flag bundle", { skip: !python &&
   // Register it the way the plugin's setup does, with this machine's interpreter and a
   // temporary home. Exec form, so no shell is involved.
   const exe = python;
-  const home = mkdtempSync(join(tmpdir(), "push-guard-")).split("\\").join("/");
+  const home = tempFolder("push-guard-").split("\\").join("/");
   const installed = spawnSync(exe, [join(repo, "engine/home.py"), "--home", home, "install-hook",
     join(repo, "_core/global-template/hooks/push-guard.py"), "--python", exe, "--matcher", "Bash|PowerShell"],
   { encoding: "utf8" });
@@ -542,7 +542,7 @@ test("the push guard blocks force pushes in any flag bundle", { skip: !python &&
     await Promise.all(Array.from({ length: 8 }, worker));
     return results;
   };
-  const missing = runHook(mkdtempSync(join(tmpdir(), "no-hook-")), JSON.stringify({ tool_name: "Bash", tool_input: { command: "ls" } }));
+  const missing = runHook(tempFolder("no-hook-"), JSON.stringify({ tool_name: "Bash", tool_input: { command: "ls" } }));
   assert.notEqual(missing.status, 2, "a missing hook file must not block every call");
   // Certain force pushes in plain commands are blocked.
   const both = [
@@ -926,7 +926,7 @@ test("the push guard blocks force pushes in any flag bundle", { skip: !python &&
   const got = await verdicts(rows);
   rows.forEach(([, cmd, want, label], i) => assert.equal(got[i], want, `${label}: ${cmd}`));
   // Hooks run in the project directory; a repo's own json.py must not replace the hook's imports.
-  const shadowed = mkdtempSync(join(tmpdir(), "push-guard-cwd-"));
+  const shadowed = tempFolder("push-guard-cwd-");
   writeFileSync(join(shadowed, "json.py"), "raise SystemExit(1)\n");
   const inShadow = spawnSync(entry.command, entry.args, { cwd: shadowed, encoding: "utf8",
     input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "git push -qf origin main" } }) });

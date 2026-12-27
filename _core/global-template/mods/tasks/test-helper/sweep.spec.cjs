@@ -4,9 +4,9 @@
 const { test } = require('node:test')
 const assert = require('node:assert')
 const fs = require('fs')
-const os = require('os')
 const path = require('path')
 const { execFileSync } = require('child_process')
+const { tempFolder } = require('../../test-temp.cjs')
 
 const SWEEP = path.join(__dirname, '..', 'scripts', 'sweep.cjs')
 
@@ -17,7 +17,7 @@ const THREE_DAYS_AGO = (Date.now() - 3 * 24 * 60 * 60 * 1000) / 1000
 
 // A data folder holding each file, all three days old but `recent`.
 function folderWith(names, recent = []) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-'))
+  const dir = tempFolder('tasks-')
   for (const name of [...names, ...recent]) fs.writeFileSync(path.join(dir, name), '{}')
   for (const name of names) fs.utimesSync(path.join(dir, name), THREE_DAYS_AGO, THREE_DAYS_AGO)
   return dir
@@ -39,7 +39,7 @@ test('the sweep keeps files younger than its days', () => {
 })
 
 test('the sweep leaves a missing folder missing', () => {
-  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-')), 'mods-data', 'tasks')
+  const dir = path.join(tempFolder('tasks-'), 'mods-data', 'tasks')
   run(dir, ID, '2')
   assert.strictEqual(fs.existsSync(dir), false)
 })
@@ -54,7 +54,7 @@ test('the sweep refuses to run without a folder, a session and a day count', () 
 const DAY_S = 24 * 60 * 60
 const ids = n => `${String(n).padStart(8, '0')}-2222-4333-8444-555555555555`
 function folderOf(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tasks-'))
+  const dir = tempFolder('tasks-')
   for (const [name, text, days] of files) {
     fs.writeFileSync(path.join(dir, name), text)
     const at = Date.now() / 1000 - days * DAY_S

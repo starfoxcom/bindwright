@@ -4,9 +4,9 @@
 const { test } = require('node:test')
 const assert = require('node:assert')
 const fs = require('fs')
-const os = require('os')
 const path = require('path')
 const { execFileSync } = require('child_process')
+const { tempFolder } = require('../../test-temp.cjs')
 
 const SWEEP = path.join(__dirname, '..', 'scripts', 'sweep.cjs')
 
@@ -17,7 +17,7 @@ const THREE_DAYS_AGO = (Date.now() - 3 * 24 * 60 * 60 * 1000) / 1000
 
 // A data folder holding each file, all three days old but `recent`.
 function folderWith(names, recent = []) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'session-facts-'))
+  const dir = tempFolder('session-facts-')
   for (const name of [...names, ...recent]) fs.writeFileSync(path.join(dir, name), '{}')
   for (const name of names) fs.utimesSync(path.join(dir, name), THREE_DAYS_AGO, THREE_DAYS_AGO)
   return dir
@@ -47,7 +47,7 @@ test("another session's growth readings are kept 90 days", () => {
 })
 
 test('the sweep makes a missing data folder, nested', () => {
-  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'session-facts-')), 'mods-data', 'session-facts')
+  const dir = path.join(tempFolder('session-facts-'), 'mods-data', 'session-facts')
   run(dir, ID)
   assert.deepStrictEqual(fs.readdirSync(dir), [])
 })

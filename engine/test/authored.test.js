@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { python } from "./python.js";
 import "./quiet-git.js";
+import { tempFolder } from "./temp-folder.js";
 
 const engine = join(dirname(fileURLToPath(import.meta.url)), "..");
 const skip = !python && "needs Python 3.8+";
@@ -36,7 +37,7 @@ function git(dir, args, env = {}) {
 // A repo with the given commits, oldest first. `write` maps paths to text,
 // `remove` lists paths to delete, `date` is the author and committer date.
 function makeRepo(commits) {
-  const dir = mkdtempSync(join(tmpdir(), "bw-authored-repo-"));
+  const dir = tempFolder("bw-authored-repo-");
   git(dir, ["init", "-q"]);
   const hashes = commits.map(({ email, date, write = {}, remove = [] }) => {
     for (const [path, text] of Object.entries(write)) {
