@@ -205,6 +205,8 @@ export type Seen = {
   mergeable?: string
   /** The mod's manifest, read as any plugin.json (default: none). */
   manifest?: string
+  /** When the build check finished, as GitHub reports it (default: no time). */
+  buildDoneAt?: string
   /** `gh pr checks` calls so far: one per watch per poll. */
   checksRead: number
   /** What githubstatus.com answers (default: nothing), and how often it was read. */
@@ -404,7 +406,7 @@ export function world(on: On) {
       return { value: { ...down, isStdoutTruncated: false, isStderrTruncated: false } }
     }
     const stdout = args.includes('pr checks')
-      ? JSON.stringify([{ name: 'build', bucket: seen.bucket }, ...seen.rows])
+      ? JSON.stringify([{ name: 'build', bucket: seen.bucket, completedAt: seen.buildDoneAt }, ...seen.rows])
       : (reviewAnswer(seen, args) ??
         (args.includes('/actions/workflows')
           ? String(seen.workflows ?? 1)
