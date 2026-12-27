@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { python } from "./python.js";
 import "./quiet-git.js";
-import { tempFolder } from "./temp-folder.js";
+import { tempFolder } from "./temp-folder.cjs";
 
 const engine = join(dirname(fileURLToPath(import.meta.url)), "..");
 const skip = !python && "needs Python 3.8+";

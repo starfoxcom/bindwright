@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { bind } from "../bind.js";
 import { defaults } from "../model.js";
 import { applyFiles } from "../apply.js";
-import { tempFolder } from "./temp-folder.js";
+import { tempFolder } from "./temp-folder.cjs";
 import "./quiet-git.js";
 
 const engine = join(dirname(fileURLToPath(import.meta.url)), "..");

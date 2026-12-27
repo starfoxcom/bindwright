@@ -9,6 +9,7 @@ import { spawnSync } from "node:child_process";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { python } from "./python.js";
+import { tempFolder } from "./temp-folder.cjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SCRIPTS = join(repo, "_core", "project-template", ".github", "scripts");
@@ -113,7 +114,6 @@ with open(path, "w", encoding="utf-8") as f:
 print("WRITES " + json.dumps(writes))
 sys.exit(code)
 `;
-import { tempFolder } from "./temp-folder.js";
 
 const issue = (number, title, body, extra = {}) => ({ id: `priv-${number}`, number, title, body,
   state: "OPEN", stateReason: null, parent: null, labels: { nodes: [] }, ...extra });

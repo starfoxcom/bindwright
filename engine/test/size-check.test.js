@@ -14,7 +14,7 @@ import { join, dirname, delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
 import { python } from "./python.js";
 import "./quiet-git.js";
-import { tempFolder } from "./temp-folder.js";
+import { tempFolder } from "./temp-folder.cjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SCRIPT = join(repo, "_core", "project-template", ".github", "scripts", "size_check.py");

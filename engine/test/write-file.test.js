@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 
 import { RENAME_TRIES, writeFileAtomic } from "../../helper/hooks/write-file.mjs";
-import { tempFolder } from "./temp-folder.js";
+import { tempFolder } from "./temp-folder.cjs";
 
 const scratch = () => tempFolder("write-file-");
 const refusing = (code, times) => {

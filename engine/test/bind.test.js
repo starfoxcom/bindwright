@@ -11,7 +11,7 @@ import {
 import { listCore } from "../list-core.js";
 import { withoutGithub } from "./code-host.js";
 import { toRegex, settingsOf, bashRules } from "./rules.js";
-import { tempFolder } from "./temp-folder.js";
+import { tempFolder } from "./temp-folder.cjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const readFile = async (p) => readFileSync(join(repo, p), "utf8");

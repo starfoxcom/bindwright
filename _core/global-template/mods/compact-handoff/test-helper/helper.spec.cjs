@@ -6,7 +6,7 @@ const assert = require('node:assert')
 const fs = require('fs')
 const path = require('path')
 const { execFileSync, spawnSync } = require('child_process')
-const { tempFolder } = require('../../test-temp.cjs')
+const { tempFolder } = require('../../../../../engine/test/temp-folder.cjs')
 
 const HELPER = path.join(__dirname, '..', 'scripts', 'helper.cjs')
 const { PERSON_MARK, MOD_TAGS, INJECTED_LINE, ENGINE_TAGS } = require(HELPER)

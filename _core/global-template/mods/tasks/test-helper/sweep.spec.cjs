@@ -6,7 +6,7 @@ const assert = require('node:assert')
 const fs = require('fs')
 const path = require('path')
 const { execFileSync } = require('child_process')
-const { tempFolder } = require('../../test-temp.cjs')
+const { tempFolder } = require('../../../../../engine/test/temp-folder.cjs')
 
 const SWEEP = path.join(__dirname, '..', 'scripts', 'sweep.cjs')
 
