@@ -5,7 +5,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Watch } from '../types'
 import { noteFirstRoundLookup } from './first-round'
-import { SOURCES_NEEDED, withTopic } from './rounds'
+import { SOURCES_NEEDED, type StepBack, withTopic } from './rounds'
 import { FAILED } from './settle'
 
 /** Lookups kept, far more than one step back takes. */
@@ -15,7 +15,9 @@ let recent: readonly { topic: string; at: number }[] = []
 /** Counts a main-session lookup toward the next PR's research, and keeps it for a round that turns out red. */
 export async function noteLookup($: EngineInterface, topic: string): Promise<void> {
   noteFirstRoundLookup(topic)
-  recent = [...recent, { topic, at: await $.clock.now() }].slice(-KEPT)
+  const at = await $.clock.now()
+  // Read and written in one step, since searches sent together all wait on the clock at once.
+  recent = [...recent, { topic, at }].slice(-KEPT)
 }
 
 /**
@@ -39,7 +41,7 @@ export async function firstFailureAt($: EngineInterface, watch: Watch): Promise<
 
 /** The step back a red round latches, with the distinct lookups since `from` counted: none latched once they
  * are enough, and none counted when `from` is unknown. */
-export function latchedStepBack(from: number | undefined): Pick<Watch, 'stepBackTopics' | 'stepBackNeeded'> {
+export function latchedStepBack(from: number | undefined): StepBack {
   const made = from === undefined ? [] : recent.filter(lookup => lookup.at >= from)
   const topics = made.reduce<string[] | undefined>((all, { topic }) => all && withTopic(all, topic), [])
   return { stepBackTopics: topics, stepBackNeeded: topics && SOURCES_NEEDED }

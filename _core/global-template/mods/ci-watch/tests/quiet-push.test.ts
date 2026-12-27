@@ -1,6 +1,6 @@
 import { type Engine, expect, test } from 'claude-code/testing'
 
-import { world } from './world'
+import { LONG, world } from './world'
 
 const POLL_MS = 30_000
 const OPEN = [
@@ -35,6 +35,22 @@ test('a practice push starts no watch, and a real one does', async ($, on) => {
   await $.tool.call({ tool: 'Bash', command: 'git push origin feature/x' } as never)
   await clock.advance(POLL_MS)
   expect(seen.checksRead).toBeGreaterThan(0)
+})
+
+// The session's push is 65 minutes old when the last head appears, the practice push 15.
+test("a practice push leaves a running watch's push time alone", LONG, async ($, on) => {
+  const { seen, clock } = world(on)
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'git push origin feature/x' } as never)
+  await clock.advance(50 * 60_000)
+  seen.head = 'b2'
+  await clock.advance(POLL_MS)
+  await $.tool.call({ tool: 'Bash', command: 'git push --dry-run origin feature/x' } as never)
+  await clock.advance(15 * 60_000)
+  seen.head = 'b3'
+  seen.bucket = 'pass'
+  for (let poll = 0; poll < 4; poll++) await clock.advance(POLL_MS)
+  expect(seen.prompts).toHaveLength(0)
 })
 
 for (const row of ROWS) {
