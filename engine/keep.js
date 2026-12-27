@@ -69,3 +69,105 @@ export function keptSections(text, file) {
   if (open) throw new Error(`${file} line ${open}: ${OPEN} is never closed`);
   return sections;
 }
+
+const BLANK = /^[ \t\r]*$/;
+
+// Whether every line is blank or part of a kept section that opens and closes here.
+function isOnlyKept(lines) {
+  let isInside = false;
+  for (const line of lines) {
+    if (line.includes(CLOSE)) {
+      if (!isInside) return false;
+      isInside = false;
+    } else if (line.includes(OPEN)) {
+      if (isInside) return false;
+      isInside = true;
+    } else if (!isInside && !BLANK.test(line)) {
+      return false;
+    }
+  }
+  return !isInside;
+}
+
+// A line that may be a table row or indented code, where the templates can set again what a kept section sets.
+// Indented code always has a tab or four spaces in a row, also behind a quote or list marker.
+const NOT_PROSE = /\||\t| {4}/;
+
+// A code fence at the left edge, and the lines that may start code any other way: a fence further in or a
+// line that holds two, HTML for code or a comment left open, and any line that starts with `<`, since it may
+// open an HTML block, where a fence opens nothing. A comment that closes on its line opens none.
+const FENCE = /^(?:`{3,}(?=[^`]*$)|~{3,})/;
+const OTHER_FENCE = /^[\uFEFF \t>*+\-0-9.)]+(?:`{3}|~{3})|\r[^\n]/;
+const CODE_HTML = /<(?:pre|script|style|textarea|code|samp|kbd|tt)\b|<!--(?![^\n]*-->)/i;
+const HTML_BLOCK = /^[\uFEFF ]*<(?!!--[^\n]*-->)/;
+const UNSURE = "?";
+
+// The fence still open after a line: its characters, "" for none, or UNSURE for good once a line may
+// have started code in a way not followed here, since one question too many beats settling inside code.
+function fenceAfter(open, line) {
+  if (open === UNSURE || OTHER_FENCE.test(line) || CODE_HTML.test(line)) return UNSURE;
+  if (!open && HTML_BLOCK.test(line)) return UNSURE;
+  const [mark] = FENCE.exec(line) ?? [""];
+  if (!open) return mark;
+  return mark.startsWith(open) && BLANK.test(line.slice(mark.length)) ? "" : open;
+}
+
+// The lines that settle a clash where the repo only put kept sections above or below lines the
+// templates changed: the sections stay, and the templates' lines take the place of the old ones.
+// Null when the repo changed anything else there, or when the old lines fit in more than one spot.
+function besideKept(ours, base, theirs) {
+  if ([...base, ...theirs].some((line) => NOT_PROSE.test(line))) return null;
+  if (base.length === 0 || !ours.some((line) => line.includes(OPEN))) return null;
+  const fits = [];
+  for (let at = 0; at + base.length <= ours.length; at++) {
+    if (!base.every((line, i) => ours[at + i] === line)) continue;
+    const above = ours.slice(0, at);
+    const below = ours.slice(at + base.length);
+    if (isOnlyKept(above) && isOnlyKept(below)) fits.push([...above, ...theirs, ...below]);
+  }
+  return fits.length === 1 ? fits[0] : null;
+}
+
+// A line of a text that reads as one git writes around a clash.
+const MARKER_LINE = /(?:^|\n)(?:<{7} |\|{7} |>{7} |={7}\r?(?:\n|$))/;
+
+// How a text with front matter opens, and the line at each end of it. Editors put a byte-order mark before
+// the first and spaces after either, so both are read loosely: a miss would settle a clash between two keys.
+const FRONT_OPENER = /^\uFEFF?\s*---/;
+const FRONT_EDGE = /^\uFEFF?---[ \t]*\r?$/;
+
+// Git reports changes on neighbouring lines as a clash, so a kept section right beside a line the
+// templates changed clashes though neither side touched the other's text. Settles those clashes in
+// a `git merge-file --diff3` result, { text, conflicts }, and leaves every other one as it is.
+// `labels` and `texts` are the merge's own, the repo's first. Settles none when a text holds a line
+// that reads as a marker, since git's markers then cannot be told from it. Settles none in code or front
+// matter either, whose lines the templates may set again: front matter ends at its second edge line outside
+// every clash, and a clash that holds a fence leaves the rest of the text unsure.
+export function settleKeptClashes(merged, labels, texts) {
+  if (!merged.conflicts || texts.some((text) => MARKER_LINE.test(text))) return merged;
+  const [ours, base, theirs] = labels;
+  const lines = merged.text.split("\n");
+  const bare = lines.map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+  let edges = texts.some((text) => FRONT_OPENER.test(text)) ? 2 : 0;
+  let fence = "";
+  const out = [];
+  let conflicts = 0;
+  for (let at = 0; at < lines.length; at++) {
+    if (bare[at] !== `<<<<<<< ${ours}`) {
+      fence = fenceAfter(fence, lines[at]);
+      if (edges && !fence && FRONT_EDGE.test(lines[at])) edges--;
+      out.push(lines[at]);
+      continue;
+    }
+    const middle = bare.indexOf(`||||||| ${base}`, at);
+    const split = middle < 0 ? -1 : bare.indexOf("=======", middle);
+    const end = split < 0 ? -1 : bare.indexOf(`>>>>>>> ${theirs}`, split);
+    if (lines.slice(at + 1, Math.max(at, end)).some((line) => fenceAfter("", line))) fence = UNSURE;
+    const settled = end < 0 || edges || fence ? null
+      : besideKept(lines.slice(at + 1, middle), lines.slice(middle + 1, split), lines.slice(split + 1, end));
+    if (settled === null) conflicts++;
+    out.push(...(settled ?? lines.slice(at, Math.max(at, end) + 1)));
+    at = Math.max(at, end);
+  }
+  return { text: out.join("\n"), conflicts };
+}

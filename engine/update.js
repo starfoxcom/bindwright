@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { STAGING, ANSWERS, PRISTINE, stateJson } from "./bind.js";
-import { OWNED, isOwned, keptSections, ownedPatterns } from "./keep.js";
+import { OWNED, isOwned, keptSections, ownedPatterns, settleKeptClashes } from "./keep.js";
 import { safe, refuseLinks } from "./apply.js";
 import { expandAnswers } from "./model.js";
 import { parsePlainObject } from "./propose.js";
@@ -99,7 +99,10 @@ function decide(path, { ours, base, theirs }, merge) {
   if (ours === null) return ["deleted"];
   if (ours === theirs || base === theirs) return ["unchanged"];
   if (ours === base) return ["updated", theirs];
-  const { text, conflicts } = merge(ours, base, theirs);
+  const lineMerge = merge(ours, base, theirs);
+  // Prose only: in settings or code, the templates' lines may set again what the section sets.
+  const { text, conflicts } = path.endsWith(".md")
+    ? settleKeptClashes(lineMerge, MERGE_LABELS, [ours, base, theirs]) : lineMerge;
   // Git's line merge cannot place a key the repo moved; a key-by-key merge can.
   if (conflicts && path.endsWith(".json")) {
     const merged = mergeJson(ours, base, theirs);
