@@ -44,6 +44,8 @@ Tell the user those numbers, and that each review costs about as much usage as o
 
 On a yes, call the Workflow tool again with the same `args` and no `dry_run`. It runs in the background; say so, and that the session is told when it finishes.
 
+Once it has finished, however it ended, clean up after any reviewer or judge that was cut off midway. List the folders named `bw-replay-*` in the system temp folder. For each one, stop every other process whose command line holds the folder's name, wait until none is left, then delete the folder. The command that searches and the shell running it hold the name too, so leave both out. Skip this while another trial runs on this computer, since its folders carry the same prefix.
+
 ## 6. Report
 
 Read the result's `margins_over_today`, `leaderboard` (best first), `per_state`, `judge_recheck` and `cases_to_check`, and tell the user in plain words:
