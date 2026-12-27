@@ -691,8 +691,8 @@ jobs:
     # Bindwright's template check (bindwright_templates.py in prescreen.dir)
     # from Init's commit, alone in a job of its own. Project pre-screen runs
     # the project's checks, and one that runs the PR's code can rewrite that
-    # job's report, so the list of files whose findings go upstream never
-    # passes through it. Nothing here runs the PR's code. A failed check
+    # job's report, so the list of files and lines whose findings go upstream
+    # never passes through it. Nothing here runs the PR's code. A failed check
     # leaves the list out, and every file keeps its normal review.
     permissions:
       contents: read

@@ -1017,9 +1017,10 @@ jobs:
           fi
 
       # The pre-screen's list of the changed files that are Bindwright's own
-      # template text, which the review guide sends upstream. The check comes
-      # from the gate's commit, like the gate script, and runs on GitHub's merge
-      # commit for the PR, as in the routine pre-screen, under an empty
+      # template text, and of the unedited lines of the Markdown ones the project
+      # edited, which the review guide sends upstream. The check comes from the
+      # gate's commit, like the gate script, and runs on GitHub's merge commit
+      # for the PR, as in the routine pre-screen, under an empty
       # environment: it renders the release the base pins and runs none of the
       # PR's code. It runs in a shared clone under the runner's temp folder,
       # which the runner empties after the job, so nothing stays in the
