@@ -4,12 +4,13 @@ test_guard_hooks.py."""
 import json
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 import time
 import unittest
 import unittest.mock
+
+from tools.temp_folder import temp_folder
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -47,8 +48,7 @@ class ToolRulesModeTest(unittest.TestCase):
 
     def setUp(self):
         self.hook = load_tool_rules()
-        folder = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        folder = temp_folder(self)
         self.hook.OBSERVED_LOG = os.path.join(folder, "tool-rules", "observed.jsonl")
 
     def test_observe_logs_and_passes_and_enforce_refuses(self):
@@ -99,8 +99,7 @@ class ToolRulesObserveRowsTest(unittest.TestCase):
 
     def setUp(self):
         self.hook = load_tool_rules()
-        folder = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        folder = temp_folder(self)
         self.hook.OBSERVED_LOG = os.path.join(folder, "tool-rules", "observed.jsonl")
         self.hook.GIT_BASH = True
 
@@ -190,8 +189,7 @@ class LengthRowsTest(unittest.TestCase):
 
     def setUp(self):
         self.hook = load_tool_rules()
-        self.folder = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        self.folder = temp_folder(self)
         self.hook.OBSERVED_LOG = os.path.join(self.folder, "tool-rules", "observed.jsonl")
 
     def project(self, merge_style):
@@ -364,8 +362,7 @@ class LengthRowsTest(unittest.TestCase):
         self.hook.CWD = outer
         self.assertFalse(os.path.exists(os.path.join(tools, marker)))
         # A git whose own child holds the output open past the deadline, as a launcher's does, is not waited on.
-        slow = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, slow, ignore_errors=True)
+        slow = temp_folder(self)
         stall = "@ping -n 11 127.0.0.1 >nul\n" if os.name == "nt" else "#!/bin/sh\nsleep 10\n"
         slow_git = os.path.join(slow, "git.bat" if os.name == "nt" else "git")
         with open(slow_git, "w", encoding="utf-8", newline="\n") as script:

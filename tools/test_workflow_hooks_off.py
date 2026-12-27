@@ -4,8 +4,9 @@ import glob
 import os
 import shutil
 import subprocess
-import tempfile
 import unittest
+
+from tools.temp_folder import temp_folder
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATES = os.path.join(ROOT, "_core", "project-template", ".github", "workflows")
@@ -43,8 +44,7 @@ def git_version():
 class WorkflowHooksOff(unittest.TestCase):
     def setUp(self):
         self.runs = 0
-        self.root = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.root = temp_folder(self)
         self.repo = os.path.join(self.root, "repo")
         self.marker = os.path.join(self.root, "fired.txt").replace("\\", "/")
         hooks = os.path.join(self.root, "hooks")

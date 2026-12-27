@@ -3,11 +3,11 @@ a refusal of the command, so a pattern whose time grows with the square or cube 
 would refuse ordinary long commands and PR bodies."""
 import importlib.util
 import os
-import shutil
 import sys
-import tempfile
 import time
 import unittest
+
+from tools.temp_folder import temp_folder
 
 # The hooks load from the templates, where a __pycache__ folder would ship with every bind.
 sys.dont_write_bytecode = True
@@ -30,8 +30,7 @@ class LongInputTest(unittest.TestCase):
 
     def setUp(self):
         self.rules = load("tool_rules", os.path.join(HOOKS, "tool-rules.py"))
-        folder = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        folder = temp_folder(self)
         self.rules.OBSERVED_LOG = os.path.join(folder, "observed.jsonl")
         self.rules.GIT_BASH = True
         self.attribution = load("no_ai_attribution_hook", os.path.join(HOOKS, "no-ai-attribution.py"))

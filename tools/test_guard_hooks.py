@@ -19,6 +19,8 @@ import tempfile
 import unittest
 import warnings
 
+from tools.temp_folder import temp_folder
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HELPER = os.path.join(REPO, "helper")
 LAUNCHER = os.path.join(REPO, ".claude", "hooks", "run-hook.sh")
@@ -86,8 +88,7 @@ class GuardHookTest(unittest.TestCase):
                            input=b"true", capture_output=True, timeout=60)
 
     def setUp(self):
-        self.home = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        self.home = temp_folder(self)
 
     def run_hook(self, name, command, project=REPO, tool="Bash", path=None, helper=HELPER):
         # The guard parses commands with the helper setup installs; here, the repo's own copy.
@@ -112,8 +113,7 @@ class GuardHookTest(unittest.TestCase):
 
     def temp_project(self, files=()):
         """A throwaway project dir holding the named files from .claude/hooks/."""
-        root = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        root = temp_folder(self)
         os.makedirs(os.path.join(root, ".claude", "hooks"))
         for name in files:
             shutil.copy(os.path.join(REPO, ".claude", "hooks", name), os.path.join(root, ".claude", "hooks"))
@@ -303,8 +303,7 @@ class GuardHookTest(unittest.TestCase):
         if os.name == "nt":
             # Git for Windows' sh.exe needs the DLLs in its own folder, which holds no Python.
             return os.path.dirname(SH)
-        folder = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        folder = temp_folder(self)
         os.symlink(SH, os.path.join(folder, "sh"))
         return folder
 
