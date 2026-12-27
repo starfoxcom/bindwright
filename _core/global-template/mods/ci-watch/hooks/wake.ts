@@ -17,7 +17,7 @@ function finishedAgo(watch: Watch, now?: number): string {
 export function wakeText(watch: Watch, now?: number, red = 0): string {
   const pr = `${watch.repo}#${watch.number}`
   const isCounted = watch.outcome === 'failed' && watch.noVerdict === undefined
-  const research = isCounted ? researchText(pr, red) : ''
+  const research = isCounted ? researchText(pr, red, watch) : ''
   // No check finished on a watch settled for a repo without CI or for a deep review that never started.
   const finished = isNoCi(watch) || watch.deepNeverStarted ? '' : finishedAgo(watch, now)
   return `${outcomeText(watch, now, red)}${research}${finished}`

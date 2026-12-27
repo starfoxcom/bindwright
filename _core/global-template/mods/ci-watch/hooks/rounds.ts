@@ -61,6 +61,9 @@ export function mayBeRound(w: Watch): boolean {
  * spared by the sweep (it is named by no session). */
 export const ROUNDS_FILE = 'rounds.json'
 
+/** A watch's latched step back; no topics when none is. */
+export type StepBack = Pick<Watch, 'stepBackTopics' | 'stepBackNeeded'>
+
 /** The red streak that ends a PR: it is closed without merging and rebuilt in a new PR. */
 export const HARD_STOP = 10
 
@@ -91,7 +94,17 @@ const REBUILD =
   "base branch in a new PR, with this round's findings fixed in the rebuild and a `Rebuilds #<old number>` " +
   'line in its body; the new PR starts its own count.'
 
-export function researchText(pr: string, red: number): string {
+// Where this step back's own count stands: it holds no lookup the mod could not place in time. The hold on
+// pushing the fix keeps another count, which opening or pushing to another PR empties, so only its own refusal
+// says how far that one is.
+function lookupsLeft({ stepBackTopics: topics, stepBackNeeded: needed = SOURCES_NEEDED }: StepBack): string {
+  const push = 'the push of the fix keeps a count of its own'
+  if (!topics) return `this step back waits for no more of it; ${push}`
+  const counted = topics.length > 0 ? `, ${topics.length} counted already` : ''
+  return `${needed - topics.length} more lookup(s) to go for this step back${counted}; ${push}`
+}
+
+export function researchText(pr: string, red: number, stepBack: StepBack): string {
   const after = isHardStop(red)
     ? ` That is the hard stop: ${REBUILD} Commits and pushes wait until ${pr} is closed.`
     : ''
@@ -99,9 +112,9 @@ export function researchText(pr: string, red: number): string {
     ` ${pr} has had ${red} round${red === 1 ? '' : 's'} in a row that did not merge: a check failed, both ` +
     'reviews included, or they all passed and another push followed instead of the merge. Before ' +
     'the next fix, step back: look up at least five different ways the community solves this problem ' +
-    '(web search), compare them against each other, pick the simplest design that removes the whole class ' +
-    'of findings rather than the next one, tell the user in plain words which option won and why, then ' +
-    `apply it and keep going.${after}`
+    `(web search; ${lookupsLeft(stepBack)}), compare them against each other, pick the simplest design that ` +
+    'removes the whole class of findings rather than the next one, tell the user in plain words which option won ' +
+    `and why, then apply it and keep going.${after}`
   )
 }
 
@@ -128,7 +141,7 @@ export function lookupTopic(e: unknown): string | undefined {
 }
 
 /** A watch's latched step back, carried onto the watch that replaces it. */
-export function stepBackOf(w: Watch): Pick<Watch, 'stepBackTopics' | 'stepBackNeeded'> {
+export function stepBackOf(w: Watch): StepBack {
   return { stepBackTopics: w.stepBackTopics, stepBackNeeded: w.stepBackNeeded }
 }
 

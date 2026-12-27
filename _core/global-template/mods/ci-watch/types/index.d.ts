@@ -34,9 +34,10 @@ export type Watch = {
   /** Whether GitHub lists any workflow for the repo, asked once the PR has gone a while with no check. */
   hasWorkflows?: boolean
   /**
-   * Set by the red wake that asks for a step back: the distinct topics looked up on the web since. While set,
-   * the session's edits, commits and pushes wait; it clears at `stepBackNeeded` topics, a green round or
-   * `/ci-watch stop`.
+   * Set by the red wake that asks for a step back: the distinct topics looked up on the web since the round's
+   * first check failed, or since the wake when that time is unknown or the mod reloaded after the lookup. Left
+   * unset when `stepBackNeeded` were made by then. While set, the session's edits, commits and pushes wait; it
+   * clears at `stepBackNeeded` topics, a green round or `/ci-watch stop`.
    */
   stepBackTopics?: string[]
   /** The distinct lookups the latched step back takes, fixed when it latched: five. */
