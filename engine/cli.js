@@ -6,6 +6,7 @@
 //   node engine/cli.js --code bw1-... --write DIR    -> {"written": [...], "staged": [...], "skipped": [...]}
 //   ... --write DIR --adopt                          -> the same, with every file outside .bindwright/ staged
 //   node engine/cli.js --update DIR                  -> the saved answers rebound and merged (update.js)
+//   node engine/cli.js --update-only DIR < {"paths": [...]} -> only those files (update.js)
 //   node engine/cli.js --settings DIR                -> the settings layers resolved for that repo (layers.js)
 //   node engine/cli.js --audit DIR                   -> how its rules held up in recent sessions (audit.js)
 //   node engine/cli.js --export DIR < choices.json   -> the project's setup object written (share.js)
@@ -30,7 +31,7 @@ import { bind } from "./bind.js";
 import { MAX_DEPTH, decodeSetupCode, depthOf } from "./setupcode.js";
 import { expandAnswers } from "./model.js";
 import { applyFiles } from "./apply.js";
-import { decode, forgetLocalRecord, keepBase, runUpdate } from "./update.js";
+import { decode, forgetLocalRecord, keepBase, runUpdate, runUpdateOnly } from "./update.js";
 import { runSettings } from "./layers.js";
 import { runAudit } from "./audit.js";
 import { exportSetup, rememberChoices } from "./share.js";
@@ -70,10 +71,10 @@ async function run(argv) {
   const removed = removal(argv);
   if (removed !== undefined) return removed;
   const flags = [
-    "--code", "--year", "--write", "--update", "--settings",
+    "--code", "--year", "--write", "--settings",
     "--export", "--remember", "--layer", "--doctor", "--report", "--audit",
   ];
-  const [code, year, folder, update, settings, exported, remember, layer, doctor, report, audit] =
+  const [code, year, folder, settings, exported, remember, layer, doctor, report, audit] =
     flags.map((n) => option(argv, n));
   const config = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
   const staging = option(argv, "--clean-staging");
@@ -91,7 +92,8 @@ async function run(argv) {
   if (held !== undefined) return keepBase(held, pathsFromStdin("--keep-base"));
   if (report !== undefined) return reportRepo(report, config);
   if (doctor !== undefined) return doctorRepo(doctor, config, option(argv, "--memory-index"));
-  if (update !== undefined) return updateRepo(update);
+  const updated = updateCommand(argv);
+  if (updated !== undefined) return updated;
   if (settings !== undefined) return runSettings(settings, config);
   if (audit !== undefined) return runAudit(audit, config);
   if (exported !== undefined) return { setup: exportSetup(exported, choicesFromStdin()) };
@@ -166,12 +168,29 @@ function choicesFromStdin() {
   }
 }
 
-async function updateRepo(folder) {
+// The bind an update runs: today's templates, with the version they carry.
+async function updateBinding() {
   const coreFiles = JSON.parse(readFileSync(join(root, "engine", "core-files.json"), "utf8"));
   const readFile = async (p) => readFileSync(join(root, p), "utf8");
   const version = (await readFile("VERSION")).trim().replace(/^v+/, "");
   const bindWith = (answers, { year }) => bind(answers, { readFile, coreFiles, year, version });
-  return runUpdate(folder, { bindWith, version });
+  return { bindWith, version };
+}
+
+async function updateRepo(folder) {
+  return runUpdate(folder, await updateBinding());
+}
+
+async function updateOnlyRepo(folder, paths) {
+  return runUpdateOnly(folder, paths, await updateBinding());
+}
+
+// --update-only DIR with its paths on standard input, or --update DIR; undefined when neither is given.
+function updateCommand(argv) {
+  const only = option(argv, "--update-only");
+  if (only !== undefined) return updateOnlyRepo(only, pathsFromStdin("--update-only"));
+  const folder = option(argv, "--update");
+  return folder === undefined ? undefined : updateRepo(folder);
 }
 
 let result;

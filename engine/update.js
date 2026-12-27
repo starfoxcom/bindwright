@@ -19,8 +19,8 @@ import { missingReport, staleReport, unlinkedReport } from "./missing.js";
 import { shippedBases } from "./shipped.js";
 
 // The file in git's folder that holds the bases the last update decided against: the record it
-// replaced, with this clone's own base for a git-ignored file it took one for, and develop's for a
-// file its branch got ahead of its record.
+// replaced, with this clone's own base for a git-ignored file it took one for, develop's for a file
+// its branch got ahead of its record, and the base of a file already moved under its new name.
 const BEFORE = "bindwright-pristine-before.json";
 // The one holding the record the last update wrote, which the live-check hook reads on any branch.
 const AFTER = "bindwright-pristine-after.json";
@@ -75,6 +75,20 @@ function movesFor(theirsAll, pristine, { readRepo, owned }) {
     if (due && !isOwned(from, owned) && !isOwned(to, owned) && readRepo(to) === null) moves.set(to, from);
   }
   return moves;
+}
+
+// The record with the base of each file that already sits at its new path while the record still
+// names the old one, as after runUpdateOnly, which moves a file and writes no record.
+function withMovedBases(pristine, theirsAll, { readRepo, owned }) {
+  const files = { ...pristine.files };
+  for (const [from, to] of Object.entries(RENAMES)) {
+    const recorded = theirsAll.has(to) && !theirsAll.has(from) && from in files && !(to in files);
+    if (!recorded || isOwned(from, owned) || isOwned(to, owned)) continue;
+    if (readRepo(from) !== null || readRepo(to) === null) continue;
+    files[to] = files[from];
+    delete files[from];
+  }
+  return { ...pristine, files };
 }
 
 // The old path a renamed file is owned through: the project owns that path and
@@ -390,24 +404,11 @@ function entry(root, path) {
 // left from before, which stay as they were; and `missing`, `unlinked` and `stale`: the broken
 // pointers the update leaves behind (missing.js).
 export async function runUpdate(root, { bindWith, version }) {
-  const read = reader(root);
-  const [answers, saved] = [ANSWERS, PRISTINE].map(read);
-  if (answers === null || saved === null) {
-    throw new Error(`${ANSWERS} or ${PRISTINE} is missing: this repo was not set up with /bindwright:setup`);
-  }
-  const recorded = JSON.parse(saved);
-  const bad = Object.keys(recorded.files).filter((p) => !safe(p));
-  if (bad.length) throw new Error(`Refusing paths outside the repo in ${PRISTINE}: ${bad.join(", ")}`);
-  const rendered = await bindWith(expandAnswers(JSON.parse(answers)), { year: recorded.year, version });
-  const owned = ownedPatterns(read(OWNED) ?? "");
-  const { bases, taken } = withLocalBases(root, recorded, repoFiles(rendered));
-  const pristine = withShippedBases(root, bases, repoFiles(rendered), { read, owned, version });
-  const plan = planUpdate(rendered, pristine, { readRepo: read, owned, merge: gitMerge, version });
+  const { read, rendered, pristine, plan, taken } = await planRepo(root, { bindWith, version });
   // Every check before the first write, so a refusal leaves the repo as it was.
   // A staged copy that already exists is skipped, not written, so it is not checked.
-  const freshStaged = plan.stage.map(([path]) => path).filter((path) => entry(root, path) === null);
-  refuseLinks(root, [...plan.write.map(([path]) => path), PRISTINE, ...freshStaged, ...plan.remove]);
-  const skipped = plan.stage.filter(([path]) => entry(root, path) !== null).map(([path]) => path.slice(STAGING.length));
+  const { fresh, skipped } = stagedCopies(root, plan.stage);
+  refuseLinks(root, [...plan.write.map(([path]) => path), PRISTINE, ...fresh, ...plan.remove]);
   const renamedFrom = Object.fromEntries(Object.entries(RENAMES).map(([from, to]) => [to, from]));
   for (const path of skipped) {
     // The old staged copy is unsettled, so its file keeps the old base and the next update stages it again.
@@ -426,11 +427,7 @@ export async function runUpdate(root, { bindWith, version }) {
   if (before !== null) writeFileSync(before, stateJson(pristine));
   const after = gitFile(root, AFTER);
   if (after !== null) writeFileSync(after, record);
-  for (const [path, text] of plan.write) put(root, path, text);
-  for (const [path, text] of plan.stage) {
-    if (!skipped.includes(path.slice(STAGING.length))) put(root, path, text, "wx");
-  }
-  for (const path of plan.remove) removeMoved(root, path);
+  carryOut(root, plan, skipped);
   putRecord(root, record);
   markLocalRecordDone(root, settled);
   return {
@@ -441,6 +438,93 @@ export async function runUpdate(root, { bindWith, version }) {
     missing: missingReport(root, writtenFiles(plan), repoFiles(rendered)),
     unlinked: unlinkedReport(root, plan.added, repoFiles(rendered), pristine.files),
     stale: staleReport(root, plan, repoFiles(rendered), pristine.files),
+  };
+}
+
+// The plan of the next update, read without writing anything: the saved answers bound with today's
+// templates, each file decided against its base.
+async function planRepo(root, { bindWith, version }) {
+  const read = reader(root);
+  const [answers, saved] = [ANSWERS, PRISTINE].map(read);
+  if (answers === null || saved === null) {
+    throw new Error(`${ANSWERS} or ${PRISTINE} is missing: this repo was not set up with /bindwright:setup`);
+  }
+  const recorded = JSON.parse(saved);
+  const bad = Object.keys(recorded.files).filter((p) => !safe(p));
+  if (bad.length) throw new Error(`Refusing paths outside the repo in ${PRISTINE}: ${bad.join(", ")}`);
+  const rendered = await bindWith(expandAnswers(JSON.parse(answers)), { year: recorded.year, version });
+  const owned = ownedPatterns(read(OWNED) ?? "");
+  const { bases, taken } = withLocalBases(root, recorded, repoFiles(rendered));
+  const moved = withMovedBases(bases, repoFiles(rendered), { readRepo: read, owned });
+  const pristine = withShippedBases(root, moved, repoFiles(rendered), { read, owned, version });
+  const plan = planUpdate(rendered, pristine, { readRepo: read, owned, merge: gitMerge, version });
+  return { read, rendered, pristine, plan, taken };
+}
+
+// A plan's writes, staged copies and removals; a staged copy already there, in `skipped`, stays.
+function carryOut(root, plan, skipped) {
+  for (const [path, text] of plan.write) put(root, path, text);
+  for (const [path, text] of plan.stage) {
+    if (!skipped.includes(path.slice(STAGING.length))) put(root, path, text, "wx");
+  }
+  for (const path of plan.remove) removeMoved(root, path);
+}
+
+/**
+ * Updates only the files `paths` names, each decided as runUpdate decides it. A name is a file's
+ * path or the old path of a file the templates moved. Writes no record and no done mark, so the
+ * next runUpdate and keepBase read the bases of the last runUpdate.
+ */
+export async function runUpdateOnly(root, paths, { bindWith, version }) {
+  if (!paths.length) throw new Error("No paths given: name the files to update");
+  const { plan } = await planRepo(root, { bindWith, version });
+  const chosen = namedPlan(plan, namedFiles(plan, paths));
+  const { fresh, skipped } = stagedCopies(root, chosen.stage);
+  refuseLinks(root, [...chosen.write.map(([path]) => path), ...fresh, ...chosen.remove]);
+  carryOut(root, chosen, skipped);
+  return {
+    ...Object.fromEntries(OUTCOMES.map((o) => [o, chosen[o]])),
+    renamed: chosen.renamed,
+    owned_changed: chosen.owned_changed,
+    skipped,
+  };
+}
+
+// The paths the names stand for: a file's own path, or the old path of a file the templates moved.
+// Any other name is refused, and every such name is listed in the error.
+function namedFiles(plan, paths) {
+  const known = new Map(OUTCOMES.flatMap((outcome) => plan[outcome]).map((path) => [path, path]));
+  for (const [from, to] of Object.entries(RENAMES)) {
+    if (known.has(to) && !known.has(from)) known.set(from, to);
+  }
+  const unknown = paths.filter((name) => !known.has(name));
+  if (unknown.length) throw new Error(`Not a file this update decides: ${unknown.join(", ")}`);
+  return new Set(paths.map((name) => known.get(name)));
+}
+
+// The plan's entries for the named files only: in each outcome list, and in the writes, stages,
+// renames, removals and owned changes.
+function namedPlan(plan, named) {
+  const renamed = plan.renamed.filter(([, to]) => named.has(to));
+  const chosen = {
+    write: plan.write.filter(([path]) => named.has(path)),
+    stage: plan.stage.filter(([path]) => named.has(path.slice(STAGING.length))),
+    renamed,
+    remove: renamed.map(([from]) => from),
+    owned_changed: plan.owned_changed.filter((path) => named.has(path)),
+  };
+  for (const outcome of OUTCOMES) chosen[outcome] = plan[outcome].filter((path) => named.has(path));
+  return chosen;
+}
+
+// The staged copies to write, and those the staging folder already holds: those stay as they are,
+// reported by their paths without the staging prefix.
+function stagedCopies(root, stage) {
+  const paths = stage.map(([path]) => path);
+  const held = paths.filter((path) => entry(root, path) !== null);
+  return {
+    fresh: paths.filter((path) => !held.includes(path)),
+    skipped: held.map((path) => path.slice(STAGING.length)),
   };
 }
 

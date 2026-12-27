@@ -80,6 +80,18 @@ def _decide(path, ours, base, theirs, merge):
     return ("merged", text)
 
 
+def _with_moved_bases(pristine, theirs_all, read_repo, owned):
+    """See withMovedBases in update.js: the base of a file already at its new path, under that path."""
+    files = dict(pristine["files"])
+    for old, new in RENAMES.items():
+        recorded = new in theirs_all and old not in theirs_all and old in files and new not in files
+        if not recorded or is_owned(old, owned) or is_owned(new, owned):
+            continue
+        if read_repo(old) is None and read_repo(new) is not None:
+            files[new] = files.pop(old)
+    return {**pristine, "files": files}
+
+
 def _moves_for(theirs_all, pristine, read_repo, owned):
     """The renames this update carries out, new path to old; see movesFor in update.js."""
     moves = {}
@@ -344,28 +356,11 @@ def _remove_moved(target):
 
 def run_update(root, bind_with, version, state_json):
     """See runUpdate in update.js. `bind_with(answers, year)` returns a bind."""
-    read = _reader(root)
-    answers, saved = read(ANSWERS), read(PRISTINE)
-    if answers is None or saved is None:
-        raise ValueError("%s or %s is missing: this repo was not set up with /bindwright:setup" % (ANSWERS, PRISTINE))
-    recorded = json.loads(saved)
-    bad = [p for p in recorded["files"] if not _safe(p)]
-    if bad:
-        raise ValueError("Refusing paths outside the repo in %s: %s" % (PRISTINE, ", ".join(bad)))
-    rendered = bind_with(expand_answers(json.loads(answers)), recorded["year"])
-    owned = owned_patterns(read(OWNED) or "")
-    bases, taken = _with_local_bases(root, recorded, repo_files(rendered))
-    pristine = _with_shipped_bases(root, bases, repo_files(rendered), read, owned, version)
-    plan = plan_update(rendered, pristine, read, owned, git_merge, version)
-
-    def at(path):
-        return os.path.join(root, *path.split("/"))
-
+    read, rendered, pristine, plan, taken = _plan_repo(root, bind_with, version)
     # Every check before the first write, so a refusal leaves the repo as it was.
     # A staged copy that already exists is skipped, not written, so it is not checked.
-    fresh_staged = [path for path, _ in plan["stage"] if not os.path.lexists(at(path))]
-    refuse_links(root, [path for path, _ in plan["write"]] + [PRISTINE] + fresh_staged + plan["remove"])
-    skipped = [path[len(STAGING):] for path, _ in plan["stage"] if os.path.lexists(at(path))]
+    fresh, skipped = _staged_copies(root, plan["stage"])
+    refuse_links(root, [path for path, _ in plan["write"]] + [PRISTINE] + fresh + plan["remove"])
     files = plan["pristine"]["files"]
     renamed_from = {new: old for old, new in RENAMES.items()}
     for path in skipped:
@@ -387,13 +382,7 @@ def run_update(root, bind_with, version, state_json):
         if path is not None:
             with open(path, "w", encoding="utf-8", newline="") as fh:
                 fh.write(text)
-    for path, text in plan["write"]:
-        _put(root, path, text)
-    for path, text in plan["stage"]:
-        if path[len(STAGING):] not in skipped:
-            _put(root, path, text, exclusive=True)
-    for path in plan["remove"]:
-        _remove_moved(at(path))
+    _carry_out(root, plan, skipped)
     _put_record(root, record)
     _mark_local_record_done(root, settled)
     out = {o: plan[o] for o in OUTCOMES}
@@ -402,6 +391,86 @@ def run_update(root, bind_with, version, state_json):
                unlinked=unlinked_report(root, plan["added"], repo_files(rendered), pristine["files"]),
                stale=stale_report(root, plan, repo_files(rendered), pristine["files"]))
     return out
+
+
+def _plan_repo(root, bind_with, version):
+    """See planRepo in update.js: the next update's plan, each file decided against its base. Writes nothing."""
+    read = _reader(root)
+    answers, saved = read(ANSWERS), read(PRISTINE)
+    if answers is None or saved is None:
+        raise ValueError("%s or %s is missing: this repo was not set up with /bindwright:setup" % (ANSWERS, PRISTINE))
+    recorded = json.loads(saved)
+    bad = [p for p in recorded["files"] if not _safe(p)]
+    if bad:
+        raise ValueError("Refusing paths outside the repo in %s: %s" % (PRISTINE, ", ".join(bad)))
+    rendered = bind_with(expand_answers(json.loads(answers)), recorded["year"])
+    owned = owned_patterns(read(OWNED) or "")
+    bases, taken = _with_local_bases(root, recorded, repo_files(rendered))
+    moved = _with_moved_bases(bases, repo_files(rendered), read, owned)
+    pristine = _with_shipped_bases(root, moved, repo_files(rendered), read, owned, version)
+    plan = plan_update(rendered, pristine, read, owned, git_merge, version)
+    return read, rendered, pristine, plan, taken
+
+
+def _repo_path(root, path):
+    return os.path.join(root, *path.split("/"))
+
+
+def _staged_copies(root, stage):
+    """See stagedCopies in update.js: the staged copies to write, and those already held, which stay."""
+    paths = [path for path, _ in stage]
+    held = [path for path in paths if os.path.lexists(_repo_path(root, path))]
+    fresh = [path for path in paths if path not in held]
+    return fresh, [path[len(STAGING):] for path in held]
+
+
+def _carry_out(root, plan, skipped):
+    """See carryOut in update.js: a plan's writes, staged copies and removals."""
+    for path, text in plan["write"]:
+        _put(root, path, text)
+    for path, text in plan["stage"]:
+        if path[len(STAGING):] not in skipped:
+            _put(root, path, text, exclusive=True)
+    for path in plan["remove"]:
+        _remove_moved(_repo_path(root, path))
+
+
+def run_update_only(root, paths, bind_with, version):
+    """See runUpdateOnly in update.js: only the named files are decided and written, as run_update decides them."""
+    if not paths:
+        raise ValueError("No paths given: name the files to update")
+    _, _, _, plan, _ = _plan_repo(root, bind_with, version)
+    chosen = _named_plan(plan, _named_files(plan, paths))
+    fresh, skipped = _staged_copies(root, chosen["stage"])
+    refuse_links(root, [path for path, _ in chosen["write"]] + fresh + chosen["remove"])
+    _carry_out(root, chosen, skipped)
+    out = {o: chosen[o] for o in OUTCOMES}
+    out.update(renamed=chosen["renamed"], owned_changed=chosen["owned_changed"], skipped=skipped)
+    return out
+
+
+def _named_files(plan, paths):
+    """See namedFiles in update.js: the plan's paths the names stand for, or a refusal naming each unknown one."""
+    known = {path: path for outcome in OUTCOMES for path in plan[outcome]}
+    known.update({old: new for old, new in RENAMES.items() if new in known and old not in known})
+    unknown = [name for name in paths if name not in known]
+    if unknown:
+        raise ValueError("Not a file this update decides: %s" % ", ".join(unknown))
+    return {known[name] for name in paths}
+
+
+def _named_plan(plan, named):
+    """See namedPlan in update.js: the plan's entries for the named files only."""
+    renamed = [pair for pair in plan["renamed"] if pair[1] in named]
+    chosen = {o: [path for path in plan[o] if path in named] for o in OUTCOMES}
+    chosen.update(
+        write=[pair for pair in plan["write"] if pair[0] in named],
+        stage=[pair for pair in plan["stage"] if pair[0][len(STAGING):] in named],
+        renamed=renamed,
+        remove=[old for old, _ in renamed],
+        owned_changed=[path for path in plan["owned_changed"] if path in named],
+    )
+    return chosen
 
 
 def _settled_files(root, plan, taken, read):
