@@ -77,6 +77,20 @@ function movesFor(theirsAll, pristine, { readRepo, owned }) {
   return moves;
 }
 
+// The record with the base of each file that already sits at its new path while the record still
+// names the old one, as after runUpdateOnly, which moves a file and writes no record.
+function withMovedBases(pristine, theirsAll, { readRepo, owned }) {
+  const files = { ...pristine.files };
+  for (const [from, to] of Object.entries(RENAMES)) {
+    const recorded = theirsAll.has(to) && !theirsAll.has(from) && from in files && !(to in files);
+    if (!recorded || isOwned(from, owned) || isOwned(to, owned)) continue;
+    if (readRepo(from) !== null || readRepo(to) === null) continue;
+    files[to] = files[from];
+    delete files[from];
+  }
+  return { ...pristine, files };
+}
+
 // The old path a renamed file is owned through: the project owns that path and
 // still has it (a file there, or the base the bind last wrote), and the repo has
 // nothing at the new one. The template then adds no second copy, and the new path
@@ -413,11 +427,7 @@ export async function runUpdate(root, { bindWith, version }) {
   if (before !== null) writeFileSync(before, stateJson(pristine));
   const after = gitFile(root, AFTER);
   if (after !== null) writeFileSync(after, record);
-  for (const [path, text] of plan.write) put(root, path, text);
-  for (const [path, text] of plan.stage) {
-    if (!skipped.includes(path.slice(STAGING.length))) put(root, path, text, "wx");
-  }
-  for (const path of plan.remove) removeMoved(root, path);
+  carryOut(root, plan, skipped);
   putRecord(root, record);
   markLocalRecordDone(root, settled);
   return {
@@ -445,15 +455,25 @@ async function planRepo(root, { bindWith, version }) {
   const rendered = await bindWith(expandAnswers(JSON.parse(answers)), { year: recorded.year, version });
   const owned = ownedPatterns(read(OWNED) ?? "");
   const { bases, taken } = withLocalBases(root, recorded, repoFiles(rendered));
-  const pristine = withShippedBases(root, bases, repoFiles(rendered), { read, owned, version });
+  const moved = withMovedBases(bases, repoFiles(rendered), { readRepo: read, owned });
+  const pristine = withShippedBases(root, moved, repoFiles(rendered), { read, owned, version });
   const plan = planUpdate(rendered, pristine, { readRepo: read, owned, merge: gitMerge, version });
   return { read, rendered, pristine, plan, taken };
+}
+
+// A plan's writes, staged copies and removals; a staged copy already there, in `skipped`, stays.
+function carryOut(root, plan, skipped) {
+  for (const [path, text] of plan.write) put(root, path, text);
+  for (const [path, text] of plan.stage) {
+    if (!skipped.includes(path.slice(STAGING.length))) put(root, path, text, "wx");
+  }
+  for (const path of plan.remove) removeMoved(root, path);
 }
 
 /**
  * Updates only the files `paths` names, each decided as runUpdate decides it. A name is a file's
  * path or the old path of a file the templates moved. Writes no record and no done mark, so the
- * next runUpdate decides every file as if this had not run.
+ * next runUpdate and keepBase read the bases of the last runUpdate.
  */
 export async function runUpdateOnly(root, paths, { bindWith, version }) {
   if (!paths.length) throw new Error("No paths given: name the files to update");
@@ -461,11 +481,7 @@ export async function runUpdateOnly(root, paths, { bindWith, version }) {
   const chosen = namedPlan(plan, namedFiles(plan, paths));
   const { fresh, skipped } = stagedCopies(root, chosen.stage);
   refuseLinks(root, [...chosen.write.map(([path]) => path), ...fresh, ...chosen.remove]);
-  for (const [path, text] of chosen.write) put(root, path, text);
-  for (const [path, text] of chosen.stage) {
-    if (!skipped.includes(path.slice(STAGING.length))) put(root, path, text, "wx");
-  }
-  for (const path of chosen.remove) removeMoved(root, path);
+  carryOut(root, chosen, skipped);
   return {
     ...Object.fromEntries(OUTCOMES.map((o) => [o, chosen[o]])),
     renamed: chosen.renamed,
@@ -478,7 +494,9 @@ export async function runUpdateOnly(root, paths, { bindWith, version }) {
 // Any other name is refused, and every such name is listed in the error.
 function namedFiles(plan, paths) {
   const known = new Map(OUTCOMES.flatMap((outcome) => plan[outcome]).map((path) => [path, path]));
-  for (const [from, to] of plan.renamed) known.set(from, to);
+  for (const [from, to] of Object.entries(RENAMES)) {
+    if (known.has(to) && !known.has(from)) known.set(from, to);
+  }
   const unknown = paths.filter((name) => !known.has(name));
   if (unknown.length) throw new Error(`Not a file this update decides: ${unknown.join(", ")}`);
   return new Set(paths.map((name) => known.get(name)));

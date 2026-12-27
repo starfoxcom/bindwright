@@ -185,12 +185,12 @@ async function updateOnlyRepo(folder, paths) {
   return runUpdateOnly(folder, paths, await updateBinding());
 }
 
-// --update DIR, or --update-only DIR with its paths on standard input; undefined when neither is given.
+// --update-only DIR with its paths on standard input, or --update DIR; undefined when neither is given.
 function updateCommand(argv) {
-  const folder = option(argv, "--update");
-  if (folder !== undefined) return updateRepo(folder);
   const only = option(argv, "--update-only");
-  return only === undefined ? undefined : updateOnlyRepo(only, pathsFromStdin("--update-only"));
+  if (only !== undefined) return updateOnlyRepo(only, pathsFromStdin("--update-only"));
+  const folder = option(argv, "--update");
+  return folder === undefined ? undefined : updateRepo(folder);
 }
 
 let result;

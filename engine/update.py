@@ -80,6 +80,18 @@ def _decide(path, ours, base, theirs, merge):
     return ("merged", text)
 
 
+def _with_moved_bases(pristine, theirs_all, read_repo, owned):
+    """See withMovedBases in update.js: the base of a file already at its new path, under that path."""
+    files = dict(pristine["files"])
+    for old, new in RENAMES.items():
+        recorded = new in theirs_all and old not in theirs_all and old in files and new not in files
+        if not recorded or is_owned(old, owned) or is_owned(new, owned):
+            continue
+        if read_repo(old) is None and read_repo(new) is not None:
+            files[new] = files.pop(old)
+    return {**pristine, "files": files}
+
+
 def _moves_for(theirs_all, pristine, read_repo, owned):
     """The renames this update carries out, new path to old; see movesFor in update.js."""
     moves = {}
@@ -370,13 +382,7 @@ def run_update(root, bind_with, version, state_json):
         if path is not None:
             with open(path, "w", encoding="utf-8", newline="") as fh:
                 fh.write(text)
-    for path, text in plan["write"]:
-        _put(root, path, text)
-    for path, text in plan["stage"]:
-        if path[len(STAGING):] not in skipped:
-            _put(root, path, text, exclusive=True)
-    for path in plan["remove"]:
-        _remove_moved(_repo_path(root, path))
+    _carry_out(root, plan, skipped)
     _put_record(root, record)
     _mark_local_record_done(root, settled)
     out = {o: plan[o] for o in OUTCOMES}
@@ -400,7 +406,8 @@ def _plan_repo(root, bind_with, version):
     rendered = bind_with(expand_answers(json.loads(answers)), recorded["year"])
     owned = owned_patterns(read(OWNED) or "")
     bases, taken = _with_local_bases(root, recorded, repo_files(rendered))
-    pristine = _with_shipped_bases(root, bases, repo_files(rendered), read, owned, version)
+    moved = _with_moved_bases(bases, repo_files(rendered), read, owned)
+    pristine = _with_shipped_bases(root, moved, repo_files(rendered), read, owned, version)
     plan = plan_update(rendered, pristine, read, owned, git_merge, version)
     return read, rendered, pristine, plan, taken
 
@@ -417,6 +424,17 @@ def _staged_copies(root, stage):
     return fresh, [path[len(STAGING):] for path in held]
 
 
+def _carry_out(root, plan, skipped):
+    """See carryOut in update.js: a plan's writes, staged copies and removals."""
+    for path, text in plan["write"]:
+        _put(root, path, text)
+    for path, text in plan["stage"]:
+        if path[len(STAGING):] not in skipped:
+            _put(root, path, text, exclusive=True)
+    for path in plan["remove"]:
+        _remove_moved(_repo_path(root, path))
+
+
 def run_update_only(root, paths, bind_with, version):
     """See runUpdateOnly in update.js: only the named files are decided and written, as run_update decides them."""
     if not paths:
@@ -425,13 +443,7 @@ def run_update_only(root, paths, bind_with, version):
     chosen = _named_plan(plan, _named_files(plan, paths))
     fresh, skipped = _staged_copies(root, chosen["stage"])
     refuse_links(root, [path for path, _ in chosen["write"]] + fresh + chosen["remove"])
-    for path, text in chosen["write"]:
-        _put(root, path, text)
-    for path, text in chosen["stage"]:
-        if path[len(STAGING):] not in skipped:
-            _put(root, path, text, exclusive=True)
-    for path in chosen["remove"]:
-        _remove_moved(_repo_path(root, path))
+    _carry_out(root, chosen, skipped)
     out = {o: chosen[o] for o in OUTCOMES}
     out.update(renamed=chosen["renamed"], owned_changed=chosen["owned_changed"], skipped=skipped)
     return out
@@ -440,7 +452,7 @@ def run_update_only(root, paths, bind_with, version):
 def _named_files(plan, paths):
     """See namedFiles in update.js: the plan's paths the names stand for, or a refusal naming each unknown one."""
     known = {path: path for outcome in OUTCOMES for path in plan[outcome]}
-    known.update({old: new for old, new in plan["renamed"]})
+    known.update({old: new for old, new in RENAMES.items() if new in known and old not in known})
     unknown = [name for name in paths if name not in known]
     if unknown:
         raise ValueError("Not a file this update decides: %s" % ", ".join(unknown))
