@@ -97,11 +97,15 @@ def _is_only_kept(lines):
 
 
 # A line that may be a table row or indented code, where the templates can set again what a kept section sets.
-_NOT_PROSE = re.compile(r"\||^(?: {4}| {0,3}\t)")
+# Indented code always has a tab or four spaces in a row, also behind a quote or list marker.
+_NOT_PROSE = re.compile(r"\||\t| {4}")
 
 # A code fence at the left edge, and a line that may start code any other way.
 _FENCE = re.compile(r"`{3,}(?=[^`]*$)|~{3,}")
-_OTHER_CODE = re.compile(r"^[ \t>*+\-0-9.)]+(?:`{3}|~{3})|<(?:pre|script|style)\b|<!--(?!.*-->)", re.I)
+_OTHER_CODE = re.compile(
+    r"^[ \t>*+\-0-9.)]+(?:`{3}|~{3})"
+    r"|<(?:pre|script|style|textarea|code|samp|kbd|tt)\b|<!--(?!.*-->)",
+    re.I)
 _UNSURE = "?"
 
 

@@ -90,11 +90,12 @@ function isOnlyKept(lines) {
 }
 
 // A line that may be a table row or indented code, where the templates can set again what a kept section sets.
-const NOT_PROSE = /\||^(?: {4}| {0,3}\t)/;
+// Indented code always has a tab or four spaces in a row, also behind a quote or list marker.
+const NOT_PROSE = /\||\t| {4}/;
 
 // A code fence at the left edge, and a line that may start code any other way.
 const FENCE = /^(?:`{3,}(?=[^`]*$)|~{3,})/;
-const OTHER_CODE = /^[ \t>*+\-0-9.)]+(?:`{3}|~{3})|<(?:pre|script|style)\b|<!--(?!.*-->)/i;
+const OTHER_CODE = /^[ \t>*+\-0-9.)]+(?:`{3}|~{3})|<(?:pre|script|style|textarea|code|samp|kbd|tt)\b|<!--(?!.*-->)/i;
 const UNSURE = "?";
 
 // The fence still open after a line: its characters, "" for none, or UNSURE for good once a line may
