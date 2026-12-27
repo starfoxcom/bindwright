@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 from apply import _code_units, _safe, refuse_links
-from keep import OWNED, is_owned, kept_sections, owned_patterns
+from keep import OWNED, is_owned, kept_sections, owned_patterns, settle_kept_clashes
 from missing import missing_report, stale_report, unlinked_report
 from model import expand_answers
 from propose import parse_plain_object
@@ -67,6 +67,9 @@ def _decide(path, ours, base, theirs, merge):
     if ours == base:
         return ("updated", theirs)
     text, conflicts = merge(ours, base, theirs)
+    # Prose only: in settings or code, the templates' lines may set again what the section sets.
+    if path.endswith(".md"):
+        text, conflicts = settle_kept_clashes((text, conflicts), MERGE_LABELS, (ours, base, theirs))
     # Git's line merge cannot place a key the repo moved; a key-by-key merge can.
     if conflicts and path.endswith(".json"):
         merged = _merge_json(ours, base, theirs)

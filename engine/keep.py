@@ -77,3 +77,124 @@ def kept_sections(text, file):
     if opened:
         raise KeepError("%s line %d: %s is never closed" % (file, opened, _OPEN))
     return sections
+
+
+def _is_only_kept(lines):
+    """Whether every line is blank or part of a kept section that opens and closes here."""
+    is_inside = False
+    for line in lines:
+        if _CLOSE in line:
+            if not is_inside:
+                return False
+            is_inside = False
+        elif _OPEN in line:
+            if is_inside:
+                return False
+            is_inside = True
+        elif not is_inside and line.strip(" \t\r"):
+            return False
+    return not is_inside
+
+
+# A line that may be a table row or indented code, where the templates can set again what a kept section sets.
+# Indented code always has a tab or four spaces in a row, also behind a quote or list marker.
+_NOT_PROSE = re.compile(r"\||\t| {4}")
+
+# A code fence at the left edge, and the lines that may start code any other way: a fence further in or a
+# line that holds two, HTML for code or a comment left open, and any line that starts with `<`, since it may
+# open an HTML block, where a fence opens nothing. A comment that closes on its line opens none.
+_FENCE = re.compile(r"`{3,}(?=[^`]*$)|~{3,}")
+_OTHER_FENCE = re.compile(r"^[\uFEFF \t>*+\-0-9.)]+(?:`{3}|~{3})|\r[^\n]")
+_CODE_HTML = re.compile(
+    r"<(?:pre|script|style|textarea|code|samp|kbd|tt)\b|<!--(?![^\n]*-->)", re.I | re.A)
+_HTML_BLOCK = re.compile(r"^[\uFEFF ]*<(?!!--[^\n]*-->)")
+_UNSURE = "?"
+
+
+def _fence_after(opened, line):
+    """The fence still open after a line: its characters, "" for none, or _UNSURE for good once a
+    line may have started code in a way not followed here, since one question too many beats
+    settling inside code."""
+    if opened == _UNSURE or _OTHER_FENCE.search(line) or _CODE_HTML.search(line):
+        return _UNSURE
+    if not opened and _HTML_BLOCK.search(line):
+        return _UNSURE
+    found = _FENCE.match(line)
+    mark = found.group() if found else ""
+    if not opened:
+        return mark
+    return "" if mark.startswith(opened) and not line[len(mark):].strip(" \t\r") else opened
+
+
+def _beside_kept(ours, base, theirs):
+    """The lines that settle a clash where the repo only put kept sections above or below lines
+    the templates changed: the sections stay, and the templates' lines take the place of the old
+    ones. None when the repo changed anything else there, or when the old lines fit in more than
+    one spot."""
+    if any(_NOT_PROSE.search(line) for line in base + theirs):
+        return None
+    if not base or not any(_OPEN in line for line in ours):
+        return None
+    fits = []
+    for at in range(len(ours) - len(base) + 1):
+        above, below = ours[:at], ours[at + len(base):]
+        if ours[at:at + len(base)] == base and _is_only_kept(above) and _is_only_kept(below):
+            fits.append(above + theirs + below)
+    return fits[0] if len(fits) == 1 else None
+
+
+def _index(lines, mark, start):
+    """The first line from `start` on that equals the mark, -1 for none or a negative start."""
+    return next((i for i in range(start, len(lines)) if lines[i] == mark), -1) if start >= 0 else -1
+
+
+# A line of a text that reads as one git writes around a clash.
+_MARKER_LINE = re.compile(r"(?:^|\n)(?:<{7} |\|{7} |>{7} |={7}\r?(?:\n|$))")
+
+# How a text with front matter opens, and the line at each end of it. Editors put a byte-order mark before
+# the first and spaces after either, so both are read loosely: a miss would settle a clash between two keys.
+_FRONT_OPENER = re.compile(r"\uFEFF?\s*---")
+_FRONT_EDGE = re.compile(r"\uFEFF?---[ \t]*\r?$")
+
+
+def settle_kept_clashes(merged, labels, texts):
+    """Git reports changes on neighbouring lines as a clash, so a kept section right beside a line
+    the templates changed clashes though neither side touched the other's text. Settles those
+    clashes in a `git merge-file --diff3` result, its text and number of conflicts, and leaves every
+    other one as it is. `labels` and `texts` are the merge's own, the repo's first. Settles none when
+    a text holds a line that reads as a marker, since git's markers then cannot be told from it.
+    Settles none in code or front matter either, whose lines the templates may set again: front
+    matter ends at its second edge line outside every clash, and a clash that holds a fence leaves
+    the rest of the text unsure."""
+    if not merged[1] or any(_MARKER_LINE.search(text) for text in texts):
+        return merged
+    lines = merged[0].split("\n")
+    bare = [line[:-1] if line.endswith("\r") else line for line in lines]
+    edges = 2 if any(_FRONT_OPENER.match(text) for text in texts) else 0
+    fence = ""
+    out = []
+    conflicts = 0
+    at = 0
+    while at < len(lines):
+        if bare[at] != "<<<<<<< " + labels[0]:
+            fence = _fence_after(fence, lines[at])
+            if edges and not fence and _FRONT_EDGE.match(lines[at]):
+                edges -= 1
+            out.append(lines[at])
+            at += 1
+            continue
+        middle = _index(bare, "||||||| " + labels[1], at)
+        split = _index(bare, "=======", middle)
+        end = _index(bare, ">>>>>>> " + labels[2], split)
+        if any(_fence_after("", line) for line in lines[at + 1:max(at, end)]):
+            fence = _UNSURE
+        settled = None
+        if end >= 0 and not edges and not fence:
+            settled = _beside_kept(lines[at + 1:middle], lines[middle + 1:split], lines[split + 1:end])
+        last = max(at, end)
+        if settled is None:
+            conflicts += 1
+            settled = lines[at:last + 1]
+        out.extend(settled)
+        at = last + 1
+    return "\n".join(out), conflicts

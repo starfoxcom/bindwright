@@ -53,6 +53,16 @@ const STAYS_CONFLICT = {
     .replace(/\n\}\n$/, ',\n  "//end": "bindwright:end-keep"\n}\n'),
 };
 
+test("a kept setting beside one the templates now set too stays a conflict", needsPython, async () => {
+  const kept = '    "//keep": "bindwright:keep",\n    "commit": "mine",\n    "//end": "bindwright:end-keep",\n';
+  const { out } = await update((r) => {
+    const base = r.read(SETTINGS).replace('    "commit": "",\n', '    "old": "",\n');
+    r.pristine.files[SETTINGS] = base;
+    r.write(SETTINGS, base.replace('    "old": "",\n', `${kept}    "old": "",\n`));
+  });
+  assert.deepEqual(out.conflict, [SETTINGS]);
+});
+
 // Text both twins read and reprint alike; update() compares the two engines' bytes.
 const MERGES_ALIKE = {
   "a number written with a fraction": atTop('"ratio": 1.0'),
