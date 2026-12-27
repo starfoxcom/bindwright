@@ -25,6 +25,18 @@ const ROWS = [
   { name: 'a quiet push that prints nothing', pushOut: '' },
 ]
 
+test('a practice push starts no watch, and a real one does', async ($, on) => {
+  const { seen, clock } = world(on)
+  seen.isReadable = true
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'git push --dry-run origin feature/x' } as never)
+  await clock.advance(POLL_MS)
+  expect(seen.checksRead).toBe(0)
+  await $.tool.call({ tool: 'Bash', command: 'git push origin feature/x' } as never)
+  await clock.advance(POLL_MS)
+  expect(seen.checksRead).toBeGreaterThan(0)
+})
+
 for (const row of ROWS) {
   test(`${row.name}, then a PR opened in its own call, wakes the session for the new PR`, async ($, on) => {
     const { seen, clock } = world(on)
