@@ -20,6 +20,12 @@ const front = (open, close) => {
   const text = (first, last, keys) => `${first}\nname: x\nuse: y\n${keys}a: 1\n${last}\nbody\n`;
   return [text("---", "---", "b: 1\n"), text(open, close, `b: 1\n${KEPT}`), text("---", "---", "b: 2\nmine\n"), 1];
 };
+// A changed line with a kept section above it, inside a longer text and with every line indented alike.
+const within = (above, below = "", indent = "") => {
+  const base = `${above}${indent}a\n${indent}b\n${indent}c\n${below}`;
+  const put = (lines) => base.replace(`${indent}b\n`, lines);
+  return [base, put(`${KEPT}${indent}b\n`), put(`${indent}mine\n${indent}B\n`), 1];
+};
 const merge = (...texts) => settleKeptClashes(gitMerge(...texts), MERGE_LABELS, texts);
 
 // Each row: the last update's text, the repo's, the templates', and the settled text.
@@ -33,6 +39,8 @@ const SETTLED = {
   "Windows line endings": [crlf("a\nb\nc\n"), crlf(`a\n${KEPT}b\nc\n`), crlf("a\nB\nc\n"), crlf(`a\n${KEPT}B\nc\n`)],
   "a line below the front matter": ["---\na: 1\n---\nb\nc\nd\n", `---\na: 1\n---\nb\n${KEPT}c\nd\n`,
     "---\na: 1\n---\nb\nC\nd\n", `---\na: 1\n---\nb\n${KEPT}C\nd\n`],
+  "a line below a code block": ["~~~~\n~~~\n~~~~\na\nb\nc\n", `~~~~\n~~~\n~~~~\na\n${KEPT}b\nc\n`,
+    "~~~~\n~~~\n~~~~\na\nB\nc\n", `~~~~\n~~~\n~~~~\na\n${KEPT}B\nc\n`],
   "no final newline": ["a\nb\n", `a\n${KEPT}b`, "a\nB\n", `a\n${KEPT}B`],
 };
 
@@ -53,6 +61,17 @@ const CLASHING = {
   "front matter closed with a space after it": front("---", "--- "),
   "front matter closed by dots": front("---", "..."),
   "front matter after a blank line": front("\n---", "---"),
+  "front matter after a byte-order mark and a blank line": front("\uFEFF\n---", "---"),
+  "a line of fenced code": within("```sh\n", "```\n"),
+  "a line of code fenced with tildes": within("~~~\n", "~~~\n"),
+  "a line of a code block that shows another": within("````md\n```sh\nx\n```\n", "````\n"),
+  "a line of a code block in a list": within("- ```sh\n", "  ```\n", "  "),
+  "a line of a block after one an indented fence closed": within("```\nx\n  ```\n```\n", "```\n"),
+  "a line of indented code": within("x\n\n", "", "    "),
+  "a line of code in HTML": within("<pre>\n", "</pre>\n"),
+  "a line of code below a comment that shows a fence": within("<!--\n```\n-->\n```\n", "```\n"),
+  "a clash that opens a code block": ["a\nb\nc\n", `a\n${KEPT}b\nc\n`, "a\n```\nB\n```\nc\n", 1],
+  "a row of a table with no outer bars": ["a|1\nb|1\nc|1\n", `a|1\n${KEPT}b|1\nc|1\n`, "a|1\nb|2\nc|1\n", 1],
   "a second clash with no section": ["a\nb\nc\nd\ne\nf\n", `a\n${KEPT}b\nc\nd\nours\nf\n`, "a\nB\nc\nd\nE\nf\n", 1],
 };
 

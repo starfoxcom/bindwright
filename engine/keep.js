@@ -89,14 +89,28 @@ function isOnlyKept(lines) {
   return !isInside;
 }
 
-// A table row, which can set again what a kept section sets.
-const TABLE_ROW = /^[ \t]*\|/;
+// A line that may be a table row or indented code, where the templates can set again what a kept section sets.
+const NOT_PROSE = /\||^(?: {4}| {0,3}\t)/;
+
+// A code fence at the left edge, and a line that may start code any other way.
+const FENCE = /^(?:`{3,}(?=[^`]*$)|~{3,})/;
+const OTHER_CODE = /^[ \t>*+\-0-9.)]+(?:`{3}|~{3})|<(?:pre|script|style)\b|<!--(?!.*-->)/i;
+const UNSURE = "?";
+
+// The fence still open after a line: its characters, "" for none, or UNSURE for good once a line may
+// have started code in a way not followed here, since one question too many beats settling inside code.
+function fenceAfter(open, line) {
+  if (open === UNSURE || OTHER_CODE.test(line)) return UNSURE;
+  const [mark] = FENCE.exec(line) ?? [""];
+  if (!open) return mark;
+  return mark.startsWith(open) && BLANK.test(line.slice(mark.length)) ? "" : open;
+}
 
 // The lines that settle a clash where the repo only put kept sections above or below lines the
 // templates changed: the sections stay, and the templates' lines take the place of the old ones.
 // Null when the repo changed anything else there, or when the old lines fit in more than one spot.
 function besideKept(ours, base, theirs) {
-  if ([...base, ...theirs].some((line) => TABLE_ROW.test(line))) return null;
+  if ([...base, ...theirs].some((line) => NOT_PROSE.test(line))) return null;
   if (base.length === 0 || !ours.some((line) => line.includes(OPEN))) return null;
   const fits = [];
   for (let at = 0; at + base.length <= ours.length; at++) {
@@ -111,35 +125,39 @@ function besideKept(ours, base, theirs) {
 // A line of a text that reads as one git writes around a clash.
 const MARKER_LINE = /(?:^|\n)(?:<{7} |\|{7} |>{7} |={7}\r?(?:\n|$))/;
 
-// How a text with front matter opens, and the line that closes it. Editors put a byte-order mark before the
-// first and spaces after either, so both are read loosely: a miss would settle a clash between two keys.
+// How a text with front matter opens, and the line at each end of it. Editors put a byte-order mark before
+// the first and spaces after either, so both are read loosely: a miss would settle a clash between two keys.
 const FRONT_OPENER = /^\uFEFF?\s*---/;
-const FRONT_CLOSER = /^---[ \t]*\r?$/;
+const FRONT_EDGE = /^\uFEFF?---[ \t]*\r?$/;
 
 // Git reports changes on neighbouring lines as a clash, so a kept section right beside a line the
 // templates changed clashes though neither side touched the other's text. Settles those clashes in
 // a `git merge-file --diff3` result, { text, conflicts }, and leaves every other one as it is.
 // `labels` and `texts` are the merge's own, the repo's first. Settles none when a text holds a line
-// that reads as a marker, since git's markers then cannot be told from it. When a text opens with front
-// matter, whose keys the templates may set again, settles none before a line outside every clash closes it.
+// that reads as a marker, since git's markers then cannot be told from it. Settles none in code or front
+// matter either, whose lines the templates may set again: front matter ends at its second edge line outside
+// every clash, and a clash that holds a fence leaves the rest of the text unsure.
 export function settleKeptClashes(merged, labels, texts) {
   if (!merged.conflicts || texts.some((text) => MARKER_LINE.test(text))) return merged;
   const [ours, base, theirs] = labels;
   const lines = merged.text.split("\n");
   const bare = lines.map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
-  let isFront = texts.some((text) => FRONT_OPENER.test(text));
+  let edges = texts.some((text) => FRONT_OPENER.test(text)) ? 2 : 0;
+  let fence = "";
   const out = [];
   let conflicts = 0;
   for (let at = 0; at < lines.length; at++) {
     if (bare[at] !== `<<<<<<< ${ours}`) {
-      if (FRONT_CLOSER.test(lines[at]) && out.some((line) => !BLANK.test(line))) isFront = false;
+      fence = fenceAfter(fence, lines[at]);
+      if (edges && !fence && FRONT_EDGE.test(lines[at])) edges--;
       out.push(lines[at]);
       continue;
     }
     const middle = bare.indexOf(`||||||| ${base}`, at);
     const split = middle < 0 ? -1 : bare.indexOf("=======", middle);
     const end = split < 0 ? -1 : bare.indexOf(`>>>>>>> ${theirs}`, split);
-    const settled = end < 0 || isFront ? null
+    if (lines.slice(at + 1, Math.max(at, end)).some((line) => fenceAfter("", line))) fence = UNSURE;
+    const settled = end < 0 || edges || fence ? null
       : besideKept(lines.slice(at + 1, middle), lines.slice(middle + 1, split), lines.slice(split + 1, end));
     if (settled === null) conflicts++;
     out.push(...(settled ?? lines.slice(at, Math.max(at, end) + 1)));
