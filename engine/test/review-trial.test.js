@@ -167,6 +167,20 @@ test("each arm follows its own CI prompt in place of the trial's short one", asy
   assert.deepEqual([missedBy(CLEAN_PROMPT.path), missedBy(LIVE_PROMPT.path)], [0, 1]);
 });
 
+// Without it, a replayed commit's own tests fill the user's temp folder.
+test("every reviewer and judge is told to work in a temp folder of its own and delete it", async () => {
+  const stub = stubAgent();
+  const untold = [];
+  const agent = async (prompt, options) => {
+    if (!/mktemp -d -t bw-replay-X+/.test(prompt) || !/delete the folder/.test(prompt)) untold.push(options.label);
+    return stub.agent(prompt, options);
+  };
+  await run({ plan: "max", arms: ARMS, tasks: TASKS }, agent);
+  await run({ plan: "max", arms: PROMPT_ARMS, tasks: TASKS }, agent);
+  assert.ok(stub.calls > 0);
+  assert.deepEqual(untold, []);
+});
+
 // Each arm reviews by its own guide alone, named nowhere else in its prompt: a reviewer here
 // catches the defect only when its guide holds the draft's item, so the draft arm takes the dirty
 // state and the board names it.
