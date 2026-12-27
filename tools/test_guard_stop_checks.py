@@ -9,12 +9,13 @@ they behave the same on Windows and Linux.
 import importlib.util
 import json
 import os
-import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from temp_folder import temp_folder  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOOK = os.path.join(ROOT, "_core", "project-template", ".claude", "hooks", "stop-checks.py")
@@ -34,8 +35,7 @@ def stop_event(project, **fields):
 
 class StopChecksTest(unittest.TestCase):
     def setUp(self):
-        self.project = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.project, True)
+        self.project = temp_folder(self)
         subprocess.run(["git", "init", "-q", self.project], check=True)
 
     def write_config(self, commands, project=None):
@@ -74,8 +74,7 @@ class StopChecksTest(unittest.TestCase):
         self.assertEqual(done.stderr, b"")
 
     def test_not_a_git_repo_exits_0_without_running_a_check(self):
-        outside = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, outside, True)
+        outside = temp_folder(self)
         self.write_config([FAILING], project=outside)
         env = dict(os.environ, CLAUDE_PROJECT_DIR=outside, CLAUDE_CODE_REMOTE="true",
                    GIT_CEILING_DIRECTORIES=os.path.dirname(outside))
@@ -136,8 +135,7 @@ class TimeoutTest(unittest.TestCase):
             spec.loader.exec_module(hook)
         finally:
             sys.dont_write_bytecode = writes_bytecode
-        folder = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, folder, True)
+        folder = temp_folder(self)
         sleeper = "[sys.executable, '-c', 'import time; time.sleep(5)']"
         command = ('%s -c "import subprocess, sys, time; child = subprocess.Popen(%s); '
                    "open('child.pid', 'w').write(str(child.pid)); time.sleep(5)\"" % (PYTHON, sleeper))

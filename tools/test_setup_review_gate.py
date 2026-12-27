@@ -4,8 +4,10 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from temp_folder import temp_folder  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -59,7 +61,7 @@ def tool(name):
 @unittest.skipUnless(tool("bash") and tool("jq"), "needs bash and jq")
 class SetupScript(unittest.TestCase):
     def setUp(self):
-        self.dir = tempfile.mkdtemp()
+        self.dir = temp_folder(self)
         self.state = os.path.join(self.dir, "state.json")
         self.log = os.path.join(self.dir, "log.jsonl")
         stub = FAKE_GH
