@@ -100,12 +100,14 @@ def _is_only_kept(lines):
 # Indented code always has a tab or four spaces in a row, also behind a quote or list marker.
 _NOT_PROSE = re.compile(r"\||\t| {4}")
 
-# A code fence at the left edge, and a line that may start code any other way.
+# A code fence at the left edge, and the lines that may start code any other way: a fence further in or a
+# line that holds two, HTML for code or a comment left open, and any line that starts with `<`, since it may
+# open an HTML block, where a fence opens nothing. A comment that closes on its line opens none.
 _FENCE = re.compile(r"`{3,}(?=[^`]*$)|~{3,}")
-_OTHER_CODE = re.compile(
-    r"^[ \t>*+\-0-9.)]+(?:`{3}|~{3})"
-    r"|<(?:pre|script|style|textarea|code|samp|kbd|tt)\b|<!--(?!.*-->)",
-    re.I)
+_OTHER_FENCE = re.compile(r"^[\uFEFF \t>*+\-0-9.)]+(?:`{3}|~{3})|\r[^\n]")
+_CODE_HTML = re.compile(
+    r"<(?:pre|script|style|textarea|code|samp|kbd|tt)\b|<!--(?![^\n]*-->)", re.I | re.A)
+_HTML_BLOCK = re.compile(r"^[\uFEFF ]*<(?!!--[^\n]*-->)")
 _UNSURE = "?"
 
 
@@ -113,7 +115,9 @@ def _fence_after(opened, line):
     """The fence still open after a line: its characters, "" for none, or _UNSURE for good once a
     line may have started code in a way not followed here, since one question too many beats
     settling inside code."""
-    if opened == _UNSURE or _OTHER_CODE.search(line):
+    if opened == _UNSURE or _OTHER_FENCE.search(line) or _CODE_HTML.search(line):
+        return _UNSURE
+    if not opened and _HTML_BLOCK.search(line):
         return _UNSURE
     found = _FENCE.match(line)
     mark = found.group() if found else ""

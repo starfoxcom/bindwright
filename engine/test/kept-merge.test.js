@@ -41,6 +41,9 @@ const SETTLED = {
     "---\na: 1\n---\nb\nC\nd\n", `---\na: 1\n---\nb\n${KEPT}C\nd\n`],
   "a line below a code block": ["~~~~\n~~~\n~~~~\na\nb\nc\n", `~~~~\n~~~\n~~~~\na\n${KEPT}b\nc\n`,
     "~~~~\n~~~\n~~~~\na\nB\nc\n", `~~~~\n~~~\n~~~~\na\n${KEPT}B\nc\n`],
+  "a line below a closed comment and code that shows a tag": ["<!-- x -->\n```\n<div>\n```\na\nb\nc\n",
+    `<!-- x -->\n\`\`\`\n<div>\n\`\`\`\na\n${KEPT}b\nc\n`, "<!-- x -->\n```\n<div>\n```\na\nB\nc\n",
+    `<!-- x -->\n\`\`\`\n<div>\n\`\`\`\na\n${KEPT}B\nc\n`],
   "no final newline": ["a\nb\n", `a\n${KEPT}b`, "a\nB\n", `a\n${KEPT}B`],
 };
 
@@ -73,6 +76,10 @@ const CLASHING = {
   "a line of code in HTML": within("<pre>\n", "</pre>\n"),
   "a line of an HTML code element": within("<code>\n", "</code>\n"),
   "a line of code below a comment that shows a fence": within("<!--\n```\n-->\n```\n", "```\n"),
+  "a line of code below a fence inside an HTML block": within("<div>\n```\n</div>\n\n```\n", "```\n"),
+  "a line of code below a fence inside a processing instruction": within("<?x\n\n```\n?>\n```\n", "```\n"),
+  "a line of code after a byte-order mark": within("\uFEFF```sh\n", "```\n"),
+  "a line of code whose fence follows a lone carriage return": within("x\r```sh\n", "```\n"),
   "a clash that opens a code block": ["a\nb\nc\n", `a\n${KEPT}b\nc\n`, "a\n```\nB\n```\nc\n", 1],
   "a row of a table with no outer bars": ["a|1\nb|1\nc|1\n", `a|1\n${KEPT}b|1\nc|1\n`, "a|1\nb|2\nc|1\n", 1],
   "a second clash with no section": ["a\nb\nc\nd\ne\nf\n", `a\n${KEPT}b\nc\nd\nours\nf\n`, "a\nB\nc\nd\nE\nf\n", 1],

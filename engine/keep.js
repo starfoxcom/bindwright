@@ -93,15 +93,20 @@ function isOnlyKept(lines) {
 // Indented code always has a tab or four spaces in a row, also behind a quote or list marker.
 const NOT_PROSE = /\||\t| {4}/;
 
-// A code fence at the left edge, and a line that may start code any other way.
+// A code fence at the left edge, and the lines that may start code any other way: a fence further in or a
+// line that holds two, HTML for code or a comment left open, and any line that starts with `<`, since it may
+// open an HTML block, where a fence opens nothing. A comment that closes on its line opens none.
 const FENCE = /^(?:`{3,}(?=[^`]*$)|~{3,})/;
-const OTHER_CODE = /^[ \t>*+\-0-9.)]+(?:`{3}|~{3})|<(?:pre|script|style|textarea|code|samp|kbd|tt)\b|<!--(?!.*-->)/i;
+const OTHER_FENCE = /^[\uFEFF \t>*+\-0-9.)]+(?:`{3}|~{3})|\r[^\n]/;
+const CODE_HTML = /<(?:pre|script|style|textarea|code|samp|kbd|tt)\b|<!--(?![^\n]*-->)/i;
+const HTML_BLOCK = /^[\uFEFF ]*<(?!!--[^\n]*-->)/;
 const UNSURE = "?";
 
 // The fence still open after a line: its characters, "" for none, or UNSURE for good once a line may
 // have started code in a way not followed here, since one question too many beats settling inside code.
 function fenceAfter(open, line) {
-  if (open === UNSURE || OTHER_CODE.test(line)) return UNSURE;
+  if (open === UNSURE || OTHER_FENCE.test(line) || CODE_HTML.test(line)) return UNSURE;
+  if (!open && HTML_BLOCK.test(line)) return UNSURE;
   const [mark] = FENCE.exec(line) ?? [""];
   if (!open) return mark;
   return mark.startsWith(open) && BLANK.test(line.slice(mark.length)) ? "" : open;
