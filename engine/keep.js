@@ -104,12 +104,18 @@ function besideKept(ours, base, theirs) {
   return fits.length === 1 ? fits[0] : null;
 }
 
+// A line of a text that reads as one git writes around a clash.
+const MARKER_LINE = /(?:^|\n)(?:<{7} |\|{7} |>{7} |={7}\r?(?:\n|$))/;
+
 // Git reports changes on neighbouring lines as a clash, so a kept section right beside a line the
 // templates changed clashes though neither side touched the other's text. Settles those clashes in
-// a `git merge-file --diff3` result with these three labels, and leaves every other one as it is.
-// Returns { text, conflicts }, the number of clashes left.
-export function settleKeptClashes(text, [ours, base, theirs]) {
-  const lines = text.split("\n");
+// a `git merge-file --diff3` result, { text, conflicts }, and leaves every other one as it is.
+// `labels` and `texts` are the merge's own, the repo's first. Settles none when a text holds a line
+// that reads as a marker, since git's markers then cannot be told from it.
+export function settleKeptClashes(merged, labels, texts) {
+  if (!merged.conflicts || texts.some((text) => MARKER_LINE.test(text))) return merged;
+  const [ours, base, theirs] = labels;
+  const lines = merged.text.split("\n");
   const bare = lines.map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
   const out = [];
   let conflicts = 0;

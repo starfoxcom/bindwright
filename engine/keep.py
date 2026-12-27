@@ -116,12 +116,19 @@ def _index(lines, mark, start):
     return next((i for i in range(start, len(lines)) if lines[i] == mark), -1) if start >= 0 else -1
 
 
-def settle_kept_clashes(text, labels):
+# A line of a text that reads as one git writes around a clash.
+_MARKER_LINE = re.compile(r"(?:^|\n)(?:<{7} |\|{7} |>{7} |={7}\r?(?:\n|$))")
+
+
+def settle_kept_clashes(merged, labels, texts):
     """Git reports changes on neighbouring lines as a clash, so a kept section right beside a line
     the templates changed clashes though neither side touched the other's text. Settles those
-    clashes in a `git merge-file --diff3` result with these three labels, and leaves every other
-    one as it is. Returns the text and the number of clashes left."""
-    lines = text.split("\n")
+    clashes in a `git merge-file --diff3` result, its text and number of conflicts, and leaves every
+    other one as it is. `labels` and `texts` are the merge's own, the repo's first. Settles none when
+    a text holds a line that reads as a marker, since git's markers then cannot be told from it."""
+    if not merged[1] or any(_MARKER_LINE.search(text) for text in texts):
+        return merged
+    lines = merged[0].split("\n")
     bare = [line[:-1] if line.endswith("\r") else line for line in lines]
     out = []
     conflicts = 0

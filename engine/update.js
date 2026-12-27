@@ -99,7 +99,10 @@ function decide(path, { ours, base, theirs }, merge) {
   if (ours === null) return ["deleted"];
   if (ours === theirs || base === theirs) return ["unchanged"];
   if (ours === base) return ["updated", theirs];
-  const { text, conflicts } = merge(ours, base, theirs);
+  const lineMerge = merge(ours, base, theirs);
+  // Markdown only: in settings or code, the templates' lines may set again what the section sets.
+  const { text, conflicts } = path.endsWith(".md")
+    ? settleKeptClashes(lineMerge, MERGE_LABELS, [ours, base, theirs]) : lineMerge;
   // Git's line merge cannot place a key the repo moved; a key-by-key merge can.
   if (conflicts && path.endsWith(".json")) {
     const merged = mergeJson(ours, base, theirs);
@@ -178,9 +181,8 @@ export function planUpdate(rendered, pristine, { readRepo, owned, merge, version
   return result;
 }
 
-// A three-way merge by git, which every set-up repo has. `conflicts` counts the
-// clashes left once those beside a kept section are settled. Each shows all three
-// versions, labelled.
+// A three-way merge by git, which every set-up repo has: its exit status is
+// the number of conflicts. Each clash shows all three versions, labelled.
 export const MERGE_LABELS = ["this repo", "last setup or update", "today's templates"];
 
 // The text with a final newline, which git's line merge needs to read its last
@@ -203,9 +205,8 @@ export function gitMerge(ours, base, theirs) {
       return { text: endedAsOurs(decode(execFileSync("git", args), "git merge-file's output")), conflicts: 0 };
     } catch (err) {
       const clashes = typeof err.status === "number" && err.status > 0 && err.status < 128;
-      if (!clashes) throw err;
-      const { text, conflicts } = settleKeptClashes(decode(err.stdout, "git merge-file's output"), MERGE_LABELS);
-      return { text: endedAsOurs(text), conflicts };
+      if (clashes) return { text: endedAsOurs(decode(err.stdout, "git merge-file's output")), conflicts: err.status };
+      throw err;
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

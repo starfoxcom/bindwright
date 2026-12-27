@@ -6,13 +6,16 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gitMerge } from "../update.js";
+import { settleKeptClashes } from "../keep.js";
+import { gitMerge, MERGE_LABELS } from "../update.js";
 import { python } from "./python.js";
+import { RULE, needsPython, update } from "./update-run.js";
 
 const engine = join(dirname(fileURLToPath(import.meta.url)), "..");
 const KEPT = "<!-- bindwright:keep -->\nmine\n<!-- bindwright:end-keep -->\n";
 const ALSO = KEPT.replace("mine", "mine too");
 const crlf = (text) => text.replaceAll("\n", "\r\n");
+const merge = (...texts) => settleKeptClashes(gitMerge(...texts), MERGE_LABELS, texts);
 
 // Each row: the last update's text, the repo's, the templates', and the settled text.
 const SETTLED = {
@@ -33,29 +36,47 @@ const CLASHING = {
   "a line without markers beside the section": ["a\nb\nc\n", `a\nplain\n${KEPT}b\nc\n`, "a\nB\nc\n", 1],
   "the section holds the changed line": ["a\nb\nc\n", `a\n${KEPT.replace("mine", "b")}c\n`, "a\nB\nc\n", 1],
   "both added lines in the same place": ["a\nc\n", `a\n${KEPT}c\n`, "a\nnew\nc\n", 1],
+  "the section sits between two changed lines": ["a\nb\nc\nd\n", `a\nb\n${KEPT}c\nd\n`, "a\nB\nC\nd\n", 1],
+  "an old line that reads as a marker": ["a\nTitle\n=======\nc\n", `a\n${KEPT}Title\nc\n`, "a\nNew\nc\n", 1],
   "a second clash with no section": ["a\nb\nc\nd\ne\nf\n", `a\n${KEPT}b\nc\nd\nours\nf\n`, "a\nB\nc\nd\nE\nf\n", 1],
 };
 
 test("a kept section beside a line the templates changed settles by itself", () => {
   for (const [name, [base, ours, theirs, text]] of Object.entries(SETTLED)) {
-    assert.deepEqual(gitMerge(ours, base, theirs), { text, conflicts: 0 }, name);
+    assert.deepEqual(merge(ours, base, theirs), { text, conflicts: 0 }, name);
   }
 });
 
 test("a clash that is not only a kept section beside a change stays a clash", () => {
   for (const [name, [base, ours, theirs, conflicts]] of Object.entries(CLASHING)) {
-    const merged = gitMerge(ours, base, theirs);
+    const merged = merge(ours, base, theirs);
     assert.equal(merged.conflicts, conflicts, name);
     assert.equal(merged.text.split("<<<<<<< ").length - 1, conflicts, name);
   }
 });
 
+test("an update merges a rule whose kept section sits beside the changed line", needsPython, async () => {
+  let settled;
+  const { out, repo } = await update((r) => {
+    const today = r.read(RULE);
+    const [title] = today.split("\n");
+    const base = today.replace(title, "# An older title");
+    settled = today.replace(title, () => `${title}\n${KEPT.trimEnd()}`);
+    r.pristine.files[RULE] = base;
+    r.write(RULE, settled.replace(title, "# An older title"));
+  });
+  assert.deepEqual(out.merged, [RULE]);
+  assert.equal(repo.read(RULE), settled);
+});
+
 const PY = `
 import json, sys
 sys.path.insert(0, sys.argv[1])
-from update import git_merge
+from keep import settle_kept_clashes
+from update import MERGE_LABELS, git_merge
 jobs = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-sys.stdout.write(json.dumps([dict(zip(("text", "conflicts"), git_merge(*job))) for job in jobs]))
+merged = [settle_kept_clashes(git_merge(*job), MERGE_LABELS, job) for job in jobs]
+sys.stdout.write(json.dumps([dict(zip(("text", "conflicts"), result)) for result in merged]))
 `;
 
 test("the Python twin settles and keeps the same clashes", { skip: !python && "needs Python 3.8+" }, () => {
@@ -64,5 +85,5 @@ test("the Python twin settles and keeps the same clashes", { skip: !python && "n
   const run = spawnSync(python, ["-c", PY, engine], { input: JSON.stringify(jobs), encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
   const got = JSON.parse(run.stdout);
-  rows.forEach(([name], i) => assert.deepEqual(got[i], gitMerge(...jobs[i]), name));
+  rows.forEach(([name], i) => assert.deepEqual(got[i], merge(...jobs[i]), name));
 });
