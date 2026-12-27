@@ -16,8 +16,15 @@ async function lookUp($: Engine, ...queries: string[]) {
 // The session pushes at 0:01, looks things up at 1:01 and at 2:01, and the round settles red after that.
 // `doneAt` is when GitHub says the failed check finished.
 const ROWS = [
-  { name: 'made after the first check failed all count', doneAt: at(31_000), held: undefined, left: 'this step back waits for no more of it' },
-  { name: 'made before the first check failed do not count', doneAt: at(91_000), held: '2 more to go', left: '2 more lookup(s) to go for this step back, 3 counted already' },
+  {
+    name: 'made after the first check failed all count',
+    doneAt: at(31_000), held: undefined, left: 'this step back waits for no more of it',
+  },
+  {
+    name: 'made before the first check failed do not count',
+    doneAt: at(91_000), held: '2 more to go',
+    left: '2 more lookup(s) to go for this step back, 3 counted already',
+  },
   {
     name: 'count from the wake on when GitHub gives no time',
     doneAt: '0001-01-01T00:00:00Z', held: '5 more to go', left: '5 more lookup(s) to go for this step back',
