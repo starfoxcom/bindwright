@@ -1,0 +1,3 @@
+### Fixed
+
+- **The list of careless screen signs gives way to every rule of your own, and says what happens to older screens.** Only your design rules and a look you asked for won over a line of the list, so a review could block on a clash with a rule you keep in another file. Now any rule of your project wins where it disagrees. On a screen built before a line was in the list, the line covers what your change adds or edits, and an older break you leave as it was becomes separate work instead of something this change has to fix. Own docs to check: `own design rules, and a look the maintainer asked for`.
