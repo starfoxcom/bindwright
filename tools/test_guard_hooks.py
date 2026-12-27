@@ -15,11 +15,13 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import warnings
 
-from tools.temp_folder import temp_folder
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from temp_folder import temp_folder  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HELPER = os.path.join(REPO, "helper")
@@ -424,7 +426,6 @@ class GuardHookTest(unittest.TestCase):
         # The Attribution workflow loads develop's copy as a module and reads
         # these two names; importing it must not run main() or read stdin. A
         # main() call at import exits through SystemExit, which prints here.
-        import sys
         path = os.path.join(REPO, "_core", "global-template", "hooks", "no-ai-attribution.py")
         code = ("import importlib.util, sys\n"
                 "spec = importlib.util.spec_from_file_location('attribution_hook', sys.argv[1])\n"
@@ -1429,7 +1430,6 @@ class RunnerChainSweepTest(unittest.TestCase):
 
     def setUp(self):
         import random
-        import sys
         self.seed = int(os.environ.get("GUARD_SWEEP_SEED") or random.randrange(2 ** 32))
         self.rng = random.Random(self.seed)
         sys.path.insert(0, os.path.join(REPO, "_core", "global-template", "hooks"))

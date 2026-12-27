@@ -5,12 +5,14 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 import unittest.mock
 
-from tools.temp_folder import temp_folder
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from temp_folder import temp_folder  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

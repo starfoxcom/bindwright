@@ -4,9 +4,11 @@ import glob
 import os
 import shutil
 import subprocess
+import sys
 import unittest
 
-from tools.temp_folder import temp_folder
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from temp_folder import temp_folder  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATES = os.path.join(ROOT, "_core", "project-template", ".github", "workflows")

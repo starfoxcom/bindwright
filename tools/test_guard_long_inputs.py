@@ -7,7 +7,8 @@ import sys
 import time
 import unittest
 
-from tools.temp_folder import temp_folder
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from temp_folder import temp_folder  # noqa: E402
 
 # The hooks load from the templates, where a __pycache__ folder would ship with every bind.
 sys.dont_write_bytecode = True
