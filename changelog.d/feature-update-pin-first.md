@@ -1,0 +1,3 @@
+### Fixed
+
+- **`/bindwright:update` lands the helper pin before it touches any file.** The pin's small pull request used to come after the whole update had run, so the session had to stash the rest, your own changes included, and bring it back later. Now, when a project has the review's template check and its pin is older than the plugin, the update asks once, before it runs, whether to open and merge that pull request first. On a yes it runs on a branch cut on top of the merged pin, with nothing to stash; uncommitted changes of your own come along. On a no, or when the pin's pull request cannot merge yet, it says how to go on.
