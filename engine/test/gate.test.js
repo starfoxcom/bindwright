@@ -52,8 +52,8 @@ function settings(text) {
   }
 }
 
-// A workflow change lands on main first and its template follows in a PR of
-// its own, so on a PR into main a live workflow may lead its template.
+// A workflow change lands on main first and its template joins the cascade PR
+// into develop, so only on a PR into main may a live workflow lead its template.
 const leadsTemplate = (path) =>
   process.env.GITHUB_BASE_REF === "main" && path.startsWith(".github/workflows/");
 
