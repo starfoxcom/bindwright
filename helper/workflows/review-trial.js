@@ -121,7 +121,8 @@ mktemp -d -t bw-replay-XXXXXXXX and note the path it prints. Set TEMP, TMP and T
 every command that runs a test or a script, and keep every scratch file, clone and browser profile
 inside it. Let a browser pick its own debugging port (--remote-debugging-port=0). Before you return
 your result, after a failure or a timeout too, stop every other process whose command line holds
-the folder's name, wait until none is left, then delete the folder.`
+the folder's name, leaving out the search itself and the shell running it, wait until none is left,
+then delete the folder.`
 
 const TIER_FRAMING = {
   deep: `You are the on-demand deep-review tier of this repository's CI, reviewing one pull

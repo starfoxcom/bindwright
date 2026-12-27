@@ -14,7 +14,7 @@ Save the change first: `git diff <base>...HEAD` to a file in the session's scrat
 - the folder of this project's rules, `.claude/rules/`, which says what a finding is (code size, clean code, testing, security, dead code);
 - the bar and the verdict rule below, written into the brief before the first round;
 - that it reads and reports only: it posts, comments, labels, commits and pushes nothing, on GitHub or anywhere else, and returns its verdict to the session;
-- that its scratch files go only in a new folder of its own, made with `mktemp -d`, never in the session's scratchpad or another shared folder, where the two reviewers would overwrite each other's files, and that it deletes that folder before it returns its verdict;
+- that its scratch files go only in a new folder of its own inside the session's scratchpad, made with `mktemp -d "<scratchpad>/review-XXXXXXXX"`, with the scratchpad's path filled in, never straight in the scratchpad or anywhere else, since two reviewers sharing a folder would overwrite each other's files, and that it deletes that folder before it returns its verdict;
 - that a long test run may move to the background, and the verdict waits for its result.
 
 The **routine reviewer** reads the whole diff for correctness and for breaches of the project's rules, and runs the project's tests and its size check when it has one. It runs first, and lists any point it could not settle as a question, apart from its findings: a question is not a finding and leaves its verdict as it is. Whether the base branch already has a problem it found is never such a question: the bar below decides that one.
