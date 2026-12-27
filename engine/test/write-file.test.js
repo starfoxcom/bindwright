@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, renameSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 
 import { RENAME_TRIES, writeFileAtomic } from "../../helper/hooks/write-file.mjs";
+import { tempFolder } from "./temp-folder.cjs";
 
-const scratch = () => mkdtempSync(join(tmpdir(), "write-file-"));
+const scratch = () => tempFolder("write-file-");
 const refusing = (code, times) => {
   let calls = 0;
   const rename = (from, to) => {

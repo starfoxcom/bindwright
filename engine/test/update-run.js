@@ -2,14 +2,14 @@
 
 import assert from "node:assert/strict";
 import {
-  cpSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
+  cpSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PRISTINE, STAGING, makeRepo } from "./bound-repo.js";
 import { python } from "./python.js";
+import { tempFolder } from "./temp-folder.cjs";
 
 const engine = join(dirname(fileURLToPath(import.meta.url)), "..");
 const project = join(engine, "..");
@@ -31,7 +31,7 @@ export const engines = enginesIn(project);
 // edits that template's text, a string adds a new template with that text, and null drops it.
 // The kit's list of core files follows the change, since the bind reads templates from it.
 function kitWith(edits) {
-  const kit = mkdtempSync(join(tmpdir(), "update-kit-"));
+  const kit = tempFolder("update-kit-");
   const skipTests = (src) => !/[\\/](test|__pycache__)$/.test(src);
   cpSync(join(project, "engine"), join(kit, "engine"), { recursive: true, filter: skipTests });
   cpSync(join(project, "_core"), join(kit, "_core"), { recursive: true });

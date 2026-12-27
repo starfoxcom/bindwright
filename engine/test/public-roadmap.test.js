@@ -4,12 +4,12 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { python } from "./python.js";
+import { tempFolder } from "./temp-folder.cjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SCRIPTS = join(repo, "_core", "project-template", ".github", "scripts");
@@ -123,7 +123,7 @@ const words = (body) => body.split("\n\n<!-- public-roadmap -->")[0].trim();
 const summary = (text) => `## What\nInternal notes.\n\n### Public summary\n${text}\n\n### Current state\nWorking.\n`;
 
 function scene(privateIssues, settings = {}, publicRepo = "me/public", trackerRepo = null) {
-  const root = mkdtempSync(join(tmpdir(), "bw-public-"));
+  const root = tempFolder("bw-public-");
   mkdirSync(join(root, ".bindwright"));
   mkdirSync(join(root, ".github"));
   const answers = { advanced: { tracker: "github", trackerProject: null, trackerRepo, publicRoadmap: publicRepo } };

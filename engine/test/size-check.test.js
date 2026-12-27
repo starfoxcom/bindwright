@@ -6,15 +6,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync, chmodSync, rmSync,
+  mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync, chmodSync, rmSync,
   realpathSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname, delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
 import { python } from "./python.js";
 import "./quiet-git.js";
+import { tempFolder } from "./temp-folder.cjs";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SCRIPT = join(repo, "_core", "project-template", ".github", "scripts", "size_check.py");
@@ -63,7 +63,7 @@ const lines = (n, width = 1) => `${Array.from({ length: n }, () => "x".repeat(wi
 // A git repo holding the script, a rule and the given files. Only the given
 // files are staged, so the script and the stand-in are not measured.
 function makeRepo(files, rule = SMALL_RULE) {
-  const root = mkdtempSync(join(tmpdir(), "size-check-"));
+  const root = tempFolder("size-check-");
   const put = (path, text) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
@@ -384,7 +384,7 @@ const READS = [
 for (const [name, source, fn, length, exts = ["mjs", "ts"]] of READS) {
   for (const ext of exts) {
     test(`lizard reads .${ext}: ${name}`, { skip: skip || (!hasLizard && "needs lizard") }, () => {
-      const file = join(mkdtempSync(join(tmpdir(), "size-read-")), `case.${ext}`);
+      const file = join(tempFolder("size-read-"), `case.${ext}`);
       writeFileSync(file, `${source}export function next() {\n  return 1\n}\n`);
       const code = "import json, sys\nsys.path.insert(0, sys.argv[1])\nimport size_check\n"
         + "print(json.dumps([[f[0], f[1]] for f in size_check.functions(sys.argv[2])]))\n";

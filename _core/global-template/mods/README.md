@@ -152,6 +152,8 @@ node --test session-facts/test-helper/growth.spec.cjs   # session-facts' transcr
 node --test temp-sweep/test-helper/sweep.spec.cjs   # temp-sweep's temp folder cleanup
 ```
 
+Except for `temp-sweep`'s, the `node --test` lines work only inside a clone of the Bindwright repo, from `_core/global-template/mods/`: those tests share a helper with the engine's own, so those mods copied elsewhere cannot run them.
+
 Validation reports one warning per mod (no `author` field); that is expected.
 
 ### Editor typings

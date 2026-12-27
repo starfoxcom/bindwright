@@ -4,9 +4,9 @@
 const { test } = require('node:test')
 const assert = require('node:assert')
 const fs = require('fs')
-const os = require('os')
 const path = require('path')
 const { execFileSync } = require('child_process')
+const { tempFolder } = require('../../../../../engine/test/temp-folder.cjs')
 
 const { CHUNK_BYTES, growth } = require('../scripts/growth.cjs')
 
@@ -18,7 +18,7 @@ const quoted = () => JSON.stringify({ type: 'user', message: { content: boundary
 const record = (fill = 'x') => JSON.stringify({ type: 'assistant', text: fill })
 
 function transcript(lines) {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'session-facts-growth-')), 's.jsonl')
+  const file = path.join(tempFolder('session-facts-growth-'), 's.jsonl')
   fs.writeFileSync(file, lines.map(line => `${line}\n`).join(''))
   return file
 }
