@@ -15,6 +15,11 @@ const engine = join(dirname(fileURLToPath(import.meta.url)), "..");
 const KEPT = "<!-- bindwright:keep -->\nmine\n<!-- bindwright:end-keep -->\n";
 const ALSO = KEPT.replace("mine", "mine too");
 const crlf = (text) => text.replaceAll("\n", "\r\n");
+// A clash two lines below the opening line of a front matter, between a release's keys and a kept one.
+const front = (open, close) => {
+  const text = (first, last, keys) => `${first}\nname: x\nuse: y\n${keys}a: 1\n${last}\nbody\n`;
+  return [text("---", "---", "b: 1\n"), text(open, close, `b: 1\n${KEPT}`), text("---", "---", "b: 2\nmine\n"), 1];
+};
 const merge = (...texts) => settleKeptClashes(gitMerge(...texts), MERGE_LABELS, texts);
 
 // Each row: the last update's text, the repo's, the templates', and the settled text.
@@ -26,6 +31,8 @@ const SETTLED = {
   "the templates dropped the line": ["a\nb\nc\n", `a\n${KEPT}b\nc\n`, "a\nc\n", `a\n${KEPT}c\n`],
   "one line became two": ["a\nb\nc\n", `a\n${KEPT}b\nc\n`, "a\nB\nB2\nc\n", `a\n${KEPT}B\nB2\nc\n`],
   "Windows line endings": [crlf("a\nb\nc\n"), crlf(`a\n${KEPT}b\nc\n`), crlf("a\nB\nc\n"), crlf(`a\n${KEPT}B\nc\n`)],
+  "a line below the front matter": ["---\na: 1\n---\nb\nc\nd\n", `---\na: 1\n---\nb\n${KEPT}c\nd\n`,
+    "---\na: 1\n---\nb\nC\nd\n", `---\na: 1\n---\nb\n${KEPT}C\nd\n`],
   "no final newline": ["a\nb\n", `a\n${KEPT}b`, "a\nB\n", `a\n${KEPT}B`],
 };
 
@@ -40,6 +47,12 @@ const CLASHING = {
   "an old line that reads as a marker": ["a\nTitle\n=======\nc\n", `a\n${KEPT}Title\nc\n`, "a\nNew\nc\n", 1],
   "a table row the section may set too": ["|a|\n|b|\n|c|\n", `|a|\n${KEPT}|b|\n|c|\n`, "|a|\n|mine|\n|B|\n|c|\n", 1],
   "a key of the front matter": ["---\na: 1\nb: 1\n---\n", `---\na: 1\n${KEPT}b: 1\n---\n`, "---\na: 1\nb: 2\n---\n", 1],
+  "a key further down the front matter": front("---", "---"),
+  "front matter after a byte-order mark": front("\uFEFF---", "---"),
+  "front matter opened with a space after it": front("--- ", "---"),
+  "front matter closed with a space after it": front("---", "--- "),
+  "front matter closed by dots": front("---", "..."),
+  "front matter after a blank line": front("\n---", "---"),
   "a second clash with no section": ["a\nb\nc\nd\ne\nf\n", `a\n${KEPT}b\nc\nd\nours\nf\n`, "a\nB\nc\nd\nE\nf\n", 1],
 };
 

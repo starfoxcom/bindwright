@@ -96,8 +96,8 @@ def _is_only_kept(lines):
     return not is_inside
 
 
-# A Markdown line that can set again what a kept section sets: a table row, or an edge of the front matter.
-_SETTING_LINE = re.compile(r"[ \t]*\||---\r?$")
+# A table row, which can set again what a kept section sets.
+_TABLE_ROW = re.compile(r"[ \t]*\|")
 
 
 def _beside_kept(ours, base, theirs):
@@ -105,7 +105,7 @@ def _beside_kept(ours, base, theirs):
     the templates changed: the sections stay, and the templates' lines take the place of the old
     ones. None when the repo changed anything else there, or when the old lines fit in more than
     one spot."""
-    if any(_SETTING_LINE.match(line) for line in base + theirs):
+    if any(_TABLE_ROW.match(line) for line in base + theirs):
         return None
     if not base or not any(_OPEN in line for line in ours):
         return None
@@ -125,24 +125,32 @@ def _index(lines, mark, start):
 # A line of a text that reads as one git writes around a clash.
 _MARKER_LINE = re.compile(r"(?:^|\n)(?:<{7} |\|{7} |>{7} |={7}\r?(?:\n|$))")
 
+# How a text with front matter opens, and the line that closes it. Editors put a byte-order mark before the
+# first and spaces after either, so both are read loosely: a miss would settle a clash between two keys.
+_FRONT_OPENER = re.compile(r"\uFEFF?\s*---")
+_FRONT_CLOSER = re.compile(r"---[ \t]*\r?$")
+
 
 def settle_kept_clashes(merged, labels, texts):
     """Git reports changes on neighbouring lines as a clash, so a kept section right beside a line
     the templates changed clashes though neither side touched the other's text. Settles those
     clashes in a `git merge-file --diff3` result, its text and number of conflicts, and leaves every
     other one as it is. `labels` and `texts` are the merge's own, the repo's first. Settles none when
-    a text holds a line that reads as a marker, since git's markers then cannot be told from it, and
-    none in the front matter, whose keys the templates may set again."""
+    a text holds a line that reads as a marker, since git's markers then cannot be told from it. When
+    a text opens with front matter, whose keys the templates may set again, settles none before a line
+    outside every clash closes it."""
     if not merged[1] or any(_MARKER_LINE.search(text) for text in texts):
         return merged
     lines = merged[0].split("\n")
     bare = [line[:-1] if line.endswith("\r") else line for line in lines]
-    front_end = _index(bare, "---", 1) if bare[0] == "---" else -1
+    is_front = any(_FRONT_OPENER.match(text) for text in texts)
     out = []
     conflicts = 0
     at = 0
     while at < len(lines):
         if bare[at] != "<<<<<<< " + labels[0]:
+            if _FRONT_CLOSER.match(lines[at]) and any(line.strip(" \t\r") for line in out):
+                is_front = False
             out.append(lines[at])
             at += 1
             continue
@@ -150,7 +158,7 @@ def settle_kept_clashes(merged, labels, texts):
         split = _index(bare, "=======", middle)
         end = _index(bare, ">>>>>>> " + labels[2], split)
         settled = None
-        if end >= 0 and at >= front_end:
+        if end >= 0 and not is_front:
             settled = _beside_kept(lines[at + 1:middle], lines[middle + 1:split], lines[split + 1:end])
         last = max(at, end)
         if settled is None:
