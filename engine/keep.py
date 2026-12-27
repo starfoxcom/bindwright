@@ -96,11 +96,17 @@ def _is_only_kept(lines):
     return not is_inside
 
 
+# A Markdown line that can set again what a kept section sets: a table row, or an edge of the front matter.
+_SETTING_LINE = re.compile(r"[ \t]*\||---\r?$")
+
+
 def _beside_kept(ours, base, theirs):
     """The lines that settle a clash where the repo only put kept sections above or below lines
     the templates changed: the sections stay, and the templates' lines take the place of the old
     ones. None when the repo changed anything else there, or when the old lines fit in more than
     one spot."""
+    if any(_SETTING_LINE.match(line) for line in base + theirs):
+        return None
     if not base or not any(_OPEN in line for line in ours):
         return None
     fits = []
@@ -125,11 +131,13 @@ def settle_kept_clashes(merged, labels, texts):
     the templates changed clashes though neither side touched the other's text. Settles those
     clashes in a `git merge-file --diff3` result, its text and number of conflicts, and leaves every
     other one as it is. `labels` and `texts` are the merge's own, the repo's first. Settles none when
-    a text holds a line that reads as a marker, since git's markers then cannot be told from it."""
+    a text holds a line that reads as a marker, since git's markers then cannot be told from it, and
+    none in the front matter, whose keys the templates may set again."""
     if not merged[1] or any(_MARKER_LINE.search(text) for text in texts):
         return merged
     lines = merged[0].split("\n")
     bare = [line[:-1] if line.endswith("\r") else line for line in lines]
+    front_end = _index(bare, "---", 1) if bare[0] == "---" else -1
     out = []
     conflicts = 0
     at = 0
@@ -142,7 +150,7 @@ def settle_kept_clashes(merged, labels, texts):
         split = _index(bare, "=======", middle)
         end = _index(bare, ">>>>>>> " + labels[2], split)
         settled = None
-        if end >= 0:
+        if end >= 0 and at >= front_end:
             settled = _beside_kept(lines[at + 1:middle], lines[middle + 1:split], lines[split + 1:end])
         last = max(at, end)
         if settled is None:

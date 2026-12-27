@@ -67,7 +67,7 @@ def _decide(path, ours, base, theirs, merge):
     if ours == base:
         return ("updated", theirs)
     text, conflicts = merge(ours, base, theirs)
-    # Markdown only: in settings or code, the templates' lines may set again what the section sets.
+    # Prose only: in settings or code, the templates' lines may set again what the section sets.
     if path.endswith(".md"):
         text, conflicts = settle_kept_clashes((text, conflicts), MERGE_LABELS, (ours, base, theirs))
     # Git's line merge cannot place a key the repo moved; a key-by-key merge can.

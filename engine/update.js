@@ -100,7 +100,7 @@ function decide(path, { ours, base, theirs }, merge) {
   if (ours === theirs || base === theirs) return ["unchanged"];
   if (ours === base) return ["updated", theirs];
   const lineMerge = merge(ours, base, theirs);
-  // Markdown only: in settings or code, the templates' lines may set again what the section sets.
+  // Prose only: in settings or code, the templates' lines may set again what the section sets.
   const { text, conflicts } = path.endsWith(".md")
     ? settleKeptClashes(lineMerge, MERGE_LABELS, [ours, base, theirs]) : lineMerge;
   // Git's line merge cannot place a key the repo moved; a key-by-key merge can.

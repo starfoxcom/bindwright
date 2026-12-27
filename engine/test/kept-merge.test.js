@@ -38,6 +38,8 @@ const CLASHING = {
   "both added lines in the same place": ["a\nc\n", `a\n${KEPT}c\n`, "a\nnew\nc\n", 1],
   "the section sits between two changed lines": ["a\nb\nc\nd\n", `a\nb\n${KEPT}c\nd\n`, "a\nB\nC\nd\n", 1],
   "an old line that reads as a marker": ["a\nTitle\n=======\nc\n", `a\n${KEPT}Title\nc\n`, "a\nNew\nc\n", 1],
+  "a table row the section may set too": ["|a|\n|b|\n|c|\n", `|a|\n${KEPT}|b|\n|c|\n`, "|a|\n|mine|\n|B|\n|c|\n", 1],
+  "a key of the front matter": ["---\na: 1\nb: 1\n---\n", `---\na: 1\n${KEPT}b: 1\n---\n`, "---\na: 1\nb: 2\n---\n", 1],
   "a second clash with no section": ["a\nb\nc\nd\ne\nf\n", `a\n${KEPT}b\nc\nd\nours\nf\n`, "a\nB\nc\nd\nE\nf\n", 1],
 };
 

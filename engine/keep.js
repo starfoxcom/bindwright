@@ -89,10 +89,14 @@ function isOnlyKept(lines) {
   return !isInside;
 }
 
+// A Markdown line that can set again what a kept section sets: a table row, or an edge of the front matter.
+const SETTING_LINE = /^[ \t]*\||^---\r?$/;
+
 // The lines that settle a clash where the repo only put kept sections above or below lines the
 // templates changed: the sections stay, and the templates' lines take the place of the old ones.
 // Null when the repo changed anything else there, or when the old lines fit in more than one spot.
 function besideKept(ours, base, theirs) {
+  if ([...base, ...theirs].some((line) => SETTING_LINE.test(line))) return null;
   if (base.length === 0 || !ours.some((line) => line.includes(OPEN))) return null;
   const fits = [];
   for (let at = 0; at + base.length <= ours.length; at++) {
@@ -111,12 +115,14 @@ const MARKER_LINE = /(?:^|\n)(?:<{7} |\|{7} |>{7} |={7}\r?(?:\n|$))/;
 // templates changed clashes though neither side touched the other's text. Settles those clashes in
 // a `git merge-file --diff3` result, { text, conflicts }, and leaves every other one as it is.
 // `labels` and `texts` are the merge's own, the repo's first. Settles none when a text holds a line
-// that reads as a marker, since git's markers then cannot be told from it.
+// that reads as a marker, since git's markers then cannot be told from it, and none in the front matter,
+// whose keys the templates may set again.
 export function settleKeptClashes(merged, labels, texts) {
   if (!merged.conflicts || texts.some((text) => MARKER_LINE.test(text))) return merged;
   const [ours, base, theirs] = labels;
   const lines = merged.text.split("\n");
   const bare = lines.map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+  const frontEnd = bare[0] === "---" ? bare.indexOf("---", 1) : -1;
   const out = [];
   let conflicts = 0;
   for (let at = 0; at < lines.length; at++) {
@@ -127,7 +133,7 @@ export function settleKeptClashes(merged, labels, texts) {
     const middle = bare.indexOf(`||||||| ${base}`, at);
     const split = middle < 0 ? -1 : bare.indexOf("=======", middle);
     const end = split < 0 ? -1 : bare.indexOf(`>>>>>>> ${theirs}`, split);
-    const settled = end < 0 ? null
+    const settled = end < 0 || at < frontEnd ? null
       : besideKept(lines.slice(at + 1, middle), lines.slice(middle + 1, split), lines.slice(split + 1, end));
     if (settled === null) conflicts++;
     out.push(...(settled ?? lines.slice(at, Math.max(at, end) + 1)));
