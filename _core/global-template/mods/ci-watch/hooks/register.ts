@@ -3,7 +3,8 @@ import { atom, update, type EngineInterface, type Hook, type Register } from 'cl
 import type { Watch } from '../types'
 import { commandSteps, editSteps, mayBeOn, type WorkStep } from './branch'
 import { isCommitOrPush, isPreview, isPushOrPr, mergedNumber, targetFolder } from './command'
-import { laterPushRefusal, noteFirstRoundLookup, noteOpened, notePushed, openingRefusal } from './first-round'
+import { latchedStepBack, noteLookup } from './early-lookups'
+import { laterPushRefusal, noteOpened, notePushed, openingRefusal } from './first-round'
 import { gh, headOf, isClosed, prOfBranch, prWorkOf, PR_URL } from './pr-view'
 import { actionsIncident, STATUS_EVERY_MS, STATUS_SCRIPT, STUCK_MS } from './incident'
 import {
@@ -463,7 +464,7 @@ async function poll($: EngineInterface): Promise<void> {
   const isDue = (w: Watch) => due.some(d => isSameRun(d, w))
   // A red wake that asks for a step back latches it in the same save.
   const isStepBack = (w: Watch) => w.outcome === 'failed' && stepBacks.has(`${w.repo}#${w.number}`)
-  const latch = (w: Watch) => ({ stepBackTopics: [], stepBackNeeded: stepBacks.get(`${w.repo}#${w.number}`) })
+  const latch = (w: Watch) => latchedStepBack(stepBacks.get(`${w.repo}#${w.number}`))
   const marked = (w: Watch): Watch => ({ ...w, wakePending: true, ...(isStepBack(w) ? latch(w) : {}) })
   if (due.length > 0) live.watches = live.watches.map(w => (isDue(w) ? marked(w) : w))
   if (changed || isIncidentNoted || live.isUnsaved || live.watches.some(w => w.wakePending)) await save($)
@@ -572,7 +573,7 @@ function startPolling($: EngineInterface): Promise<void> {
 async function noteWebLookup($: EngineInterface, e: unknown): Promise<void> {
   const topic = lookupTopic(e)
   if (topic === undefined || (await isRetired($))) return
-  noteFirstRoundLookup(topic)
+  await noteLookup($, topic)
   if (!live.watches.some(w => w.stepBackTopics)) return
   const counted = (w: Watch): Watch => ({
     ...w, stepBackTopics: withTopic(w.stepBackTopics ?? [], topic, w.stepBackNeeded),

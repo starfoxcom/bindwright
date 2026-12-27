@@ -1,7 +1,8 @@
 // Where ci-watch keeps its files, and each PR's fix rounds, shared by every session.
 import type { EngineInterface } from 'claude-code'
 import type { Watch } from '../types'
-import { isRound, mayBeRound, recordRound, redStreak, roundOf, ROUNDS_FILE, SOURCES_NEEDED } from './rounds'
+import { firstFailureAt } from './early-lookups'
+import { isRound, mayBeRound, recordRound, redStreak, roundOf, ROUNDS_FILE } from './rounds'
 import type { PrRounds } from './rounds'
 import { givenDir } from './settings'
 
@@ -61,19 +62,18 @@ async function updateRounds($: EngineInterface, key: string, change: (pr?: PrRou
 // Each watch that settled on a pushed head is one round: red when a check failed. A watch that ran out of
 // time, whose only failure is a review run that never got to post its review, or whose PR conflicts with its base
 // says nothing about the code and is no round. A failed write leaves the count as it was. Returns,
-// per PR (as `owner/name#N`) with a red round, the lookups the step back it asks for takes.
-export async function recordRounds($: EngineInterface, settled: readonly Watch[]): Promise<Map<string, number>> {
-  const stepBacks = new Map<string, number>()
+// per PR (as `owner/name#N`) with a red round, when its first failed check finished, for the step back it asks for.
+type StepBacks = Map<string, number | undefined>
+export async function recordRounds($: EngineInterface, settled: readonly Watch[]): Promise<StepBacks> {
+  const stepBacks: StepBacks = new Map()
   for (const w of settled) {
     // A silent watch follows a head someone else pushed: no round of this session's.
     if (!mayBeRound(w) || w.outcome === undefined) continue
     const red = w.outcome === 'failed'
     const key = `${w.repo}#${w.number}`
-    const counted = (pr?: PrRounds) => {
-      if (red) stepBacks.set(key, SOURCES_NEEDED)
-      return recordRound(pr, w.headSha, red)
-    }
-    await updateRounds($, key, counted).catch(() => stepBacks.delete(key))
+    const counted = (pr?: PrRounds) => recordRound(pr, w.headSha, red)
+    const isCounted = await updateRounds($, key, counted).then(() => true, () => false)
+    if (red && isCounted) stepBacks.set(key, await firstFailureAt($, w))
   }
   return stepBacks
 }

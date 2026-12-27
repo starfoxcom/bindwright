@@ -18,8 +18,8 @@ const PUSH_OR_PR = new RegExp(`${PUSH}|${PR_CREATE}`)
 const PR_CREATE_ONLY = new RegExp(PR_CREATE)
 const PR_MERGE = new RegExp(`${AT_START}gh${GH_OPTS}\\s+pr${GH_OPTS}\\s+merge\\b([^|;&\\n]*)`)
 
-// A plain Bash command that commits nothing and whose every push is a dry run sends nothing, so nothing holds it
-// and it spends no lookups.
+// A plain Bash command that commits nothing and whose every push is a dry run sends nothing, so nothing holds it,
+// it spends no lookups and it starts no watch.
 // Any other shape, a PowerShell one included, counts as a real push.
 const sendsNothing = (command: string, isPowerShell: boolean) => !isPowerShell && isDryRunPush(command)
 
@@ -29,7 +29,7 @@ export function isPush(command: string, isPowerShell = false): boolean {
 }
 
 export function isPushOrPr(command: string, isPowerShell = false): boolean {
-  return PUSH_OR_PR.test(maskCommand(command, isPowerShell))
+  return PUSH_OR_PR.test(maskCommand(command, isPowerShell)) && !sendsNothing(command, isPowerShell)
 }
 
 // A new PR waits for its first round's research.
