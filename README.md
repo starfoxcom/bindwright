@@ -22,8 +22,6 @@ From the wrights marketplace (`starfoxcom/wrights`), which lists Bindwright and 
 /plugin install bindwright --marketplace starfoxcom/wrights
 ```
 
-Bindwright is also on its way to the plugin directory (`/plugin`, then Discover); until its listing is approved, the marketplace line above is the way in.
-
 In the Claude desktop app, from the marketplace, where `/plugin` does not run:
 
 1. Open the Code tab and start a new session in your project's folder.
