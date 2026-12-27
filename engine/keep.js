@@ -69,3 +69,63 @@ export function keptSections(text, file) {
   if (open) throw new Error(`${file} line ${open}: ${OPEN} is never closed`);
   return sections;
 }
+
+const BLANK = /^[ \t\r]*$/;
+
+// Whether every line is blank or part of a kept section that opens and closes here.
+function isOnlyKept(lines) {
+  let isInside = false;
+  for (const line of lines) {
+    if (line.includes(CLOSE)) {
+      if (!isInside) return false;
+      isInside = false;
+    } else if (line.includes(OPEN)) {
+      if (isInside) return false;
+      isInside = true;
+    } else if (!isInside && !BLANK.test(line)) {
+      return false;
+    }
+  }
+  return !isInside;
+}
+
+// The lines that settle a clash where the repo only put kept sections above or below lines the
+// templates changed: the sections stay, and the templates' lines take the place of the old ones.
+// Null when the repo changed anything else there, or when the old lines fit in more than one spot.
+function besideKept(ours, base, theirs) {
+  if (base.length === 0 || !ours.some((line) => line.includes(OPEN))) return null;
+  const fits = [];
+  for (let at = 0; at + base.length <= ours.length; at++) {
+    if (!base.every((line, i) => ours[at + i] === line)) continue;
+    const above = ours.slice(0, at);
+    const below = ours.slice(at + base.length);
+    if (isOnlyKept(above) && isOnlyKept(below)) fits.push([...above, ...theirs, ...below]);
+  }
+  return fits.length === 1 ? fits[0] : null;
+}
+
+// Git reports changes on neighbouring lines as a clash, so a kept section right beside a line the
+// templates changed clashes though neither side touched the other's text. Settles those clashes in
+// a `git merge-file --diff3` result with these three labels, and leaves every other one as it is.
+// Returns { text, conflicts }, the number of clashes left.
+export function settleKeptClashes(text, [ours, base, theirs]) {
+  const lines = text.split("\n");
+  const bare = lines.map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+  const out = [];
+  let conflicts = 0;
+  for (let at = 0; at < lines.length; at++) {
+    if (bare[at] !== `<<<<<<< ${ours}`) {
+      out.push(lines[at]);
+      continue;
+    }
+    const middle = bare.indexOf(`||||||| ${base}`, at);
+    const split = middle < 0 ? -1 : bare.indexOf("=======", middle);
+    const end = split < 0 ? -1 : bare.indexOf(`>>>>>>> ${theirs}`, split);
+    const settled = end < 0 ? null
+      : besideKept(lines.slice(at + 1, middle), lines.slice(middle + 1, split), lines.slice(split + 1, end));
+    if (settled === null) conflicts++;
+    out.push(...(settled ?? lines.slice(at, Math.max(at, end) + 1)));
+    at = Math.max(at, end);
+  }
+  return { text: out.join("\n"), conflicts };
+}

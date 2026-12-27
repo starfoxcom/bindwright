@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { STAGING, ANSWERS, PRISTINE, stateJson } from "./bind.js";
-import { OWNED, isOwned, keptSections, ownedPatterns } from "./keep.js";
+import { OWNED, isOwned, keptSections, ownedPatterns, settleKeptClashes } from "./keep.js";
 import { safe, refuseLinks } from "./apply.js";
 import { expandAnswers } from "./model.js";
 import { parsePlainObject } from "./propose.js";
@@ -178,8 +178,9 @@ export function planUpdate(rendered, pristine, { readRepo, owned, merge, version
   return result;
 }
 
-// A three-way merge by git, which every set-up repo has: its exit status is
-// the number of conflicts. Each clash shows all three versions, labelled.
+// A three-way merge by git, which every set-up repo has. `conflicts` counts the
+// clashes left once those beside a kept section are settled. Each shows all three
+// versions, labelled.
 export const MERGE_LABELS = ["this repo", "last setup or update", "today's templates"];
 
 // The text with a final newline, which git's line merge needs to read its last
@@ -202,8 +203,9 @@ export function gitMerge(ours, base, theirs) {
       return { text: endedAsOurs(decode(execFileSync("git", args), "git merge-file's output")), conflicts: 0 };
     } catch (err) {
       const clashes = typeof err.status === "number" && err.status > 0 && err.status < 128;
-      if (clashes) return { text: endedAsOurs(decode(err.stdout, "git merge-file's output")), conflicts: err.status };
-      throw err;
+      if (!clashes) throw err;
+      const { text, conflicts } = settleKeptClashes(decode(err.stdout, "git merge-file's output"), MERGE_LABELS);
+      return { text: endedAsOurs(text), conflicts };
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

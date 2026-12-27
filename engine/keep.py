@@ -77,3 +77,70 @@ def kept_sections(text, file):
     if opened:
         raise KeepError("%s line %d: %s is never closed" % (file, opened, _OPEN))
     return sections
+
+
+def _is_only_kept(lines):
+    """Whether every line is blank or part of a kept section that opens and closes here."""
+    is_inside = False
+    for line in lines:
+        if _CLOSE in line:
+            if not is_inside:
+                return False
+            is_inside = False
+        elif _OPEN in line:
+            if is_inside:
+                return False
+            is_inside = True
+        elif not is_inside and line.strip(" \t\r"):
+            return False
+    return not is_inside
+
+
+def _beside_kept(ours, base, theirs):
+    """The lines that settle a clash where the repo only put kept sections above or below lines
+    the templates changed: the sections stay, and the templates' lines take the place of the old
+    ones. None when the repo changed anything else there, or when the old lines fit in more than
+    one spot."""
+    if not base or not any(_OPEN in line for line in ours):
+        return None
+    fits = []
+    for at in range(len(ours) - len(base) + 1):
+        above, below = ours[:at], ours[at + len(base):]
+        if ours[at:at + len(base)] == base and _is_only_kept(above) and _is_only_kept(below):
+            fits.append(above + theirs + below)
+    return fits[0] if len(fits) == 1 else None
+
+
+def _index(lines, mark, start):
+    """The first line from `start` on that equals the mark, -1 for none or a negative start."""
+    return next((i for i in range(start, len(lines)) if lines[i] == mark), -1) if start >= 0 else -1
+
+
+def settle_kept_clashes(text, labels):
+    """Git reports changes on neighbouring lines as a clash, so a kept section right beside a line
+    the templates changed clashes though neither side touched the other's text. Settles those
+    clashes in a `git merge-file --diff3` result with these three labels, and leaves every other
+    one as it is. Returns the text and the number of clashes left."""
+    lines = text.split("\n")
+    bare = [line[:-1] if line.endswith("\r") else line for line in lines]
+    out = []
+    conflicts = 0
+    at = 0
+    while at < len(lines):
+        if bare[at] != "<<<<<<< " + labels[0]:
+            out.append(lines[at])
+            at += 1
+            continue
+        middle = _index(bare, "||||||| " + labels[1], at)
+        split = _index(bare, "=======", middle)
+        end = _index(bare, ">>>>>>> " + labels[2], split)
+        settled = None
+        if end >= 0:
+            settled = _beside_kept(lines[at + 1:middle], lines[middle + 1:split], lines[split + 1:end])
+        last = max(at, end)
+        if settled is None:
+            conflicts += 1
+            settled = lines[at:last + 1]
+        out.extend(settled)
+        at = last + 1
+    return "\n".join(out), conflicts

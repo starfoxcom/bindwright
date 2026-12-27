@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 from apply import _code_units, _safe, refuse_links
-from keep import OWNED, is_owned, kept_sections, owned_patterns
+from keep import OWNED, is_owned, kept_sections, owned_patterns, settle_kept_clashes
 from missing import missing_report, stale_report, unlinked_report
 from model import expand_answers
 from propose import parse_plain_object
@@ -168,8 +168,9 @@ def _ended(text):
 
 
 def git_merge(ours, base, theirs):
-    """A three-way merge by git: its exit status is the number of conflicts. The result ends as
-    the repo's copy does, with or without a final newline, conflicts included."""
+    """A three-way merge by git, with the clashes beside a kept section settled: the text and the
+    number of conflicts left. The text ends as the repo's copy does, with or without a final
+    newline, conflicts included."""
     folder = tempfile.mkdtemp(prefix="bindwright-merge-")
     try:
         names = []
@@ -181,10 +182,12 @@ def git_merge(ours, base, theirs):
         done = subprocess.run(["git", "merge-file", "-p", "--diff3"] + labels + names, capture_output=True)
         if done.returncode < 0 or done.returncode >= 128:
             raise RuntimeError("git merge-file failed: " + done.stderr.decode("utf-8", "replace").strip())
-        text = done.stdout.decode("utf-8")
+        text, conflicts = done.stdout.decode("utf-8"), done.returncode
+        if conflicts:
+            text, conflicts = settle_kept_clashes(text, MERGE_LABELS)
         if _ended(ours) != ours and text.endswith("\n"):
             text = text[:-1]
-        return text, done.returncode
+        return text, conflicts
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
