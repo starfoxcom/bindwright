@@ -99,7 +99,8 @@ export function researchText(pr: string, red: number): string {
     ` ${pr} has had ${red} round${red === 1 ? '' : 's'} in a row that did not merge: a check failed, both ` +
     'reviews included, or they all passed and another push followed instead of the merge. Before ' +
     'the next fix, step back: look up at least five different ways the community solves this problem ' +
-    '(web search), compare them against each other, pick the simplest design that removes the whole class ' +
+    '(web search; those you ran since its first check failed count), compare them against each other, pick the ' +
+    'simplest design that removes the whole class ' +
     'of findings rather than the next one, tell the user in plain words which option won and why, then ' +
     `apply it and keep going.${after}`
   )
