@@ -43,7 +43,7 @@ Before creating a UI component, check the project's shared components. If a suit
 
 ## Signs of a careless screen
 
-`screens.md` holds the signs to check each screen a change adds or edits against. It loads when a session reads a file that usually holds a screen, such as HTML, CSS, a UI component or a native view. Read it before working on a screen in any other kind of file, and before a project's first screen, when there is no such file to read yet.
+`screens.md` holds the signs to check each screen a change adds or edits against. It loads by itself only when a session reads a file that usually holds a screen, such as HTML, CSS, a UI component or a native view; writing a new file or reading a diff does not load it. Whenever it has not loaded, read it before adding, editing or reviewing a screen, whatever kind of file holds it.
 
 ## Not covered
 
