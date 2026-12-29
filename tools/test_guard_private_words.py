@@ -142,6 +142,10 @@ class ShellWrites(GuardCase):
             ("git tag", "Bash", f"git tag -a v1 -m {WORD}"),
             ("git notes add", "Bash", f"git notes add -m {WORD}"),
             ("git tag file", "Bash", "git tag -a v1 -F msg.md"),
+            ("message joined to -m", "Bash", f'git commit -m"{WORD} fix"'),
+            ("message joined to -am", "Bash", f"git commit -am{WORD}"),
+            ("body joined to -b", "Bash", f"gh pr create -b{WORD}"),
+            ("curl body joined to -d", "Bash", f"curl -d{WORD} {api}"),
             ("git notes file", "Bash", "git notes add -F msg.md"),
             ("gh issue create on origin", "Bash", f"gh issue create --title t --body {WORD}"),
             ("gh api field", "Bash", f"gh api repos/o/public-tool/issues -f body={WORD}"),
@@ -519,6 +523,16 @@ class WritesInDoubt(GuardCase):
             ("fields in a variable", "Bash",
              f'ARGS="-f body={WORD}"; gh api repos/o/public-tool/issues $ARGS'),
             ("curl options in a variable", "Bash", f'OPTS="-d {WORD}"; curl $OPTS {api}'),
+            ("curl options in a variable after a switch", "Bash",
+             f'OPTS="-d {WORD}"; curl -s $OPTS {api}'),
+            ("fields in a variable after a switch", "Bash",
+             f'ARGS="-f body={WORD}"; gh api repos/o/public-tool/issues --silent $ARGS'),
+            ("wget option quoted whole", "Bash", f'BODY={WORD}; wget "--post-data=$BODY" {api}'),
+            ("joined curl.exe switches", "PowerShell", f"curl.exe -Ssd '{WORD}' {api}"),
+            ("curl.exe options in a variable", "PowerShell",
+             f"$o = '-d', '{WORD}'; curl.exe $o {api}"),
+            ("API host in capitals", "Bash", f"curl -d {WORD} {api.replace('api.github', 'API.GitHub')}"),
+            ("curl alias in PowerShell", "PowerShell", f"curl {api} -Method Post -Body '{WORD}'"),
             ("body that names the folder it is written in", "Bash",
              f"cd {self.public}/{WORD} && cat > body.md <<'EOF'\nRun it from {self.public}/{WORD}\nEOF\n"
              "gh pr create -F body.md"),
@@ -544,6 +558,8 @@ class WritesInDoubt(GuardCase):
             ("env", "Bash", f"env -u GH_TOKEN gh pr create --body {WORD}"),
             ("xargs", "Bash", f"echo 5 | xargs -n 1 gh issue comment --body {WORD}"),
             ("body xargs passes on", "Bash", f"echo {WORD} | xargs gh issue comment 5 --body"),
+            ("API method behind a joined switch", "Bash",
+             f'gh api -iX POST "$URL" -f body={WORD}'),
             ("option between group and action", "Bash", f"gh pr -R o/public-tool create --body {WORD}"),
             ("option before the group", "Bash", f"gh -R o/public-tool issue create --body {WORD}"),
             ("new for create", "Bash", f"gh pr new --body {WORD}"),
@@ -556,8 +572,29 @@ class WritesInDoubt(GuardCase):
              f'gh api graphql -f query="$(cat comment.graphql)" -f body={WORD}'),
             ("GraphQL change in a variable", "Bash",
              f'Q="$(cat comment.graphql)"; gh api graphql -f query="$Q" -f body={WORD}'),
+            ("GraphQL query file the line writes", "Bash",
+             "cat > q.graphql <<'EOF'\nmutation { add }\nEOF\n"
+             f"gh api graphql -F query=@q.graphql -f body={WORD}"),
+            ("GraphQL query file in a folder nobody knows", "Bash",
+             f'cd "$DIR" && gh api graphql -F query=@add.graphql -f body={WORD}'),
+            ("GraphQL change after a read", "Bash",
+             "ID=$(gh api graphql -f query='query{viewer{id}}' --jq .id); "
+             f'gh api graphql -F query=@"$DIR/add.graphql" -f id="$ID" -f body={WORD}'),
+            ("GraphQL change by curl", "Bash",
+             f"curl -d '{{\"query\":\"mutation {{ add(body: {WORD}) }}\"}}' https://api.github.com/graphql"),
             ("API address in a variable", "Bash",
              f'URL=repos/o/public-tool/issues; gh api -X POST "$URL" -f body={WORD}'),
+            ("API address in a variable, whatever it holds", "Bash",
+             f'URL=repos/o/private-tool/issues; gh api "$URL" -f body={WORD}'),
+            ("API address with a variable inside", "Bash", f'gh api "/$P/issues" -f body={WORD}'),
+            ("whole API address with a variable inside", "Bash",
+             f'gh api "https://api.github.com/$P/issues" -f body={WORD}'),
+            ("API host in a variable", "Bash", f'gh api "https://$HOST/repos/o/x/issues" -f body={WORD}'),
+            ("API address by id", "Bash", f"gh api repositories/5/issues -f body={WORD}"),
+            ("API address in a PowerShell expression", "PowerShell",
+             f"gh api ($base + '/issues') -f body={WORD}"),
+            ("curl address with a variable inside", "Bash",
+             f'curl -d {WORD} "https://api.github.com/$P/issues"'),
             ("cd in a subshell after a quoted substitution", "Bash",
              f'ROOT="$(git rev-parse HEAD)"; (cd "{self.private}" && git log); git commit -m {WORD}'),
             ("cd in backticks", "Bash", f"ROOT=`cd {self.private} && pwd`; git commit -m {WORD}"),
@@ -587,6 +624,30 @@ class WritesInDoubt(GuardCase):
             ("git folder joined to a variable", "Bash", f'git --git-dir="$PUB/.git" commit -m {WORD}'),
             ("GH_REPO that env sets", "Bash", f'env GH_REPO="$REPO" gh pr create --body {WORD}'),
             ("folder that env sets", "Bash", f'env -C "{self.public}" git commit -m {WORD}'),
+            ("repo option quoted whole", "Bash", f'gh issue create "--repo=$REPO" --body {WORD}'),
+            ("git folder quoted whole", "Bash", f'git "--git-dir=$PUB/.git" commit -m {WORD}'),
+            ("GH_REPO quoted whole", "Bash", f'env "GH_REPO=$REPO" gh pr create --body {WORD}'),
+            ("env folder quoted whole", "Bash", f'env "--chdir=$DIR" git commit -m {WORD}'),
+            ("API address beside a read of the private repo", "Bash",
+             'R=o/public-tool; URL="repos/$R/issues"; gh api repos/o/private-tool/issues/5 --jq .title; '
+             f'gh api "$URL" -f body={WORD}'),
+            ("repo option in a variable after a switch", "Bash",
+             f'T="-R o/public-tool"; gh pr create --draft $T --body {WORD}'),
+            ("git options in a variable", "Bash", f'OPTS="-C ../public"; git $OPTS commit -m {WORD}'),
+            ("gh group in a variable", "Bash", f'ARGS="pr create -R $R"; gh $ARGS --body {WORD}'),
+            ("one placeholder with a plain repo", "Bash",
+             f"gh api 'repos/{{owner}}/public-tool/issues' -f body={WORD}"),
+            ("one placeholder with a variable", "Bash",
+             f'gh api "repos/{{owner}}/$R/issues" -f body={WORD}'),
+            ("page address xargs passes on", "Bash",
+             f"echo https://github.com/o/public-tool/issues/5 | xargs gh issue comment --body {WORD}"),
+            ("page address with a variable inside", "Bash",
+             f'R=o/public-tool; gh issue comment "https://github.com/$R/issues/5" --body {WORD}'),
+            ("page address in a variable", "Bash",
+             'R=o/public-tool; URL="https://github.com/$R/issues/5"; '
+             f'gh issue comment "$URL" --body {WORD}'),
+            ("page address in a variable after a switch", "Bash",
+             f'URL=https://github.com/o/public-tool/pull/5; gh pr close -d "$URL" --comment {WORD}'),
             ("owner in a variable", "Bash",
              f'OWNER=o; REPO=public-tool; gh api "repos/${{OWNER}}/${{REPO}}/issues" -f body={WORD}'),
             ("another git folder", "Bash", f'git --git-dir="{self.public}/.git" commit -m {WORD}'),
@@ -604,8 +665,17 @@ class WritesInDoubt(GuardCase):
             ("curl search", "Bash", f"curl -G -d labels={WORD} {api}"),
             ("curl read with a joined method", "Bash", f"curl -sX GET {api} -o {WORD}.json"),
             ("file a release adds", "Bash", "gh release create v1 file.txt --notes clean"),
-            ("private address in a variable", "Bash",
-             f'URL=repos/o/private-tool/issues; gh api "$URL" -f body={WORD}'),
+            ("number in a variable in the private repo", "Bash",
+             f'cd "{self.private}" && for N in 5 6; do gh issue comment "$N" --body {WORD}; done'),
+            ("private API address with a number in a variable", "Bash",
+             f'gh api "repos/o/private-tool/issues/$N/comments" -f body={WORD}'),
+            ("API read with a built filter", "Bash",
+             f'gh api "repos/o/public-tool/issues?q={WORD}" --jq "$FILTER"'),
+            ("GraphQL read by curl", "Bash",
+             f"curl -d '{{\"query\":\"{{ search(q: {WORD}) }}\"}}' https://api.github.com/graphql"),
+            ("private body that links a public repo", "Bash",
+             f'cd "{self.private}" && B="{WORD}, see https://github.com/o/public-tool/pull/9" && '
+             'gh issue create --title t --body "$B"'),
             ("built body in the private repo", "Bash",
              f'cd "{self.private}" && gh pr create --title "$(date)" --body "{WORD} (v2)"'),
             ("commit in the private repo", "Bash", f'cd "{self.private}" && git commit -m {WORD}'),
@@ -655,6 +725,9 @@ class WritesInDoubt(GuardCase):
             ("short SSH address", "git@github.com:o/public-tool.git", True),
             ("SSH alias", "git@github.com-work:o/public-tool.git", True),
             ("SSH alias without a dot", "work:o/public-tool.git", True),
+            ("SSH alias in front of the host", "git@work.github.com:o/public-tool.git", True),
+            ("SSH alias after the host", "git@github.com_work:o/public-tool.git", True),
+            ("company server", "git@github.company.com:o/public-tool.git", False),
             ("another host", "git@gitlab.com:o/public-tool.git", False),
             ("local folder", "C:/repos/o/public-tool", False),
         )
@@ -719,6 +792,33 @@ class AnswerMapping(HookInProcess):
                 self.answers = [answer]
                 self.assertEqual(self.hook.repo_visibility(repo, 5), expected)
                 self.assertEqual(self.asked[-1], repo)
+
+
+class CutCommands(HookInProcess):
+    """Every command cut short after any word, which a parser may hand the hook."""
+
+    COMMANDS = (
+        ("git", "-C", "x", "-c", "y", "commit", "-aF", "f", "--", "p"),
+        ("git", "notes", "--ref", "r", "add", "-m", "x"),
+        ("gh", "-R", "o/r", "pr", "create", "--body-file", "f", "-t", "x"),
+        ("gh", "api", "-iX", "POST", "repos/o/r/issues", "-F", "query=@f", "--input", "f"),
+        ("env", "-C", "x", "A=1", "curl", "-X", "POST", "--url", "https://api.github.com/graphql"),
+        ("xargs", "-n", "1", "sudo", "-u", "git", "git", "commit", "-F", "f"),
+        ("pushd", "x"), ("popd",), ("iwr", "-Uri", "https://api.github.com/repos/o/r", "-Body", "x"),
+    )
+
+    def test_no_cut_command_makes_the_hook_raise(self):
+        built = {"dynamic": '"$X"', "shape": "\0", "canBeEmpty": True, "canBeMany": True}
+        look = self.hook.Lookups(self.home, time.monotonic() + 60)
+        for command in self.COMMANDS:
+            for end in range(len(command) + 1):
+                for words in ([*command[:end]], [*command[:end], built], [built, *command[1:end]]):
+                    with self.subTest(words=words), unittest.mock.patch.object(
+                            self.hook, "parse_shell", lambda *_, words=words: ([words], [], None)):
+                        for shell in ("bash", "powershell"):
+                            plan = self.hook.shell_plan("api.github.com " + " ".join(command), shell, look)
+                            for _, resolve, _ in plan:
+                                resolve(look)
 
 
 class CachedAnswers(HookInProcess):
