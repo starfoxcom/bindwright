@@ -72,9 +72,10 @@ HERE_STRING_PARTS = r"@({quotes})[ \t]*\r?\n(?:(.*?)\r?\n)??\1@"
 # The separators between the commands of one line, a lone `&` (run in the background) among them
 # but not a redirection (`2>&1`, `&>f`) or `|&`; a pipe joins two parts of one command.
 LIST_SEPARATOR = re.compile(r"&&|\|\||;|(?<![>&|])&(?![>&])")
-# `python -c '`, `node -e "`: a call, as far as the quote its script starts with.
+# `python -c '`, `node -e "`: a call, as far as the quote its script starts with. An option ends at a
+# separator, so the match never runs into the next command.
 INLINE_CALL = re.compile(r"(?:^|[\s;&|(])(?:(?:python3?|py)(?:\.exe)?(?:[ \t]+-\w+)*[ \t]+-c"
-                         r"|node(?:\.exe)?(?:[ \t]+-\S+)*?[ \t]+(?:-e|-p|--eval|--print))[ \t]+['\"]", re.I)
+                         r"|node(?:\.exe)?(?:[ \t]+-[^\s;&|]+)*?[ \t]+(?:-e|-p|--eval|--print))[ \t]+['\"]", re.I)
 # One closed quoted part of such a script. A double-quoted one ends at a `$(` too, whose own quotes nest.
 SCRIPT_PART = re.compile(r"'[^']*'|\"(?:[^\"\\$]|\\.|\$(?!\())*(?:\"|(?=\$\())", re.S)
 # A redirect into `/tmp` or `C:/tmp`, but not into Claude Code's own scratchpad (`/tmp/claude-<id>/` on
@@ -122,13 +123,14 @@ def blanked(match):
 
 
 def as_quote(match):
-    """A quoted string as its opening quote and spaces, a comment or an escape as spaces, line
-    ends kept, so the text keeps its length, a call's position in it matches the original's, and
-    the quote a script starts with stays where it is, whatever follows it."""
-    spaces = blanked(match)
-    if match.group()[:1] in "'\"":
-        return match.group()[0] + spaces[1:]
-    return spaces
+    """A quoted string as its opening quote and `_`, an escape as `_`, so either stays part of the word
+    it stands in and nothing in it reads as a call. A comment and an escaped line end as spaces, line
+    ends kept. The text keeps its length, so a call's position in it matches the original's."""
+    text = match.group()
+    if text[0] == "#" or text[:2] in ("\\\r", "\\\n"):
+        return blanked(match)
+    opening = text[0] if text[0] in "'\"" else ""
+    return opening + "_" * (len(text) - len(opening))
 
 
 def without_arithmetic(text):
@@ -286,11 +288,9 @@ def inline_script(text, shell):
         receivers, body, is_bare = found
         if pair in body and (is_bare or halved) and first_interpreter_reads(receivers):
             return True
-    # Searched with the quoted text masked, so a `python -c '...'` a message only mentions is no call
-    # and cannot run into the real one after it.
+    # Searched with the quoted text masked, so a `python -c '...'` a message only mentions is no call.
     masked, end = masked_calls(text)
-    calls = [call for call in INLINE_CALL.finditer(masked)
-             if call.start() < end and INLINE_CALL.match(text, call.start())]
+    calls = [call for call in INLINE_CALL.finditer(masked) if call.start() < end]
     return any(pair in part and (halved or part[0] == '"')
                for call in calls for part in script_parts(text, call.end() - 1))
 
