@@ -10,6 +10,7 @@
 #   python engine/bind.py --code bw1-... --write DIR     -> {"written": [...], "staged": [...], "skipped": [...]}
 #   ... --write DIR --adopt                              -> the same, with every file outside .bindwright/ staged
 #   python engine/bind.py --update DIR                   -> the saved answers rebound and merged (update.py)
+#   python engine/bind.py --update-only DIR < {"paths": [...]} -> only those files (update.py)
 #   python engine/bind.py --settings DIR                 -> the settings layers resolved for that repo (layers.py)
 #   python engine/bind.py --audit DIR                    -> how its rules held up in recent sessions (audit.py)
 #   python engine/bind.py --export DIR < choices.json    -> the project's setup object written (share.py)
@@ -42,7 +43,7 @@ from model import (
 from render import render_template, fill_placeholders
 from setupcode import decode_setup_code, SetupCodeError, MAX_DEPTH, _depth, _not_json
 from apply import apply_files, ApplyError
-from update import forget_local_record, keep_base, run_update
+from update import forget_local_record, keep_base, run_update, run_update_only
 from layers import run_settings
 from audit import run_audit
 from share import export_setup, remember_choices
@@ -124,6 +125,7 @@ def _included(path, a, flags):
         ".claude/rules/clean-room.md": adv["cleanRoom"],
         ".claude/rules/shipped-text.md": adv["plainWriting"],
         ".claude/rules/visual.md": adv["uiRule"],
+        ".claude/rules/screens.md": adv["uiRule"],
         ".claude/rules/review-tiers.md": adv["aiReview"],
         ".claude/rules/review-workflow.md": adv["aiReview"],
         ".claude/rules/tracker.md": github,
@@ -349,13 +351,38 @@ def _single(argv, run):
         return {"error": str(e)}
 
 
+def _update_binding(read_file, core_files):
+    """The templates' version, and a bind with them, for an update."""
+    version = read_file("VERSION").strip(JS_WHITESPACE).lstrip("v")
+    return version, lambda answers, year: bind(answers, read_file, core_files, year, version)
+
+
+def _paths_from_stdin(flag):
+    """The {"paths"} list on standard input, which `flag` takes."""
+    request = _choices_from_stdin()
+    paths = request.get("paths") if isinstance(request, dict) else None
+    if not (isinstance(paths, list) and all(isinstance(p, str) for p in paths)):
+        raise ValueError('%s takes {"paths": [file, ...]} on standard input' % flag)
+    return paths
+
+
 def _update(argv, read_file, core_files):
     """The saved answers rebound with today's templates and merged into the repo."""
     try:
         folder = _option(argv, "--update")
-        version = read_file("VERSION").strip(JS_WHITESPACE).lstrip("v")
-        bind_with = lambda answers, year: bind(answers, read_file, core_files, year, version)
+        version, bind_with = _update_binding(read_file, core_files)
         return run_update(folder, bind_with, version, _state_json)
+    except Exception as e:  # every failure is reported, as the JS engine throws it
+        return {"error": str(e)}
+
+
+def _update_only(argv, read_file, core_files):
+    """--update-only DIR: the {"paths"} on stdin updated, and no other file of the repo."""
+    try:
+        folder = _option(argv, "--update-only")
+        paths = _paths_from_stdin("--update-only")
+        version, bind_with = _update_binding(read_file, core_files)
+        return run_update_only(folder, paths, bind_with, version)
     except Exception as e:  # every failure is reported, as the JS engine throws it
         return {"error": str(e)}
 
@@ -364,11 +391,7 @@ def _keep_base(argv):
     """--keep-base DIR: the bases of the {"paths"} on stdin put back to the ones the last update used."""
     try:
         folder = _option(argv, "--keep-base")
-        request = _choices_from_stdin()
-        paths = request.get("paths") if isinstance(request, dict) else None
-        if not (isinstance(paths, list) and all(isinstance(p, str) for p in paths)):
-            raise ValueError('--keep-base takes {"paths": [file, ...]} on standard input')
-        return keep_base(folder, paths, _state_json)
+        return keep_base(folder, _paths_from_stdin("--keep-base"), _state_json)
     except Exception as e:  # every failure is reported, as the JS engine throws it
         return {"error": str(e)}
 
@@ -545,6 +568,8 @@ def _main(argv):
         result = _local_exclude(argv, read_file, core_files)
     elif "--batch" in argv:
         result = [run(j["answers"], j.get("year"), j.get("version")) for j in _stdin_json()]
+    elif "--update-only" in argv:
+        result = _update_only(argv, read_file, core_files)
     elif "--update" in argv:
         result = _update(argv, read_file, core_files)
     elif any(f in argv for f in ("--settings", "--export", "--remember", "--audit")):

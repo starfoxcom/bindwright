@@ -1,14 +1,14 @@
 // A throwaway repo bound with the default answers, as setup leaves one: every staged file
 // merged into a repo that had none of them. Shared by the update and remove tests.
 
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bind } from "../bind.js";
 import { defaults } from "../model.js";
 import { applyFiles } from "../apply.js";
+import { tempFolder } from "./temp-folder.cjs";
 import "./quiet-git.js";
 
 const engine = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -17,17 +17,9 @@ const readFile = async (p) => readFileSync(join(engine, "..", p), "utf8");
 export const PRISTINE = ".bindwright/pristine.json";
 export const STAGING = ".bindwright/incoming/";
 
-// Node runs each test file in a process of its own, so the repos it made go when it exits,
-// a failed test's included.
-const made = [];
-process.once("exit", () => {
-  for (const root of made) rmSync(root, { recursive: true, force: true });
-});
-
 /** A bound repo in a new temp folder; `change(repo)` edits its files and its saved render. */
 export async function makeRepo(change, prefix = "update-") {
-  const root = mkdtempSync(join(tmpdir(), prefix));
-  made.push(root);
+  const root = tempFolder(prefix);
   const files = await bind(defaults(), { readFile, coreFiles, year: 2026, version: "0.0.1" });
   applyFiles([...files.entries()], root);
   spawnSync("git", ["init", "-q"], { cwd: root });

@@ -4,14 +4,14 @@
 const { test } = require('node:test')
 const assert = require('node:assert')
 const fs = require('fs')
-const os = require('os')
 const path = require('path')
 const { execFileSync, spawn } = require('child_process')
+const { tempFolder } = require('../../../../../engine/test/temp-folder.cjs')
 
 const PCCTL = path.join(__dirname, '..', 'bin', 'pcctl.cjs')
 
 function sandbox(env = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-pc-'))
+  const dir = tempFolder('shared-pc-')
   fs.mkdirSync(path.join(dir, 'sessions'))
   const fullEnv = { ...process.env, SHARED_PC_DIR: dir, SHARED_PC_POLL_MS: '50', ...env }
   const register = (id, name = id, lastBeat = Date.now()) =>
@@ -70,7 +70,7 @@ test('a claim waits out a mutex that keeps changing hands past ten seconds, and 
 })
 
 test('a fresh install: asking where the state lives makes the folders the heartbeats are written in', () => {
-  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'shared-pc-')), 'not-made-yet')
+  const dir = path.join(tempFolder('shared-pc-'), 'not-made-yet')
   const env = { ...process.env, SHARED_PC_DIR: dir }
   const where = JSON.parse(execFileSync(process.execPath, [PCCTL, 'where'], { env, encoding: 'utf8' }))
   assert.strictEqual(where.dir, dir)

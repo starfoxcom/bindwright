@@ -15,9 +15,13 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import warnings
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from temp_folder import temp_folder  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HELPER = os.path.join(REPO, "helper")
@@ -86,8 +90,7 @@ class GuardHookTest(unittest.TestCase):
                            input=b"true", capture_output=True, timeout=60)
 
     def setUp(self):
-        self.home = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        self.home = temp_folder(self)
 
     def run_hook(self, name, command, project=REPO, tool="Bash", path=None, helper=HELPER):
         # The guard parses commands with the helper setup installs; here, the repo's own copy.
@@ -112,8 +115,7 @@ class GuardHookTest(unittest.TestCase):
 
     def temp_project(self, files=()):
         """A throwaway project dir holding the named files from .claude/hooks/."""
-        root = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        root = temp_folder(self)
         os.makedirs(os.path.join(root, ".claude", "hooks"))
         for name in files:
             shutil.copy(os.path.join(REPO, ".claude", "hooks", name), os.path.join(root, ".claude", "hooks"))
@@ -303,8 +305,7 @@ class GuardHookTest(unittest.TestCase):
         if os.name == "nt":
             # Git for Windows' sh.exe needs the DLLs in its own folder, which holds no Python.
             return os.path.dirname(SH)
-        folder = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        folder = temp_folder(self)
         os.symlink(SH, os.path.join(folder, "sh"))
         return folder
 
@@ -425,7 +426,6 @@ class GuardHookTest(unittest.TestCase):
         # The Attribution workflow loads develop's copy as a module and reads
         # these two names; importing it must not run main() or read stdin. A
         # main() call at import exits through SystemExit, which prints here.
-        import sys
         path = os.path.join(REPO, "_core", "global-template", "hooks", "no-ai-attribution.py")
         code = ("import importlib.util, sys\n"
                 "spec = importlib.util.spec_from_file_location('attribution_hook', sys.argv[1])\n"
@@ -1430,7 +1430,6 @@ class RunnerChainSweepTest(unittest.TestCase):
 
     def setUp(self):
         import random
-        import sys
         self.seed = int(os.environ.get("GUARD_SWEEP_SEED") or random.randrange(2 ** 32))
         self.rng = random.Random(self.seed)
         sys.path.insert(0, os.path.join(REPO, "_core", "global-template", "hooks"))

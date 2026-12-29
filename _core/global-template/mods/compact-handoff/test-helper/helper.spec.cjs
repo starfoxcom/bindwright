@@ -4,16 +4,16 @@
 const { test } = require('node:test')
 const assert = require('node:assert')
 const fs = require('fs')
-const os = require('os')
 const path = require('path')
 const { execFileSync, spawnSync } = require('child_process')
+const { tempFolder } = require('../../../../../engine/test/temp-folder.cjs')
 
 const HELPER = path.join(__dirname, '..', 'scripts', 'helper.cjs')
 const { PERSON_MARK, MOD_TAGS, INJECTED_LINE, ENGINE_TAGS } = require(HELPER)
 
 // A config folder holding one session's transcript.
 function configWith(records) {
-  const config = fs.mkdtempSync(path.join(os.tmpdir(), 'compact-handoff-'))
+  const config = tempFolder('compact-handoff-')
   fs.mkdirSync(path.join(config, 'projects', 'p'), { recursive: true })
   fs.writeFileSync(
     path.join(config, 'projects', 'p', 's1.jsonl'),

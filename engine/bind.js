@@ -73,6 +73,7 @@ function included(path, a, flags) {
     ".claude/rules/clean-room.md": adv.cleanRoom,
     ".claude/rules/shipped-text.md": adv.plainWriting,
     ".claude/rules/visual.md": adv.uiRule,
+    ".claude/rules/screens.md": adv.uiRule,
     ".claude/rules/review-tiers.md": adv.aiReview,
     ".claude/rules/review-workflow.md": adv.aiReview,
     ".claude/rules/tracker.md": github,
