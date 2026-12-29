@@ -71,7 +71,7 @@ concurrency:
 # config, which covers Git 2.54 too. The checkout itself runs before that, under this block
 # alone, so keep such keys, and on Git 2.54 any hook, out of a self-hosted runner's config.
 # A GIT_CONFIG variable in the runner's environment stops the checkout, so keep it out too.
-# The jobs run on Linux and macOS runners only.
+# The jobs are written for Linux runners.
 env:
   GIT_CONFIG_COUNT: "14"
   GIT_CONFIG_KEY_0: core.hooksPath
