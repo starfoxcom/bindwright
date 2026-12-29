@@ -12,11 +12,11 @@
 // is decompressed.
 
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isEntry } from "./is-entry.mjs";
 
 const PROOF_NAME = "bindwright-proof.txt";
 const PROOF_LINE = /^bindwright-proof [0-9a-f]{32}$/;
@@ -299,15 +299,7 @@ async function run(argv) {
   return liveFiles(argv[0], argv[1]);
 }
 
-function isEntry() {
-  try {
-    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-  } catch {
-    return false;
-  }
-}
-
-if (process.argv[1] && isEntry()) {
+if (isEntry(import.meta.url)) {
   try {
     console.log(JSON.stringify(await run(process.argv.slice(2))));
   } catch (error) {
