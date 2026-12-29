@@ -72,12 +72,12 @@ HERE_STRING_PARTS = r"@({quotes})[ \t]*\r?\n(?:(.*?)\r?\n)??\1@"
 # The separators between the commands of one line, a lone `&` (run in the background) among them
 # but not a redirection (`2>&1`, `&>f`) or `|&`; a pipe joins two parts of one command.
 LIST_SEPARATOR = re.compile(r"&&|\|\||;|(?<![>&|])&(?![>&])")
-# `python -c '`, `node -e "`: a call, as far as the quote its script starts with. An option ends at a
-# `;`, `&` or `|`, where the next command may start.
+# `python -c '`, `node -e "`: a call, as far as the quote its script starts with. Its options hold only
+# characters Bash always keeps in one word, so the match never runs into the next command; a call with any
+# other option (a substitution, a redirection) is left unread.
 INLINE_CALL = re.compile(r"(?:^|[\s;&|(])(?:(?:python3?|py)(?:\.exe)?(?:[ \t]+-\w+)*[ \t]+-c"
-                         r"|node(?:\.exe)?(?:[ \t]+-[^\s;&|]+)*?[ \t]+(?:-e|-p|--eval|--print))[ \t]+['\"]", re.I)
-# A redirection, process or command substitution joined to a word, whose `&`, `|` or `;` ends no command.
-JOINED = re.compile(r"[<>][&|]|&>|[$<>]\([^()\s]*\)|`[^`\s]*`")
+                         r"|node(?:\.exe)?(?:[ \t]+-[\w./:=,@%+~$*?!^#{}\[\]\"'-]+)*?"
+                         r"[ \t]+(?:-e|-p|--eval|--print))[ \t]+['\"]", re.I)
 # One closed quoted part of such a script. A double-quoted one ends at a `$(` too, whose own quotes nest.
 SCRIPT_PART = re.compile(r"'[^']*'|\"(?:[^\"\\$]|\\.|\$(?!\())*(?:\"|(?=\$\())", re.S)
 # A redirect into `/tmp` or `C:/tmp`, but not into Claude Code's own scratchpad (`/tmp/claude-<id>/` on
@@ -326,12 +326,11 @@ def masked(text, shell, replace):
 
 
 def masked_calls(text):
-    """(a bash command with quoted strings, comments and JOINED masked to the same length, where a call may
+    """(a bash command with quoted strings and comments masked to the same length, where a call may
     stand): only up to the end of the first line that may open a here-document, as in `bare`."""
     first = first_opener(text)
     end = len("\n".join(text.split("\n")[:first[0] + 1])) if first else len(text)
-    words = masked(text, "bash", as_quote)
-    return JOINED.sub(lambda match: "_" * len(match.group()), words), end
+    return masked(text, "bash", as_quote), end
 
 
 def bare(text, shell):
