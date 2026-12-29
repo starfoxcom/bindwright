@@ -1,0 +1,283 @@
+// Asks a live website for the few files that must never be public. It does so only after the site
+// proves it is the user's own: the site must serve a proof file whose text matches one kept on this
+// computer. It never prints or saves what an exposed file holds, only its path.
+//
+//   node live-files.mjs --write-proof <folder>
+//   node live-files.mjs <site address> <local proof file>
+//
+// Prints one JSON line for /bindwright:doctor, or {"error": "..."} with exit code 1. Node 18+.
+// Requests use node:http and node:https rather than fetch, so no redirect is followed and no body
+// is decompressed.
+
+import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const PROOF_NAME = "bindwright-proof.txt";
+const PROOF_LINE = /^bindwright-proof [0-9a-f]{32}$/;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const DEFAULT_TIMEOUT_MS = 10000;
+// Every rule below reads only the first bytes of a reply, so a body that keeps streaming is cut
+// off here instead of being read to its end.
+const BODY_LIMIT = 512;
+// Three requests in a row without an answer mean the site is not answering; sending more only
+// adds load to a server that is already struggling.
+const FAILURE_LIMIT = 3;
+const REQUEST_HEADERS = { "User-Agent": "bindwright-doctor", "Accept-Encoding": "identity" };
+const USAGE =
+  "Usage: live-files.mjs --write-proof <folder>, or live-files.mjs <site address> <proof file>.";
+
+const ENV_ASSIGNMENT = /^[ \t]*(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*=/m;
+const SQL_STATEMENT = /^(?:--|\/\*|create |insert |drop |set |pragma |begin\b)/im;
+const GIT_CORE_SECTION = /^[ \t]*\[core\][ \t]*$/m;
+const GIT_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const SQLITE_HEADER = "SQLite format 3";
+
+// Markup at the start means the site answered with a page, not with the file.
+const opensAsMarkup = (text) => text.startsWith("<");
+const looksLikeEnv = (head, text) => !/^[<{]/.test(text) && ENV_ASSIGNMENT.test(text);
+const looksLikeGitHead = (head, text) => text.startsWith("ref: refs/") || GIT_HASH.test(text);
+const looksLikeGitConfig = (head, text) => !opensAsMarkup(text) && GIT_CORE_SECTION.test(text);
+const looksLikeSql = (head, text) => !opensAsMarkup(text) && SQL_STATEMENT.test(text);
+const startsWithBytes = (bytes) => (head) =>
+  head.subarray(0, bytes.length).equals(Buffer.from(bytes));
+const looksLikeZip = startsWithBytes([0x50, 0x4b, 0x03, 0x04]);
+const looksLikeTarGz = startsWithBytes([0x1f, 0x8b]);
+const looksLikeSqlite = (head) =>
+  head.toString("latin1", 0, SQLITE_HEADER.length) === SQLITE_HEADER;
+
+// The files checked, in the order they are requested. A path is listed only when it answers 200 or
+// 206 and its first bytes look like the file, so a page or an error that sits there is not listed.
+const PROBES = [
+  { path: ".env", looksLikeIt: looksLikeEnv },
+  { path: ".env.local", looksLikeIt: looksLikeEnv },
+  { path: ".env.production", looksLikeIt: looksLikeEnv },
+  { path: ".env.development", looksLikeIt: looksLikeEnv },
+  { path: ".env.backup", looksLikeIt: looksLikeEnv },
+  { path: ".env.bak", looksLikeIt: looksLikeEnv },
+  { path: ".git/HEAD", looksLikeIt: looksLikeGitHead },
+  { path: ".git/config", looksLikeIt: looksLikeGitConfig },
+  { path: "backup.sql", looksLikeIt: looksLikeSql },
+  { path: "dump.sql", looksLikeIt: looksLikeSql },
+  { path: "database.sql", looksLikeIt: looksLikeSql },
+  { path: "db.sql", looksLikeIt: looksLikeSql },
+  { path: "backup.zip", looksLikeIt: looksLikeZip },
+  { path: "backup.tar.gz", looksLikeIt: looksLikeTarGz },
+  { path: "database.sqlite", looksLikeIt: looksLikeSqlite },
+];
+
+// Opens the request and settles it once: with the reply, with its error, or with a timeout.
+function getReply(url, timeoutMs) {
+  return new Promise((resolveReply, rejectReply) => {
+    let settled = false;
+    let timer;
+    const settle = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      callback(value);
+    };
+    const send = url.protocol === "https:" ? httpsRequest : httpRequest;
+    const req = send(url, { method: "GET", headers: REQUEST_HEADERS }, (res) =>
+      readReply(req, res, (reply) => settle(resolveReply, reply),
+        (error) => settle(rejectReply, error)));
+    req.on("error", (error) => settle(rejectReply, error));
+    timer = setTimeout(() => {
+      settle(rejectReply, new Error("timeout"));
+      req.destroy();
+    }, timeoutMs);
+    req.end();
+  });
+}
+
+// Reads res until BODY_LIMIT bytes are in, then drops the connection: the reply is judged on those
+// bytes alone, so a body that never ends cannot hold the request open.
+function readReply(req, res, onReply, onError) {
+  const chunks = [];
+  let size = 0;
+  const finish = () => {
+    onReply({
+      status: res.statusCode,
+      location: res.headers.location ?? null,
+      body: Buffer.concat(chunks).subarray(0, BODY_LIMIT),
+    });
+    req.destroy();
+  };
+  res.on("data", (chunk) => {
+    chunks.push(chunk);
+    size += chunk.length;
+    if (size >= BODY_LIMIT) finish();
+  });
+  res.on("end", finish);
+  res.on("error", onError);
+}
+
+// The reply to one request, or null when it fails or times out.
+async function replyOf(url, timeoutMs) {
+  try {
+    return await getReply(url, timeoutMs);
+  } catch {
+    return null;
+  }
+}
+
+// The Location header as an address, resolved against the address that was asked for.
+function resolveLocation(location, asked) {
+  if (location === null) return null;
+  try {
+    return new URL(location, asked).href;
+  } catch {
+    return location;
+  }
+}
+
+// The proof value for the site's reply to its proof file, judged against the local proof text.
+function judgeProof(reply, asked, proofText) {
+  if (reply === null) return { proof: "unreachable" };
+  if (REDIRECT_STATUSES.has(reply.status)) {
+    return { proof: "redirect", redirectedTo: resolveLocation(reply.location, asked) };
+  }
+  if (reply.status !== 200) return { proof: "missing" };
+  return { proof: reply.body.toString("utf8").trim() === proofText ? "ok" : "different" };
+}
+
+// The site's answer to its proof file, judged against the local proof text.
+async function checkProof(site, proofText, timeoutMs) {
+  const url = new URL(PROOF_NAME, site);
+  return judgeProof(await replyOf(url, timeoutMs), url, proofText);
+}
+
+// Whether a reply is the listed file: a 200 or 206 whose first bytes look like the file.
+function isExposed(probe, reply) {
+  if (reply.status !== 200 && reply.status !== 206) return false;
+  return probe.looksLikeIt(reply.body, reply.body.toString("utf8").trim());
+}
+
+// Requests each probe in turn. Stops asking after FAILURE_LIMIT failures in a row, and lists the
+// rest as unanswered.
+async function probeAll(site, timeoutMs) {
+  const found = { exposed: [], unanswered: [] };
+  let failuresInRow = 0;
+  for (const probe of PROBES) {
+    if (failuresInRow === FAILURE_LIMIT) {
+      found.unanswered.push(probe.path);
+      continue;
+    }
+    const reply = await replyOf(new URL(probe.path, site), timeoutMs);
+    if (reply === null) {
+      failuresInRow += 1;
+      found.unanswered.push(probe.path);
+    } else {
+      failuresInRow = 0;
+      if (isExposed(probe, reply)) found.exposed.push(probe.path);
+    }
+  }
+  return found;
+}
+
+// The address as given, checked: http or https, and no user name or password in it.
+function parseSite(address) {
+  let url;
+  try {
+    url = new URL(address);
+  } catch {
+    throw new Error("The site address is not a valid web address.");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error("The site address must start with http:// or https://.");
+  }
+  if (url.username !== "" || url.password !== "") {
+    throw new Error("The site address must not hold a user name or password.");
+  }
+  return url;
+}
+
+// The address the checks run under: query and hash dropped, a last segment with a dot (a page such
+// as index.html) cut off, and any other last segment made a folder with a slash after it.
+function siteOf(address) {
+  const url = parseSite(address);
+  url.search = "";
+  url.hash = "";
+  const last = url.pathname.slice(url.pathname.lastIndexOf("/") + 1);
+  if (last.includes(".")) url.pathname = url.pathname.slice(0, url.pathname.length - last.length);
+  else if (last !== "") url.pathname += "/";
+  return url.href;
+}
+
+// The local proof file's text, trimmed. It must be a proof line, or nothing is proved.
+function readProof(proofFile) {
+  let text;
+  try {
+    text = readFileSync(proofFile, "utf8").trim();
+  } catch {
+    throw new Error("The local proof file " + proofFile + " cannot be read.");
+  }
+  if (!PROOF_LINE.test(text)) {
+    throw new Error("The local proof file " + proofFile + " is not a bindwright proof file.");
+  }
+  return text;
+}
+
+/**
+ * Creates the proof file in folder, unless a valid one is there already.
+ * @param {string} folder An existing folder.
+ * @returns {{path: string, isNew: boolean}} The file's path, and whether this call wrote it.
+ * @throws {Error} When the folder does not exist or the file holds other text.
+ */
+export function writeProof(folder) {
+  if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new Error("The folder " + folder + " does not exist.");
+  }
+  const path = join(folder, PROOF_NAME);
+  if (!existsSync(path)) {
+    const line = "bindwright-proof " + randomBytes(16).toString("hex") + "\n";
+    writeFileSync(path, line, { flag: "wx" });
+    return { path, isNew: true };
+  }
+  if (PROOF_LINE.test(readFileSync(path, "utf8").trim())) return { path, isNew: false };
+  throw new Error(path + " holds other text, so it was left as it is.");
+}
+
+/**
+ * Checks a live site: first its proof file, then, only if the proof is ok, the listed files.
+ * @param {string} address The site's address, http or https.
+ * @param {string} proofFile The local proof file written by writeProof.
+ * @param {{timeoutMs?: number}} [options] The limit for each request, in milliseconds.
+ * @returns {Promise<object>} site, proof, exposed and unanswered, plus redirectedTo on a redirect.
+ * @throws {Error} With a plain sentence when the address or the proof file is refused.
+ */
+export async function liveFiles(address, proofFile, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  const site = siteOf(address);
+  const proofText = readProof(proofFile);
+  const { proof, redirectedTo } = await checkProof(site, proofText, timeoutMs);
+  const result = { site, proof, exposed: [], unanswered: [] };
+  if (proof === "redirect") result.redirectedTo = redirectedTo;
+  if (proof === "ok") Object.assign(result, await probeAll(site, timeoutMs));
+  return result;
+}
+
+async function run(argv) {
+  if (argv.length !== 2) throw new Error(USAGE);
+  if (argv[0] === "--write-proof") return writeProof(argv[1]);
+  return liveFiles(argv[0], argv[1]);
+}
+
+function isEntry() {
+  try {
+    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+}
+
+if (process.argv[1] && isEntry()) {
+  try {
+    console.log(JSON.stringify(await run(process.argv.slice(2))));
+  } catch (error) {
+    console.log(JSON.stringify({ error: error.message }));
+    process.exitCode = 1;
+  }
+}

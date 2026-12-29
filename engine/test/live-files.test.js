@@ -1,0 +1,274 @@
+// The live-files check (helper/hooks/live-files.mjs) against local sites: the proof step, which
+// files are listed and the content each must show, the address rules, the request limits, writing
+// the proof file, the errors, and the command line.
+
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createServer } from "node:http";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { liveFiles, writeProof } from "../../helper/hooks/live-files.mjs";
+
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "..",
+  "helper", "hooks", "live-files.mjs");
+const PROOF = "bindwright-proof 0123456789abcdef0123456789abcdef";
+const FAILURE_LIMIT = 3;
+const PATHS = [
+  ".env", ".env.local", ".env.production", ".env.development", ".env.backup", ".env.bak",
+  ".git/HEAD", ".git/config", "backup.sql", "dump.sql", "database.sql", "db.sql",
+  "backup.zip", "backup.tar.gz", "database.sqlite",
+];
+
+// Every temp folder a test made, removed once the file's tests end.
+const made = [];
+// Every server a test started, closed once the file's tests end.
+const servers = [];
+after(async () => {
+  await Promise.all(servers.map(closeServer));
+  for (const dir of made) rmSync(dir, { recursive: true, force: true });
+});
+
+function closeServer(server) {
+  return new Promise((done) => {
+    server.closeAllConnections?.();
+    server.close(() => done());
+  });
+}
+
+function tempFolder() {
+  const dir = mkdtempSync(join(tmpdir(), "bw-live-"));
+  made.push(dir);
+  return dir;
+}
+
+// A local proof file holding the given line, and its path.
+function proofFile(line = PROOF) {
+  const path = join(tempFolder(), "bindwright-proof.txt");
+  writeFileSync(path, line + "\n");
+  return path;
+}
+
+// A local server on 127.0.0.1 that hands each request to handler. requested lists the path of
+// every request it gets.
+async function startSite(handler) {
+  const requested = [];
+  const server = createServer((req, res) => {
+    requested.push(req.url);
+    handler(req, res);
+  });
+  servers.push(server);
+  await new Promise((listening) => server.listen(0, "127.0.0.1", listening));
+  return { origin: "http://127.0.0.1:" + server.address().port, requested };
+}
+
+// A handler that answers the paths in files with {status, body, headers}, and 404 for the others.
+function answering(files) {
+  return (req, res) => {
+    const file = files[req.url] ?? { status: 404, body: "" };
+    res.writeHead(file.status ?? 200, file.headers ?? {});
+    res.end(file.body);
+  };
+}
+
+// The files with the site's proof file added under base.
+function withProof(files, base = "") {
+  return { ...files, [base + "/bindwright-proof.txt"]: { body: PROOF + "\n" } };
+}
+
+// A body as a test name shows it: the text in quotes, or the bytes in hex.
+const showBody = (body) =>
+  Buffer.isBuffer(body) ? "bytes " + body.toString("hex") : JSON.stringify(body);
+
+test("lists the files the site serves, and never prints their contents", async () => {
+  const { origin } = await startSite(answering(withProof({
+    "/.env": { body: "KEY=hidden-1\n" },
+    "/.git/HEAD": { body: "ref: refs/heads/main\n" },
+    "/.git/config": { body: "[core]\n\tbare = false\n" },
+  })));
+  const result = await liveFiles(origin, proofFile());
+  assert.equal(result.proof, "ok");
+  assert.deepEqual(result.exposed, [".env", ".git/HEAD", ".git/config"]);
+  assert.equal(JSON.stringify(result).includes("hidden-1"), false);
+});
+
+test("a single-page app that answers every path with HTML lists nothing", async () => {
+  const { origin } = await startSite((req, res) => {
+    res.end(req.url === "/bindwright-proof.txt" ? PROOF : "<!doctype html><p>app</p>");
+  });
+  const result = await liveFiles(origin, proofFile());
+  assert.equal(result.proof, "ok");
+  assert.deepEqual(result.exposed, []);
+});
+
+// Each way the site can answer its proof file, and the proof value that answer must give.
+const ANOTHER_CODE = "bindwright-proof " + "f".repeat(32);
+const PROOF_CASES = [
+  ["has no proof file", answering({}), "missing"],
+  ["serves another proof code",
+    answering({ "/bindwright-proof.txt": { body: ANOTHER_CODE } }), "different"],
+  ["answers every path with HTML", (req, res) => res.end("<!doctype html>"), "different"],
+];
+for (const [name, handler, proof] of PROOF_CASES) {
+  test("the proof step gives " + proof + " when the site " + name, async () => {
+    const { origin, requested } = await startSite(handler);
+    const result = await liveFiles(origin, proofFile());
+    assert.equal(result.proof, proof);
+    assert.deepEqual(result.exposed, []);
+    assert.deepEqual(result.unanswered, []);
+    assert.equal(requested.length, 1);
+  });
+}
+
+test("the proof step gives redirect and the address it points to", async () => {
+  const { origin, requested } = await startSite(answering({
+    "/bindwright-proof.txt": {
+      status: 302, headers: { location: "https://other.example/proof.txt" },
+    },
+  }));
+  const result = await liveFiles(origin, proofFile());
+  assert.equal(result.proof, "redirect");
+  assert.equal(result.redirectedTo, "https://other.example/proof.txt");
+  assert.equal(requested.length, 1);
+});
+
+// Each content rule, with the near misses that must not pass: [path, body, listed?].
+const CONTENT_CASES = [
+  [".env", "KEY=hidden-1\n", true],
+  [".env.local", "export API_KEY = hidden-1\n", true],
+  [".env.production", "1ABC=hidden-1\n", false],
+  [".env.development", "<html>KEY=hidden-1</html>", false],
+  [".env.backup", "{\"KEY\": \"hidden-1\"}", false],
+  [".env.bak", "# only a comment\n", false],
+  [".env.bak", "A-B=hidden-1\n", false],
+  [".env.bak", "no assignment here\n", false],
+  [".git/HEAD", "ref: refs/heads/main\n", true],
+  [".git/HEAD", "0123456789abcdef".repeat(2) + "01234567\n", true],
+  [".git/HEAD", "0123456789abcdef".repeat(4) + "\n", true],
+  [".git/HEAD", "0123456789abcdef".repeat(2) + "0123456\n", false],
+  [".git/HEAD", "ref: heads/main\n", false],
+  [".git/config", "[core]\n\tbare = false\n", true],
+  [".git/config", "  [core]  \n", true],
+  [".git/config", "[coreutils]\n", false],
+  [".git/config", "<html>\n[core]\n", false],
+  ["backup.sql", "-- dump\nCREATE TABLE t (id int);", true],
+  ["dump.sql", "insert into t values (1);", true],
+  ["database.sql", "/* dump */\nSELECT 1;", true],
+  ["db.sql", "BEGIN TRANSACTION;", true],
+  ["dump.sql", "PRAGMA foreign_keys=ON;", true],
+  ["dump.sql", "SET NAMES utf8;", true],
+  ["backup.sql", "<html>\nDROP TABLE x", false],
+  ["backup.sql", "SELECT 1;\nCREATED by hand", false],
+  ["backup.zip", Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14]), true],
+  ["backup.zip", Buffer.from([0x50, 0x4b, 0x05, 0x06]), false],
+  ["backup.tar.gz", Buffer.from([0x1f, 0x8b, 0x08]), true],
+  ["backup.tar.gz", Buffer.from([0x1f, 0x00]), false],
+  ["database.sqlite", Buffer.from("SQLite format 3\0"), true],
+  ["database.sqlite", Buffer.from("SQLite format 2\0"), false],
+];
+for (const [path, body, listed] of CONTENT_CASES) {
+  test(path + " with " + showBody(body) + (listed ? " is listed" : " is not listed"), async () => {
+    const { origin } = await startSite(answering(withProof({ ["/" + path]: { body } })));
+    const result = await liveFiles(origin, proofFile());
+    assert.deepEqual(result.exposed, listed ? [path] : []);
+  });
+}
+
+// Address forms that all name the same site, each with the folder /app under the origin.
+const ADDRESS_CASES = [
+  ["without a last slash", "/app"],
+  ["with a last slash", "/app/"],
+  ["ending in index.html, with a query and a hash", "/app/index.html?ref=1#top"],
+  ["ending in a folder, with a query", "/app?ref=1"],
+];
+for (const [name, path] of ADDRESS_CASES) {
+  test("the site address " + name + " checks the folder it names", async () => {
+    const { origin, requested } = await startSite(answering(withProof({}, "/app")));
+    const result = await liveFiles(origin + path, proofFile());
+    assert.equal(result.site, origin + "/app/");
+    assert.equal(result.proof, "ok");
+    assert.equal(requested.length, 1 + PATHS.length);
+    assert.equal(requested.every((url) => url.startsWith("/app/")), true);
+  });
+}
+
+test("a site that stops answering after the proof gives up after three failures", async () => {
+  const { origin, requested } = await startSite((req, res) => {
+    if (req.url === "/bindwright-proof.txt") res.end(PROOF);
+  });
+  const result = await liveFiles(origin, proofFile(), { timeoutMs: 100 });
+  assert.deepEqual(result.exposed, []);
+  assert.deepEqual(result.unanswered, PATHS);
+  assert.equal(requested.length, 1 + FAILURE_LIMIT);
+});
+
+test("a body that keeps streaming is cut off and judged on its first bytes", async () => {
+  const { origin } = await startSite((req, res) => {
+    if (req.url !== "/.env") {
+      res.end(req.url === "/bindwright-proof.txt" ? PROOF : "");
+      return;
+    }
+    res.write("KEY=hidden-1\n" + "x".repeat(2000));
+    const timer = setInterval(() => res.write("x".repeat(1024)), 10);
+    const stop = () => clearInterval(timer);
+    res.on("close", stop);
+    res.on("error", stop);
+  });
+  const result = await liveFiles(origin, proofFile(), { timeoutMs: 2000 });
+  assert.deepEqual(result.exposed, [".env"]);
+});
+
+test("writes a proof file holding one valid line when the folder has none", () => {
+  const dir = tempFolder();
+  const { path, isNew } = writeProof(dir);
+  assert.equal(isNew, true);
+  assert.equal(path, join(dir, "bindwright-proof.txt"));
+  assert.match(readFileSync(path, "utf8"), /^bindwright-proof [0-9a-f]{32}\n$/);
+});
+
+test("keeps a valid proof file that is already there, and reports it as not new", () => {
+  const dir = tempFolder();
+  const path = join(dir, "bindwright-proof.txt");
+  const line = "bindwright-proof " + "a".repeat(32) + "\n";
+  writeFileSync(path, line);
+  assert.deepEqual(writeProof(dir), { path, isNew: false });
+  assert.equal(readFileSync(path, "utf8"), line);
+});
+
+test("refuses a proof file holding other text and leaves it unchanged", () => {
+  const dir = tempFolder();
+  const path = join(dir, "bindwright-proof.txt");
+  writeFileSync(path, "my notes\n");
+  assert.throws(() => writeProof(dir), /other text/);
+  assert.equal(readFileSync(path, "utf8"), "my notes\n");
+});
+
+test("refuses a folder that does not exist", () => {
+  assert.throws(() => writeProof(join(tempFolder(), "absent")), /does not exist/);
+});
+
+// Inputs refused before any request goes out: [name, address from the origin, proof file path].
+const REFUSED_CASES = [
+  ["an ftp address", (origin) => origin.replace("http:", "ftp:"), () => proofFile()],
+  ["an address with a password",
+    (origin) => origin.replace("://", "://user:pw-1@"), () => proofFile()],
+  ["a local proof file holding other text", (origin) => origin, () => proofFile("hello")],
+  ["a local proof file that does not exist",
+    (origin) => origin, () => join(tempFolder(), "none.txt")],
+];
+for (const [name, addressOf, proofOf] of REFUSED_CASES) {
+  test("refuses " + name + " before any request", async () => {
+    const { origin, requested } = await startSite(answering(withProof({})));
+    await assert.rejects(liveFiles(addressOf(origin), proofOf()), Error);
+    assert.equal(requested.length, 0);
+  });
+}
+
+test("the command line prints an error as one JSON line and exits 1", () => {
+  const run = spawnSync(process.execPath, [SCRIPT, "ftp://127.0.0.1/", proofFile()],
+    { encoding: "utf8" });
+  assert.equal(run.status, 1);
+  assert.match(JSON.parse(run.stdout).error, /must start with http:\/\/ or https:\/\//);
+});
