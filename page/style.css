@@ -328,7 +328,7 @@ h1 {
   border-radius: 999px; background: var(--panel);
 }
 .install-switch::before, .view-switch::before {
-  content: ""; position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px);
+  content: ""; position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); box-sizing: border-box;
   border: 1.5px solid var(--gray); border-radius: 999px; background: var(--rule); transition: transform 200ms ease;
 }
 .install-switch[data-active="cli"]::before, .view-switch[data-active="terminal"]::before {
