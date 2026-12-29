@@ -28,3 +28,6 @@ helper/parsers/web-tree-sitter.mjs|params|*|vendored: web-tree-sitter, copied un
 helper/parsers/web-tree-sitter.mjs|ccn|*|vendored: web-tree-sitter, copied unchanged (exception 1)
 helper/parsers/go-wasm-exec.mjs|line_length|-|vendored: Go's wasm_exec.js loader, copied unchanged (exception 1)
 helper/parsers/go-wasm-exec.mjs|function|*|vendored: Go's wasm_exec.js loader, copied unchanged (exception 1)
+
+# Generated code (exception 1): the path helpers every guard hook carries as a copy.
+_core/global-template/hooks/private-words.py|file|-|holds 69 generated lines of path helpers (exception 1); its own code stays under the limit

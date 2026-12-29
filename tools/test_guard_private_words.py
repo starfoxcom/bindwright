@@ -510,6 +510,21 @@ class WritesInDoubt(GuardCase):
              f"Set-Content body.md '{WORD}'; gh pr create -F body.md"),
             ("clean file tee rewrites", "Bash", f"echo {WORD} | tee body.md && gh pr create -F body.md"),
             ("body piped in", "Bash", f"echo {WORD} | gh pr create --body-file -"),
+            ("heredoc in --message=", "Bash",
+             f"git commit --message=\"$(cat <<'EOF'\nuses {WORD}\nEOF\n)\""),
+            ("heredoc joined to -m", "Bash", f"git commit -m\"$(cat <<'EOF'\nuses {WORD}\nEOF\n)\""),
+            ("file joined to other switches", "Bash", "git commit -aFmsg.md"),
+            ("field joined to a variable", "Bash",
+             f'MSG={WORD}; gh api repos/o/public-tool/issues --raw-field=body="$MSG"'),
+            ("fields in a variable", "Bash",
+             f'ARGS="-f body={WORD}"; gh api repos/o/public-tool/issues $ARGS'),
+            ("curl options in a variable", "Bash", f'OPTS="-d {WORD}"; curl $OPTS {api}'),
+            ("body that names the folder it is written in", "Bash",
+             f"cd {self.public}/{WORD} && cat > body.md <<'EOF'\nRun it from {self.public}/{WORD}\nEOF\n"
+             "gh pr create -F body.md"),
+            ("file path in an API address", "Bash",
+             f"gh api -X PUT repos/o/public-tool/contents/docs/{WORD}.md -f message=add"),
+            ("file path in a curl address", "Bash", f"curl -X PUT -d x {api}/../contents/{WORD}.md"),
             ("curl body from a heredoc", "Bash", f"curl {api} -d @- <<EOF\n{WORD}\nEOF"),
             ("wget body file", "Bash", f"wget --method=POST --body-file=msg.md {api}"),
             ("curl named file", "Bash", f"curl --data-urlencode body@msg.md {api}"),
@@ -537,6 +552,16 @@ class WritesInDoubt(GuardCase):
             ("merge message", "Bash", f"git merge --no-ff -m 'land {WORD}' origin/main"),
             ("GraphQL change in a file", "Bash",
              f"gh api graphql -F query=@comment.graphql -f body={WORD}"),
+            ("GraphQL change read into the query", "Bash",
+             f'gh api graphql -f query="$(cat comment.graphql)" -f body={WORD}'),
+            ("GraphQL change in a variable", "Bash",
+             f'Q="$(cat comment.graphql)"; gh api graphql -f query="$Q" -f body={WORD}'),
+            ("API address in a variable", "Bash",
+             f'URL=repos/o/public-tool/issues; gh api -X POST "$URL" -f body={WORD}'),
+            ("cd in a subshell after a quoted substitution", "Bash",
+             f'ROOT="$(git rev-parse HEAD)"; (cd "{self.private}" && git log); git commit -m {WORD}'),
+            ("cd in backticks", "Bash", f"ROOT=`cd {self.private} && pwd`; git commit -m {WORD}"),
+            ("sudo as a user named git", "Bash", f"sudo -u git git commit -m {WORD}"),
             ("GraphQL change with a variable", "Bash",
              f'gh api graphql -f query="mutation {{ add(body: \\"{WORD}\\", id: \\"$ID\\") }}"'),
             ("GH_REPO of another command", "Bash",
@@ -558,6 +583,12 @@ class WritesInDoubt(GuardCase):
             ("address after a switch", "Bash",
              f"gh pr merge -s https://github.com/o/public-tool/pull/5 -b {WORD}"),
             ("Push-Location", "PowerShell", f"Push-Location '{self.public}'; git commit -m {WORD}"),
+            ("repo joined to a variable", "Bash", f'gh issue create --repo="$REPO" --body {WORD}'),
+            ("git folder joined to a variable", "Bash", f'git --git-dir="$PUB/.git" commit -m {WORD}'),
+            ("GH_REPO that env sets", "Bash", f'env GH_REPO="$REPO" gh pr create --body {WORD}'),
+            ("folder that env sets", "Bash", f'env -C "{self.public}" git commit -m {WORD}'),
+            ("owner in a variable", "Bash",
+             f'OWNER=o; REPO=public-tool; gh api "repos/${{OWNER}}/${{REPO}}/issues" -f body={WORD}'),
             ("another git folder", "Bash", f'git --git-dir="{self.public}/.git" commit -m {WORD}'),
             ("GH_REPO with an endpoint gh fills", "Bash",
              f"GH_REPO=o/public-tool gh api 'repos/{{owner}}/{{repo}}/issues' -f body={WORD}"),
@@ -566,7 +597,17 @@ class WritesInDoubt(GuardCase):
     def allowed_rows(self):
         """(name, tool, command) of writes the same shapes must not refuse."""
         message = "\"$(cat <<'EOF'\nclean\nEOF\n)\""
+        api = "https://api.github.com/repos/o/public-tool/issues"
         return (
+            ("PowerShell read with headers", "PowerShell",
+             f"Invoke-RestMethod {api} -Headers $h -OutFile C:/{WORD}/issues.json"),
+            ("curl search", "Bash", f"curl -G -d labels={WORD} {api}"),
+            ("curl read with a joined method", "Bash", f"curl -sX GET {api} -o {WORD}.json"),
+            ("file a release adds", "Bash", "gh release create v1 file.txt --notes clean"),
+            ("private address in a variable", "Bash",
+             f'URL=repos/o/private-tool/issues; gh api "$URL" -f body={WORD}'),
+            ("built body in the private repo", "Bash",
+             f'cd "{self.private}" && gh pr create --title "$(date)" --body "{WORD} (v2)"'),
             ("commit in the private repo", "Bash", f'cd "{self.private}" && git commit -m {WORD}'),
             ("private repo by name, body from a file", "Bash",
              'gh pr create -R o/private-tool --body "$(cat msg.md)"'),
@@ -605,6 +646,26 @@ class WritesInDoubt(GuardCase):
         self.assertIsNotNone(self.refused(event))
         self.git("-C", self.private, "config", "remote.origin.gh-resolved", "base")
         self.assertIsNone(self.refused(event))
+
+    def test_every_spelling_of_a_github_remote_is_read(self):
+        rows = (
+            ("user name", "https://me@github.com/o/public-tool.git", True),
+            ("SSH address", "ssh://git@github.com/o/public-tool.git", True),
+            ("SSH over the HTTPS port", "ssh://git@ssh.github.com:443/o/public-tool.git", True),
+            ("short SSH address", "git@github.com:o/public-tool.git", True),
+            ("SSH alias", "git@github.com-work:o/public-tool.git", True),
+            ("SSH alias without a dot", "work:o/public-tool.git", True),
+            ("another host", "git@gitlab.com:o/public-tool.git", False),
+            ("local folder", "C:/repos/o/public-tool", False),
+        )
+        for name, url, expected in rows:
+            with self.subTest(name):
+                self.git("-C", self.repo, "remote", "set-url", "origin", url)
+                reason = self.refused(self.shell(f"git commit -m {WORD}"))
+                self.assertEqual(reason is not None, expected)
+
+    def test_half_a_character_does_not_crash_the_hook(self):
+        self.assertIsNotNone(self.refused(self.shell(f"git commit -m '{WORD} {chr(0xD83D)}'")))
 
     def test_a_write_in_doubt_says_how_to_write_it(self):
         reason = self.refused(self.shell(f'BODY="{WORD}"; gh pr create --body "$BODY"'))

@@ -14,7 +14,8 @@ with a body or write method to a repo's API address. Each write is checked in on
   repo is the one it names, else the one git or gh picks in its folder.
 - In doubt: a word is built at run time, a body comes from another program, or the line names a file
   of the write twice. The whole command and every file it names are then checked too, for every
-  repo the write could go to.
+  repo the write could go to. A repo, folder or method given at run time counts as unknown, never
+  as the harmless one.
 
 A command the parser cannot read is checked as its raw text against the session folder's repos. Not
 read: files a commit or release adds, text another program builds or a variable an earlier call
@@ -77,6 +78,7 @@ POP_COMMANDS = frozenset({"popd", "pop-location"})
 FOLDER_COMMANDS = frozenset({"cd", "chdir", "set-location", "sl"}) | PUSH_COMMANDS | POP_COMMANDS
 RUNNERS = frozenset({"sudo", "doas", "env", "command", "exec", "time", "timeout", "nohup", "nice",
                      "ionice", "stdbuf", "setsid", "xargs", "winpty"})
+RUNNER_MOVES = ("-C", "-D", "--chdir")
 PROGRAMS = frozenset({"git", "gh", "curl", "wget", "invoke-restmethod", "irm", "invoke-webrequest",
                       "iwr"}) | FOLDER_COMMANDS
 GIT_GLOBAL_VALUES = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace",
@@ -90,24 +92,26 @@ GH_ACTIONS = {
     "issue": frozenset({"create", "new", "edit", "comment", "close", "reopen"}),
     "release": frozenset({"create", "new", "edit"}),
 }
+# The one-letter git and gh options that take no value, so another may be joined to them.
+SWITCHES = "adefnpqrsvwz"
 MAX_PATH = 260
 REPO_PAGE = re.compile(r"[\"']?https?://(?:www\.)?github\.com/\S+")
-REPO_LINK = re.compile(r"github\.com/(" + NAME + r")/(" + NAME + r")")
-API_REPO = re.compile(re.escape(API_PATH) + r"(" + NAME + r")/(" + NAME + r")")
+REPO_LINK = re.compile(r"(?:github\.com/|(?:-R|--repo)[ =][\"']?)(" + NAME + r")/(" + NAME + r")")
+REPO_PATH = re.compile(r"\brepos/(" + NAME + r")/(" + NAME + r")")
 ENDPOINT = re.compile(r"[\"']?(?:https?://api\.github\.com)?/?(?:repos/|graphql\b)")
 API_FIELD = re.compile(r"-[fF]|--(?:raw-)?field\b|--input\b")
 WEB_ADDRESS = re.compile(r"[\"']?(?:--url=|-Uri:)?(?:https?://|(?=api\.github\.com/))(?:"
                          + re.escape(API_PATH) + r"(?P<repo>[^/?#]+/[^/?#\"']+))?", re.IGNORECASE)
 HTTP_SENDS = re.compile(r"-[A-Za-z]*[dFTX]|--(?:data|json|form|upload-file|post|body|request|method)|"
                         r"-(?i:me|b|inf|form)")
-HTTP_READS = re.compile(r"(?i:-X|--request|--method|-Method)[ =:]?(?i:GET|HEAD)(?: |\Z)")
+HTTP_METHOD = re.compile(r"-[A-Za-z]*X|--request|--method")
+CMDLET_SENDS = re.compile(r"-(?i:me|b|inf|form|cu)")
+HTTP_READS = re.compile(r"(?i:-[a-z]*X|--request|--method|-Method)[ =:]?(?i:GET|HEAD)(?: |\Z)")
 FILE_NAME = re.compile(r"[^\s\"'|&<>()]*\.\w+")
 HEREDOC = re.compile(r"<<-?\s*[\"']?(\w+)[\"']?[^\n]*\n.*?\n?\s*\1\b", re.DOTALL)
 QUOTED_HEREDOC = re.compile(r"\$\(\s*cat <<-?\s*([\"'])(\w+)\1\n.*?\n?\s*\2\s*\)", re.DOTALL)
-# Double-quoted text ends at its quote, at the end, or at a substitution, which is left to read.
-QUOTED = re.compile(r"'[^']*(?:'|\Z)|\"(?:[^\"\\$\x60]|\\.|\$(?!\())*(?:\"|\Z|(?=[$\x60\\]))", re.DOTALL)
-SUBSHELL_PART = re.compile(r"[()]|(?<![\w.-])(?:" + "|".join(sorted(FOLDER_COMMANDS)) + r")(?![\w.-])",
-                           re.IGNORECASE)
+FOLDER_WORD = re.compile(r"(?<![\w.-])(?:" + "|".join(sorted(FOLDER_COMMANDS)) + r")(?![\w.-])",
+                         re.IGNORECASE)
 TOKEN_ENDS = re.compile(r"[\s\"'()<>|;&=@,{}\x60]+")
 ESCAPED_BREAK = re.compile(r"[\\\x60][nrt]")
 Line = namedtuple("Line", "raw shell commands env")
@@ -414,7 +418,7 @@ def parse_shell(command, shell, look):
     if node is None or script is None:
         return None, [], NO_NODE if node is None else NO_PARSER
     result = run([node, script, shell], seconds_left(look.deadline, PARSE_SECONDS),
-                 command.encode("utf-8"))
+                 command.encode("utf-8", "replace"))
     data = parse_result(result)
     if data is None or data.get("error"):
         return None, [], BROKEN if data is None else UNREAD
@@ -450,7 +454,20 @@ def is_built(word):
 
 
 def is_option(word):
-    return isinstance(word, str) and len(word) > 1 and word.startswith("-")
+    text = source(word).lstrip("\"'")
+    return len(text) > 1 and text.startswith("-")
+
+
+def part_of(word, text):
+    """A part of a word's text, built at run time when the word is."""
+    return text if isinstance(word, str) else {"dynamic": text}
+
+
+def spread_words(args):
+    """The indexes of the words that may turn into several, options among them, such as $ARGS. One
+    right after an option is taken for its value."""
+    return [index for index, word in enumerate(args) if isinstance(word, dict)
+            and word.get("canBeMany") and not is_option(args[index - 1] if index else "")]
 
 
 def command_name(words):
@@ -468,8 +485,15 @@ def unwrap(words):
         return words, {}
     at = next((index for index in range(1, len(words))
                if command_name(words[index:index + 1]) in PROGRAMS), len(words))
-    pairs = [word.split("=", 1) for word in words[1:at] if isinstance(word, str) and "=" in word]
-    return words[at:], {name.upper(): [value] for name, value in pairs}
+    # In sudo -u git git commit, the first git is a user.
+    while command_name(words[at + 1:at + 2]) in PROGRAMS:
+        at += 1
+    own = {}
+    for word in words[1:at]:
+        name, equals, value = source(word).partition("=")
+        if equals and not is_option(word):
+            own[name.upper()] = [None if is_built(word) else value]
+    return words[at:], own
 
 
 def expand_path(text):
@@ -499,7 +523,7 @@ class Folders:
         self.pushed = []
         self.reached = [session]
         changes = any(command_name(words) in FOLDER_COMMANDS for words in line.commands)
-        self.is_doubtful = changes and changes_in_subshell(line.raw)
+        self.is_doubtful = changes and may_be_in_subshell(line.raw)
 
     def follow(self, name, args):
         """Moves to the folder a folder command gives."""
@@ -516,16 +540,10 @@ class Folders:
         return tuple(dict.fromkeys(self.reached)) if self.is_doubtful else (self.current,)
 
 
-def changes_in_subshell(raw):
-    """Whether a folder command sits inside parentheses, quoted text and heredoc bodies aside."""
-    depth = 0
-    for match in SUBSHELL_PART.finditer(QUOTED.sub("", HEREDOC.sub("", raw))):
-        if match.group() not in "()":
-            if depth > 0:
-                return True
-        else:
-            depth += 1 if match.group() == "(" else -1
-    return False
+def may_be_in_subshell(raw):
+    """Whether a parenthesis or a backtick stands anywhere before a folder command."""
+    last = max((match.start() for match in FOLDER_WORD.finditer(raw)), default=0)
+    return bool(re.search(r"[(\x60]", raw[:last]))
 
 
 def flag_values(args, short, longs):
@@ -535,13 +553,15 @@ def flag_values(args, short, longs):
     for index, word in enumerate(args):
         if not is_option(word):
             continue
-        name, equals, value = word.partition("=")
+        text = source(word)
+        name, equals, value = text.partition("=")
+        attached = re.match(f"-[{SWITCHES}]*{short}=?(.+)", text, re.DOTALL) if short else None
         if name in longs and equals:
-            found.append((value, index))
-        elif word in longs or (short and re.fullmatch("-[A-Za-z]*" + short, word)):
+            found.append((part_of(word, value), index))
+        elif text in longs or (short and re.fullmatch("-[A-Za-z]*" + short, text)):
             found.append((args[index + 1] if index + 1 < len(args) else None, index + 1))
-        elif short and word.startswith("-" + short):
-            found.append((word[2:].lstrip("="), index))
+        elif attached:
+            found.append((part_of(word, attached.group(1)), index))
     return found
 
 
@@ -587,12 +607,12 @@ def git_write(args, folders, line):
     """The Write of a git commit or merge, or of a git tag or notes that creates; else None."""
     at = 0
     while at < len(args) and is_option(args[at]):
-        value = args[at + 1] if at + 1 < len(args) else None
-        if args[at] == "-C":
+        option, value = source(args[at]), args[at + 1] if at + 1 < len(args) else None
+        if option == "-C":
             folders = tuple(change_folder(folder, [value]) for folder in folders)
-        if args[at].startswith(("--git-dir", "--work-tree")):
+        if option.startswith(("--git-dir", "--work-tree")):
             folders = (None,)
-        at += 2 if args[at] in GIT_GLOBAL_VALUES else 1
+        at += 2 if option in GIT_GLOBAL_VALUES else 1
     if "GIT_DIR" in line.env:
         folders = (None,)
     subcommand, rest = (args[at] if at < len(args) else None), args[at + 1:]
@@ -602,8 +622,8 @@ def git_write(args, folders, line):
     skipped = {index for _, index in files}
     if subcommand == "commit":
         end = rest.index("--") if "--" in rest else len(rest)
-        skipped |= {index for index in range(len(rest)) if index > end
-                    or not any(map(is_option, rest[max(0, index - 1):index + 1]))}
+        skipped |= {index for index, word in enumerate(rest) if isinstance(word, str) and (
+            index > end or not any(map(is_option, rest[max(0, index - 1):index + 1])))}
     # No folder: a file name in a message is only text, since git reads just the file after -F.
     return build_write(rest, skipped, published(files, folders), (), folder_repos(folders))
 
@@ -668,7 +688,7 @@ def gh_target(args, folders, line):
     pages = [index for index, word in enumerate(args) if REPO_PAGE.fullmatch(source(word))]
     if 2 in pages:
         return named_repo(source(args[2])), {2}
-    if len(args) > 2 and is_built(args[2]):
+    if (len(args) > 2 and is_built(args[2])) or spread_words(args):
         named = ["/".join(found) for found in REPO_LINK.findall(line.raw)]
     else:
         named = [source(args[index]) for index in pages]
@@ -698,64 +718,90 @@ def gh_write(args, folders, line):
     resolve, named = gh_target(args, folders, line)
     files = flag_values(args, "F", ("--body-file", "--notes-file"))
     skipped = named | {index for _, index in files}
-    return build_write(args, skipped, published(files, folders), folders, resolve)
+    # No folder: the files a release adds are left out, as those of a commit are.
+    return build_write(args, skipped, published(files, folders), (), resolve)
+
+
+def line_repos(line):
+    """The resolver of every repo an API path in the line names, for an address built at run time."""
+    named = ["/".join(found) for found in REPO_PATH.findall(line.raw)]
+    return union(*map(named_repo, named)) if named else unknown_repo
 
 
 def api_target(endpoint, folders, line):
     """The resolver of the repo a gh api endpoint names; None for an endpoint not covered."""
     path = source(endpoint).strip("\"'").split(API_HOST + "/", 1)[-1].lstrip("/").split("?")[0]
     parts = path.split("/")
-    if path == "graphql" or (parts[0] == "repos" and "{" in "".join(parts[1:3])):
+    if path == "graphql" or (parts[0] == "repos" and re.search(
+            r"(?<!\$)\{(?:owner|repo)\}", "/".join(parts[1:3]))):
         return gh_folder(folders, line)
     if parts[0] == "repos" and len(parts) >= 3:
         return named_repo("/".join(parts[1:3]))
-    return unknown_repo if is_built(endpoint) and "$" in parts[0] else None
+    return line_repos(line) if is_built(endpoint) and "$" in parts[0] else None
+
+
+def is_graphql_change(write, line, folders):
+    """Whether a GraphQL call changes something. A query nobody can see counts as a change."""
+    text = write.text + (line_text(write, line, folders, []) if write.doubt else "")
+    is_seen = re.search(r"query=[\s\"'$]*(?:query\b|\{)", text)
+    return "mutation" in text.lower() or (write.doubt and not is_seen)
 
 
 def api_write(args, folders, line):
     """The Write of a gh api call that changes a repo; an endpoint not covered is left alone."""
-    at = next((index for index, word in enumerate(args) if index and ENDPOINT.match(source(word))), 1)
-    resolve = api_target(args[at], folders, line) if at < len(args) else None
+    at = next((index for index, word in enumerate(args) if index and ENDPOINT.match(source(word))),
+              next((index for index, word in enumerate(args)
+                    if is_built(word) and source(word).strip("\"'").startswith("$")), None))
+    resolve = api_target(args[at], folders, line) if at else None
     if resolve is None:
         return None
+    # The owner and repo are no published text; the rest of the address can be, as a file's path.
+    path = re.sub(r"^.*?repos/[^/]+/[^/?#]+", "", source(args[at]))
+    args = [*args[:at], part_of(args[at], path), *args[at + 1:]]
     files = flag_values(args, None, ("--input",))
-    skipped = {at} | {index for _, index in files}
-    write = build_write(args, skipped, published(files, folders), folders, resolve)
+    write = build_write(args, {index for _, index in files}, published(files, folders), folders,
+                        resolve)
     methods = [value for value, _ in flag_values(args, "X", ("--method",))]
-    if source(args[at]).strip("/\"'") == "graphql":
-        changes = "mutation" in (write.text + (line.raw if write.doubt else "")).lower()
+    if path.strip("/\"'") == "graphql":
+        changes = is_graphql_change(write, line, folders)
     elif methods:
         changes = any(not isinstance(method, str) or method.upper() != "GET" for method in methods)
     else:
-        changes = any(is_option(word) and API_FIELD.match(word) for word in args)
+        changes = set(spread_words(args)) - {at} or any(
+            is_option(word) and API_FIELD.match(source(word).lstrip("\"'")) for word in args)
     return write if changes else None
 
 
-def http_changes(args):
-    """Whether a web request sends a body or uses a method other than GET, or takes PowerShell
-    options from a variable (@options), which may hold either."""
-    for index, word in enumerate(args):
-        text = source(word)
-        following = source(args[index + 1]) if index + 1 < len(args) else ""
-        if text.startswith("@") and is_built(word):
-            return True
-        if HTTP_SENDS.match(text) and not HTTP_READS.match(text + " " + following):
+def http_changes(args, shell):
+    """Whether a web request sends a body or uses a method other than GET, or takes options from a
+    variable, which may hold either."""
+    texts = list(map(source, args))
+    sends = HTTP_METHOD if any(re.fullmatch("--get|-[A-Za-z]*G", text) for text in texts) else HTTP_SENDS
+    if shell != "powershell" and spread_words(args):
+        return True
+    for text, following in zip(texts, texts[1:] + [""]):
+        # A cmdlet's long option, such as -Headers, is no row of curl's one-letter ones.
+        pattern = CMDLET_SENDS if shell == "powershell" and re.match("-[A-Z][a-z]{2}", text) else sends
+        if (text.startswith("@") and shell == "powershell") or (
+                pattern.match(text) and not HTTP_READS.match(text + " " + following)):
             return True
     return False
 
 
 def http_write(args, folders, line):
     """The Write of a web request that changes a repo through the GitHub API; else None."""
-    if API_HOST not in line.raw or not http_changes(args):
+    if API_HOST not in line.raw or not http_changes(args, line.shell):
         return None
     addresses = {index: match for index, match in (
         (index, WEB_ADDRESS.match(source(word))) for index, word in enumerate(args)) if match}
     repos = [match.group("repo") for match in addresses.values() if match.group("repo")]
     if not repos and (addresses or not any(map(is_built, args))):
         return None
-    # An address built at run time may be any repo address the line names.
-    repos = repos or ["/".join(found) for found in API_REPO.findall(line.raw)] or [None]
-    return build_write(args, set(addresses), [], folders, union(*map(named_repo, repos)))
+    # The owner and repo are no published text; the rest of the address can be, as a file's path.
+    args = [part_of(word, source(word)[addresses[index].end():]) if index in addresses else word
+            for index, word in enumerate(args)]
+    resolve = union(*map(named_repo, repos)) if repos else line_repos(line)
+    return build_write(args, set(), [], folders, resolve)
 
 
 def line_text(write, line, folders, cleared):
@@ -764,7 +810,7 @@ def line_text(write, line, folders, cleared):
     raw = line.raw
     for word in write.blank + cleared:
         if "/" in word or "\\" in word:
-            raw = raw.replace(word, " ")
+            raw = raw.replace(word, " ", 1)
     names = TOKEN_ENDS.split(HEREDOC.sub("", line.raw))
     names += [word for words in line.commands for word in words if isinstance(word, str)]
     return "\n".join([raw, *contents(names, folders)])
@@ -793,7 +839,8 @@ def shell_plan(command, shell, look):
             folders.follow(name, args)
             continue
         reader = {"git": git_write, "gh": gh_write}.get(name, http_write)
-        here = folders.now()
+        moves = any(source(word).startswith(RUNNER_MOVES) for word in whole[:len(whole) - len(words)])
+        here = (None,) if moves else folders.now()
         write = reader(args, here, line._replace(env={**line.env, **own})) if (
             name in PROGRAMS) else None
         if write is None:
@@ -816,20 +863,23 @@ IN_DOUBT = (" Part of this write's text is only known when it runs, so the whole
 
 
 def repo_from(text):
-    """(host, owner, name) of a repo named as owner/name, a host path or a URL, or None."""
+    """(host, owner, name) of a repo named as owner/name, a host path or a URL, or None. A host
+    without a dot is an SSH alias, read as GitHub's, as are GitHub's own other names."""
     value = text.strip("\"'")
+    if OWNER_NAME.fullmatch(value):
+        return ("github.com", *value.split("/"))
     if "://" in value:
         value = value.split("://", 1)[1]
-    elif "@" in value and ":" in value.split("/")[0]:
-        value = value.split("@", 1)[1].replace(":", "/", 1)
-    if OWNER_NAME.fullmatch(value):
-        value = "github.com/" + value
+    elif ":" in value.split("/")[0][2:]:
+        value = value.replace(":", "/", 1)
     host, _, path = value.partition("/")
-    parts = path.split("/")
-    if "." not in host or len(parts) < 2:
+    host = host.rsplit("@", 1)[-1].split(":")[0].lower()
+    parts = path.lstrip("/").split("/")
+    if len(host) < 2 or len(parts) < 2:
         return None
-    name = parts[1][:-4] if parts[1].endswith(".git") else parts[1]
-    return host.lower(), parts[0], name
+    if "." not in host or host in ("www.github.com", "ssh.github.com") or host.startswith("github.com-"):
+        host = "github.com"
+    return host, parts[0], parts[1][:-4] if parts[1].endswith(".git") else parts[1]
 
 
 def github_repos(urls):
