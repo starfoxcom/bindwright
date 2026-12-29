@@ -70,7 +70,8 @@ concurrency:
 # with no name, and one for every hook the runner's config names, into the checkout's own
 # config, which covers Git 2.54 too. The checkout itself runs before that, under this block
 # alone, so keep such keys, and on Git 2.54 any hook, out of a self-hosted runner's config.
-# On Windows a hook whose name is not valid UTF-8 gets no switch of its own, so keep it out too.
+# A GIT_CONFIG in the runner's environment points every git config call at one file, so the
+# steps that read or write these keys unset it. The jobs run on Linux and macOS runners only.
 env:
   GIT_CONFIG_COUNT: "14"
   GIT_CONFIG_KEY_0: core.hooksPath
@@ -348,6 +349,7 @@ jobs:
       # start fresh from such a clone.
       - name: Drop a partial clone left by an earlier job
         run: |
+          unset GIT_CONFIG
           if [ "$(git -C "$GITHUB_WORKSPACE" config --get remote.origin.promisor 2>/dev/null)" = true ] \
               || [ "$(git -C "$GITHUB_WORKSPACE" config --get core.sparsecheckout 2>/dev/null)" = true ]; then
             rm -rf "$GITHUB_WORKSPACE/.git"
@@ -362,6 +364,7 @@ jobs:
       # workflow-wide switch for an event, and the next step writes the index.
       - name: Keep git hooks off in the checkout's own config
         run: |
+          unset GIT_CONFIG
           git config --local core.hooksPath /dev/null
           git config --local core.fsmonitor false
           for event in pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit \
@@ -507,6 +510,7 @@ jobs:
       - name: Drop a partial clone left by an earlier job
         if: needs.init-gate.outputs.prescreen_dir != ''
         run: |
+          unset GIT_CONFIG
           if [ "$(git -C "$GITHUB_WORKSPACE" config --get remote.origin.promisor 2>/dev/null)" = true ] \
               || [ "$(git -C "$GITHUB_WORKSPACE" config --get core.sparsecheckout 2>/dev/null)" = true ]; then
             rm -rf "$GITHUB_WORKSPACE/.git"
@@ -522,6 +526,7 @@ jobs:
       - name: Keep git hooks off in the checkout's own config
         if: needs.init-gate.outputs.prescreen_dir != ''
         run: |
+          unset GIT_CONFIG
           git config --local core.hooksPath /dev/null
           git config --local core.fsmonitor false
           for event in pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit \
@@ -718,6 +723,7 @@ jobs:
       - name: Drop a partial clone left by an earlier job
         if: needs.init-gate.outputs.prescreen_dir != ''
         run: |
+          unset GIT_CONFIG
           if [ "$(git -C "$GITHUB_WORKSPACE" config --get remote.origin.promisor 2>/dev/null)" = true ] \
               || [ "$(git -C "$GITHUB_WORKSPACE" config --get core.sparsecheckout 2>/dev/null)" = true ]; then
             rm -rf "$GITHUB_WORKSPACE/.git"
@@ -733,6 +739,7 @@ jobs:
       - name: Keep git hooks off in the checkout's own config
         if: needs.init-gate.outputs.prescreen_dir != ''
         run: |
+          unset GIT_CONFIG
           git config --local core.hooksPath /dev/null
           git config --local core.fsmonitor false
           for event in pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit \
@@ -1059,6 +1066,7 @@ jobs:
       # As in Project triggers: a full checkout starts from a fresh clone.
       - name: Drop a partial clone left by an earlier job
         run: |
+          unset GIT_CONFIG
           if [ "$(git -C "$GITHUB_WORKSPACE" config --get remote.origin.promisor 2>/dev/null)" = true ] \
               || [ "$(git -C "$GITHUB_WORKSPACE" config --get core.sparsecheckout 2>/dev/null)" = true ]; then
             rm -rf "$GITHUB_WORKSPACE/.git"
@@ -1084,6 +1092,7 @@ jobs:
       # git at another config.
       - name: Keep git hooks off in the checkout's own config
         run: |
+          unset GIT_CONFIG
           git config --local core.hooksPath /dev/null
           git config --local core.fsmonitor false
           for event in pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit \
@@ -1992,6 +2001,7 @@ jobs:
           EXTRA_TOOLS: ${{ needs.init-gate.outputs.allowed_tools }}
           READ_TOKEN: ${{ github.token }}
         run: |
+          unset GIT_CONFIG
           set -euo pipefail
           if [ -z "$ANTHROPIC_API_KEY" ]; then
             echo "::notice::No ANTHROPIC_API_KEY secret: the review runs on the subscription"
@@ -2040,10 +2050,13 @@ jobs:
             "${bare[@]}" GIT_CONFIG_NOSYSTEM=1 "${read[@]}" || [ $? -eq 1 ]
           }
           names=$(mktemp "$RUNNER_TEMP/hook-names.XXXXXX")
-          LC_ALL=C hook_keys "$wt" > "$names"
-          while IFS= read -r -d '' key; do
-            git config --local "${key%.*}.enabled" false
-          done < "$names"
+          (
+            export LC_ALL=C
+            hook_keys "$wt" > "$names"
+            while IFS= read -r -d '' key; do
+              git config --local "${key%.*}.enabled" false
+            done < "$names"
+          )
           rm -f "$names"
           git -C "$wt" reset --quiet --hard --no-recurse-submodules
           if ! git -C "$wt" rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}" >/dev/null; then
