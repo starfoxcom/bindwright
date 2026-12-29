@@ -1,14 +1,13 @@
 // The published-files check (helper/hooks/published-files.mjs): the names it lists and their kinds,
-// that it never walks into .git or node_modules, how it reads git's file list, which folders it
-// reports as unread, and that its command line prints names and never contents.
+// that it never walks into .git, node_modules or a linked folder, which folders it reports as
+// skipped and unread, and that its command line prints names and never contents.
 
-import "./quiet-git.js";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { publishedFiles } from "../../helper/hooks/published-files.mjs";
 
@@ -51,6 +50,9 @@ const NAMES = [
   [".env.template", null],
   [".env.dist", null],
   ["example.env", null],
+  [".env-prod", "env"],
+  [".env~", "env"],
+  [".env-example", null],
   ["env.example", null],
   ["env", null],
   [".envrc", null],
@@ -84,11 +86,12 @@ const NAMES = [
   ["db.7z", "backup"],
   ["database.rar", "backup"],
   ["dump.zip", "backup"],
-  ["backups-explained.zip", null],
+  ["backups.zip", "backup"],
   ["dbeaver.zip", null],
   ["mydb.zip", null],
   ["dumpster.tar", null],
-  ["backup.tar.bz2", null],
+  ["backup.tar.bz2", "backup"],
+  ["db.txz", "backup"],
   ["backup.txt", null],
   [".git", null],
   ["index.js", null],
@@ -104,31 +107,17 @@ for (const [name, kind] of NAMES) {
 test(".git folder is listed whole and nothing inside it is read", () => {
   const root = folder({ ".git/config.bak": "x", ".git/HEAD": "ref" });
   assert.deepEqual(publishedFiles([root]).found, [
-    { path: under(root, ".git"), kind: "git", isTracked: false },
+    { path: under(root, ".git"), kind: "git" },
   ]);
 });
 
-test("node_modules is not walked", () => {
-  const root = folder({
-    "node_modules/pkg/.env": "x", "node_modules/dump.sql": "x", "src/.env": "x",
-  });
-  const paths = publishedFiles([root]).found.map((item) => item.path);
-  assert.deepEqual(paths, [under(root, "src/.env")]);
-});
-
-test("isTracked follows git's file list, and is null outside a repo", () => {
-  const repo = folder({ ".env": "KEY=1", ".env.local": "KEY=2" });
-  const git = (...args) => spawnSync("git", args, { cwd: repo, encoding: "utf8" });
-  git("init", "-q");
-  git("add", "-f", ".env.local");
-  const tracked = Object.fromEntries(
-    publishedFiles([repo]).found
-      .filter((item) => item.kind === "env")
-      .map((item) => [basename(item.path), item.isTracked]),
-  );
-  assert.deepEqual(tracked, { ".env": false, ".env.local": true });
-  const outside = folder({ ".env": "KEY=3" });
-  assert.equal(publishedFiles([outside]).found[0].isTracked, null);
+test("node_modules and a linked folder are named as skipped, not walked", () => {
+  const elsewhere = folder({ ".env": "x" });
+  const root = folder({ "node_modules/pkg/.env": "x", "src/.env": "x" });
+  symlinkSync(elsewhere, join(root, "storage"), "junction");
+  const { found, skipped } = publishedFiles([root]);
+  assert.deepEqual(found, [{ path: under(root, "src/.env"), kind: "env" }]);
+  assert.deepEqual(skipped, [under(root, "node_modules"), under(root, "storage")]);
 });
 
 test("a missing folder and a passed file are unread, a readable folder is not", () => {
