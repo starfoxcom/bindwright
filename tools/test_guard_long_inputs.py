@@ -49,7 +49,7 @@ class LongInputTest(unittest.TestCase):
             *[(f"tool rules: one line of repeated `{word}`", lambda t: self.rules.refusal(t, "bash"),
                (word + " ") * (100000 // len(word)))
               for word in ("gh pr merge", "gh run rerun", "git stash", "gh pr create", "git show", "git commit -m",
-                           "gh pr edit --title")],
+                           "gh pr edit --title", "(cp", "(mkdir", "cp a", "> x", "1", "{", "then")],
             # The after-command check looks for a commit before it reads git, so a line of many `git` heads with
             # no `commit` after them is its slowest input.
             *[(f"length notes: one line of repeated `{word}`", self.rules.MENTIONS_COMMIT.search,
