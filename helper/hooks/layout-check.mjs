@@ -10,16 +10,16 @@
 // layout-page.mjs, and the comparison of painted text in layout-ink.mjs.
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   profilePrefix, removeProfile, stopBrowserProcesses, stopOnSignals, stopProfile, sweepStaleProfiles,
   waitWhileRunning,
 } from "./browser-cleanup.mjs";
 import { paintedOverlaps, FLOAT_MARK, TEXT_MARK } from "./layout-ink.mjs";
 import { pageCheckScript } from "./layout-page.mjs";
+import { isEntry } from "./is-entry.mjs";
 
 const DEFAULT_WIDTHS = [390, 1280];
 const DEFAULT_HEIGHT = 900;
@@ -418,17 +418,7 @@ async function main(argv) {
   return 1;
 }
 
-// Run as the CLI, not when a test imports it. The path is compared after following links,
-// as counts.mjs does.
-function isEntry() {
-  try {
-    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-  } catch {
-    return false;
-  }
-}
-
-if (process.argv[1] && isEntry()) {
+if (isEntry(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => {
     process.exitCode = code;
   });

@@ -10,13 +10,14 @@
 import { createHash } from "node:crypto";
 import { execFileSync, execSync } from "node:child_process";
 import {
-  closeSync, existsSync, linkSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync,
+  closeSync, existsSync, linkSync, lstatSync, openSync, readFileSync, readdirSync, renameSync, rmSync,
   statSync, writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { swapIn, writeFileAtomic, writeTemp } from "./write-file.mjs";
+import { isEntry } from "./is-entry.mjs";
 
 // Where every release's helper is downloaded from; a pin naming any other place is refused.
 const RELEASES = "https://github.com/starfoxcom/bindwright/releases/download/";
@@ -273,16 +274,6 @@ export function refreshHooks(helperHome, { rename } = {}) {
   return out;
 }
 
-// Run as a script, not when a test imports it. The loader names this module
-// by its real path, so the command's path is compared after following links.
-function isEntry() {
-  try {
-    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-  } catch {
-    return false;
-  }
-}
-
 /**
  * The install a user's /bindwright: command runs: the exact pin under the install lock, then the hook copies
  * refreshed. Returns { ready: true, hooks: { refreshed, kept } } once the helper reads the
@@ -311,7 +302,7 @@ export async function installForSetup({
   }
 }
 
-if (process.argv[1] && process.argv[2] === "install" && process.argv[3] && isEntry()) {
+if (process.argv[2] === "install" && process.argv[3] && isEntry(import.meta.url)) {
   // The helper home is three folders above this file: <home>/node_modules/bindwright/hooks.
   const helperHome = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
   const result = await installForSetup({ pluginFolder: resolve(process.argv[3]), helperHome });

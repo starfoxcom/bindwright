@@ -7,10 +7,10 @@
 // the repo root.
 
 import { execFile } from "node:child_process";
-import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
+
+import { isEntry } from "./is-entry.mjs";
 
 /** The truth of a clean state: the review found nothing and nothing later contradicted it. */
 export const CLEAN_TRUTH = "Clean: the confirmed outcome is LGTM with no findings.";
@@ -351,16 +351,7 @@ async function main(argv) {
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 
-// Run as the CLI, not when a test imports it. The path is compared after following links.
-function isEntry() {
-  try {
-    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-  } catch {
-    return false;
-  }
-}
-
-if (process.argv[1] && isEntry()) {
+if (isEntry(import.meta.url)) {
   main(process.argv.slice(2)).catch((error) => {
     process.stdout.write(`${JSON.stringify({ states: [], skipped: [], error: error.message })}\n`);
     process.exitCode = 1;
