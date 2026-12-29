@@ -50,15 +50,6 @@ def _trimmed(lines):
     return lines[texts[0]:texts[-1] + 1] if texts else []
 
 
-def _place_of(section, lines):
-    """Where a section stands in `lines`, -1 unless it is there word for word and its first line stands
-    only once."""
-    if lines.count(section[0]) != 1:
-        return -1
-    at = lines.index(section[0])
-    return at if lines[at:at + len(section)] == section else -1
-
-
 def _headings(lines):
     """The lines that may read as a heading, an underlined one with its underline."""
     return [line for i, line in enumerate(lines)
@@ -98,6 +89,16 @@ def _is_whole(lines, at, count):
     return levels[at] > 0 and (following is None or 0 < levels[following] <= highest)
 
 
+def _place_of(section, lines):
+    """Where a section stands in `lines`, -1 unless it is there word for word as a whole one and its
+    heading stands only once."""
+    if lines.count(section[0]) != 1:
+        return -1
+    at = lines.index(section[0])
+    is_there = lines[at:at + len(section)] == section
+    return at if is_there and _is_whole(lines, at, len(section)) else -1
+
+
 def _touches_kept(lines, at, count):
     """Whether any of the `count` lines from `at` belongs to a kept section, its markers included.
     Markers that do not pair up may keep any line, so they count as touching: the clash stays and the
@@ -109,11 +110,12 @@ def _touches_kept(lines, at, count):
     return any(first <= at + count and last > at for first, last in kept)
 
 
-def _moved_place(clash, parts, base):
+def _moved_place(clash, parts, base, templates):
     """Where the section a clash is about stands now: its part, its place there and its length. None
     unless the clash covers a whole section of `base`, its heading included, where the repo has nothing
     now, that section stands whole in the repo's text outside every clash and kept section, and the
-    templates' text is the same section."""
+    clash holds the same section of `templates`, whole too: git may have merged the rest of it at the old
+    place."""
     old, changed = ([bare(line) for line in _trimmed(clash[side])] for side in ("base", "theirs"))
     if any(_has_text(line) for line in clash["lines"]) or not old or not changed:
         return None
@@ -121,10 +123,8 @@ def _moved_place(clash, parts, base):
         return None
     rows = [(part, at) for part in parts for at in range(len(part["lines"]))]
     repo = [bare(line) for part in parts for line in part["lines"]]
-    before, now = _place_of(old, base), _place_of(old, repo)
-    if before < 0 or now < 0:
-        return None
-    if not _is_whole(base, before, len(old)) or not _is_whole(repo, now, len(old)):
+    now = _place_of(old, repo)
+    if now < 0 or _place_of(old, base) < 0 or _place_of(changed, templates) < 0:
         return None
     part, at = rows[now]
     is_in_one_part = rows[now + len(old) - 1][0] is part and "base" not in part
@@ -142,11 +142,11 @@ def settle_moved_clashes(merged, labels, texts):
     if not merged[1] or any(MARKER_LINE.search(text) for text in texts):
         return merged
     parts = _parts_of(merged[0].split("\n"), labels)
-    base = [bare(line) for line in texts[1].split("\n")]
+    base, templates = ([bare(line) for line in text.split("\n")] for text in texts[1:])
     ending = "\r" if "\r\n" in texts[0] else ""
     conflicts = merged[1]
     for clash in [part for part in parts if "base" in part]:
-        place = _moved_place(clash, parts, base)
+        place = _moved_place(clash, parts, base, templates)
         if place is None:
             continue
         part, at, count = place

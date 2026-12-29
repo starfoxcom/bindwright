@@ -19,6 +19,7 @@ const A = "## A\n\na text";
 // Longer than C, so git keeps B in place and reads C as the section that moved.
 const B = `## B\n\n${["one", "two", "three", "four", "five", "six"].map((n) => `b ${n}`).join("\n\n")}`;
 const C = "## C\n\nc one\n\nc two\n\nc three";
+const D = "## D\n\nd text";
 const NEW = C.replace("c two", "c new\n\nc more");
 const OWN = kept("## Mine\n\nmy text");
 const BASE = doc(A, B, C);
@@ -69,6 +70,12 @@ const CLASHING = {
     doc(`${B}\n\nb seven\n\ntail`)],
   "the start of a section moved without its rest": [doc(A, B, `${C}\n\nc four`),
     doc(A, C, B, "c four"), doc(A, B, `${C}\n\nc more\n\nc four`)],
+  "a paragraph the templates add at the end of a section moved with a blank line left behind": [doc(A, B, C, D),
+    doc(A, C, B, `\n${D}`), doc(A, B, `${C.replace("c one", "c new")}\n\nc four`, D)],
+  "a subsection the templates add at the end of a section moved with a blank line left behind": [doc(A, B, C, D),
+    doc(A, C, B, `\n${D}`), doc(A, B, C.replace("c one", "c new"), "### New\n\nn text", D)],
+  "a moved section that takes in the next one's text in the templates": [doc(A, B, C, D),
+    doc(A, C, B, `\n${D}`), doc(A, B, C.replace("c one", "c new"), "d text")],
   "a moved section in a file with an unclosed keep marker": [BASE, doc(A, "<!-- bindwright:keep -->", C, B), THEIRS],
   "a line that reads as a marker": [doc(A, B, C), doc(A, C, B, "Title\n======="), THEIRS],
 };

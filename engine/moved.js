@@ -44,13 +44,6 @@ function trimmed(lines) {
   return first < 0 ? [] : lines.slice(first, lines.findLastIndex(hasText) + 1);
 }
 
-// Where a section stands in `lines`, -1 unless it is there word for word and its first line stands only once.
-function placeOf(section, lines) {
-  const at = lines.indexOf(section[0]);
-  const isOnce = at >= 0 && lines.indexOf(section[0], at + 1) < 0;
-  return isOnce && section.every((line, i) => lines[at + i] === line) ? at : -1;
-}
-
 // Whether both texts open with the same line and hold the same headings, or lines that may read as one. Text the
 // templates added before the section, or a section they added beside it, would otherwise move along with it.
 function isSameSection(old, now) {
@@ -82,6 +75,15 @@ function isWhole(lines, at, count) {
   return levels[at] > 0 && (next < 0 || (levels[next] > 0 && levels[next] <= highest));
 }
 
+// Where a section stands in `lines`, -1 unless it is there word for word as a whole one and its heading stands only
+// once.
+function placeOf(section, lines) {
+  const at = lines.indexOf(section[0]);
+  const isOnce = at >= 0 && lines.indexOf(section[0], at + 1) < 0;
+  const isThere = isOnce && section.every((line, i) => lines[at + i] === line);
+  return isThere && isWhole(lines, at, section.length) ? at : -1;
+}
+
 // Whether any of the `count` lines from `at` belongs to a kept section, its markers included. Markers that do not
 // pair up may keep any line, so they count as touching: the clash stays and the update goes on.
 function touchesKept(lines, at, count) {
@@ -95,16 +97,16 @@ function touchesKept(lines, at, count) {
 
 // Where the section a clash is about stands now: its part, its place there and its length. Null unless the clash
 // covers a whole section of `base`, its heading included, where the repo has nothing now, that section stands
-// whole in the repo's text outside every clash and kept section, and the templates' text is the same section.
-function movedPlace(clash, parts, base) {
+// whole in the repo's text outside every clash and kept section, and the clash holds the same section of
+// `templates`, whole too: git may have merged the rest of it at the old place.
+function movedPlace(clash, parts, base, templates) {
   const [old, changed] = [clash.base, clash.theirs].map((lines) => trimmed(lines).map(bare));
   if (clash.lines.some(hasText) || old.length === 0 || changed.length === 0) return null;
   if (!isSameSection(old, changed)) return null;
   const rows = parts.flatMap((part) => part.lines.map((_, at) => ({ part, at })));
   const repo = parts.flatMap((part) => part.lines.map(bare));
-  const [before, now] = [placeOf(old, base), placeOf(old, repo)];
-  if (before < 0 || now < 0) return null;
-  if (!isWhole(base, before, old.length) || !isWhole(repo, now, old.length)) return null;
+  const now = placeOf(old, repo);
+  if (now < 0 || placeOf(old, base) < 0 || placeOf(changed, templates) < 0) return null;
   const { part, at } = rows[now];
   const isInOnePart = rows[now + old.length - 1].part === part && part.base === undefined;
   if (!isInOnePart || touchesKept(repo, now, old.length)) return null;
@@ -119,11 +121,11 @@ function movedPlace(clash, parts, base) {
 export function settleMovedClashes(merged, labels, texts) {
   if (!merged.conflicts || texts.some((text) => MARKER_LINE.test(text))) return merged;
   const parts = partsOf(merged.text.split("\n"), labels);
-  const base = texts[1].split("\n").map(bare);
+  const [base, templates] = texts.slice(1).map((text) => text.split("\n").map(bare));
   const ending = texts[0].includes("\r\n") ? "\r" : "";
   let { conflicts } = merged;
   for (const clash of parts.filter((part) => part.base !== undefined)) {
-    const place = movedPlace(clash, parts, base);
+    const place = movedPlace(clash, parts, base, templates);
     if (place === null) continue;
     const { part, at, count } = place;
     const text = trimmed(clash.theirs).map((line) => bare(line) + ending);
