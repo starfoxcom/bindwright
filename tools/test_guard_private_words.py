@@ -9,6 +9,7 @@ with a fake. Run from the repo root: python tools/test_guard_private_words.py
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -558,6 +559,18 @@ class WritesInDoubt(GuardCase):
             ("env", "Bash", f"env -u GH_TOKEN gh pr create --body {WORD}"),
             ("xargs", "Bash", f"echo 5 | xargs -n 1 gh issue comment --body {WORD}"),
             ("body xargs passes on", "Bash", f"echo {WORD} | xargs gh issue comment 5 --body"),
+            ("API field joined to -i", "Bash", f"gh api repos/o/public-tool/issues -if body={WORD}"),
+            ("API file field joined to -i", "Bash", "gh api repos/o/public-tool/issues -iF body=@msg.md"),
+            ("whole API call in a variable", "Bash",
+             f'ARGS="repos/o/public-tool/issues -f body={WORD}"; gh api $ARGS'),
+            ("API option nobody knows", "Bash", f"gh api repos/o/public-tool/issues --new body={WORD}"),
+            ("curl address in a variable beside a proxy", "Bash",
+             "API=https://api.github.com/repos/o/public-tool; "
+             f'curl -x http://proxy:3128 -d {WORD} "$API/issues"'),
+            ("curl address in a variable after a switch", "Bash",
+             f'curl -d {WORD} -e https://example.com -f "$API/issues" # api.github.com'),
+            ("cmdlet address in a variable beside a proxy", "PowerShell",
+             f'$u = "https://api.github.com/$p"; irm $u -Proxy http://proxy:3128 -Method Post -Body {WORD}'),
             ("API method behind a joined switch", "Bash",
              f'gh api -iX POST "$URL" -f body={WORD}'),
             ("option between group and action", "Bash", f"gh pr -R o/public-tool create --body {WORD}"),
@@ -669,6 +682,14 @@ class WritesInDoubt(GuardCase):
              f'cd "{self.private}" && for N in 5 6; do gh issue comment "$N" --body {WORD}; done'),
             ("private API address with a number in a variable", "Bash",
              f'gh api "repos/o/private-tool/issues/$N/comments" -f body={WORD}'),
+            ("number in a variable after a copy", "Bash",
+             f'cd "{self.private}" && cp -R /srv/a /srv/b && gh issue comment "$N" --body {WORD}'),
+            ("number in a variable after a copy from a variable", "Bash",
+             f'cd "{self.private}" && cp -R "$SRC" out && gh issue comment "$N" --body {WORD}'),
+            ("private API address with built options", "Bash",
+             f'curl -sS -H "Authorization: Bearer $T" -o "$OUT/a.json" -d {WORD} {api.replace("public", "private")}'),
+            ("API read with plain switches", "Bash",
+             f"gh api --paginate -i -X GET repos/o/public-tool/issues -f labels={WORD}"),
             ("API read with a built filter", "Bash",
              f'gh api "repos/o/public-tool/issues?q={WORD}" --jq "$FILTER"'),
             ("GraphQL read by curl", "Bash",
@@ -809,7 +830,7 @@ class CutCommands(HookInProcess):
 
     def test_no_cut_command_makes_the_hook_raise(self):
         built = {"dynamic": '"$X"', "shape": "\0", "canBeEmpty": True, "canBeMany": True}
-        look = self.hook.Lookups(self.home, time.monotonic() + 60)
+        look = self.hook.Lookups(self.home, time.monotonic() + 60, re.compile(WORD))
         for command in self.COMMANDS:
             for end in range(len(command) + 1):
                 for words in ([*command[:end]], [*command[:end], built], [built, *command[1:end]]):
@@ -858,7 +879,8 @@ class CachedAnswers(HookInProcess):
 class LookupNames(GuardCase):
     """Only the repo a write goes to is asked about: no name from a copy or a listing."""
 
-    def test_names_from_copies_and_listings_are_never_asked(self):
+    def test_names_from_copies_listings_and_links_are_never_asked(self):
+        self.git("-C", self.repo, "remote", "set-url", "origin", "https://github.com/o/private-tool")
         hook = load_hook()
         asked = []
         hook.fetch_answer = lambda owner, name, timeout: asked.append((owner, name)) or None
@@ -866,9 +888,11 @@ class LookupNames(GuardCase):
         with unittest.mock.patch.dict(os.environ, env):
             words = hook.load_words()
             for command in (f"ls -R {WORD}/src && gh pr create --body clean",
-                            f"cp -R clients/{WORD} out && gh pr create --body clean"):
+                            f"cp -R clients/{WORD} out && gh pr create --body clean",
+                            f'cp -R clients/{WORD} out && gh issue comment "$N" --body {WORD}',
+                            f'gh issue comment "$N" --body "see https://github.com/clients/{WORD}"'):
                 with self.subTest(command):
-                    look = hook.Lookups(self.repo, time.monotonic() + 25)
+                    look = hook.Lookups(self.repo, time.monotonic() + 25, words)
                     self.assertIsNone(hook.refusal(words, self.shell(command), look))
         self.assertEqual(asked, [])
 

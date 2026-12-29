@@ -17,7 +17,8 @@ of two ways:
   of the write twice. The whole command and every file it names are then checked too, for every
   repo the write could go to. A repo, address, folder or method given at run time counts as
   unknown, never as the harmless one. A number in a variable, as in gh issue comment "$N", is
-  judged by the folder's repo and by every repo the line names.
+  judged by the folder's repo, every github.com address in the line and every --repo a variable of
+  the line holds. An address whose own name holds a listed word is left out, so it is never sent.
 
 A command the parser cannot read is checked as its raw text against the session folder's repos. Not
 read: files a commit or release adds, text another program builds or a variable an earlier call
@@ -99,19 +100,31 @@ GH_ACTIONS = {
 GH_TEXTS = frozenset("-b --body -t --title -F --body-file -n --notes --notes-file --subject".split())
 API_VALUES = frozenset("-X --method -f --raw-field -F --field -H --header -q --jq -t --template -p "
                        "--preview --input --cache --hostname".split())
+# The options of a gh api call that only reads.
+API_READS = (API_VALUES - {"-X", "--method", "-f", "--raw-field", "-F", "--field", "--input"}) | {
+    "-i", "--include", "--paginate", "--silent", "--slurp", "--verbose"}
+# The curl and wget options that take a value other than the address, then those of a cmdlet.
+WEB_LETTERS = frozenset("dHouUXTxeAbcwmFDKrCEQPyYzt")
+WEB_VALUES = frozenset(
+    "--data --data-raw --data-ascii --data-binary --data-urlencode --json --form --form-string --header "
+    "--output --output-document --user --request --upload-file --proxy --referer --user-agent --cookie "
+    "--cookie-jar --write-out --max-time --connect-timeout --retry --post-data --post-file --body-data "
+    "--body-file --method --oauth2-bearer --timeout --tries -body -method -headers -outfile -infile "
+    "-contenttype -proxy -useragent -timeoutsec -token -credential -form -authentication -websession "
+    "-sessionvariable".split())
 # The one-letter git and gh options that take no value, so another may be joined to them.
-SWITCHES = "adefnpqrsvwz"
+SWITCHES = "adefinpqrsvwz"
 MAX_PATH = 260
 REPO_PAGE = re.compile(r"https?://(?:www\.)?github\.com/\S+")
 # A place in a line that names a repo, and the repo when it is plain text.
-REPO_LINK = re.compile(r"(?:(?<![\w.-])(?:www\.)?github\.com/|(?<![\w-])(?:-R|--repo)[ =][\"']?(?=\S*[/$]))"
-                       r"(" + NAME + "/" + NAME + r"(?![\w.$\x60-]))?")
+PLAIN_REPO = r"(" + NAME + "/" + NAME + r"(?![\w.$\x60-]))?"
+REPO_LINK = re.compile(r"(?<![\w.-])(?:www\.)?github\.com/" + PLAIN_REPO)
+REPO_FLAG = re.compile(r"(?<![\w-])(?:-R|--repo)[ =,\"']+(?:https?://)?(?:github\.com/)?" + PLAIN_REPO)
 ENDPOINT = re.compile(r"(?:https?://api\.github\.com)?/?(?:repos/|repositories/|graphql\b)")
-API_FIELD = re.compile(r"-[fF]|--(?:raw-)?field\b|--input\b")
 WEB_ADDRESS = re.compile(r"(?:--url=|-Uri:)?((?:https?://|api\.github\.com/).*)", re.IGNORECASE)
 ADDRESS_START = re.compile(r"^.*?\brepos/[^/]+/[^/?#\"']+")
 GITHUB_HOST = re.compile(r"(?:.*[^a-z0-9])?github\.com(?![a-z0-9]).*")
-HTTP_SENDS = re.compile(r"-[A-Za-z]*[dFTX]|--(?:data|json|form|upload-file|post|body|request|method)|"
+HTTP_SENDS = re.compile(r"-[A-Za-z]*[dFTXK]|--(?:config|data|json|form|upload-file|post|body|request|method)|"
                         r"-(?i:me|b|inf|form)")
 HTTP_METHOD = re.compile(r"-[A-Za-z]*X|--request|--method")
 CMDLET_SENDS = re.compile(r"-(?i:me|b|inf|form|cu)")
@@ -123,7 +136,7 @@ FOLDER_WORD = re.compile(r"(?<![\w.-])(?:" + "|".join(sorted(FOLDER_COMMANDS)) +
                          re.IGNORECASE)
 TOKEN_ENDS = re.compile(r"[\s\"'()<>|;&=@,{}\x60]+")
 ESCAPED_BREAK = re.compile(r"[\\\x60][nrt]")
-Line = namedtuple("Line", "raw shell commands env")
+Line = namedtuple("Line", "raw shell commands env assigned")
 # text: what the write publishes. resolve: gives its repos. blank: the words that name its files and
 # repo. names: the files among its words. doubt: its text may hold more than its words show.
 Write = namedtuple("Write", "text resolve blank names doubt")
@@ -704,10 +717,19 @@ def gh_target(args, folders, line):
         return unknown_repo, set()
     flagged = flag_values(args, "R", ("--repo",))
     named = [value for value, _ in flagged] or [shape(args[index]) for index in pages]
-    if may_be_anything(args, GH_TEXTS):
-        named += REPO_LINK.findall(line.raw)
     picked = [] if flagged else [gh_folder(folders, line)]
+    if may_be_anything(args, GH_TEXTS):
+        picked.append(line_repos(line))
     return union(*picked, *map(named_repo, named)), {index for _, index in flagged}
+
+
+def line_repos(line):
+    """The resolver of every repo a line names by a github.com address or by a --repo a variable
+    holds, unknown where one is built at run time. One whose name holds a listed word is left out,
+    since asking GitHub about it would send the word."""
+    named = union(*map(named_repo, REPO_LINK.findall(line.raw) + REPO_FLAG.findall(line.assigned)))
+    return lambda look: [repo for repo in named(look)
+                         if repo is None or not look.words.search("/".join(repo))]
 
 
 def gh_changes(args):
@@ -800,14 +822,41 @@ def api_write(args, folders, line):
         return None
     write = build_write([*args[:at], without_repo(args[at]), *args[at + 1:]], set(),
                         flag_values(args, None, ("--input",)), folders, folders, resolve)
-    methods = [value for value, _ in flag_values(args, "X", ("--method",))]
     if path == ["graphql"]:
-        changes = not only_reads(gh_queries(args, folders, line), write.text)
-    elif methods:
-        changes = any(not isinstance(method, str) or method.upper() != "GET" for method in methods)
+        reads = only_reads(gh_queries(args, folders, line), write.text)
     else:
-        changes = any(is_option(word) and API_FIELD.match(shape(word)) for word in args)
-    return write if changes or may_be_anything(args, API_VALUES, at) else None
+        reads = api_reads(args)
+    # A variable alone in the address's place may hold options too.
+    known = None if is_many(args[at]) and shape(args[at]).startswith("\0") else at
+    return None if reads and not may_be_anything(args, API_VALUES, known) else write
+
+
+def api_reads(args):
+    """Whether a gh api call is seen to read: each option is one a read uses, written on its own, or
+    a plain GET sends the fields as part of the address."""
+    methods = [value for value, _ in flag_values(args, "X", ("--method",))]
+    if methods:
+        return all(isinstance(method, str) and method.upper() == "GET" for method in methods)
+    return all(shape(word).partition("=")[0] in API_READS for word in args if is_option(word))
+
+
+def may_be_cmdlet(words, shell):
+    """Whether a web request may be a PowerShell cmdlet, as a plain curl may be an alias of one."""
+    return shell == "powershell" and not shape(words[0]).lower().endswith(".exe")
+
+
+def may_be_address(words, is_cmdlet):
+    """Whether a word built at run time may be a web request's address: any but the value of an
+    option known to take another one."""
+    for before, word in zip([""] + words, words):
+        option = re.split("[=:]", shape(word))[0] if is_option(word) else shape(before)
+        # Of joined one-letter options, the last one takes the value.
+        letter = option[1:2] if is_option(word) else option[-1:]
+        is_known = option.lower() in WEB_VALUES or (
+            not is_cmdlet and re.match("-[A-Za-z]", option) and letter in WEB_LETTERS)
+        if is_built(word) and not is_known:
+            return True
+    return False
 
 
 def http_changes(words, shell):
@@ -821,7 +870,7 @@ def http_changes(words, shell):
         return True
     is_get = any(re.fullmatch("--get|-[A-Za-z]*G", text) for text in texts)
     patterns = [] if name in CMDLETS else [HTTP_METHOD if is_get else HTTP_SENDS]
-    if is_powershell and not texts[0].lower().endswith(".exe"):
+    if may_be_cmdlet(words, shell):
         patterns.append(CMDLET_SENDS)
     return any((is_powershell and source(word).startswith("@")) or (
         any(pattern.match(text) for pattern in patterns)
@@ -837,8 +886,9 @@ def http_write(words, folders, line):
     addresses = {index: match.group(1) for index, match in matches.items() if match}
     found = [address_target(address, unknown_repo) for address in addresses.values()]
     targets = [target for target in found if target]
-    if not addresses and any(map(is_built, words)):
-        targets = [unknown_repo]
+    others = ["" if index in addresses else word for index, word in enumerate(words)]
+    if may_be_address(others, may_be_cmdlet(words, line.shell)):
+        targets.append(unknown_repo)
     write = build_write([without_repo(word) if index in addresses else word
                          for index, word in enumerate(words)], set(), [], (), folders, union(*targets))
     is_graphql = ["graphql"] in map(address_path, addresses.values())
@@ -875,7 +925,9 @@ def shell_plan(command, shell, look):
     commands, assignments, note = parse_shell(command, shell, look)
     if note is not None:
         return [(command, folder_repos((look.session,), for_gh=True), NOT_READ.format(note))]
-    line = Line(command, shell, commands, line_env(assignments))
+    assigned = "\n".join(source(item["value"]) for item in assignments if isinstance(item, dict)
+                         and isinstance(item.get("value"), (str, dict)))
+    line = Line(command, shell, commands, line_env(assignments), assigned)
     folders, pairs, cleared = Folders(look.session, line), [], []
     for whole in commands:
         whole = whole + XARGS_WORDS if command_name(whole) == "xargs" else whole
@@ -963,9 +1015,10 @@ def remote_repos(folder, for_gh, git_output):
 class Lookups:
     """The folder and repo lookups of one hook run; each one is asked at most once."""
 
-    def __init__(self, session, deadline):
+    def __init__(self, session, deadline, words):
         self.session = session
         self.deadline = deadline
+        self.words = words
         self.origins = {}
         self.states = {}
 
@@ -1084,7 +1137,7 @@ def main():
         return
     cwd = event.get("cwd")
     reason = refusal(words, event, Lookups(cwd if isinstance(cwd, str) and cwd else os.getcwd(),
-                                           time.monotonic() + HOOK_SECONDS))
+                                           time.monotonic() + HOOK_SECONDS, words))
     if reason:
         sys.stdout.write(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "permissionDecision": "deny",
