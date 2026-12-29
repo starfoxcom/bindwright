@@ -170,8 +170,8 @@ MARKER_LINE = re.compile(r"(?:^|\n)(?:<{7} |\|{7} |>{7} |={7}\r?(?:\n|$))")
 
 # How a text with front matter opens, and the line at each end of it. Editors put a byte-order mark before
 # the first and spaces after either, so both are read loosely: a miss would settle a clash between two keys.
-_FRONT_OPENER = re.compile(r"\uFEFF?\s*---")
-_FRONT_EDGE = re.compile(r"\uFEFF?---[ \t]*\r?$")
+FRONT_OPENER = re.compile(r"\uFEFF?\s*---")
+FRONT_EDGE = re.compile(r"\uFEFF?---[ \t]*\r?$")
 
 
 def settle_kept_clashes(merged, labels, texts):
@@ -187,7 +187,7 @@ def settle_kept_clashes(merged, labels, texts):
         return merged
     lines = merged[0].split("\n")
     names = [bare(line) for line in lines]
-    edges = 2 if any(_FRONT_OPENER.match(text) for text in texts) else 0
+    edges = 2 if any(FRONT_OPENER.match(text) for text in texts) else 0
     fence = ""
     out = []
     conflicts = 0
@@ -196,7 +196,7 @@ def settle_kept_clashes(merged, labels, texts):
         clash = clash_from(names, at, labels)
         if clash is None:
             fence = fence_after(fence, lines[at])
-            if edges and not fence and _FRONT_EDGE.match(lines[at]):
+            if edges and not fence and FRONT_EDGE.match(lines[at]):
                 edges -= 1
             out.append(lines[at])
             at += 1

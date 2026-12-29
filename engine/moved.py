@@ -3,12 +3,15 @@ merge reports a clash at the section's old place, though the old text still stan
 the new one. The Python twin of moved.js; a test runs both on the same cases."""
 
 import re
-from functools import reduce
 
-from keep import KeepError, MARKER_LINE, bare, clash_from, fence_after, kept_sections
+from keep import (FRONT_EDGE, FRONT_OPENER, KeepError, MARKER_LINE, bare, clash_from, fence_after,
+                  kept_sections)
 
-# A line that opens a section, underlines its heading or draws a rule between two.
-_EDGE = re.compile(r" {0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+)[ \t]*$)")
+_HEADING = re.compile(r"(#{1,6})(?:[ \t]|$)")
+# Any line that may read as a heading, in code or not, and one that underlines the heading above it or
+# draws a rule.
+_HEADING_LIKE = re.compile(r" {0,3}(?:#{1,6}(?:[ \t]|$)|<h[1-6])", re.I)
+_UNDERLINE = re.compile(r" {0,3}(?:=+|-+)[ \t]*$")
 
 
 def _parts_of(lines, labels):
@@ -56,20 +59,43 @@ def _place_of(section, lines):
     return at if lines[at:at + len(section)] == section else -1
 
 
+def _headings(lines):
+    """The lines that may read as a heading, an underlined one with its underline."""
+    return [line for i, line in enumerate(lines)
+            if _HEADING_LIKE.match(line) or any(_UNDERLINE.match(near) for near in lines[i:i + 2])]
+
+
 def _is_same_section(old, now):
-    """Whether both texts open a section and hold the same section edges. Text the templates added
-    before the section, or a section they added beside it, would otherwise move along with it."""
-    old_edges, edges = ([line for line in lines if _EDGE.match(line)] for lines in (old, now))
-    return bool(_EDGE.match(old[0]) and _EDGE.match(now[0])) and old_edges == edges
+    """Whether both texts open with the same line and hold the same headings, or lines that may read as
+    one. Text the templates added before the section, or a section they added beside it, would otherwise
+    move along with it."""
+    return old[0] == now[0] and _headings(old) == _headings(now)
+
+
+def _heading_levels(lines):
+    """The level of each line that is a `#` heading, 0 for any other line, one in code or front matter
+    included."""
+    fence = ""
+    is_in_front = bool(FRONT_OPENER.match(lines[0]))
+    levels = []
+    for at, line in enumerate(lines):
+        if is_in_front:
+            is_in_front = at == 0 or not FRONT_EDGE.match(line)
+            levels.append(0)
+            continue
+        fence = fence_after(fence, line)
+        found = None if fence else _HEADING.match(line)
+        levels.append(len(found.group(1)) if found else 0)
+    return levels
 
 
 def _is_whole(lines, at, count):
-    """Whether the `count` lines from `at` run up to the next section or the end of the text, both ends
-    outside code, where a comment reads as a heading."""
-    if any(reduce(fence_after, lines[:end], "") for end in (at, at + count)):
-        return False
-    following = next((line for line in lines[at + count:] if _has_text(line)), None)
-    return following is None or bool(_EDGE.match(following))
+    """Whether the `count` lines from `at` open with a heading and run up to the next one that is no part
+    of them, or to the end of the text."""
+    levels = _heading_levels(lines)
+    following = next((i for i in range(at + count, len(lines)) if _has_text(lines[i])), None)
+    highest = min((level for level in levels[at:at + count] if level), default=0)
+    return levels[at] > 0 and (following is None or 0 < levels[following] <= highest)
 
 
 def _touches_kept(lines, at, count):
@@ -91,7 +117,7 @@ def _moved_place(clash, parts, base):
     old, changed = ([bare(line) for line in _trimmed(clash[side])] for side in ("base", "theirs"))
     if any(_has_text(line) for line in clash["lines"]) or not old or not changed:
         return None
-    if not _is_same_section(old, changed) or not _is_whole(changed, 0, len(changed)):
+    if not _is_same_section(old, changed):
         return None
     rows = [(part, at) for part in parts for at in range(len(part["lines"]))]
     repo = [bare(line) for part in parts for line in part["lines"]]

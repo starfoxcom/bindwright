@@ -2,10 +2,14 @@
 // reports a clash at the section's old place, though the old text still stands word for word at the new one.
 // moved.py is the Python twin; a test runs both on the same cases.
 
-import { BLANK, MARKER_LINE, bare, clashFrom, fenceAfter, keptSections } from "./keep.js";
+import {
+  BLANK, FRONT_EDGE, FRONT_OPENER, MARKER_LINE, bare, clashFrom, fenceAfter, keptSections,
+} from "./keep.js";
 
-// A line that opens a section, underlines its heading or draws a rule between two.
-const EDGE = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+)[ \t]*$)/;
+const HEADING = /^(#{1,6})(?:[ \t]|$)/;
+// Any line that may read as a heading, in code or not, and one that underlines the heading above it or draws a rule.
+const HEADING_LIKE = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|<h[1-6])/i;
+const UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
 
 // The merge as parts in order. Each part's `lines` are the repo's side; a clash also has the `base` and
 // `theirs` sides, and `raw`, its lines with git's markers.
@@ -47,19 +51,35 @@ function placeOf(section, lines) {
   return isOnce && section.every((line, i) => lines[at + i] === line) ? at : -1;
 }
 
-// Whether both texts open a section and hold the same section edges. Text the templates added before the section,
-// or a section they added beside it, would otherwise move along with it.
+// Whether both texts open with the same line and hold the same headings, or lines that may read as one. Text the
+// templates added before the section, or a section they added beside it, would otherwise move along with it.
 function isSameSection(old, now) {
-  const edges = (lines) => lines.filter((line) => EDGE.test(line)).join("\n");
-  return EDGE.test(old[0]) && EDGE.test(now[0]) && edges(old) === edges(now);
+  const headings = (lines) => lines.filter((line, i) => HEADING_LIKE.test(line)
+    || lines.slice(i, i + 2).some((near) => UNDERLINE.test(near))).join("\n");
+  return old[0] === now[0] && headings(old) === headings(now);
 }
 
-// Whether the `count` lines from `at` run up to the next section or the end of the text, both ends outside code,
-// where a comment reads as a heading.
+// The level of each line that is a `#` heading, 0 for any other line, one in code or front matter included.
+function headingLevels(lines) {
+  let fence = "";
+  let isInFront = FRONT_OPENER.test(lines[0]);
+  return lines.map((line, at) => {
+    if (isInFront) {
+      isInFront = at === 0 || !FRONT_EDGE.test(line);
+      return 0;
+    }
+    fence = fenceAfter(fence, line);
+    return fence === "" ? HEADING.exec(line)?.[1].length ?? 0 : 0;
+  });
+}
+
+// Whether the `count` lines from `at` open with a heading and run up to the next one that is no part of them, or to
+// the end of the text.
 function isWhole(lines, at, count) {
-  const isInCode = [at, at + count].some((end) => lines.slice(0, end).reduce(fenceAfter, "") !== "");
-  const next = lines.slice(at + count).find(hasText);
-  return !isInCode && (next === undefined || EDGE.test(next));
+  const levels = headingLevels(lines);
+  const next = lines.findIndex((line, i) => i >= at + count && hasText(line));
+  const highest = Math.min(...levels.slice(at, at + count).filter(Boolean));
+  return levels[at] > 0 && (next < 0 || (levels[next] > 0 && levels[next] <= highest));
 }
 
 // Whether any of the `count` lines from `at` belongs to a kept section, its markers included. Markers that do not
@@ -79,7 +99,7 @@ function touchesKept(lines, at, count) {
 function movedPlace(clash, parts, base) {
   const [old, changed] = [clash.base, clash.theirs].map((lines) => trimmed(lines).map(bare));
   if (clash.lines.some(hasText) || old.length === 0 || changed.length === 0) return null;
-  if (!isSameSection(old, changed) || !isWhole(changed, 0, changed.length)) return null;
+  if (!isSameSection(old, changed)) return null;
   const rows = parts.flatMap((part) => part.lines.map((_, at) => ({ part, at })));
   const repo = parts.flatMap((part) => part.lines.map(bare));
   const [before, now] = [placeOf(old, base), placeOf(old, repo)];

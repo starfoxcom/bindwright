@@ -33,6 +33,8 @@ const SETTLED = {
 };
 
 const CODE = (...lines) => `## Code\n\n\`\`\`\n${lines.join("\n\n")}\n\`\`\``;
+const FRONT = (...lines) => `---\n${lines.join("\n")}\n---\n\n${BASE}`;
+const KEYS = "# keys\na: 1\nb: 1\nc: 1\nd: 1\ne: 1";
 const LONG = B.replace("## B", "# long");
 const TIMES = (wait) => `## A\n\n${wait}`;
 // Each row: the last update's text, the repo's and the templates', whose clash stays as git wrote it.
@@ -42,6 +44,14 @@ const CLASHING = {
   "a moved section with the project's own text at its old place": [BASE, doc(A, C, B, OWN), THEIRS],
   "a line of the project's own at the moved section's old place": [BASE, doc(A, C, B, "my note"), THEIRS],
   "a moved section the project added to": [BASE, doc(A, `${C}\n\nmine`, B), THEIRS],
+  "text moved with the rule above it": [doc(A, B, "---\n\ntail"), doc("---\n\ntail", A, B),
+    doc(A, B, "---\n\ntail\n\nmore")],
+  "a section moved without its subsection": [doc(A, B, C, "### Sub\n\ns text"), doc(A, C, B, "### Sub\n\ns text"),
+    doc(A, B, NEW, "### Sub\n\ns text")],
+  "a renamed underlined heading in the moved section": [doc(A, B, `${C}\n\nSub\n---\n\ns text`),
+    doc(A, `${C}\n\nSub\n---\n\ns text`, B), doc(A, B, `${C}\n\nSetup\n---\n\ns text`)],
+  "keys moved within the front matter": [FRONT("# x\nx: 1", KEYS, "# y\ny: 1", "# z"),
+    FRONT("# x\nx: 1", "# y\ny: 1", KEYS, "# z"), FRONT("# x\nx: 1", KEYS, "# y\ny: 2", "# z")],
   "commands moved within a code block": [doc(A, CODE("# x\n\nrun x", LONG, "# y\n\nrun y", "# z")),
     doc(A, CODE("# x\n\nrun x", "# y\n\nrun y", LONG, "# z")),
     doc(A, CODE("# x\n\nrun x", LONG, "# y\n\nrun new", "# z"))],
