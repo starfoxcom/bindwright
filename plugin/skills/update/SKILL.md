@@ -54,7 +54,7 @@ When that PR cannot merge now, such as one that waits for a person's approval, g
 Then put the run on the update's own branch, the one its PR opens from, so that PR holds nothing else. Do it only when `advanced.localOnly` is not true and one of these holds:
 
 - The target has the check and its pin is not behind: it landed just now or before this run.
-- The target has no such check, as in a project without AI reviews in CI, but holds `.bindwright/pristine.json`, and `git diff --name-only origin/<target>...HEAD`, the files this branch has changed since it split from the target, prints no path under `.bindwright/` and none that `.bindwright/pristine.json` names under `files`. A branch that changed one may hold setup, answers or edits the target lacks, which the update has to start from.
+- The target has no such check, as in a project without AI reviews in CI, but holds `.bindwright/pristine.json`, and `git diff --no-renames --name-only origin/<target>...HEAD`, the files this branch has changed since it split from the target, prints no path under `.bindwright/` and none that `.bindwright/pristine.json` names under `files`. A branch that changed one may hold setup, answers or edits the target lacks, which the update has to start from.
 
 Otherwise the update runs on the branch that is checked out: say so, and go on after the paragraph that starts "When that branch exists already". Which branch the update's own is:
 
