@@ -170,7 +170,7 @@ test("the install command runs from its helper home and prints its answer", () =
   scene({ have: "7.2.0" }, async ({ plugin, helperHome }) => {
     const hooks = join(helperHome, "node_modules", "bindwright", "hooks");
     mkdirSync(hooks, { recursive: true });
-    for (const name of ["follow.mjs", "write-file.mjs"]) {
+    for (const name of ["follow.mjs", "write-file.mjs", "is-entry.mjs"]) {
       copyFileSync(fileURLToPath(new URL(`../../helper/hooks/${name}`, import.meta.url)), join(hooks, name));
     }
     const args = [join(hooks, "follow.mjs"), "install", plugin];
