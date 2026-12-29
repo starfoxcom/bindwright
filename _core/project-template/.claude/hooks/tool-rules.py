@@ -71,12 +71,13 @@ HERE_STRING_PARTS = r"@({quotes})[ \t]*\r?\n(?:(.*?)\r?\n)??\1@"
 # The separators between the commands of one line, a lone `&` (run in the background) among them
 # but not a redirection (`2>&1`, `&>f`) or `|&`; a pipe joins two parts of one command.
 LIST_SEPARATOR = re.compile(r"&&|\|\||;|(?<![>&|])&(?![>&])")
-# `python -c '...'`, `node -e "..."`: the script text, as far as its closing quote.
-INLINE = re.compile(r"(?:^|[\s;&|(])(?:python3?|py)(?:\.exe)?(?:[ \t]+-\w+)*[ \t]+-c[ \t]+(['\"])(.*?)\1"
-                    r"|(?:^|[\s;&|(])node(?:\.exe)?(?:[ \t]+-\S+)*?[ \t]+(?:-e|-p|--eval|--print)[ \t]+(['\"])(.*?)\3",
-                    re.I | re.S)
+# `python -c '`, `node -e "`: a call, as far as the quote its script starts with.
 INLINE_CALL = re.compile(r"(?:^|[\s;&|(])(?:(?:python3?|py)(?:\.exe)?(?:[ \t]+-\w+)*[ \t]+-c"
                          r"|node(?:\.exe)?(?:[ \t]+-\S+)*?[ \t]+(?:-e|-p|--eval|--print))[ \t]+['\"]", re.I)
+# One quoted part of such a script. A double-quoted one is read only up to a `$(`, whose own quotes nest.
+SCRIPT_PART = re.compile(r"'[^']*'?|\"(?:[^\"\\$]|\\.|\$(?!\())*\"?", re.S)
+# What follows a here-document's whole word. Before anything else, HEREDOC has read only part of it.
+WORD_END = re.compile(r"[\s;&|<>()]|\Z")
 # Comments, quoted strings and escapes as each shell reads them, in one pass across lines, so
 # whichever starts first wins: a `#` that starts a word outside quotes comments out the rest of
 # its line, and a quote character in a comment opens nothing. Bash escapes with a backslash,
@@ -167,15 +168,15 @@ def first_opener(text):
 def heredoc(text):
     """(receivers, body, whether its word is bare, so Bash reads escapes in the body) of a bash
     command's first here-document, or None when it has none or its `<<` stands inside quotes, a
-    comment or arithmetic, where the reading is unsure (`"$(cat <<'EOF'`). The receivers are the
-    commands of its pipeline from the one the `<<` feeds on (`cat <<EOF | python3`), with quoted
-    strings blanked."""
+    comment or arithmetic, or its word is quoted only in part, where the reading is unsure
+    (`"$(cat <<'EOF'`, `<<E'OF'`). The receivers are the commands of its pipeline from the one the
+    `<<` feeds on (`cat <<EOF | python3`), with quoted strings blanked."""
     first = first_opener(text)
     if not first:
         return None
     number, match = first
     masked = without_arithmetic(QUOTED["bash"].sub(as_word, text)).split("\n")[number]
-    if not HEREDOC_OPERATOR.match(masked, match.start()):
+    if not HEREDOC_OPERATOR.match(masked, match.start()) or not WORD_END.match(match.string, match.end()):
         return None
     before = LIST_SEPARATOR.split(masked[:match.start()])[-1].split("|")[-1]
     after = LIST_SEPARATOR.split(masked[match.end():])[0].split("|")
@@ -258,6 +259,14 @@ def halves_backslashes():
     return GIT_BASH and version is not None and tuple(map(int, version.groups())) < WHOLE_BACKSLASHES
 
 
+def script_parts(text, at):
+    """The quoted strings that stand side by side from `at` on, which Bash joins into one script."""
+    while text[at:at + 1] in ("'", '"'):
+        part = SCRIPT_PART.match(text, at)
+        yield part.group()
+        at = part.end()
+
+
 def inline_script(text, shell):
     """Whether an interpreter is handed a script with two backslashes in a row that reach it as one:
     in double quotes or a here-document with a bare word, and in any quotes where `halves_backslashes`."""
@@ -272,8 +281,10 @@ def inline_script(text, shell):
             return True
     # A `python -c '...'` a message only mentions leaves no call where its quotes are taken out.
     masked, end = masked_calls(text)
-    return any(pair in (m.group(2) or m.group(4) or "") and (halved or '"' in (m.group(1), m.group(3)))
-               and m.start() < end and INLINE_CALL.match(masked, m.start()) for m in INLINE.finditer(text))
+    calls = [call for call in INLINE_CALL.finditer(text)
+             if call.start() < end and INLINE_CALL.match(masked, call.start())]
+    return any(pair in part and (halved or part[0] == '"')
+               for call in calls for part in script_parts(text, call.end() - 1))
 
 
 def quoted(text, shell):
