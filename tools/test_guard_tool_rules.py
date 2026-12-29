@@ -96,7 +96,7 @@ class ToolRulesObserveRowsTest(unittest.TestCase):
             ("make 2>>/tmp/x.log", "bash", SCRATCH), ("cd a && mkdir -p /tmp/x", "bash", SCRATCH),
             ("make | tee -a /tmp/x", "bash", SCRATCH), ("cp a.txt C:/tmp/ 2>&1", "bash", SCRATCH),
             ("mv a b /tmp; ls", "bash", SCRATCH), ("cp a.txt /tmp/x  # keep a copy", "bash", SCRATCH),
-            ("cp a C:/tmp/x\r\nls", "powershell", SCRATCH), ("echo hi > /tmp/tmp.log", "bash", SCRATCH),
+            ("cp a C:/tmp/x\r\nls", "powershell", SCRATCH), ("make >& /tmp/tmp.log", "bash", SCRATCH),
             ("for f in *.log; do cp $f /tmp/; done", "bash", SCRATCH), ("{ mkdir /tmp/x; }", "bash", SCRATCH),
             ("if [ -d x ]; then mkdir -p /tmp/x; fi", "bash", SCRATCH), ("cp a \\\n /tmp/x -v", "bash", SCRATCH),
             ("mkdir -p $(cat /tmp/dirs.txt)", "bash", None), ("cp a $(ls /tmp/x)", "bash", None),

@@ -81,7 +81,7 @@ SCRIPT_PART = re.compile(r"'[^']*'|\"(?:[^\"\\$]|\\.|\$(?!\())*(?:\"|(?=\$\())",
 # `/tmp` or `C:/tmp`, but not Claude Code's own scratchpad (`/tmp/claude-<id>/` on Linux) or a name of the shape
 # `mktemp` makes (`/tmp/tmp.` and 10 letters or digits), which no other session shares.
 FIXED_FOLDER = re.compile(r"(?:/tmp|[a-z]:[\\/]tmp)(?![\w.-]|/claude-\d+/|[\\/]tmp\.[a-z0-9]{10}(?![\w.-]))", re.I)
-REDIRECT_THERE = re.compile(r">\|?[ \t]*" + FIXED_FOLDER.pattern, re.I)
+REDIRECT_THERE = re.compile(r">[|&]?[ \t]*" + FIXED_FOLDER.pattern, re.I)
 # A redirection with its target, and where one command ends and the next begins.
 REDIRECTED = re.compile(r"(?:(?<!\S)[\d*])?&?[<>]+[&|]?[ \t]*[^\s;&|<>()]*")
 COMMAND_END = re.compile(r"[;&|\n()]")
