@@ -12,8 +12,7 @@ name: Release plugin
 # SHA-256 differs from the pin in the starfoxcom/wrights marketplace, the
 # only one that lists the plugin, since that marketplace refuses a zip that
 # differs from its pin. The release steps bump the pin in a wrights PR before
-# the release is published. The same files then go to the `plugin` branch,
-# which the plugin directory follows.
+# the release is published.
 #
 # A run that fails opens an issue for the release, so a missing pin is seen at once.
 # When a run refuses, fix the pin in wrights and run this again for the same
@@ -184,60 +183,6 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           gh release upload "$TAG" "$ZIP" "$RUNNER_TEMP"/helper-files/* --clobber --repo "$GITHUB_REPOSITORY"
-
-      # The plugin directory listing follows the `plugin` branch, whose root
-      # is the packed plugin of the newest release: the same files as the zip,
-      # one commit per release on top of the last, never back to an older
-      # release. Each push the directory
-      # finds replaces the version under its review, so while the repository
-      # variable DIRECTORY_HOLD is set the branch stays where it is; the release
-      # and the marketplace pin go out as usual.
-      - name: Hold the plugin branch for the directory's review
-        if: steps.market.outputs.present == 'true' && vars.DIRECTORY_HOLD != ''
-        run: echo "::notice::DIRECTORY_HOLD is set, so the plugin branch keeps the version the directory is reviewing"
-
-      - name: Publish the packed plugin to the plugin branch
-        if: steps.market.outputs.present == 'true' && vars.DIRECTORY_HOLD == ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ZIP: ${{ steps.build.outputs.zip }}
-        run: |
-          set -euo pipefail
-          zip_path="$GITHUB_WORKSPACE/$ZIP"
-          dir="$RUNNER_TEMP/plugin-branch"
-          url="https://github.com/$GITHUB_REPOSITORY"
-          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          echo "::add-mask::$auth"
-          git init -q "$dir"
-          cd "$dir"
-          if git -c http.extraheader="$auth" ls-remote --exit-code -q "$url" refs/heads/plugin >/dev/null; then
-            git -c http.extraheader="$auth" fetch -q --depth 1 "$url" plugin
-            git checkout -q -b plugin FETCH_HEAD
-            # A late run for an older release (one GitHub held in its queue, or a re-run by hand)
-            # leaves a newer plugin in place, since the directory reviews whatever the branch holds.
-            # Release tags are plain vX.Y.Z (the release check), so sort -V orders them.
-            have=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' \
-              .claude-plugin/plugin.json)
-            newest=$(printf '%s\n%s\n' "$have" "${TAG#v}" | sort -V | tail -n 1)
-            if [ "$have" != "${TAG#v}" ] && [ "$newest" = "$have" ]; then
-              echo "::notice::The plugin branch holds $have, newer than $TAG, so it stays there"
-              exit 0
-            fi
-            git rm -rq --ignore-unmatch .
-          else
-            git checkout -q --orphan plugin
-          fi
-          unzip -q "$zip_path" -d .
-          git add -A
-          if git diff --cached --quiet; then
-            echo "::notice::The plugin branch already holds $TAG's plugin"
-            exit 0
-          fi
-          git -c user.name="github-actions[bot]" \
-            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "chore(release): plugin $TAG"
-          git -c http.extraheader="$auth" push -q "$url" plugin:plugin
-          echo "::notice::The plugin branch now holds $TAG's plugin"
 
   # A release whose files never get attached leaves users on the old version, so a failed build
   # opens an issue, or comments on the one already open for the same release, instead of waiting
