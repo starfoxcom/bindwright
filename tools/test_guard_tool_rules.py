@@ -94,6 +94,7 @@ class ToolRulesObserveRowsTest(unittest.TestCase):
             ("gh pr create -B develop --body-file x.md", "bash", None),
             ("echo hi > /tmp/x", "bash", SCRATCH), ("ls > C:\\tmp\\x", "powershell", SCRATCH),
             ("make 2>>/tmp/x.log", "bash", SCRATCH), ("make >& /tmp/x", "bash", SCRATCH),
+            ("make >| /tmp/x", "bash", SCRATCH), ("make &> /tmp/x", "bash", SCRATCH),
             ("echo hi > /tmp/tmp.log", "bash", SCRATCH),
             ("cp /tmp/x .", "bash", None), ("ls C:/tmp", "powershell", None), ("find /tmp -name x", "bash", None),
             ("cat /tmp/x > a.txt", "bash", None), ("rm -rf /tmp/x", "bash", None),
