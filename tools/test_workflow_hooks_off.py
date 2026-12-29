@@ -193,6 +193,7 @@ class CheckoutConfigHooksOff(WorkflowHooksOff):
             self.step_env["XDG_CONFIG_HOME"] = empty.replace("\\", "/")
             self.step_env["GIT_CONFIG_GLOBAL"] = os.path.join(empty, "none").replace("\\", "/")
             open(self.step_env["GIT_CONFIG_GLOBAL"], "w").close()
+            self.step_env["GIT_CONFIG"] = self.step_env["GIT_CONFIG_GLOBAL"]
         self.odd_names = {"unnamed": b""}
         if os.name == "posix":
             # Windows passes arguments as Unicode, so no switch can name this hook there.
@@ -337,7 +338,8 @@ SECOND_FOLDERS = {
 
 
 def second_folder_scripts(path):
-    """(variable, script) for each second folder the workflow makes from its checkout."""
+    """(variable, script) for each second folder the workflow makes from its checkout. A script opens
+    with the first line of its step, which clears what would point git at another config."""
     with open(path, encoding="utf-8") as f:
         lines = f.read().splitlines()
     scripts = []
@@ -345,7 +347,9 @@ def second_folder_scripts(path):
         start = next((i for i, line in enumerate(lines) if first in line), None)
         if start is not None:
             end = next(i for i in range(start, len(lines)) if last in lines[i])
-            scripts.append((variable, "set -euo pipefail\n" + "\n".join(lines[start:end + 1]) + "\n"))
+            run = next(i for i in range(start, 0, -1) if lines[i].strip() == "run: |")
+            body = ["set -euo pipefail", lines[run + 1], *lines[start:end + 1]]
+            scripts.append((variable, "\n".join(body) + "\n"))
     return scripts
 
 

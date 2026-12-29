@@ -57,7 +57,8 @@ on:
 # with no name, and one for every hook the runner's config names, into the checkout's own
 # config, which covers Git 2.54 too. The checkout itself runs before that, under this block
 # alone, so keep such keys, and on Git 2.54 any hook, out of a self-hosted runner's config.
-# On Windows a hook whose name is not valid UTF-8 gets no switch of its own, so keep it out too.
+# A GIT_CONFIG in the runner's environment points every git config call at one file, so the
+# steps that read or write these keys unset it. The jobs run on Linux and macOS runners only.
 env:
   GIT_CONFIG_COUNT: "14"
   GIT_CONFIG_KEY_0: core.hooksPath
@@ -515,6 +516,7 @@ jobs:
       # out. So this full checkout starts fresh from such a clone.
       - name: Drop a partial clone left by an earlier job
         run: |
+          unset GIT_CONFIG
           if [ "$(git -C "$GITHUB_WORKSPACE" config --get remote.origin.promisor 2>/dev/null)" = true ] \
               || [ "$(git -C "$GITHUB_WORKSPACE" config --get core.sparsecheckout 2>/dev/null)" = true ]; then
             rm -rf "$GITHUB_WORKSPACE/.git"
@@ -544,6 +546,7 @@ jobs:
       # git at another config.
       - name: Keep git hooks off in the checkout's own config
         run: |
+          unset GIT_CONFIG
           git config --local core.hooksPath /dev/null
           git config --local core.fsmonitor false
           for event in pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit \
@@ -1039,6 +1042,7 @@ jobs:
           GATE_SHA: ${{ steps.gate.outputs.gate_sha }}
           PRESCREEN_DIR: ${{ steps.gate.outputs.prescreen_dir }}
         run: |
+          unset GIT_CONFIG
           out="$RUNNER_TEMP/template-files.md"
           rm -f "$out"
           # A pathspec, as Project pre-screen reads the folder, so a prescreen.dir
@@ -1085,10 +1089,13 @@ jobs:
             if [ ! -e "$system" ] || cat "$system" > /dev/null 2>&1; then return 1; fi
             "${bare[@]}" GIT_CONFIG_NOSYSTEM=1 "${read[@]}" || [ $? -eq 1 ]
           }
-          LC_ALL=C hook_keys "$tree" > "$tree.names"
-          while IFS= read -r -d '' key; do
-            git -C "$tree" config --local "${key%.*}.enabled" false
-          done < "$tree.names"
+          (
+            export LC_ALL=C
+            hook_keys "$tree" > "$tree.names"
+            while IFS= read -r -d '' key; do
+              git -C "$tree" config --local "${key%.*}.enabled" false
+            done < "$tree.names"
+          )
           mkdir -p "$tree/.git/info"
           cp .git/info/attributes "$tree/.git/info/attributes"
           git -C "$tree" checkout --quiet --detach "$merge"
@@ -1437,6 +1444,7 @@ jobs:
           # already local (the gate step fetched any missing one).
           READ_TOKEN: ${{ github.token }}
         run: |
+          unset GIT_CONFIG
           set -euo pipefail
           if [ -z "$ANTHROPIC_API_KEY" ]; then
             echo "::notice::No ANTHROPIC_API_KEY secret: the deep review runs on the subscription"
@@ -1485,10 +1493,13 @@ jobs:
             "${bare[@]}" GIT_CONFIG_NOSYSTEM=1 "${read[@]}" || [ $? -eq 1 ]
           }
           names=$(mktemp "$RUNNER_TEMP/hook-names.XXXXXX")
-          LC_ALL=C hook_keys "$wt" > "$names"
-          while IFS= read -r -d '' key; do
-            git config --local "${key%.*}.enabled" false
-          done < "$names"
+          (
+            export LC_ALL=C
+            hook_keys "$wt" > "$names"
+            while IFS= read -r -d '' key; do
+              git config --local "${key%.*}.enabled" false
+            done < "$names"
+          )
           rm -f "$names"
           git -C "$wt" reset --quiet --hard --no-recurse-submodules
           if ! git -C "$wt" rev-parse --verify --quiet "$BASE_SHA^{commit}" >/dev/null; then
