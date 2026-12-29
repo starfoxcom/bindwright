@@ -73,9 +73,11 @@ HERE_STRING_PARTS = r"@({quotes})[ \t]*\r?\n(?:(.*?)\r?\n)??\1@"
 # but not a redirection (`2>&1`, `&>f`) or `|&`; a pipe joins two parts of one command.
 LIST_SEPARATOR = re.compile(r"&&|\|\||;|(?<![>&|])&(?![>&])")
 # `python -c '`, `node -e "`: a call, as far as the quote its script starts with. An option ends at a
-# separator, so the match never runs into the next command.
+# `;`, `&` or `|`, where the next command may start.
 INLINE_CALL = re.compile(r"(?:^|[\s;&|(])(?:(?:python3?|py)(?:\.exe)?(?:[ \t]+-\w+)*[ \t]+-c"
                          r"|node(?:\.exe)?(?:[ \t]+-[^\s;&|]+)*?[ \t]+(?:-e|-p|--eval|--print))[ \t]+['\"]", re.I)
+# A redirection, process or command substitution joined to a word, whose `&`, `|` or `;` ends no command.
+JOINED = re.compile(r"[<>][&|]|&>|[$<>]\([^()\s]*\)|`[^`\s]*`")
 # One closed quoted part of such a script. A double-quoted one ends at a `$(` too, whose own quotes nest.
 SCRIPT_PART = re.compile(r"'[^']*'|\"(?:[^\"\\$]|\\.|\$(?!\())*(?:\"|(?=\$\())", re.S)
 # A redirect into `/tmp` or `C:/tmp`, but not into Claude Code's own scratchpad (`/tmp/claude-<id>/` on
@@ -324,11 +326,12 @@ def masked(text, shell, replace):
 
 
 def masked_calls(text):
-    """(a bash command with quoted strings and comments masked to the same length, where a call may
+    """(a bash command with quoted strings, comments and JOINED masked to the same length, where a call may
     stand): only up to the end of the first line that may open a here-document, as in `bare`."""
     first = first_opener(text)
     end = len("\n".join(text.split("\n")[:first[0] + 1])) if first else len(text)
-    return masked(text, "bash", as_quote), end
+    words = masked(text, "bash", as_quote)
+    return JOINED.sub(lambda match: "_" * len(match.group()), words), end
 
 
 def bare(text, shell):
