@@ -28,14 +28,14 @@ Controls feel physical, like keys on a keyboard or a synth. Color is scarce and 
 
 The scenes carry their own terminal palette, defined in the `.stage` block of `scene.css`: text tones for ok, bad, warning, info and magic, the diff backgrounds, and the spinner tones. It colors only the scenes, and that block is its source.
 
-Radii: 12 px for keys and buttons, 18 px for panels. No other values.
+Radii: 12 px for keys, buttons and command boxes, 18 px for panels, fully round for switches, bars, dots, round buttons and step numbers. A box close inside another takes the outer radius minus the gap, so the copy button, 8 px inside its 12 px command box, gets 4 px. Small marks go lower: 5 px for inline code on the changelog page, 4 px for the focus ring, 3 px for the legend's color squares. The scenes draw theirs in their own scale.
 
 ## Type
 
 - **Hubot Sans** (OFL, variable width and weight) for all interface text. Headline: weight 700, width 118%, tracking -0.03em.
 - **Fragment Mono** (OFL) only inside real file contents. Never for labels.
 - Fixed sizes come from five steps, set in `page/style.css`. The list gives the common uses; anything new takes the step of the closest thing already on the page:
-  - `--type-xs`, 12 px: small labels, such as the one before a setting's value, and the group headings inside a release on the changelog page.
+  - `--type-xs`, 12 px: small labels, such as the note under a project's name beside its bar, and the group headings inside a release on the changelog page.
   - `--type-s`, 14 px: small buttons, column headings, code and file contents, chart rows, dates and counts, the source line and the footer.
   - `--type-m`, 16 px: running text, section intros and notes included, plus the header links, the main button and the headings of short groups.
   - `--type-l`, 19 px: the lead paragraph at the top of each page and of each release, the text of the mod on show, card headings and the site name. A release's lead drops to 16 px on a phone.
@@ -45,7 +45,7 @@ Radii: 12 px for keys and buttons, 18 px for panels. No other values.
 ## Controls
 
 - Keys have a bottom lip (`inset 0 -3px 0`) and press down 2 px on `:active`.
-- Only the primary button fills with `--accent`. A switch marks its chosen half with a lighter tone and full-strength text.
+- `--accent` fills the primary button and the link that skips to the content. Beyond those it fills only marks: the one beside the site name, the install step numbers, the dot of the mod on show, and the part of each bar that passed the first review, with its square in the legend. A switch marks its chosen half with a lighter tone and full-strength text, never with the accent.
 - The selected file in the tree gets a lighter tone and heavier text, never a bar along its edge.
 
 ## Layout

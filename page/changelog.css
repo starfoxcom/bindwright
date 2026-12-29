@@ -49,7 +49,7 @@
 .section-text ul, .section-text ol, .entries ul, .entries ol { padding-left: 20px; }
 .release hr { margin: 16px 0; border: 0; border-top: 1px solid var(--rule); }
 
-/* Code reads as code at a glance: a quiet chip in the settings pills' tone, rounded on every line it wraps to. */
+/* Code reads as code at a glance: on the tone of an unpressed key, rounded on every line it wraps to. */
 .release code {
   padding: 0.1em 0.38em; border-radius: 5px; background: var(--key);
   font: 400 0.88em/1.4 "Fragment Mono", ui-monospace, monospace; overflow-wrap: anywhere;

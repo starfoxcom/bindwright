@@ -195,7 +195,7 @@ h1 {
 .stories .now { font-size: var(--type-m); line-height: 1.35; font-weight: 700; color: var(--text); }
 .stories a { color: var(--accent); text-underline-offset: 4px; }
 
-/* Mods: one card per mod the setup can add. The default chip sits at the foot of every card. */
+/* Mods: one card per mod the setup can add. The default sits at the foot of every card. */
 .mods-lede { max-width: 640px; font-size: var(--type-m); color: var(--text-2); }
 .mod-cards { margin: 0; padding: 0; list-style: none; }
 .mod-card[hidden] { display: none; }
