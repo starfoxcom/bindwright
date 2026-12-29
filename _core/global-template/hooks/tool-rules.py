@@ -286,10 +286,11 @@ def inline_script(text, shell):
         receivers, body, is_bare = found
         if pair in body and (is_bare or halved) and first_interpreter_reads(receivers):
             return True
-    # A `python -c '...'` a message only mentions leaves no call where its quotes are taken out.
+    # Searched with the quoted text masked, so a `python -c '...'` a message only mentions is no call
+    # and cannot run into the real one after it.
     masked, end = masked_calls(text)
-    calls = [call for call in INLINE_CALL.finditer(text)
-             if call.start() < end and INLINE_CALL.match(masked, call.start())]
+    calls = [call for call in INLINE_CALL.finditer(masked)
+             if call.start() < end and INLINE_CALL.match(text, call.start())]
     return any(pair in part and (halved or part[0] == '"')
                for call in calls for part in script_parts(text, call.end() - 1))
 
