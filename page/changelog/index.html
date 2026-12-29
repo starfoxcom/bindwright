@@ -57,69 +57,6 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
   <section id="releases" aria-labelledby="releases-title">
     <h2 id="releases-title" class="visually-hidden" data-t="changelog.releases">Releases</h2>
     <!-- changelog:releases -->
-    <article class="release" id="v8.33.0">
-      <div class="release-head">
-        <h3><a href="#v8.33.0">v8.33.0</a></h3>
-        <p class="release-date"><time datetime="2026-12-28">2026-12-28</time></p>
-        <p class="release-counts">1 <span data-t="changelog.count.added.one">new feature</span>, 3 <span data-t="changelog.count.changed.other">changes</span>, 7 <span data-t="changelog.count.fixed.other">fixes</span></p>
-      </div>
-      <div class="release-body">
-        <p class="release-summary" lang="en">The careless-screen checklist grows and loads only when a session works on a screen, updates can write only the files you name, and review trials clean up after themselves.</p>
-        <h4 data-t="changelog.section.added">Added</h4>
-        <ul class="entries" lang="en">
-          <li><details>
-            <summary><strong>An update can write just the files you name.</strong></summary>
-            <p>When a file of an update ships in a pull request of its own, such as the review workflow, <code>/bindwright:update</code> now writes that file alone on its branch. Before, it ran the whole update there and then put every other file back by hand, one by one.</p>
-          </details></li>
-        </ul>
-        <h4 data-t="changelog.section.changed">Changed</h4>
-        <ul class="entries" lang="en">
-          <li><details>
-            <summary><strong>Bindwright installs from the wrights marketplace only.</strong></summary>
-            <p>The README and the plugin's own page no longer announce a listing in Anthropic's plugin directory, which takes plugins with hooks and local code only from verified publishers. Nothing changes for an existing install.</p>
-          </details></li>
-          <li><details>
-            <summary><strong>The list of careless screen signs has eight more lines.</strong></summary>
-            <p>The list now also asks for real photos instead of drawings made in code, colours that always signal the same thing, no stock phrases, one format for dates and numbers, one main action, no border where spacing already separates, one width for pages of the same kind, and things that line up exactly. Two older lines say more: sparkles that only say &quot;AI&quot; are not an icon, and a row that opens something shows it under the pointer and on keyboard focus. Any rule of your project still wins where it disagrees. Own docs to check: <code>An emoji is not an icon</code>, <code>each control inside the row keeps its own action</code>.</p>
-          </details></li>
-          <li><details>
-            <summary><strong>The careless screen signs have a file of their own, and six more lines.</strong></summary>
-            <p>The list moved from <code>visual.md</code> into a new <code>screens.md</code>, which loads when a session reads a file that usually holds a screen, so sessions that open none no longer carry it. <code>visual.md</code> keeps a pointer that asks a session to read the list before it adds, edits or reviews a screen whenever the list has not loaded by itself. The new lines ask for controls that look and work the same on every screen, numbers only where the order matters, errors that say what went wrong and what to do next, no pop-up message for what the screen already shows, no fade-in on page load or scroll, and corners that match when one box sits close inside another. Three older lines say more: grid and dot patterns count as decoration, numbers compared down a column line up digit under digit, and an arrow icon stands for what the button or link does. <code>/bindwright:update</code> adds the new file. If you edited the list in <code>visual.md</code>, move your lines to <code>screens.md</code>. Own docs to check: <code>Signs of a careless screen</code>, <code>no glow, gradient or blur</code>, <code>no arrows, stars or other symbols</code>.</p>
-          </details></li>
-        </ul>
-        <h4 data-t="changelog.section.fixed">Fixed</h4>
-        <ul class="entries" lang="en">
-          <li><details>
-            <summary><strong>A review trial cleans up after itself.</strong></summary>
-            <p>Each reviewer and judge of <code>/bindwright:review-trial</code> now works in a temp folder of its own and deletes it at the end, and the skill removes what one that was cut off left behind. Replaying old commits ran their tests as they were then, so leaks fixed long ago came back, and on one computer they had filled 16.8 GB.</p>
-          </details></li>
-          <li><details>
-            <summary><strong>Two reviewers on the same change no longer overwrite each other's files.</strong></summary>
-            <p>The rules for the two local reviews, on a pull request that edits the review workflow and in a project without CI reviews, now give each reviewer a scratch folder of its own.</p>
-          </details></li>
-          <li><details>
-            <summary><strong>A script's headless browser really stops.</strong></summary>
-            <p>The rule on scratch files now says to stop a browser by its profile folder and to let it pick its own debugging port. On Windows the process a script starts can hand over to another one and exit, so stopping it left the browser running.</p>
-          </details></li>
-          <li><details>
-            <summary><strong>An update merges a renamed skill you already moved.</strong></summary>
-            <p>When a session skill sat under its new name while the update's record still held the old one, the update offered its whole text to merge by hand and called the old file deleted. It now looks the file's last version up under the old name and merges your edits as usual.</p>
-          </details></li>
-          <li><details>
-            <summary><strong>An update's small first PR follows your commit format.</strong></summary>
-            <p>The PR that moves the pin of Bindwright's helper used a fixed title without a scope, which breaks the commit rule Bindwright itself installs, so a review could block it. It now has a scope, and a project with another format gets its own.</p>
-          </details></li>
-          <li><details>
-            <summary><strong>An update gets a branch of its own in every project whose update opens a pull request.</strong></summary>
-            <p>Only projects whose reviews check Bindwright's template text got one, so in the others the update ran on whatever branch was checked out, beside unrelated work.</p>
-          </details></li>
-          <li><details>
-            <summary><strong>A shipped file no longer reads as still waiting.</strong></summary>
-            <p>A file that ships in a later pull request keeps its entry in Bindwright's record until the next update. The update now says so, and leaves the file out of what is still to do.</p>
-          </details></li>
-        </ul>
-      </div>
-    </article>
     <article class="release" id="v8.32.0">
       <div class="release-head">
         <h3><a href="#v8.32.0">v8.32.0</a></h3>
@@ -5343,7 +5280,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
 <footer>
   <p data-t="footer.note">Bindwright works with Claude Code. It is not made by, endorsed by or
     affiliated with Anthropic.</p>
-  <p class="version"><span data-t="footer.version">Version</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.33.0" data-version>8.33.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Send feedback</a></p>
+  <p class="version"><span data-t="footer.version">Version</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.32.0" data-version>8.32.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Send feedback</a></p>
 </footer>
 </body>
 </html>
