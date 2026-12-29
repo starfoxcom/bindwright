@@ -10,11 +10,12 @@ Rules other than the inline-script one read the command with quoted strings
 and PowerShell here-string bodies taken out, and a bash command only as far as
 its first here-document, so a commit message or a PR body that only mentions a
 pattern passes. The inline-script rule reads a bash command's first
-here-document, only when its `<<` stands outside quotes, and PowerShell
-here-strings, and refuses one only where an interpreter reads its script from
-standard input (`python -`, `cat <<EOF | node`): fed to a script file, the text
-is data. It also reads the script of a `python -c` or `node -e` call that
-stands outside quotes and comments. Where the reading is unsure (a quote that
+here-document, only when its `<<` stands outside quotes, and refuses one only
+where an interpreter reads its script from standard input (`python -`,
+`cat <<EOF | node`): fed to a script file, the text is data. It also reads the
+script of a `python -c` or `node -e` call that stands outside quotes and
+comments. PowerShell hands on every backslash, so no script there is refused.
+Where the reading is unsure (a quote that
 never closes, a double-quoted string holding `$(`, a `<<` inside one), the
 text is left unread: a missed pattern costs less than a refused command. It is
 a safety net for the ordinary spelling, not a sandbox against a command built
@@ -67,7 +68,6 @@ HEREDOC_OPERATOR = re.compile(r"(?<!<)<<(?!<)")
 # A PowerShell here-string: `@'` or `@"` and any blanks to the end of the line, the body (none when
 # the closing line comes next), then the first line that starts with the same quote and `@`.
 HERE_STRING_PARTS = r"@({quotes})[ \t]*\r?\n(?:(.*?)\r?\n)??\1@"
-HERE_STRING = re.compile(HERE_STRING_PARTS.format(quotes="['\"]") + r"([^\n]*)", re.S)
 # The separators between the commands of one line, a lone `&` (run in the background) among them
 # but not a redirection (`2>&1`, `&>f`) or `|&`; a pipe joins two parts of one command.
 LIST_SEPARATOR = re.compile(r"&&|\|\||;|(?<![>&|])&(?![>&])")
@@ -100,10 +100,13 @@ POWERSHELL_SCANS = {quotes: re.compile((HERE_STRING_PARTS.format(quotes="[%s]" %
 POWERSHELL_QUOTE_START = re.compile(r"[@<#`'\"]")
 # Git Bash's path conversion is what mangles a dot-led rev path; other shells pass it as written.
 GIT_BASH = os.name == "nt"
+# The first Claude Code that hands Git Bash a command as written. An older one passes on each run of
+# backslashes at half its length, whatever quotes it stands in.
+WHOLE_BACKSLASHES = (2, 1, 340)
 # A `jq` call: a word of its own, not the `--jq` option of `gh`.
 JQ = re.compile(r"(?:^|(?<=[\s;&|(]))jq(?:\.exe)?(?=\s|$)")
 
-WRITE_THE_FILE = "its backslashes get eaten. Write the script with the Write tool, then run the file."
+WRITE_THE_FILE = "Bash passes on one for every two. Write the script with the Write tool, then run the file."
 
 
 def blanked(match):
@@ -162,10 +165,11 @@ def first_opener(text):
 
 
 def heredoc(text):
-    """(receivers, body) of a bash command's first here-document, or None when it has none or its
-    `<<` stands inside quotes, a comment or arithmetic, where the reading is unsure
-    (`"$(cat <<'EOF'`). The receivers are the commands of its pipeline from the one the `<<` feeds
-    on (`cat <<EOF | python3`), with quoted strings blanked."""
+    """(receivers, body, whether its word is bare, so Bash reads escapes in the body) of a bash
+    command's first here-document, or None when it has none or its `<<` stands inside quotes, a
+    comment or arithmetic, where the reading is unsure (`"$(cat <<'EOF'`). The receivers are the
+    commands of its pipeline from the one the `<<` feeds on (`cat <<EOF | python3`), with quoted
+    strings blanked."""
     first = first_opener(text)
     if not first:
         return None
@@ -180,7 +184,8 @@ def heredoc(text):
         if ends_heredoc(line, match):
             break
         body.append(line)
-    return [before + after[0]] + after[1:], "\n".join(body)
+    is_bare = not match.group(2) and "\\" not in match.group()
+    return [before + after[0]] + after[1:], "\n".join(body), is_bare
 
 
 def ends_heredoc(line, match):
@@ -247,30 +252,28 @@ def first_interpreter_reads(commands):
     return False
 
 
-def piped_to(rest_of_line):
-    """The commands a PowerShell here-string is piped into: the pipeline after its closing line."""
-    return re.split(r";|&&|\|\|", rest_of_line)[0].split("|")[1:]
+def halves_backslashes():
+    """Whether this session's Claude Code halves each run of backslashes in a Bash command."""
+    version = re.match(r"claude-code_(\d+)-(\d+)-(\d+)_", os.environ.get("AI_AGENT", ""))
+    return GIT_BASH and version is not None and tuple(map(int, version.groups())) < WHOLE_BACKSLASHES
 
 
 def inline_script(text, shell):
-    """Whether an interpreter is handed a script holding a backslash."""
-    found = heredoc(text) if shell == "bash" else None
-    if found and "\\" in found[1] and first_interpreter_reads(found[0]):
-        return True
-    if shell == "powershell" and any("\\" in (here.group(2) or "")
-                                     and first_interpreter_reads(piped_to(here.group(3)))
-                                     for here in here_strings(text)):
-        return True
+    """Whether an interpreter is handed a script with two backslashes in a row that reach it as one:
+    in double quotes or a here-document with a bare word, and in any quotes where `halves_backslashes`."""
+    pair = "\\\\"
+    if shell != "bash" or pair not in text:
+        return False
+    halved = halves_backslashes()
+    found = heredoc(text)
+    if found:
+        receivers, body, is_bare = found
+        if pair in body and (is_bare or halved) and first_interpreter_reads(receivers):
+            return True
     # A `python -c '...'` a message only mentions leaves no call where its quotes are taken out.
-    masked, end = masked_calls(text, shell)
-    return any("\\" in (m.group(2) or m.group(4) or "") and m.start() < end and INLINE_CALL.match(masked, m.start())
-               for m in INLINE.finditer(text))
-
-
-def here_strings(text):
-    """The PowerShell here-strings that stand outside quotes and comments, with the rest of the
-    line each one ends on: the quote scan meets them before anything that would hold them."""
-    return [HERE_STRING.match(text, m.start()) for m in quoted(text, "powershell") if m.group().startswith("@")]
+    masked, end = masked_calls(text)
+    return any(pair in (m.group(2) or m.group(4) or "") and (halved or '"' in (m.group(1), m.group(3)))
+               and m.start() < end and INLINE_CALL.match(masked, m.start()) for m in INLINE.finditer(text))
 
 
 def quoted(text, shell):
@@ -301,16 +304,12 @@ def masked(text, shell, replace):
     return "".join(parts + [text[at:]])
 
 
-def masked_calls(text, shell):
-    """(the command with quoted strings, comments and PowerShell here-strings masked to the same
-    length, where a call may stand): a bash command only up to the end of the first line that may
-    open a here-document, as in `bare`."""
-    end = len(text)
-    if shell == "bash":
-        first = first_opener(text)
-        if first:
-            end = len("\n".join(text.split("\n")[:first[0] + 1]))
-    return masked(text, shell, as_quote), end
+def masked_calls(text):
+    """(a bash command with quoted strings and comments masked to the same length, where a call may
+    stand): only up to the end of the first line that may open a here-document, as in `bare`."""
+    first = first_opener(text)
+    end = len("\n".join(text.split("\n")[:first[0] + 1])) if first else len(text)
+    return masked(text, "bash", as_quote), end
 
 
 def bare(text, shell):
@@ -613,7 +612,7 @@ def without_tokens(text):
     return TOKEN_RUN.sub(lambda run: "<token>" if re.search(r"\d", run.group()) else run.group(), text)
 
 RULES = [
-    ("an inline script holding a backslash", inline_script, WRITE_THE_FILE, ENFORCE),
+    ("an inline script with two backslashes in a row", inline_script, WRITE_THE_FILE, ENFORCE),
     ("`gh run watch`", both(r"\bgh\s+run\s+watch\b"),
      "it blocks the session. ci-watch (or a bounded watcher, token-efficiency.md) watches checks.", ENFORCE),
     ("the size check chained with a commit or push",
