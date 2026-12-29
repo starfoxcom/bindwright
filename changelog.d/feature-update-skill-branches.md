@@ -1,0 +1,5 @@
+### Fixed
+
+- **An update no longer stops for a branch it is about to leave.** When you start `/bindwright:update` on a branch with an older bind record, it goes on when it can move to a branch of its own, and stops only when the branch it ends up on is still behind.
+- **An update creates a missing `develop` before it needs one.** Under gitflow, when GitHub has no `develop` yet, `/bindwright:update` hands you the one line that creates it at the start, so its pull request has a branch to open into.
+- **A pull request that ships a held-back file is sent to the right branch when yours predates the setup.** `/bindwright:update` now names the branch the file ships from there too.
