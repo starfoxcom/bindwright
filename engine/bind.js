@@ -159,7 +159,7 @@ export function planFiles(answers, coreFiles, precommitProfiles) {
 
 // The ~/.claude files, as [dest, text] under GLOBAL: the global CLAUDE.md
 // additions, the memory index, the push guard, the builder agent, the reply
-// style, the session-title and browser-leftovers hooks, the attribution guard when
+// style, the session-title, browser-leftovers and private-words hooks, the attribution guard when
 // the guards live in ~/.claude, and the research hook for a tool without its own.
 async function globalFiles(a, ctx, readFile) {
   const verbatim = async (p) => (await readFile(GLOBAL_CORE + p)).replace(/\r\n/g, "\n");
@@ -171,6 +171,7 @@ async function globalFiles(a, ctx, readFile) {
     ["hooks/tool-rules.py", await verbatim("hooks/tool-rules.py")],
     ["hooks/session-title.py", await verbatim("hooks/session-title.py")],
     ["hooks/browser-leftovers.py", await verbatim("hooks/browser-leftovers.py")],
+    ["hooks/private-words.py", await verbatim("hooks/private-words.py")],
     ["hooks/reply-style.py", await verbatim("hooks/reply-style.py")],
     ["hooks/update-notice.py", await verbatim("hooks/update-notice.py")],
     ["agents/builder.md", await verbatim("agents/builder.md")],

@@ -31,11 +31,13 @@ test("every setup offers the global additions, the memory index and the push gua
   const files = await globalFiles((a) => { a.project.name = "shop-app"; });
   assert.deepEqual(
     [...files.keys()],
-    ["CLAUDE.md.additions", "agents/builder.md", "hooks/browser-leftovers.py", "hooks/push-guard.py",
-      "hooks/reply-style.py", "hooks/session-title.py", "hooks/tool-rules.py",
+    ["CLAUDE.md.additions", "agents/builder.md", "hooks/browser-leftovers.py",
+      "hooks/private-words.py", "hooks/push-guard.py", "hooks/reply-style.py",
+      "hooks/session-title.py", "hooks/tool-rules.py",
       "hooks/update-notice.py", "memory/MEMORY.md", "output-styles/straight-talk.md"],
   );
   assert.equal(files.get("hooks/browser-leftovers.py"), canonical("hooks/browser-leftovers.py"));
+  assert.equal(files.get("hooks/private-words.py"), canonical("hooks/private-words.py"));
   assert.equal(files.get("hooks/tool-rules.py"), canonical("hooks/tool-rules.py"));
   assert.equal(files.get("hooks/update-notice.py"), canonical("hooks/update-notice.py"));
   assert.equal(files.get("hooks/reply-style.py"), canonical("hooks/reply-style.py"));

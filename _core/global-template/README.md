@@ -16,6 +16,7 @@ global-template/
 │   ├── browser-leftovers.py               # SessionStart hook that finds browser profiles sessions left behind
 │   ├── code-research-first.py.template    # Generic PreToolUse hook (rendered at bind time)
 │   ├── code-research-profiles.json        # Per-tool profiles consumed by the renderer
+│   ├── private-words.py                   # PreToolUse and PostToolUse hook that keeps listed words out of public repos
 │   ├── push-guard.py                      # PreToolUse hook that blocks ordinary force pushes
 │   ├── tool-rules.py                      # PreToolUse hook that refuses shell patterns sessions drift back to
 │   ├── no-ai-attribution.py               # PreToolUse hook that blocks AI attribution in commits and PRs
@@ -187,6 +188,16 @@ It runs when a new session starts (not on a resume or a compaction), at most onc
 A session start only reads `~/.claude/bindwright/update-notice.json`. The first start of a day claims it by creating a marker file beside the cache, which only one session can do, and starts a background copy of itself that asks the network and saves the pins, so a session start never waits on the network and a new version shows from the next start; offline, the last pins stay. Each version is announced at most once a day. Any error prints nothing.
 
 `/bindwright:setup` installs it to `~/.claude/hooks/update-notice.py` and registers it for `SessionStart` whenever a wrights plugin is installed, unless the user turned it off with `/bindwright:setup global`.
+
+## 4f. Install the private words guard (optional)
+
+`hooks/private-words.py` refuses a write that would publish a word from the user's own list, such as the name of a private project, in a public GitHub repo. The list is `~/.bindwright/private-words.txt`, one word or phrase per line with `#` comments, and it stays on the computer: no repo holds it and nothing sends it. Without a list, or with an empty one, the guard does nothing.
+
+It reads the text of `git commit`, `git tag` and `git notes`, of the `gh` commands and GitHub API calls that write, with the body files they name; of the writing tools of a GitHub MCP server; and of what Claude in Chrome types or runs on a github.com repo page, which it knows from the tab list that extension's answers carry. Only when a listed word is there does it ask GitHub, without signing in, whether a visitor can see the repo, and it keeps that answer for an hour. A repo a visitor cannot see takes the write. When GitHub gives no answer and none is saved, the write is refused with the reason.
+
+It is a safety net for text written the ordinary way. It does not read the files a commit adds, text built at run time, gists, wikis, or a body piped on stdin, and it does not look at what was published before.
+
+`/bindwright:setup` installs it to `~/.claude/hooks/private-words.py` and registers it for `PreToolUse` and `PostToolUse` on the shell and MCP tools.
 
 ---
 
