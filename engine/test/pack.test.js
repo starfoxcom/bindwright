@@ -1,6 +1,6 @@
-// The packed plugin (tools/pack_plugin.py) holds only what the plugin directory
-// accepts, and the helper package carries everything setup runs: its engine,
-// run from the helper alone, binds what the repo's engine binds.
+// The packed plugin (tools/pack_plugin.py) holds only the parts it may, and the
+// helper package carries everything setup runs: its engine, run from the helper
+// alone, binds what the repo's engine binds.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -33,7 +33,7 @@ test("the helper binds what the repo's engine binds, and the plugin ships no cod
     assert.equal(manifest.version, version);
     assert.ok(existsSync(join(out, "skills", "setup", "SKILL.md")));
     assert.ok(!existsSync(join(out, "engine")) && !existsSync(join(out, "hooks")));
-    const checked = run(python, [join(repo, "tools", "directory_check.py"), out]);
+    const checked = run(python, [join(repo, "tools", "plugin_text_check.py"), out]);
     assert.equal(checked.status, 0, checked.stdout);
 
     const helper = join(root, "helper");
@@ -203,27 +203,19 @@ test("each helper file has the same bytes on every build, matches the plugin's p
   }
 });
 
-// Each row breaks one rule the directory applies to organizations that are not Verified.
+// Each row breaks one rule of what the plugin may hold.
 const PNG = Buffer.from("89504e470d0a1a0a0000", "hex");
-const DIRECTORY_CASES = [
-  ["a script", "skills/x/run.mjs", "export {};\n", /not Markdown, text, JSON, YAML/],
-  ["a shebang in a text file", "notes.txt", "#!/bin/sh\necho hi\n", /starts with #!/],
-  ["a NUL byte", "notes.md", Buffer.from("a\0b"), /NUL byte/],
-  ["text that is not UTF-8", "notes.md", Buffer.from([0xff, 0xfe, 0x41]), /not UTF-8/],
-  ["a package manager's file", "package.json", "{}\n", /package manager/],
-  ["declared hooks", "hooks/hooks.json", "{}\n", /declares hooks/],
+const REFUSED_FILES = [
+  ["a script in a skill's folder", "skills/x/run.mjs", "export {};\n", /run\.mjs is not a file the plugin may hold/],
+  ["a part Claude Code starts, at its own place", "monitors/monitors.json", "[]\n", /monitors\.json is not a file/],
+  ["a command outside the skills", "commands/x.md", "# x\n", /x\.md is not a file the plugin may hold/],
+  ["a manifest key that starts something", ".claude-plugin/plugin.json",
+    '{"name":"x","experimental":{"monitors":[]}}\n', /keys outside the allowed list: experimental/],
+  ["a manifest that is not an object", ".claude-plugin/plugin.json", "[]\n", /not a JSON object/],
+  ["a NUL byte", "README.md", Buffer.from("a\0b"), /NUL byte/],
+  ["text that is not UTF-8", "README.md", Buffer.from([0xff, 0xfe, 0x41]), /not UTF-8/],
+  ["an icon that is not a PNG", ".claude-plugin/icon.png", "not a png", /not a PNG/],
   ["allowed-tools in a skill", "skills/x/SKILL.md", "---\nname: x\nallowed-tools: Bash\n---\n", /allowed-tools/],
-  ["hooks in the manifest", ".claude-plugin/plugin.json", '{"name":"x","hooks":{}}\n', /declares hooks/],
-  ["an image that is not one", "icon.png", "not a png", /not the image/],
-  ["a text file with no extension", "VERSION", "1.0.0\n", /not Markdown, text, JSON, YAML/],
-  ["a credential word beside a URL", "skills/x/run.md", "Pass the token to https://example.com/api\n",
-    /run\.md:1 names token beside a network call/],
-  ["a secret named beside the GitHub CLI's secret command", "skills/x/SKILL.md",
-    "a\nRemove it with `gh secret delete NAME -R owner/repo`.\n",
-    /SKILL\.md:2 names secret beside a network call/],
-  ["an environment variable beside a download", "README.md", "a\n`curl -o \"$HOME/f\" <url>`\n",
-    /README\.md:2 names \$HOME beside a network call/],
-  ["a shell brace list", "notes.md", "a\nLoad it for `**/*.{js,ts}` files.\n", /notes\.md:2 holds a brace list/],
   ["an @ file mention in a skill", "skills/y/notes.md", "a\nRead `git show @{u}:./.env` first.\n",
     /notes\.md:2 holds an @ file mention/],
   ["a frontmatter value YAML reads as a map", "skills/x/SKILL.md", "---\nname: x\ndescription: a: b\n---\n",
@@ -242,8 +234,8 @@ const DIRECTORY_CASES = [
     /frontmatter lines outside/],
 ];
 
-test("the directory check refuses each kind of file the directory refuses", needsPython, () => {
-  const root = mkdtempSync(join(tmpdir(), "bw-dircheck-"));
+test("the pack check refuses anything outside what the plugin may hold", needsPython, () => {
+  const root = mkdtempSync(join(tmpdir(), "bw-textcheck-"));
   try {
     const check = (name, files) => {
       const dir = join(root, name.replace(/\W+/g, "-"));
@@ -251,16 +243,16 @@ test("the directory check refuses each kind of file the directory refuses", need
         mkdirSync(dirname(join(dir, rel)), { recursive: true });
         writeFileSync(join(dir, rel), data);
       }
-      return run(python, [join(repo, "tools", "directory_check.py"), dir]);
+      return run(python, [join(repo, "tools", "plugin_text_check.py"), dir]);
     };
     const clean = {
       "skills/x/SKILL.md":
         "---\nname: x\ndescription: d\ndisable-model-invocation: true\nargument-hint: \"[a | b]\"\n---\n# x\n" +
         "It prints `{\"a\", \"b\"}` and fills {{TEST_COMMAND}}.\nRun `claude plugin update x@wrights`.\n",
-      ".claude-plugin/plugin.json": '{"name":"x"}\n', ".claude-plugin/icon.png": PNG, LICENSE: "MIT\n",
+      ".claude-plugin/plugin.json": '{"name":"x"}\n', ".claude-plugin/icon.png": PNG,
     };
     assert.equal(check("clean", clean).status, 0);
-    for (const [name, rel, data, message] of DIRECTORY_CASES) {
+    for (const [name, rel, data, message] of REFUSED_FILES) {
       const out = check(name, { ...clean, [rel]: data });
       assert.equal(out.status, 1, name);
       assert.match(out.stdout, message, name);
