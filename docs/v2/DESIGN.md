@@ -45,8 +45,8 @@ Radii: 12 px for keys and buttons, 18 px for panels. No other values.
 ## Controls
 
 - Keys have a bottom lip (`inset 0 -3px 0`) and press down 2 px on `:active`.
-- Switches and the primary button use `--accent` when on.
-- The selected file in the tree gets a 2 px accent bar.
+- Only the primary button fills with `--accent`. A switch marks its chosen half with a lighter tone and full-strength text.
+- The selected file in the tree gets a lighter tone and heavier text, never a bar along its edge.
 
 ## Layout
 

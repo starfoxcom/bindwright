@@ -32,7 +32,12 @@ function listItem(prefix, entry, title) {
 }
 
 function list(items) {
-  return `    <ul class="settings-list">\n${items.join("\n")}\n    </ul>\n`;
+  return [
+    `    <div class="settings-head" aria-hidden="true"><span data-t="settings.default">Default</span></div>`,
+    `    <ul class="settings-list">`,
+    ...items,
+    "    </ul>\n",
+  ].join("\n");
 }
 
 const rowsOf = (entries) => list(entries.map((entry) => listItem("settings", entry, entry.title)));
