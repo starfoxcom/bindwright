@@ -150,6 +150,7 @@ class InlineScriptRowTest(unittest.TestCase):
         ("double quotes right after single quotes", "python -c 'x = 1;'\"print('a\\\\b')\"", "bash", True, True),
         ("a pair in the argument after the script", "python -c \"print(1)\" \"a\\\\b\"", "bash", False, False),
         ("a pair in a command the script holds", "python -c \"print($(echo 'a\\\\b'))\"", "bash", False, False),
+        ("a script whose quote never closes", "python -c \"print('a\\\\b')", "bash", False, False),
         ("a here-document word quoted in part", "python - <<EO'F'\nprint(r'a\\\\b')\nEOF", "bash", False, False),
         ("a lone backslash in double quotes", "python -c \"print('a\\nb')\"", "bash", False, False),
         ("a lone backslash in an unquoted here-document", "python - <<EOF\nprint('a\\nb')\nEOF", "bash", False, False),

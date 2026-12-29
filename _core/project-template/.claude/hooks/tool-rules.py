@@ -14,10 +14,11 @@ here-document, only when its `<<` stands outside quotes, and refuses one only
 where an interpreter reads its script from standard input (`python -`,
 `cat <<EOF | node`): fed to a script file, the text is data. It also reads the
 script of a `python -c` or `node -e` call that stands outside quotes and
-comments. PowerShell hands on every backslash, so no script there is refused.
-Where the reading is unsure (a quote that
-never closes, a double-quoted string holding `$(`, a `<<` inside one), the
-text is left unread: a missed pattern costs less than a refused command. It is
+comments: the quoted strings side by side at its start, as far as the first
+unquoted character. PowerShell hands on every backslash, so no script there is
+refused. Where the reading is unsure (a quote that never closes, what follows a
+`$(` in a double-quoted string, a `<<` inside one), the text is left unread: a
+missed pattern costs less than a refused command. It is
 a safety net for the ordinary spelling, not a sandbox against a command built
 to slip past it. Two rows also read the repo: the merge-style row its saved
 answers, and the changelog row the staged CHANGELOG.md against the last
@@ -74,8 +75,8 @@ LIST_SEPARATOR = re.compile(r"&&|\|\||;|(?<![>&|])&(?![>&])")
 # `python -c '`, `node -e "`: a call, as far as the quote its script starts with.
 INLINE_CALL = re.compile(r"(?:^|[\s;&|(])(?:(?:python3?|py)(?:\.exe)?(?:[ \t]+-\w+)*[ \t]+-c"
                          r"|node(?:\.exe)?(?:[ \t]+-\S+)*?[ \t]+(?:-e|-p|--eval|--print))[ \t]+['\"]", re.I)
-# One quoted part of such a script. A double-quoted one is read only up to a `$(`, whose own quotes nest.
-SCRIPT_PART = re.compile(r"'[^']*'?|\"(?:[^\"\\$]|\\.|\$(?!\())*\"?", re.S)
+# One closed quoted part of such a script. A double-quoted one ends at a `$(` too, whose own quotes nest.
+SCRIPT_PART = re.compile(r"'[^']*'|\"(?:[^\"\\$]|\\.|\$(?!\())*(?:\"|(?=\$\())", re.S)
 # What follows a here-document's whole word. Before anything else, HEREDOC has read only part of it.
 WORD_END = re.compile(r"[\s;&|<>()]|\Z")
 # Comments, quoted strings and escapes as each shell reads them, in one pass across lines, so
@@ -168,8 +169,8 @@ def first_opener(text):
 def heredoc(text):
     """(receivers, body, whether its word is bare, so Bash reads escapes in the body) of a bash
     command's first here-document, or None when it has none or its `<<` stands inside quotes, a
-    comment or arithmetic, or its word is quoted only in part, where the reading is unsure
-    (`"$(cat <<'EOF'`, `<<E'OF'`). The receivers are the commands of its pipeline from the one the
+    comment or arithmetic, or HEREDOC reads only part of its word, where the reading is unsure
+    (`"$(cat <<'EOF'`, `<<E'OF'`, `<<EOF.py`). The receivers are the commands of its pipeline from the one the
     `<<` feeds on (`cat <<EOF | python3`), with quoted strings blanked."""
     first = first_opener(text)
     if not first:
@@ -260,11 +261,12 @@ def halves_backslashes():
 
 
 def script_parts(text, at):
-    """The quoted strings that stand side by side from `at` on, which Bash joins into one script."""
-    while text[at:at + 1] in ("'", '"'):
-        part = SCRIPT_PART.match(text, at)
+    """The quoted strings that stand side by side from `at` on, which Bash joins into one script. The
+    reading stops at the first unquoted character and at a quote that never closes."""
+    part = SCRIPT_PART.match(text, at)
+    while part:
         yield part.group()
-        at = part.end()
+        part = SCRIPT_PART.match(text, part.end())
 
 
 def inline_script(text, shell):
