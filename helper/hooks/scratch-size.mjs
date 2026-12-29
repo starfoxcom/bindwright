@@ -81,10 +81,11 @@ function sessionFolders(roots) {
 /**
  * Each session folder with its size, biggest first, and the total. A walk that runs past
  * `budgetMs` stops: `isPartial` then says the sizes are lower bounds and some folders may be
- * missing.
+ * missing. `measuredAt` is when the walk started, in milliseconds since 1970.
  */
 export function scratchUsage({ roots = scratchRoots(), budgetMs = 60000, now = Date.now, limit = LIMIT_BYTES } = {}) {
-  const deadline = now() + budgetMs;
+  const measuredAt = now();
+  const deadline = measuredAt + budgetMs;
   const sessions = [];
   let isPartial = false;
   for (const folder of sessionFolders(roots)) {
@@ -97,18 +98,31 @@ export function scratchUsage({ roots = scratchRoots(), budgetMs = 60000, now = D
   }
   sessions.sort((a, b) => b.bytes - a.bytes);
   const total = sessions.reduce((sum, s) => sum + s.bytes, 0);
-  return { roots, total, limit, isOver: total >= limit, isPartial, sessions: sessions.slice(0, 5) };
+  return { measuredAt, roots, total, limit, isOver: total >= limit, isPartial, sessions: sessions.slice(0, 5) };
 }
 
 /** A size in gigabytes, one decimal, as file managers show it. */
 export const gigabytes = (bytes) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 
-/** The start-session line when a measurement is past its limit, else null. */
-export function scratchLine(usage) {
+// A time less than a day before `now`, as "today at 14:05" on this computer's clock.
+function dayAndTime(time, now) {
+  const at = new Date(time);
+  const day = at.toDateString() === new Date(now).toDateString() ? "today" : "yesterday";
+  const [hours, minutes] = [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, "0"));
+  return `${day} at ${hours}:${minutes}`;
+}
+
+/**
+ * The start-session line when a measurement is past its limit, else null. One older than
+ * `MEASURE_EVERY_MS`, or with no time saved, gives none: the folders may have been cleaned up since.
+ */
+export function scratchLine(usage, now = Date.now()) {
   if (!usage?.isOver || !Number.isFinite(usage.total)) return null;
+  const age = now - usage.measuredAt;
+  if (!(age >= 0 && age < MEASURE_EVERY_MS)) return null;
   const amount = usage.isPartial ? `over ${gigabytes(usage.total)}` : gigabytes(usage.total);
-  return `Claude Code's session scratch folders hold ${amount}: /bindwright:doctor names the biggest. `
-    + "Nothing was deleted.";
+  return `Claude Code's session scratch folders held ${amount} when measured ${dayAndTime(usage.measuredAt, now)}: `
+    + "/bindwright:doctor measures again and names the biggest. Nothing was deleted.";
 }
 
 /** The saved measurement in `file`, or null when there is none or it cannot be read. */
