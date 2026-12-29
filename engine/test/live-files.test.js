@@ -78,9 +78,9 @@ function withProof(files, base = "") {
   return { ...files, [base + "/bindwright-proof.txt"]: { body: PROOF + "\n" } };
 }
 
-// A body as a test name shows it: the text in quotes, or the bytes in hex.
+// The start of a body as a test name shows it: the text in quotes, or the bytes in hex.
 const showBody = (body) =>
-  Buffer.isBuffer(body) ? "bytes " + body.toString("hex") : JSON.stringify(body);
+  Buffer.isBuffer(body) ? "bytes " + body.toString("hex") : JSON.stringify(body.slice(0, 50));
 
 test("lists the files the site serves, and never prints their contents", async () => {
   const { origin } = await startSite(answering(withProof({
@@ -110,12 +110,16 @@ const PROOF_CASES = [
   ["serves another proof code",
     answering({ "/bindwright-proof.txt": { body: ANOTHER_CODE } }), "different"],
   ["answers every path with HTML", (req, res) => res.end("<!doctype html>"), "different"],
+  ["refuses the request", answering({ "/bindwright-proof.txt": { status: 403 } }), "failed", 403],
+  ["limits requests", answering({ "/bindwright-proof.txt": { status: 429 } }), "failed", 429],
+  ["has a server error", answering({ "/bindwright-proof.txt": { status: 503 } }), "failed", 503],
 ];
-for (const [name, handler, proof] of PROOF_CASES) {
+for (const [name, handler, proof, status] of PROOF_CASES) {
   test("the proof step gives " + proof + " when the site " + name, async () => {
     const { origin, requested } = await startSite(handler);
     const result = await liveFiles(origin, proofFile());
     assert.equal(result.proof, proof);
+    assert.equal(result.status, status);
     assert.deepEqual(result.exposed, []);
     assert.deepEqual(result.unanswered, []);
     assert.equal(requested.length, 1);
@@ -138,6 +142,7 @@ test("the proof step gives redirect and the address it points to", async () => {
 const CONTENT_CASES = [
   [".env", "KEY=hidden-1\n", true],
   [".env.local", "export API_KEY = hidden-1\n", true],
+  [".env", "# a comment header line\n".repeat(200) + "KEY=hidden-1\n", true],
   [".env.production", "1ABC=hidden-1\n", false],
   [".env.development", "<html>KEY=hidden-1</html>", false],
   [".env.backup", "{\"KEY\": \"hidden-1\"}", false],
@@ -176,33 +181,60 @@ for (const [path, body, listed] of CONTENT_CASES) {
   });
 }
 
-// Address forms that all name the same site, each with the folder /app under the origin.
-const ADDRESS_CASES = [
-  ["without a last slash", "/app"],
-  ["with a last slash", "/app/"],
-  ["ending in index.html, with a query and a hash", "/app/index.html?ref=1#top"],
-  ["ending in a folder, with a query", "/app?ref=1"],
+// Each status a listed file can answer with, and whether it leaves open if the file is public.
+const STATUS_CASES = [
+  [401, false], [403, false], [404, false], [410, false],
+  [302, true], [308, true], [400, true], [408, true], [429, true], [500, true], [503, true],
 ];
-for (const [name, path] of ADDRESS_CASES) {
-  test("the site address " + name + " checks the folder it names", async () => {
-    const { origin, requested } = await startSite(answering(withProof({}, "/app")));
-    const result = await liveFiles(origin + path, proofFile());
-    assert.equal(result.site, origin + "/app/");
-    assert.equal(result.proof, "ok");
-    assert.equal(requested.length, 1 + PATHS.length);
-    assert.equal(requested.every((url) => url.startsWith("/app/")), true);
+for (const [status, isOpen] of STATUS_CASES) {
+  test("a file answered with " + status + (isOpen ? " is unanswered" : " is not public"), async () => {
+    const { origin } = await startSite(answering(withProof({
+      "/.git/config": { status, headers: status < 400 ? { location: "/login" } : {} },
+    })));
+    const result = await liveFiles(origin, proofFile());
+    assert.deepEqual(result.exposed, []);
+    assert.deepEqual(result.unanswered, isOpen ? [".git/config"] : []);
   });
 }
 
-test("a site that stops answering after the proof gives up after three failures", async () => {
-  const { origin, requested } = await startSite((req, res) => {
-    if (req.url === "/bindwright-proof.txt") res.end(PROOF);
+// Address forms: the path given, and the folder it names.
+const ADDRESS_CASES = [
+  ["without a last slash", "/app", "/app"],
+  ["with a last slash", "/app/", "/app"],
+  ["ending in index.html, with a query and a hash", "/app/index.html?ref=1#top", "/app"],
+  ["ending in a folder, with a query", "/app?ref=1", "/app"],
+  ["ending in the proof file", "/app/bindwright-proof.txt", "/app"],
+  ["ending in a folder with a dot in its name", "/my.site", "/my.site"],
+];
+for (const [name, path, folder] of ADDRESS_CASES) {
+  test("the site address " + name + " checks the folder it names", async () => {
+    const { origin, requested } = await startSite(answering(withProof({}, folder)));
+    const result = await liveFiles(origin + path, proofFile());
+    assert.equal(result.site, origin + folder + "/");
+    assert.equal(result.proof, "ok");
+    assert.equal(requested.length, 1 + PATHS.length);
+    assert.equal(requested.every((url) => url.startsWith(folder + "/")), true);
   });
-  const result = await liveFiles(origin, proofFile(), { timeoutMs: 100 });
-  assert.deepEqual(result.exposed, []);
-  assert.deepEqual(result.unanswered, PATHS);
-  assert.equal(requested.length, 1 + FAILURE_LIMIT);
-});
+}
+
+// Each way a site can fail every request after the proof.
+const FAILING_CASES = [
+  ["stops answering", () => {}],
+  ["limits requests", (res) => res.writeHead(429).end()],
+  ["has a server error", (res) => res.writeHead(503).end()],
+];
+for (const [name, fail] of FAILING_CASES) {
+  test("a site that " + name + " after the proof is given up after three failures", async () => {
+    const { origin, requested } = await startSite((req, res) => {
+      if (req.url === "/bindwright-proof.txt") res.end(PROOF);
+      else fail(res);
+    });
+    const result = await liveFiles(origin, proofFile(), { timeoutMs: 1000 });
+    assert.deepEqual(result.exposed, []);
+    assert.deepEqual(result.unanswered, PATHS);
+    assert.equal(requested.length, 1 + FAILURE_LIMIT);
+  });
+}
 
 test("a body that keeps streaming is cut off and judged on its first bytes", async () => {
   const { origin } = await startSite((req, res) => {

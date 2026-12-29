@@ -1,6 +1,8 @@
-// Asks a live website for the few files that must never be public. It does so only after the site
-// proves it is the user's own: the site must serve a proof file whose text matches one kept on this
-// computer. It never prints or saves what an exposed file holds, only its path.
+// Asks a live website for the few files that must never be public. It does so only when the site
+// serves a proof file whose text matches one kept on this computer. A match shows that the site
+// publishes this project's files, not who runs it: a clone or a fork holds the same proof file, so
+// the caller confirms with the user that the site is theirs. It never prints or saves what an
+// exposed file holds, only its path.
 //
 //   node live-files.mjs --write-proof <folder>
 //   node live-files.mjs <site address> <local proof file>
@@ -19,11 +21,19 @@ import { fileURLToPath } from "node:url";
 const PROOF_NAME = "bindwright-proof.txt";
 const PROOF_LINE = /^bindwright-proof [0-9a-f]{32}$/;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const SERVED_STATUSES = new Set([200, 206]);
+const ABSENT_STATUSES = new Set([404, 410]);
+// The statuses that settle that the site keeps a file from its visitors. Any other one that is not
+// a served status, such as a redirect, a rate limit or a server error, leaves the question open.
+const NOT_PUBLIC_STATUSES = new Set([401, 403, ...ABSENT_STATUSES]);
+// The endings that make the last part of a site address a page rather than a folder.
+const PAGE_ENDING = /\.(?:html?|php|aspx?|jsp)$/i;
 const DEFAULT_TIMEOUT_MS = 10000;
 // Every rule below reads only the first bytes of a reply, so a body that keeps streaming is cut
-// off here instead of being read to its end.
-const BODY_LIMIT = 512;
-// Three requests in a row without an answer mean the site is not answering; sending more only
+// off here instead of being read to its end. A .env file can open with a comment header of a few
+// kilobytes before its first setting.
+const BODY_LIMIT = 16 * 1024;
+// Three failed requests in a row mean the site is down or limiting requests; sending more only
 // adds load to a server that is already struggling.
 const FAILURE_LIMIT = 3;
 const REQUEST_HEADERS = { "User-Agent": "bindwright-doctor", "Accept-Encoding": "identity" };
@@ -140,7 +150,8 @@ function judgeProof(reply, asked, proofText) {
   if (REDIRECT_STATUSES.has(reply.status)) {
     return { proof: "redirect", redirectedTo: resolveLocation(reply.location, asked) };
   }
-  if (reply.status !== 200) return { proof: "missing" };
+  if (ABSENT_STATUSES.has(reply.status)) return { proof: "missing" };
+  if (reply.status !== 200) return { proof: "failed", status: reply.status };
   return { proof: reply.body.toString("utf8").trim() === proofText ? "ok" : "different" };
 }
 
@@ -150,10 +161,20 @@ async function checkProof(site, proofText, timeoutMs) {
   return judgeProof(await replyOf(url, timeoutMs), url, proofText);
 }
 
-// Whether a reply is the listed file: a 200 or 206 whose first bytes look like the file.
-function isExposed(probe, reply) {
-  if (reply.status !== 200 && reply.status !== 206) return false;
-  return probe.looksLikeIt(reply.body, reply.body.toString("utf8").trim());
+// Whether a request failed: no reply, a timeout, a rate limit or a server error.
+function isFailure(reply) {
+  return reply === null || reply.status === 408 || reply.status === 429 || reply.status >= 500;
+}
+
+// The result list a reply puts its path in, or null when the reply settles that the site does not
+// serve the file.
+function listFor(probe, reply) {
+  if (reply === null) return "unanswered";
+  if (SERVED_STATUSES.has(reply.status)) {
+    const isTheFile = probe.looksLikeIt(reply.body, reply.body.toString("utf8").trim());
+    return isTheFile ? "exposed" : null;
+  }
+  return NOT_PUBLIC_STATUSES.has(reply.status) ? null : "unanswered";
 }
 
 // Requests each probe in turn. Stops asking after FAILURE_LIMIT failures in a row, and lists the
@@ -167,13 +188,9 @@ async function probeAll(site, timeoutMs) {
       continue;
     }
     const reply = await replyOf(new URL(probe.path, site), timeoutMs);
-    if (reply === null) {
-      failuresInRow += 1;
-      found.unanswered.push(probe.path);
-    } else {
-      failuresInRow = 0;
-      if (isExposed(probe, reply)) found.exposed.push(probe.path);
-    }
+    failuresInRow = isFailure(reply) ? failuresInRow + 1 : 0;
+    const list = listFor(probe, reply);
+    if (list !== null) found[list].push(probe.path);
   }
   return found;
 }
@@ -195,15 +212,18 @@ function parseSite(address) {
   return url;
 }
 
-// The address the checks run under: query and hash dropped, a last segment with a dot (a page such
-// as index.html) cut off, and any other last segment made a folder with a slash after it.
+// The address the checks run under: query and hash dropped, a last segment that names a page or the
+// proof file cut off, and any other last segment, one with a dot in it too, made a folder.
 function siteOf(address) {
   const url = parseSite(address);
   url.search = "";
   url.hash = "";
   const last = url.pathname.slice(url.pathname.lastIndexOf("/") + 1);
-  if (last.includes(".")) url.pathname = url.pathname.slice(0, url.pathname.length - last.length);
-  else if (last !== "") url.pathname += "/";
+  if (last === PROOF_NAME || PAGE_ENDING.test(last)) {
+    url.pathname = url.pathname.slice(0, url.pathname.length - last.length);
+  } else if (last !== "") {
+    url.pathname += "/";
+  }
   return url.href;
 }
 
@@ -246,17 +266,18 @@ export function writeProof(folder) {
  * @param {string} address The site's address, http or https.
  * @param {string} proofFile The local proof file written by writeProof.
  * @param {{timeoutMs?: number}} [options] The limit for each request, in milliseconds.
- * @returns {Promise<object>} site, proof, exposed and unanswered, plus redirectedTo on a redirect.
+ * @returns {Promise<object>} site, proof, exposed and unanswered, plus redirectedTo when proof is
+ *   redirect and status when it is failed.
  * @throws {Error} With a plain sentence when the address or the proof file is refused.
  */
 export async function liveFiles(address, proofFile, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   const site = siteOf(address);
   const proofText = readProof(proofFile);
-  const { proof, redirectedTo } = await checkProof(site, proofText, timeoutMs);
-  const result = { site, proof, exposed: [], unanswered: [] };
-  if (proof === "redirect") result.redirectedTo = redirectedTo;
-  if (proof === "ok") Object.assign(result, await probeAll(site, timeoutMs));
-  return result;
+  const verdict = await checkProof(site, proofText, timeoutMs);
+  const found = verdict.proof === "ok"
+    ? await probeAll(site, timeoutMs)
+    : { exposed: [], unanswered: [] };
+  return { site, ...verdict, ...found };
 }
 
 async function run(argv) {
