@@ -9,7 +9,7 @@
 
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isEntry } from "./is-entry.mjs";
 
 // Listed whole and never read: git's own files are the repo's internals, not the site's.
 const GIT_FOLDER = ".git";
@@ -133,14 +133,6 @@ export function publishedFiles(folders) {
   };
 }
 
-function isEntry() {
-  try {
-    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-  } catch {
-    return false;
-  }
-}
-
-if (process.argv[1] && isEntry()) {
+if (isEntry(import.meta.url)) {
   process.stdout.write(JSON.stringify(publishedFiles(process.argv.slice(2))) + "\n");
 }

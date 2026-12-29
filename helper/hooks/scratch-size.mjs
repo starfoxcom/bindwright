@@ -5,10 +5,10 @@
 //   node scratch-size.mjs              prints the measurement as JSON, for /bindwright:doctor
 //   node scratch-size.mjs --save FILE  writes it to FILE, for the next start-session notice
 
-import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isEntry } from "./is-entry.mjs";
 import { writeFileAtomic } from "./write-file.mjs";
 
 /** The total past which the folders count as grown huge, in bytes. */
@@ -141,15 +141,7 @@ export function isDue(file, now = Date.now()) {
   }
 }
 
-function isEntry() {
-  try {
-    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-  } catch {
-    return false;
-  }
-}
-
-if (process.argv[1] && isEntry()) {
+if (isEntry(import.meta.url)) {
   const text = `${JSON.stringify(scratchUsage())}\n`;
   const save = process.argv.indexOf("--save");
   if (save !== -1 && process.argv[save + 1]) writeFileAtomic(process.argv[save + 1], text);
