@@ -51,7 +51,12 @@ Then land the helper pin, before the update itself runs. The review's template-t
 
 When that PR cannot merge now, such as one that waits for a person's approval, go back to the branch the run started on and stop: the update has not run yet. Say to run `/bindwright:update` again once it has merged, since the target's pin is then no longer behind. On a no, go on without it: step 8 asks again once the update has run, since the pin still has to land before the update's PR.
 
-Then put the run on the update's own branch, the one its PR opens from, so that PR holds nothing else. Do it whenever `advanced.localOnly` is not true, the repo has a remote (`git remote` prints one), and the target's pin is not behind: it landed just now or before this run, or the target has no such check, as in a project without AI reviews in CI. Which branch that is:
+Then put the run on the update's own branch, the one its PR opens from, so that PR holds nothing else. Do it only when `advanced.localOnly` is not true and one of these holds:
+
+- The target has the check and its pin is not behind: it landed just now or before this run.
+- The target has no such check, as in a project without AI reviews in CI, but holds `.bindwright/pristine.json`, and `git diff --no-renames --name-only origin/<target>...HEAD`, the files this branch has changed since it split from the target, prints no path under `.bindwright/` and none that `.bindwright/pristine.json` names under `files`. A branch that changed one may hold setup, answers or edits the target lacks, which the update has to start from.
+
+Otherwise the update runs on the branch that is checked out: say so, and go on after the paragraph that starts "When that branch exists already". Which branch the update's own is:
 
 - The one the run started on, when it was cut for this update, with commits of its own or none yet. `chore/bindwright-<version>` always was; the default branch, `main`, `develop` and a detached HEAD never were. For any other branch, ask: "Is `<branch>` the branch for this update?", with "No, give the update a branch of its own" first, and show the commits it would bring into the update's PR, when there are any (`git log --oneline origin/<target>..<branch>`).
 - Otherwise `chore/bindwright-<version>`. Say that the branch the run started on stays as it was.
