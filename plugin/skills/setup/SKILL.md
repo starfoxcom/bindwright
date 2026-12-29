@@ -13,7 +13,7 @@ This skill asks the user how they want to work, writes the files that fit into t
 
 Two kinds of choices, and the user always hears which is which:
 
-- **Computer choices** apply to every project on this computer and are asked only once: the code-search tool, the work language, global instructions, the push guard for every project, session titles, the builder agent, the code-style profile, the reply style, and the mods. They are saved in `<config>/bindwright/settings.json`, where `<config>` is `CLAUDE_CONFIG_DIR` or `~/.claude`.
+- **Computer choices** apply to every project on this computer and are asked only once: the code-search tool, the work language, global instructions, the push guard for every project, the private words guard, session titles, the builder agent, the code-style profile, the reply style, and the mods. They are saved in `<config>/bindwright/settings.json`, where `<config>` is `CLAUDE_CONFIG_DIR` or `~/.claude`.
 - **Project choices** apply to this repo only and are asked on every run, never copied from an earlier project, since a lot can change between two projects. They include which per-project mods run here: a mod turned off in one project stays on in every other.
 
 ## 0. Pick the engine and read the saved choices
@@ -484,7 +484,7 @@ Tell the user, in plain words, in two parts.
 
 **This computer:**
 
-- Each computer choice and its answer, one line each (code-search tool, work language, global instructions, push guard, session titles, builder agent, code-style profile, reply style, plugin auto-update, update notice, Bash sandbox, mods, anonymous review counts), and what was installed this run.
+- Each computer choice and its answer, one line each (code-search tool, work language, global instructions, push guard, private words guard, session titles, builder agent, code-style profile, reply style, plugin auto-update, update notice, Bash sandbox, mods, anonymous review counts), and what was installed this run.
 - Where they live and how to change them: `/bindwright:setup global` asks them again, or edit `<config>/bindwright/settings.json` (name the real path). The counts answer and each project's kind live in `<config>/bindwright/counts.json`; `node "<helper>/hooks/counts.mjs" share off` stops every send at once. The next project on this computer will not ask them: `/bindwright:setup project` (or a plain `/bindwright:setup`) there asks only its own questions.
 - When step 7 set FindWright up or tried to: the line it gave about where FindWright stands.
 - That `~/.claude/settings.json.bak` holds the settings from before the last change, when one was made.
