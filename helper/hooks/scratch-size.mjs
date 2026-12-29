@@ -104,25 +104,23 @@ export function scratchUsage({ roots = scratchRoots(), budgetMs = 60000, now = D
 /** A size in gigabytes, one decimal, as file managers show it. */
 export const gigabytes = (bytes) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 
-// A time less than a day before `now`, as "today at 14:05" on this computer's clock.
-function dayAndTime(time, now) {
+// A time as "2026-12-28 at 14:05" on this computer's clock.
+function dateAndTime(time) {
   const at = new Date(time);
-  const day = at.toDateString() === new Date(now).toDateString() ? "today" : "yesterday";
-  const [hours, minutes] = [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, "0"));
-  return `${day} at ${hours}:${minutes}`;
+  const twoDigits = (n) => String(n).padStart(2, "0");
+  const date = [at.getFullYear(), twoDigits(at.getMonth() + 1), twoDigits(at.getDate())].join("-");
+  return `${date} at ${twoDigits(at.getHours())}:${twoDigits(at.getMinutes())}`;
 }
 
 /**
- * The start-session line when a measurement is past its limit, else null. One older than
- * `MEASURE_EVERY_MS`, or with no time saved, gives none: the folders may have been cleaned up since.
+ * The start-session line when a measurement is past its limit, else null. It dates the measurement,
+ * since the folders may have been cleaned up since; one saved with no time gives no line.
  */
-export function scratchLine(usage, now = Date.now()) {
-  if (!usage?.isOver || !Number.isFinite(usage.total)) return null;
-  const age = now - usage.measuredAt;
-  if (!(age >= 0 && age < MEASURE_EVERY_MS)) return null;
+export function scratchLine(usage) {
+  if (!usage?.isOver || !Number.isFinite(usage.total) || !Number.isFinite(usage.measuredAt)) return null;
   const amount = usage.isPartial ? `over ${gigabytes(usage.total)}` : gigabytes(usage.total);
-  return `Claude Code's session scratch folders held ${amount} when measured ${dayAndTime(usage.measuredAt, now)}: `
-    + "/bindwright:doctor measures again and names the biggest. Nothing was deleted.";
+  return `Claude Code's session scratch folders held ${amount} when last measured, on `
+    + `${dateAndTime(usage.measuredAt)}: /bindwright:doctor measures again and names the biggest. Nothing was deleted.`;
 }
 
 /** The saved measurement in `file`, or null when there is none or it cannot be read. */

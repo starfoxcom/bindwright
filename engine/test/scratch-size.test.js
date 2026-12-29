@@ -64,7 +64,8 @@ test("the line comes at the limit and not one byte under it", () => {
     assert.equal(usage.isOver, isOver, name);
     assert.equal(scratchLine(usage) !== null, isOver, name);
   }
-  assert.match(scratchLine(scratchUsage({ roots, limit: 1 })), /held 0\.0 GB when measured .*Nothing was deleted\.$/);
+  const line = scratchLine(scratchUsage({ roots, limit: 1 }));
+  assert.match(line, /held 0\.0 GB when last measured, on .*Nothing was deleted\.$/);
 });
 
 test("a missing folder counts nothing, and a walk past its budget stops inside a folder", () => {
@@ -74,7 +75,7 @@ test("a missing folder counts nothing, and a walk past its budget stops inside a
   const usage = scratchUsage({ roots, limit: 1, budgetMs: 2, now: () => (clock += 1) });
   assert.equal(usage.isPartial, true);
   assert.ok(usage.total < 30, "it stopped before the folder's last file");
-  assert.match(scratchLine(usage, clock), /held over /);
+  assert.match(scratchLine(usage), /held over /);
 });
 
 test("a saved measurement is read back, and a day later it is due again", () => {
@@ -92,23 +93,17 @@ test("a saved measurement is read back, and a day later it is due again", () => 
   assert.equal(scratchLine(savedUsage(file)), null);
 });
 
-test("the line says when it was measured, and an old or undated measurement gives none", () => {
-  const now = new Date(2026, 10, 24, 14, 5).getTime();
-  const at = (...clock) => new Date(2026, 10, ...clock).getTime();
+test("the line gives the date it was measured however old, and none when that is not known", () => {
   const rows = [
-    ["just measured", now, "today at 14:05"],
-    ["this morning", at(24, 9, 7), "today at 09:07"],
-    ["late yesterday", at(23, 23, 59), "yesterday at 23:59"],
-    ["a minute short of a day", at(23, 14, 6), "yesterday at 14:06"],
-    ["a day old", now - MEASURE_EVERY_MS, null],
-    ["weeks old", at(2, 9, 0), null],
-    ["from a clock set back since", now + 60000, null],
+    ["afternoon", new Date(2026, 10, 24, 14, 5).getTime(), "2026-11-24 at 14:05"],
+    ["one-digit month, day, hour and minute", new Date(2020, 0, 2, 3, 4).getTime(), "2020-01-02 at 03:04"],
     ["saved without a time", undefined, null],
     ["saved with a time that is no number", "yesterday", null],
   ];
   for (const [name, measuredAt, when] of rows) {
-    const line = scratchLine({ isOver: true, total: 6 * 1024 ** 3, measuredAt }, now);
-    if (when) assert.ok(line?.includes(`held 6.0 GB when measured ${when}:`), `${name}: ${line}`);
+    const line = scratchLine({ isOver: true, total: 6 * 1024 ** 3, measuredAt });
+    const wanted = `held 6.0 GB when last measured, on ${when}:`;
+    if (when) assert.ok(line?.includes(wanted), `${name}: ${line}`);
     else assert.equal(line, null, name);
   }
 });
