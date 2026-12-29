@@ -21,13 +21,14 @@ import { fileURLToPath } from "node:url";
 const PROOF_NAME = "bindwright-proof.txt";
 const PROOF_LINE = /^bindwright-proof [0-9a-f]{32}$/;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
-const SERVED_STATUSES = new Set([200, 206]);
 const ABSENT_STATUSES = new Set([404, 410]);
-// The statuses that settle that the site keeps a file from its visitors. Any other one that is not
-// a served status, such as a redirect, a rate limit or a server error, leaves the question open.
+// The statuses that settle that the site keeps a file from its visitors. Any other one but 200, such
+// as a redirect, a rate limit or a server error, leaves the question open.
 const NOT_PUBLIC_STATUSES = new Set([401, 403, ...ABSENT_STATUSES]);
 // The endings that make the last part of a site address a page rather than a folder.
 const PAGE_ENDING = /\.(?:html?|php|aspx?|jsp)$/i;
+const PLAIN_ORIGIN = /^https?:\/\/(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])(?::\d+)?$/;
+const UNSAFE_PATH_CHARS = /[^A-Za-z0-9._~%/-]/g;
 const DEFAULT_TIMEOUT_MS = 10000;
 // Every rule below reads only the first bytes of a reply, so a body that keeps streaming is cut
 // off here instead of being read to its end. A .env file can open with a comment header of a few
@@ -48,7 +49,9 @@ const SQLITE_HEADER = "SQLite format 3";
 
 // Markup at the start means the site answered with a page, not with the file.
 const opensAsMarkup = (text) => text.startsWith("<");
-const looksLikeEnv = (head, text) => !/^[<{]/.test(text) && ENV_ASSIGNMENT.test(text);
+// A page, a JSON message or nothing at all: what a site answers for a path it has no file for.
+const isNoFile = (text) => text === "" || opensAsMarkup(text) || text.startsWith("{");
+const looksLikeEnv = (head, text) => !isNoFile(text) && ENV_ASSIGNMENT.test(text);
 const looksLikeGitHead = (head, text) => text.startsWith("ref: refs/") || GIT_HASH.test(text);
 const looksLikeGitConfig = (head, text) => !opensAsMarkup(text) && GIT_CORE_SECTION.test(text);
 const looksLikeSql = (head, text) => !opensAsMarkup(text) && SQL_STATEMENT.test(text);
@@ -59,8 +62,8 @@ const looksLikeTarGz = startsWithBytes([0x1f, 0x8b]);
 const looksLikeSqlite = (head) =>
   head.toString("latin1", 0, SQLITE_HEADER.length) === SQLITE_HEADER;
 
-// The files checked, in the order they are requested. A path is listed only when it answers 200 or
-// 206 and its first bytes look like the file, so a page or an error that sits there is not listed.
+// The files checked, in the order they are requested. A path is listed as exposed only when it
+// answers 200 and its first bytes look like the file, so a page that sits there is not listed.
 const PROBES = [
   { path: ".env", looksLikeIt: looksLikeEnv },
   { path: ".env.local", looksLikeIt: looksLikeEnv },
@@ -112,6 +115,7 @@ function readReply(req, res, onReply, onError) {
     onReply({
       status: res.statusCode,
       location: res.headers.location ?? null,
+      isEncoded: (res.headers["content-encoding"] ?? "identity").trim().toLowerCase() !== "identity",
       body: Buffer.concat(chunks).subarray(0, BODY_LIMIT),
     });
     req.destroy();
@@ -134,14 +138,22 @@ async function replyOf(url, timeoutMs) {
   }
 }
 
-// The Location header as an address, resolved against the address that was asked for.
+const percentEncode = (char) =>
+  "%" + char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0");
+
+// The Location header as an address without its query and hash, or null when it is not a plain web
+// address. The server picks this text and the caller can pass it to a shell, so no character that a
+// shell expands inside quotes is left in it.
 function resolveLocation(location, asked) {
   if (location === null) return null;
+  let url;
   try {
-    return new URL(location, asked).href;
+    url = new URL(location, asked);
   } catch {
-    return location;
+    return null;
   }
+  if (!PLAIN_ORIGIN.test(url.origin)) return null;
+  return url.origin + url.pathname.replace(UNSAFE_PATH_CHARS, percentEncode);
 }
 
 // The proof value for the site's reply to its proof file, judged against the local proof text.
@@ -152,6 +164,7 @@ function judgeProof(reply, asked, proofText) {
   }
   if (ABSENT_STATUSES.has(reply.status)) return { proof: "missing" };
   if (reply.status !== 200) return { proof: "failed", status: reply.status };
+  if (reply.isEncoded) return { proof: "compressed" };
   return { proof: reply.body.toString("utf8").trim() === proofText ? "ok" : "different" };
 }
 
@@ -167,14 +180,14 @@ function isFailure(reply) {
 }
 
 // The result list a reply puts its path in, or null when the reply settles that the site does not
-// serve the file.
+// serve the file. Whatever cannot be judged, such as a compressed body or a text that is neither
+// the file nor a page, is unanswered, never clean.
 function listFor(probe, reply) {
-  if (reply === null) return "unanswered";
-  if (SERVED_STATUSES.has(reply.status)) {
-    const isTheFile = probe.looksLikeIt(reply.body, reply.body.toString("utf8").trim());
-    return isTheFile ? "exposed" : null;
-  }
-  return NOT_PUBLIC_STATUSES.has(reply.status) ? null : "unanswered";
+  if (reply !== null && NOT_PUBLIC_STATUSES.has(reply.status)) return null;
+  if (reply === null || reply.status !== 200 || reply.isEncoded) return "unanswered";
+  const text = reply.body.toString("utf8").trim();
+  if (probe.looksLikeIt(reply.body, text)) return "exposed";
+  return isNoFile(text) ? null : "unanswered";
 }
 
 // Requests each probe in turn. Stops asking after FAILURE_LIMIT failures in a row, and lists the

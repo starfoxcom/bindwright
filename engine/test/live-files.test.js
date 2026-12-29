@@ -10,6 +10,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import { liveFiles, writeProof } from "../../helper/hooks/live-files.mjs";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "..",
@@ -113,6 +114,9 @@ const PROOF_CASES = [
   ["refuses the request", answering({ "/bindwright-proof.txt": { status: 403 } }), "failed", 403],
   ["limits requests", answering({ "/bindwright-proof.txt": { status: 429 } }), "failed", 429],
   ["has a server error", answering({ "/bindwright-proof.txt": { status: 503 } }), "failed", 503],
+  ["sends it compressed", answering({ "/bindwright-proof.txt": {
+    body: gzipSync(PROOF), headers: { "content-encoding": "gzip" },
+  } }), "compressed"],
 ];
 for (const [name, handler, proof, status] of PROOF_CASES) {
   test("the proof step gives " + proof + " when the site " + name, async () => {
@@ -126,60 +130,90 @@ for (const [name, handler, proof, status] of PROOF_CASES) {
   });
 }
 
-test("the proof step gives redirect and the address it points to", async () => {
-  const { origin, requested } = await startSite(answering({
-    "/bindwright-proof.txt": {
-      status: 302, headers: { location: "https://other.example/proof.txt" },
-    },
-  }));
-  const result = await liveFiles(origin, proofFile());
-  assert.equal(result.proof, "redirect");
-  assert.equal(result.redirectedTo, "https://other.example/proof.txt");
-  assert.equal(requested.length, 1);
-});
-
-// Each content rule, with the near misses that must not pass: [path, body, listed?].
-const CONTENT_CASES = [
-  [".env", "KEY=hidden-1\n", true],
-  [".env.local", "export API_KEY = hidden-1\n", true],
-  [".env", "# a comment header line\n".repeat(200) + "KEY=hidden-1\n", true],
-  [".env.production", "1ABC=hidden-1\n", false],
-  [".env.development", "<html>KEY=hidden-1</html>", false],
-  [".env.backup", "{\"KEY\": \"hidden-1\"}", false],
-  [".env.bak", "# only a comment\n", false],
-  [".env.bak", "A-B=hidden-1\n", false],
-  [".env.bak", "no assignment here\n", false],
-  [".git/HEAD", "ref: refs/heads/main\n", true],
-  [".git/HEAD", "0123456789abcdef".repeat(2) + "01234567\n", true],
-  [".git/HEAD", "0123456789abcdef".repeat(4) + "\n", true],
-  [".git/HEAD", "0123456789abcdef".repeat(2) + "0123456\n", false],
-  [".git/HEAD", "ref: heads/main\n", false],
-  [".git/config", "[core]\n\tbare = false\n", true],
-  [".git/config", "  [core]  \n", true],
-  [".git/config", "[coreutils]\n", false],
-  [".git/config", "<html>\n[core]\n", false],
-  ["backup.sql", "-- dump\nCREATE TABLE t (id int);", true],
-  ["dump.sql", "insert into t values (1);", true],
-  ["database.sql", "/* dump */\nSELECT 1;", true],
-  ["db.sql", "BEGIN TRANSACTION;", true],
-  ["dump.sql", "PRAGMA foreign_keys=ON;", true],
-  ["dump.sql", "SET NAMES utf8;", true],
-  ["backup.sql", "<html>\nDROP TABLE x", false],
-  ["backup.sql", "SELECT 1;\nCREATED by hand", false],
-  ["backup.zip", Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14]), true],
-  ["backup.zip", Buffer.from([0x50, 0x4b, 0x05, 0x06]), false],
-  ["backup.tar.gz", Buffer.from([0x1f, 0x8b, 0x08]), true],
-  ["backup.tar.gz", Buffer.from([0x1f, 0x00]), false],
-  ["database.sqlite", Buffer.from("SQLite format 3\0"), true],
-  ["database.sqlite", Buffer.from("SQLite format 2\0"), false],
+// Each Location header, and the address the result gives for it. The server writes the header, so
+// nothing a shell would run may come through.
+const REDIRECT_CASES = [
+  ["an address", "https://other.example/proof.txt", "https://other.example/proof.txt"],
+  ["a query and a hash", "https://other.example/a?b=$(id)#c", "https://other.example/a"],
+  ["a command in the path", "https://other.example/$(id)/`id`/'x'",
+    "https://other.example/%24%28id%29/%60id%60/%27x%27"],
+  ["a command in the host", "https://$(id).example/proof.txt", null],
+  ["another scheme", "file:///etc/passwd", null],
+  ["text that is no address", "http://[$(id)", null],
 ];
-for (const [path, body, listed] of CONTENT_CASES) {
-  test(path + " with " + showBody(body) + (listed ? " is listed" : " is not listed"), async () => {
-    const { origin } = await startSite(answering(withProof({ ["/" + path]: { body } })));
+for (const [name, location, redirectedTo] of REDIRECT_CASES) {
+  test("the proof step gives redirect for a Location with " + name, async () => {
+    const { origin, requested } = await startSite(answering({
+      "/bindwright-proof.txt": { status: 302, headers: { location } },
+    }));
     const result = await liveFiles(origin, proofFile());
-    assert.deepEqual(result.exposed, listed ? [path] : []);
+    assert.equal(result.proof, "redirect");
+    assert.equal(result.redirectedTo, redirectedTo);
+    assert.equal(requested.length, 1);
   });
 }
+
+// Each content rule, with its near misses: [path, body, what the path is]. A page, JSON or an empty
+// body is clean; any other text that is not the file leaves the path unanswered.
+const CONTENT_CASES = [
+  [".env", "KEY=hidden-1\n", "exposed"],
+  [".env.local", "export API_KEY = hidden-1\n", "exposed"],
+  [".env", "# a comment header line\n".repeat(200) + "KEY=hidden-1\n", "exposed"],
+  [".env.production", "1ABC=hidden-1\n", "unanswered"],
+  [".env.development", "<html>KEY=hidden-1</html>", "clean"],
+  [".env.backup", "{\"KEY\": \"hidden-1\"}", "clean"],
+  [".env.bak", "", "clean"],
+  [".env.bak", Buffer.from("KEY=hidden-1\n", "utf16le"), "unanswered"],
+  [".env.bak", "# only a comment\n", "unanswered"],
+  [".env.bak", "A-B=hidden-1\n", "unanswered"],
+  [".env.bak", "no assignment here\n", "unanswered"],
+  [".git/HEAD", "ref: refs/heads/main\n", "exposed"],
+  [".git/HEAD", "0123456789abcdef".repeat(2) + "01234567\n", "exposed"],
+  [".git/HEAD", "0123456789abcdef".repeat(4) + "\n", "exposed"],
+  [".git/HEAD", "0123456789abcdef".repeat(2) + "0123456\n", "unanswered"],
+  [".git/HEAD", "ref: heads/main\n", "unanswered"],
+  [".git/config", "[core]\n\tbare = false\n", "exposed"],
+  [".git/config", "  [core]  \n", "exposed"],
+  [".git/config", "[coreutils]\n", "unanswered"],
+  [".git/config", "<html>\n[core]\n", "clean"],
+  ["backup.sql", "-- dump\nCREATE TABLE t (id int);", "exposed"],
+  ["dump.sql", "insert into t values (1);", "exposed"],
+  ["database.sql", "/* dump */\nSELECT 1;", "exposed"],
+  ["db.sql", "BEGIN TRANSACTION;", "exposed"],
+  ["dump.sql", "PRAGMA foreign_keys=ON;", "exposed"],
+  ["dump.sql", "SET NAMES utf8;", "exposed"],
+  ["backup.sql", "<html>\nDROP TABLE x", "clean"],
+  ["backup.sql", "SELECT 1;\nCREATED by hand", "unanswered"],
+  ["backup.zip", Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14]), "exposed"],
+  ["backup.zip", Buffer.from([0x50, 0x4b, 0x05, 0x06]), "unanswered"],
+  ["backup.tar.gz", Buffer.from([0x1f, 0x8b, 0x08]), "exposed"],
+  ["backup.tar.gz", Buffer.from([0x1f, 0x00]), "unanswered"],
+  ["database.sqlite", Buffer.from("SQLite format 3\0"), "exposed"],
+  ["database.sqlite", Buffer.from("SQLite format 2\0"), "unanswered"],
+];
+for (const [path, body, verdict] of CONTENT_CASES) {
+  test(path + " with " + showBody(body) + " is " + verdict, async () => {
+    const { origin } = await startSite(answering(withProof({ ["/" + path]: { body } })));
+    const result = await liveFiles(origin, proofFile());
+    assert.deepEqual(result.exposed, verdict === "exposed" ? [path] : []);
+    assert.deepEqual(result.unanswered, verdict === "unanswered" ? [path] : []);
+  });
+}
+
+test("a site that sends every page compressed lists nothing as exposed or clean", async () => {
+  const { origin } = await startSite((req, res) => {
+    if (req.url === "/bindwright-proof.txt") {
+      res.end(PROOF);
+      return;
+    }
+    res.writeHead(200, { "content-encoding": "gzip" });
+    res.end(gzipSync("<!doctype html><p>app</p>"));
+  });
+  const result = await liveFiles(origin, proofFile());
+  assert.equal(result.proof, "ok");
+  assert.deepEqual(result.exposed, []);
+  assert.deepEqual(result.unanswered, PATHS);
+});
 
 // Each status a listed file can answer with, and whether it leaves open if the file is public.
 const STATUS_CASES = [
