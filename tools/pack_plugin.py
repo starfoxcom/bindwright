@@ -52,10 +52,10 @@ from findwright_range import check as check_findwright  # noqa: E402
 # package.json, which tells Node the .js files are ES modules.
 ENGINE_FILES = [
     "package.json", "core-files.json", "cli.js",
-    "bind.js", "model.js", "render.js", "setupcode.js", "apply.js", "keep.js", "update.js", "missing.js",
+    "bind.js", "model.js", "render.js", "setupcode.js", "apply.js", "keep.js", "moved.js", "update.js", "missing.js",
     "layers.js", "share.js", "doctor.js", "report.js", "audit.js", "remove.js", "staging.js", "releases.js",
     "exclude.js", "propose.js", "shipped.js", "review-models.js", "review-status.js",
-    "bind.py", "model.py", "render.py", "setupcode.py", "apply.py", "keep.py", "update.py", "missing.py",
+    "bind.py", "model.py", "render.py", "setupcode.py", "apply.py", "keep.py", "moved.py", "update.py", "missing.py",
     "layers.py", "share.py", "doctor.py", "report.py", "audit.py", "remove.py", "staging.py", "releases.py",
     "exclude.py", "propose.py", "shipped.py", "review_models.py", "review_status.py",
     "home.py", "home_files.py", "mod_update.py", "helper_install.py", "hook_refresh.py", "authored.py",

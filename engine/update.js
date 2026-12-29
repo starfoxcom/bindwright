@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { STAGING, ANSWERS, PRISTINE, stateJson } from "./bind.js";
 import { OWNED, isOwned, keptSections, ownedPatterns, settleKeptClashes } from "./keep.js";
+import { settleMovedClashes } from "./moved.js";
 import { safe, refuseLinks } from "./apply.js";
 import { expandAnswers } from "./model.js";
 import { parsePlainObject } from "./propose.js";
@@ -101,6 +102,10 @@ function ownedOldPath(path, { pristine, owned, readRepo }) {
     && (old in pristine.files || readRepo(old) !== null) && readRepo(path) === null);
 }
 
+// Prose only: in settings or code, the templates' lines may set again what a kept section sets.
+const settleProse = (lineMerge, texts) =>
+  settleMovedClashes(settleKeptClashes(lineMerge, MERGE_LABELS, texts), MERGE_LABELS, texts);
+
 function decide(path, { ours, base, theirs }, merge) {
   if (theirs === undefined) {
     if (ours === null) return ["deleted"];
@@ -114,9 +119,7 @@ function decide(path, { ours, base, theirs }, merge) {
   if (ours === theirs || base === theirs) return ["unchanged"];
   if (ours === base) return ["updated", theirs];
   const lineMerge = merge(ours, base, theirs);
-  // Prose only: in settings or code, the templates' lines may set again what the section sets.
-  const { text, conflicts } = path.endsWith(".md")
-    ? settleKeptClashes(lineMerge, MERGE_LABELS, [ours, base, theirs]) : lineMerge;
+  const { text, conflicts } = path.endsWith(".md") ? settleProse(lineMerge, [ours, base, theirs]) : lineMerge;
   // Git's line merge cannot place a key the repo moved; a key-by-key merge can.
   if (conflicts && path.endsWith(".json")) {
     const merged = mergeJson(ours, base, theirs);

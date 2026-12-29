@@ -5,9 +5,10 @@
 // Node 18+, no dependencies; a bad round writes nothing.
 
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+
+import { isEntry } from "./is-entry.mjs";
 
 const FORMAT_VERSION = 1;
 const SHA = /^[0-9a-f]{40}$/;
@@ -137,16 +138,7 @@ function main([name, root, ...rest]) {
   return recordRound(root, { pr: prNumberOf(pr), branch, head, routine, deep });
 }
 
-// Run as a script or the CLI, not when a test imports it. The path is compared after following links.
-function isEntry() {
-  try {
-    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-  } catch {
-    return false;
-  }
-}
-
-if (process.argv[1] && isEntry()) {
+if (isEntry(import.meta.url)) {
   const result = main(process.argv.slice(2));
   process.stdout.write(`${JSON.stringify(result)}\n`);
   process.exitCode = "error" in result ? 1 : 0;

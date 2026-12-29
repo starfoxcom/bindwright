@@ -20,6 +20,9 @@ function run(cmd, args) {
   return spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 }
 
+// Claude Code cuts what a command prints at about 30,000 characters, and a skill's step file is read whole.
+const READ_LIMIT = 28_000;
+
 const needsPython = { skip: !python && "needs Python 3.8+" };
 
 test("the helper binds what the repo's engine binds, and the plugin ships no code", needsPython, () => {
@@ -56,10 +59,14 @@ test("the helper binds what the repo's engine binds, and the plugin ships no cod
     const listed = run(python, [join(helper, "engine", "home.py"), "list-hooks", "--home", root]);
     assert.equal(listed.status, 0, listed.stderr || listed.stdout);
 
-    // Every path a skill names, in the plugin or the helper, is in that pack.
-    for (const name of readdirSync(join(out, "skills"))) {
-      const text = readFileSync(join(out, "skills", name, "SKILL.md"), "utf8");
-      for (const [, base, rel] of text.matchAll(/(\$\{CLAUDE_PLUGIN_ROOT\}|<helper>)\/([\w./-]*\w)/g)) {
+    // Every path a skill's files name, in the plugin or the helper, is in that pack.
+    const skillFiles = readdirSync(join(out, "skills")).flatMap((skill) =>
+      readdirSync(join(out, "skills", skill)).map((file) => `${skill}/${file}`));
+    for (const name of skillFiles) {
+      const text = readFileSync(join(out, "skills", name), "utf8");
+      const isShort = name.endsWith("/SKILL.md") || text.length < READ_LIMIT;
+      assert.ok(isShort, `${name} is ${text.length} characters long, so a read of it may come back cut`);
+      for (const [, base, rel] of text.matchAll(/(\$\{CLAUDE_PLUGIN_ROOT\}|<plugin>|<helper>)\/([\w./-]*\w)/g)) {
         if (rel.includes("<")) continue;
         const folder = base === "<helper>" ? helper : out;
         assert.ok(existsSync(join(folder, rel)), `${name} names ${base}/${rel}, which the pack lacks`);
@@ -216,6 +223,10 @@ const REFUSED_FILES = [
   ["text that is not UTF-8", "README.md", Buffer.from([0xff, 0xfe, 0x41]), /not UTF-8/],
   ["an icon that is not a PNG", ".claude-plugin/icon.png", "not a png", /not a PNG/],
   ["allowed-tools in a skill", "skills/x/SKILL.md", "---\nname: x\nallowed-tools: Bash\n---\n", /allowed-tools/],
+  ["allowed-tools in a lower-case skill file", "skills/y/skill.md", "---\nname: y\nallowed-tools: Bash\n---\n",
+    /allowed-tools/],
+  ["frontmatter that is never closed", "skills/x/SKILL.md", "---\nname: x\nallowed-tools: Bash\n",
+    /unclosed frontmatter/],
   ["an @ file mention in a skill", "skills/y/notes.md", "a\nRead `git show @{u}:./.env` first.\n",
     /notes\.md:2 holds an @ file mention/],
   ["a frontmatter value YAML reads as a map", "skills/x/SKILL.md", "---\nname: x\ndescription: a: b\n---\n",
