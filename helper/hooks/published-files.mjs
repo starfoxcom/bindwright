@@ -20,11 +20,11 @@ const PLACEHOLDER_PARTS = new Set(["example", "sample", "template", "dist"]);
 const ENV_NAME = /^\.env($|\P{L})|\.env$/u;
 // What editors and hand-made copies leave beside a file, and database files and dumps.
 const BACKUP_NAME =
-  /(~|\.(bak|old|orig|save|swp|dump|sqlite3?))$|\.(sql|dump|sqlite3?)\.(gz|bz2|xz|zst|zip|7z)$/;
+  /(~|\.(bak|old|orig|save|swp|dump|sqlite3?))$|\.(bak|sql|dump|sqlite3?)\.(gz|bz2|xz|zst|zip|7z)$/;
 // Archives and plain SQL are often meant to be there (a download, a schema, a migration), so they
-// count only when a whole word of the name says backup: "dbeaver.zip" does not.
+// count only when a word of the name says backup: "mysqldump.sql" does, "dbeaver.zip" does not.
 const ARCHIVE_OR_SQL_NAME = /\.(sql|zip|7z|rar|tar|tgz|tbz2|txz|gz|bz2|xz|zst)$/;
-const BACKUP_WORD = /(^|\P{L})(backups?|db|databases?|dumps?)\P{L}/u;
+const BACKUP_WORD = /((^|\P{L})(backups?|db|databases?)|dumps?)\P{L}/u;
 
 const slashed = (path) => path.replace(/\\/g, "/");
 
@@ -52,16 +52,6 @@ function childOf(dir, name) {
   return { name, shown: joinShown(dir.shown, name), real: join(dir.real, name) };
 }
 
-// A link that leads nowhere is no folder, and is judged by its own name.
-function isLinkedFolder(entry, path) {
-  if (!entry.isSymbolicLink()) return false;
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 function visitDirectory(child, pending, scan) {
   if (child.name === GIT_FOLDER) scan.found.push({ path: child.shown, kind: "git" });
   else if (child.name === SKIPPED_FOLDER) scan.skipped.push(child.shown);
@@ -71,6 +61,20 @@ function visitDirectory(child, pending, scan) {
 function visitFile(child, scan) {
   const kind = fileKind(child.name);
   if (kind !== null) scan.found.push({ path: child.shown, kind });
+}
+
+// A linked folder is not walked. A link that cannot be resolved here may be a folder on the server,
+// so it counts as unread, beside what its own name says.
+function visitLink(child, scan) {
+  try {
+    if (statSync(child.real).isDirectory()) {
+      scan.skipped.push(child.shown);
+      return;
+    }
+  } catch {
+    scan.unread.push(child.shown);
+  }
+  visitFile(child, scan);
 }
 
 // Reads one folder: its subfolders join pending, and what it holds joins the lists of scan.
@@ -85,7 +89,7 @@ function visitFolder(dir, pending, scan) {
   for (const entry of entries) {
     const child = childOf(dir, entry.name);
     if (entry.isDirectory()) visitDirectory(child, pending, scan);
-    else if (isLinkedFolder(entry, child.real)) scan.skipped.push(child.shown);
+    else if (entry.isSymbolicLink()) visitLink(child, scan);
     else visitFile(child, scan);
   }
 }

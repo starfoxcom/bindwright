@@ -71,6 +71,8 @@ const NAMES = [
   ["data.dump.bz2", "backup"],
   ["db.sql.zst", "backup"],
   ["db_backup.gz", "backup"],
+  ["site.bak.gz", "backup"],
+  ["mysqldump.sql", "backup"],
   ["style.css.gz", null],
   ["data.sqlite", "backup"],
   ["data.sqlite3", "backup"],
@@ -123,6 +125,13 @@ test("node_modules and a linked folder are named as skipped, not walked", () => 
   const { found, skipped } = publishedFiles([root]);
   assert.deepEqual(found, [{ path: under(root, "src/.env"), kind: "env" }]);
   assert.deepEqual(skipped, [under(root, "node_modules"), under(root, "storage")]);
+});
+
+test("a link that leads nowhere is unread", () => {
+  const root = folder();
+  symlinkSync(join(root, "gone"), join(root, "storage"), "junction");
+  const { skipped, unread } = publishedFiles([root]);
+  assert.deepEqual({ skipped, unread }, { skipped: [], unread: [under(root, "storage")] });
 });
 
 test("a missing folder and a passed file are unread, a readable folder is not", () => {
