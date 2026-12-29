@@ -3,9 +3,7 @@
 .settings-intro { margin-top: 36px; }
 
 .settings-group { margin-top: 96px; }
-.settings-group h2 {
-  margin-bottom: 14px; font-size: clamp(30px, 3.6vw, 44px); line-height: 1.05; letter-spacing: -0.03em;
-}
+.settings-group h2 { margin-bottom: 14px; }
 .settings-group h3 { font-size: var(--type-m); font-weight: 650; }
 .settings-group .where { max-width: 72ch; font-size: var(--type-m); color: var(--text-2); }
 .settings-group .where code, .setting code {
@@ -16,23 +14,29 @@
 #mods + p { margin-top: 8px; max-width: 72ch; font-size: var(--type-m); color: var(--text-2); }
 
 .settings-list { list-style: none; margin: 20px 0 0; padding: 0; border-top: 1px solid var(--rule); }
-.setting {
-  display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) auto;
-  gap: 6px 28px; align-items: baseline; padding: 14px 0; border-bottom: 1px solid var(--rule);
+.settings-head, .setting {
+  display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) minmax(0, 12rem);
+  gap: 6px 28px; align-items: baseline;
 }
+/* Names the last column once; on a phone each row says it instead. */
+.settings-head { margin-top: 20px; font-size: var(--type-s); color: var(--text-2); }
+.settings-head span { grid-column: 3; }
+.settings-head + .settings-list { margin-top: 10px; }
+.setting { padding: 14px 0; border-bottom: 1px solid var(--rule); }
 .setting p { font-size: var(--type-m); color: var(--text-2); }
-.setting-value {
-  justify-self: end; padding: 4px 12px; border-radius: 999px; white-space: nowrap;
-  background: var(--key); color: var(--text); font-size: var(--type-s);
-}
 .setting-value b { font-weight: 600; }
-.setting-label {
-  margin-right: 4px; color: var(--text-2); font-size: var(--type-xs); letter-spacing: 0.06em; text-transform: uppercase;
+.setting-label { margin-right: 4px; color: var(--text-2); }
+
+@media (min-width: 721px) {
+  .setting-label {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
 }
 
 @media (max-width: 720px) {
   .settings-group { margin-top: 72px; }
   /* One column: title, what it does, then the default, the same on every row. */
   .setting { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .setting-value { justify-self: start; margin-top: 4px; max-width: 100%; white-space: normal; }
+  .settings-head { display: none; }
+  .settings-head + .settings-list { margin-top: 20px; }
 }

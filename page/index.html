@@ -50,8 +50,6 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
 <script type="module" src="lands.js"></script>
 <script type="module" src="mods.js"></script>
 <script type="module" src="evidence.js"></script>
-<script type="module" src="reveal.js"></script>
-<script>if (!matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("reveal");</script>
 <script>try { document.documentElement.dataset.view = localStorage.getItem("bindwright.view") === "terminal" ? "terminal" : "desktop"; } catch { document.documentElement.dataset.view = "desktop"; }</script>
 </head>
 <body>
@@ -217,39 +215,39 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
     <p class="preview-note" id="evidence-note"></p>
     <div class="stats">
       <div class="stat">
-        <span class="stat-num" data-total="merged" data-count="0">0</span>
+        <span class="stat-num" data-total="merged">0</span>
         <p class="stat-label" data-t="evidence.merged.label">pull requests merged, every one sent through the AI review gate</p>
       </div>
       <div class="stat">
-        <span class="stat-num stat-info" data-total="skipped" data-count="0">0</span>
+        <span class="stat-num stat-info" data-total="skipped">0</span>
         <p class="stat-label" data-t="evidence.skipped.label">skipped the review, mostly docs-only changes with no code to check</p>
       </div>
       <div class="stat">
-        <span class="stat-num stat-accent" data-total="firstTry" data-count="0">0</span>
+        <span class="stat-num stat-accent" data-total="firstTry">0</span>
         <p class="stat-label" data-t="evidence.firstTry.label">passed on the first try, deep review included, with nothing to fix</p>
       </div>
       <div class="stat">
-        <span class="stat-num stat-warn" data-total="fixed" data-count="0">0</span>
+        <span class="stat-num stat-warn" data-total="fixed">0</span>
         <p class="stat-label" data-t="evidence.fixed.label">were held back 1 or 2 rounds until the problem was fixed</p>
       </div>
       <div class="stat">
-        <span class="stat-num stat-orange" data-total="stalled" data-count="0">0</span>
+        <span class="stat-num stat-orange" data-total="stalled">0</span>
         <p class="stat-label" data-t="evidence.stalled.label">took 3 rounds or more, with research before every fix</p>
       </div>
       <div class="stat">
-        <span class="stat-num stat-purple" data-total="rebuilt" data-count="0">0</span>
+        <span class="stat-num stat-purple" data-total="rebuilt">0</span>
         <p class="stat-label" data-t="evidence.rebuilt.label">were rebuilt from scratch after 10 red rounds, then merged with 2 red rounds or fewer</p>
       </div>
       <div class="stat">
-        <span class="stat-num stat-indigo" data-total="rebuiltStalled" data-count="0">0</span>
+        <span class="stat-num stat-indigo" data-total="rebuiltStalled">0</span>
         <p class="stat-label" data-t="evidence.rebuiltStalled.label">were rebuilt, took 3 rounds or more again, and still merged</p>
       </div>
       <div class="stat">
-        <span class="stat-num stat-red" data-total="dropped" data-count="0">0</span>
+        <span class="stat-num stat-red" data-total="dropped">0</span>
         <p class="stat-label" data-t="evidence.dropped.label">were dropped because no fix was found</p>
       </div>
       <div class="stat">
-        <span class="stat-num stat-gray" data-total="retired" data-count="0">0</span>
+        <span class="stat-num stat-gray" data-total="retired">0</span>
         <p class="stat-label" data-t="evidence.retired.label">were dropped because they were no longer needed</p>
       </div>
     </div>

@@ -67,12 +67,10 @@ function projectName(project) {
 /**
  * One project's row: `{ label, review, merged, checked, caught, stalled, rebuilt, rebuiltCaught,
  * rebuiltStalled, dropped, retired }` drawn against the `largest` size (`sizeOf`); `review` is
- * "local", "partly" or null, and marks the label when set. The bar's
- * CSS grows it from the left once its list gets `counted`.
+ * "local", "partly" or null, and marks the label when set.
  */
-export function projectRow(project, index, largest) {
+export function projectRow(project, largest) {
   const item = el("li", "project");
-  item.style.setProperty("--row", index);
   const bar = el("i", "project-bar");
   bar.style.width = percent(sizeOf(project), largest);
   bar.append(...PARTS.map((part) => segment(part, project)));
