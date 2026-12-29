@@ -6,11 +6,12 @@
 // list the runs, the job figures are empty and the rest still answers.
 
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync, statfsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statfsSync } from "node:fs";
 import os from "node:os";
 import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
+
+import { isEntry } from "./is-entry.mjs";
 
 /** What one runner needs: cores, RAM in GB and free disk in GB. */
 export const PER_RUNNER = Object.freeze({ cores: 2, ramGB: 4, freeDiskGB: 20 });
@@ -302,17 +303,7 @@ async function main(argv) {
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 
-// Run as the CLI, not when a test imports it. The path is compared after following
-// links, as counts.mjs does.
-function isEntry() {
-  try {
-    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-  } catch {
-    return false;
-  }
-}
-
-if (process.argv[1] && isEntry()) {
+if (isEntry(import.meta.url)) {
   main(process.argv.slice(2)).catch((error) => {
     process.stdout.write(`${JSON.stringify({ error: error.message })}\n`);
     process.exitCode = 1;

@@ -18,8 +18,8 @@ import { join, resolve } from "node:path";
 
 import { writeFileAtomic } from "./write-file.mjs";
 import { firstRoundAt, localRoundsFor, readRounds } from "./local-reviews.mjs";
+import { isEntry } from "./is-entry.mjs";
 import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
 
 /** The project kinds a repo can be filed under. Mirrors the counter's list. */
 export const KINDS = Object.freeze([
@@ -632,17 +632,7 @@ async function main(argv) {
   process.exitCode = "error" in result ? 1 : 0;
 }
 
-// Run as a script (the notice starts it) or the CLI, not when a test imports it. The path is compared
-// after following links, as notice.mjs does.
-function isEntry() {
-  try {
-    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-  } catch {
-    return false;
-  }
-}
-
-if (process.argv[1] && isEntry()) {
+if (isEntry(import.meta.url)) {
   main(process.argv.slice(2)).catch(() => {
     process.exitCode = 1;
   });
