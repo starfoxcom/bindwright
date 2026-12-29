@@ -87,17 +87,23 @@ jobs:
 
       # A skipped test counts as a failure here: the golden test and the hook
       # tests skip themselves when Python is missing, and CI must not pass that way.
-      # So does a run with no tests in it.
+      # So does a run with no tests in it, or one that leaves anything in the temp folder,
+      # which on a developer's computer piles up run after run.
       - name: Engine tests
         if: steps.engine.outputs.present == 'true'
         run: |
           # Files, not the folder: Node 22 and later read a folder argument as
           # a module path and run nothing. failglob stops the step if no file matches.
           shopt -s failglob
-          export PATH="$RUNNER_TEMP/lizard/bin:$PATH"
+          export PATH="$RUNNER_TEMP/lizard/bin:$PATH" TMPDIR="$RUNNER_TEMP/test-temp"
+          mkdir "$TMPDIR"
           node --test --test-reporter=tap engine/test/*.test.js | tee node-tests.txt
           grep -qx "# skipped 0" node-tests.txt || { echo "::error::Engine tests were skipped"; exit 1; }
           grep -qE "^# pass [1-9]" node-tests.txt || { echo "::error::No engine tests ran"; exit 1; }
+          # Not the tests' own: npm keeps node-compile-cache there and uses it again, and a Chrome
+          # that a stop-signal test killed leaves its socket folder.
+          left=$(ls -A "$TMPDIR" | grep -vxE "node-compile-cache|[.]?(com[.]google[.]Chrome|org[.]chromium[.]Chromium)[.][A-Za-z0-9]{6}" || true)
+          [ -z "$left" ] || { echo "::error::Engine tests left these in the temp folder:" $left; exit 1; }
 
       # A file pattern, so a new guard test file runs without a workflow change.
       - name: Guard hook and receipts tests
@@ -238,15 +244,22 @@ jobs:
           python -c "import sys; assert sys.version_info >= (3, 8), sys.version; print(sys.version)"
 
       # Some tests skip on Windows by design (stop signals do not exist there), so
-      # only failures and an empty run fail this step.
+      # only failures, an empty run and anything left in the temp folder fail this step.
       - name: Engine tests
         if: steps.engine.outputs.present == 'true'
         run: |
           shopt -s failglob
+          mkdir "$RUNNER_TEMP/test-temp"
+          TEMP=$(cygpath -w "$RUNNER_TEMP/test-temp")
+          export TEMP TMP="$TEMP" TMPDIR="$TEMP"
           node --test --test-reporter=tap engine/test/*.test.js | tee node-tests.txt
           grep -qx "# fail 0" node-tests.txt || { echo "::error::Engine tests failed"; exit 1; }
           grep -qE "^# pass [1-9]" node-tests.txt || { echo "::error::No engine tests ran"; exit 1; }
           grep -E "^# skipped" node-tests.txt
+          # npm keeps node-compile-cache there: one folder, used again by the next run. Windows can
+          # still hold a layout check's browser profile open, and a later layout check clears it.
+          left=$(ls -A "$TMPDIR" | grep -vxE "node-compile-cache|layout-check-[0-9]+-[A-Za-z0-9]{6}" || true)
+          [ -z "$left" ] || { echo "::error::Engine tests left these in the temp folder:" $left; exit 1; }
 
       # The guard hooks again on Windows: Git Bash, the pipe to Node and junctions take
       # paths there that never run on Linux. Skips are allowed, as above.
