@@ -45,8 +45,8 @@ export function isOwned(path, patterns) {
   return patterns.some((p) => patternRegex(p).test(path));
 }
 
-const OPEN = "bindwright:keep";
-const CLOSE = "bindwright:end-keep";
+export const OPEN = "bindwright:keep";
+export const CLOSE = "bindwright:end-keep";
 
 // A line holding `bindwright:keep` opens a kept section and a line holding
 // `bindwright:end-keep` closes it, inside whatever comment the file's
@@ -70,7 +70,7 @@ export function keptSections(text, file) {
   return sections;
 }
 
-const BLANK = /^[ \t\r]*$/;
+export const BLANK = /^[ \t\r]*$/;
 
 // Whether every line is blank or part of a kept section that opens and closes here.
 function isOnlyKept(lines) {
@@ -129,7 +129,7 @@ function besideKept(ours, base, theirs) {
 }
 
 // A line of a text that reads as one git writes around a clash.
-const MARKER_LINE = /(?:^|\n)(?:<{7} |\|{7} |>{7} |={7}\r?(?:\n|$))/;
+export const MARKER_LINE = /(?:^|\n)(?:<{7} |\|{7} |>{7} |={7}\r?(?:\n|$))/;
 
 // How a text with front matter opens, and the line at each end of it. Editors put a byte-order mark before
 // the first and spaces after either, so both are read loosely: a miss would settle a clash between two keys.

@@ -49,8 +49,8 @@ def is_owned(path, patterns):
     return any(_pattern_regex(p).fullmatch(path) for p in patterns)
 
 
-_OPEN = "bindwright:keep"
-_CLOSE = "bindwright:end-keep"
+OPEN = "bindwright:keep"
+CLOSE = "bindwright:end-keep"
 
 
 class KeepError(ValueError):
@@ -65,17 +65,17 @@ def kept_sections(text, file):
     sections = []
     opened = 0
     for n, line in enumerate(text.split("\n"), 1):
-        if _CLOSE in line:
+        if CLOSE in line:
             if not opened:
-                raise KeepError("%s line %d: %s without a %s before it" % (file, n, _CLOSE, _OPEN))
+                raise KeepError("%s line %d: %s without a %s before it" % (file, n, CLOSE, OPEN))
             sections.append([opened, n])
             opened = 0
-        elif _OPEN in line:
+        elif OPEN in line:
             if opened:
-                raise KeepError("%s line %d: %s inside the section opened on line %d" % (file, n, _OPEN, opened))
+                raise KeepError("%s line %d: %s inside the section opened on line %d" % (file, n, OPEN, opened))
             opened = n
     if opened:
-        raise KeepError("%s line %d: %s is never closed" % (file, opened, _OPEN))
+        raise KeepError("%s line %d: %s is never closed" % (file, opened, OPEN))
     return sections
 
 
@@ -83,11 +83,11 @@ def _is_only_kept(lines):
     """Whether every line is blank or part of a kept section that opens and closes here."""
     is_inside = False
     for line in lines:
-        if _CLOSE in line:
+        if CLOSE in line:
             if not is_inside:
                 return False
             is_inside = False
-        elif _OPEN in line:
+        elif OPEN in line:
             if is_inside:
                 return False
             is_inside = True
@@ -133,7 +133,7 @@ def _beside_kept(ours, base, theirs):
     one spot."""
     if any(_NOT_PROSE.search(line) for line in base + theirs):
         return None
-    if not base or not any(_OPEN in line for line in ours):
+    if not base or not any(OPEN in line for line in ours):
         return None
     fits = []
     for at in range(len(ours) - len(base) + 1):
@@ -143,13 +143,13 @@ def _beside_kept(ours, base, theirs):
     return fits[0] if len(fits) == 1 else None
 
 
-def _index(lines, mark, start):
+def line_index(lines, mark, start):
     """The first line from `start` on that equals the mark, -1 for none or a negative start."""
     return next((i for i in range(start, len(lines)) if lines[i] == mark), -1) if start >= 0 else -1
 
 
 # A line of a text that reads as one git writes around a clash.
-_MARKER_LINE = re.compile(r"(?:^|\n)(?:<{7} |\|{7} |>{7} |={7}\r?(?:\n|$))")
+MARKER_LINE = re.compile(r"(?:^|\n)(?:<{7} |\|{7} |>{7} |={7}\r?(?:\n|$))")
 
 # How a text with front matter opens, and the line at each end of it. Editors put a byte-order mark before
 # the first and spaces after either, so both are read loosely: a miss would settle a clash between two keys.
@@ -166,7 +166,7 @@ def settle_kept_clashes(merged, labels, texts):
     Settles none in code or front matter either, whose lines the templates may set again: front
     matter ends at its second edge line outside every clash, and a clash that holds a fence leaves
     the rest of the text unsure."""
-    if not merged[1] or any(_MARKER_LINE.search(text) for text in texts):
+    if not merged[1] or any(MARKER_LINE.search(text) for text in texts):
         return merged
     lines = merged[0].split("\n")
     bare = [line[:-1] if line.endswith("\r") else line for line in lines]
@@ -183,9 +183,9 @@ def settle_kept_clashes(merged, labels, texts):
             out.append(lines[at])
             at += 1
             continue
-        middle = _index(bare, "||||||| " + labels[1], at)
-        split = _index(bare, "=======", middle)
-        end = _index(bare, ">>>>>>> " + labels[2], split)
+        middle = line_index(bare, "||||||| " + labels[1], at)
+        split = line_index(bare, "=======", middle)
+        end = line_index(bare, ">>>>>>> " + labels[2], split)
         if any(_fence_after("", line) for line in lines[at + 1:max(at, end)]):
             fence = _UNSURE
         settled = None
