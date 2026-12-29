@@ -100,8 +100,9 @@ jobs:
           node --test --test-reporter=tap engine/test/*.test.js | tee node-tests.txt
           grep -qx "# skipped 0" node-tests.txt || { echo "::error::Engine tests were skipped"; exit 1; }
           grep -qE "^# pass [1-9]" node-tests.txt || { echo "::error::No engine tests ran"; exit 1; }
-          # npm keeps node-compile-cache there: one folder, used again by the next run.
-          left=$(ls -A "$TMPDIR" | grep -vx "node-compile-cache" || true)
+          # Not the tests' own: npm keeps node-compile-cache there and uses it again, and a Chrome
+          # that a stop-signal test killed leaves its socket folder.
+          left=$(ls -A "$TMPDIR" | grep -vxE "node-compile-cache|[.]?(com[.]google[.]Chrome|org[.]chromium[.]Chromium)[.][A-Za-z0-9]{6}" || true)
           [ -z "$left" ] || { echo "::error::Engine tests left these in the temp folder:" $left; exit 1; }
 
       # A file pattern, so a new guard test file runs without a workflow change.
