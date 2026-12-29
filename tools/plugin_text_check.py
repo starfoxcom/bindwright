@@ -1,18 +1,13 @@
-"""Replays the plugin directory's rules for organizations that are not Verified.
+"""Checks that the packed plugin is text and images only, so installing it runs nothing.
 
-The directory refuses such a plugin when it ships anything other than
-Markdown, text, JSON, YAML or a PNG, JPEG, GIF, WebP or ICO image; a text file
-that is not UTF-8, holds a NUL byte, starts with `#!` or holds a shell brace
-list such as `*.{js,ts}`, which its validator cannot check in full; a skill,
-command or agent with an `@` file mention, which can attach a dot file; a package manager's
-configuration; command hooks, mods or local MCP servers; or a skill whose
-frontmatter carries keys outside the allowed list (`allowed-tools` among them).
-It also refuses what the directory's policy scan holds for a reviewer as a
-credential forward: a line that names an environment variable or a credential
-word (token, secret, password, credential, API key) beside a network call.
-The packer runs this on every pack, so a release never meets a refusal or a hold.
+Everything that runs ships in the helper package, which setup installs only at the version and
+SHA-256 the plugin pins. So the plugin may hold no script, no package manager's file, no hooks,
+mods or local servers, no text that is not plain UTF-8, no `@` file mention in a skill, command
+or agent, which would attach a file of the user's, and no skill frontmatter key outside
+SKILL_KEYS, such as `allowed-tools`, which would grant the skill permissions by itself.
+The packer runs this on every pack.
 
-    python tools/directory_check.py DIR      -> lists each problem, exits 1 on any
+    python tools/plugin_text_check.py DIR      -> lists each problem, exits 1 on any
 
 Standard library only.
 """
@@ -23,7 +18,7 @@ import re
 import sys
 
 TEXT_EXTENSIONS = {".md", ".txt", ".json", ".yaml", ".yml"}
-# Extensionless files the directory reads as text.
+# Extensionless files that hold text.
 TEXT_NAMES = {"LICENSE", ".gitignore"}
 IMAGE_MAGIC = {
     ".png": [b"\x89PNG\r\n\x1a\n"],
@@ -47,22 +42,11 @@ SKILL_KEYS = {"name", "description", "disable-model-invocation", "argument-hint"
 # and starts with none of YAML's indicator characters.
 FRONTMATTER_LINE = re.compile(r"([a-z][a-z-]*): (\S.*)")
 YAML_INDICATORS = "-?:,[]{}#&*!|>'\"%@`"
-# What the policy scan reads as a call over the network, and as a credential beside one.
-NETWORK_CALL = re.compile(
-    r"https?://|\b(?:curl|wget|Invoke-WebRequest|iwr)\b|\bgh (?:api|secret)\b|--url\b", re.I)
-# A shell brace list such as `*.{js,ts}`: the directory's validator does not expand one, and refuses
-# the file it sits in as not checked in full. JSON (`{"a", "b"}`) and `{{PLACEHOLDER}}` do not match.
-BRACE_LIST = re.compile(r"\{[^{}\s\"',]+(?:,[^{}\s\"',]*)+\}")
 # An `@` after whitespace or at a line's start, which Claude Code reads in a skill, command or agent as a
-# file to attach: the directory refuses one that can name a dot file such as `.env`. `name@marketplace`
-# and an `@` right after a backtick are not mentions.
+# file to attach, a dot file such as `.env` included. `name@marketplace` and an `@` right after a
+# backtick are not mentions.
 FILE_MENTION = re.compile(r"(?:^|\s)@\S")
 MENTION_FOLDERS = ("skills/", "commands/", "agents/")
-CREDENTIAL = re.compile(
-    r"\$\{?[A-Za-z_]\w*|\$env:\w+|%[A-Za-z_]\w*%"
-    r"|token|secret|passw(?:or)?d|credential|api[ _-]?key|bearer|authorization",
-    re.I,
-)
 
 
 def _is_webp(data):
@@ -79,7 +63,7 @@ def _frontmatter_value_ok(value):
 
 
 def _frontmatter_problems(rel, text):
-    """The skill's frontmatter lines the check cannot read, else its keys the directory refuses."""
+    """The skill's frontmatter lines the check cannot read, else its keys outside SKILL_KEYS."""
     lines = text.split("\n")
     if lines[0] != "---":
         # Parsers read `---` after a BOM or before any whitespace (a form feed, a lone CR, a Unicode
@@ -98,17 +82,7 @@ def _frontmatter_problems(rel, text):
     if unread:
         return ['%s has frontmatter lines outside `key: text` or `key: "JSON string"`: %s' % (rel, " | ".join(unread))]
     extra = [m.group(1) for m in matches if m.group(1) not in SKILL_KEYS]
-    return ["%s has frontmatter keys the directory refuses: %s" % (rel, ", ".join(extra))] if extra else []
-
-
-def _credential_forwards(rel, text):
-    """Each line that names a credential or an environment variable beside a network call."""
-    return [
-        "%s:%d names %s beside a network call, which the directory holds as a credential forward"
-        % (rel, number, CREDENTIAL.search(line).group(0))
-        for number, line in enumerate(text.split("\n"), 1)
-        if NETWORK_CALL.search(line) and CREDENTIAL.search(line)
-    ]
+    return ["%s has frontmatter keys the plugin's skills may not carry: %s" % (rel, ", ".join(extra))] if extra else []
 
 
 def _text_problems(rel, data):
@@ -121,15 +95,10 @@ def _text_problems(rel, data):
     if text.lstrip("﻿").startswith("#!"):
         return ["%s starts with #!" % rel]
     text = text.replace("\r\n", "\n")
-    problems = _credential_forwards(rel, text)
-    problems += [
-        "%s:%d holds a brace list, which the directory cannot check in full" % (rel, number)
-        for number, line in enumerate(text.split("\n"), 1)
-        if BRACE_LIST.search(line)
-    ]
+    problems = []
     if rel.startswith(MENTION_FOLDERS):
         problems += [
-            "%s:%d holds an @ file mention, which the directory refuses" % (rel, number)
+            "%s:%d holds an @ file mention, which attaches a file" % (rel, number)
             for number, line in enumerate(text.split("\n"), 1)
             if FILE_MENTION.search(line)
         ]
@@ -177,13 +146,13 @@ def read_folder(root):
 
 def main(argv):
     if len(argv) != 1:
-        raise SystemExit("usage: directory_check.py DIR")
+        raise SystemExit("usage: plugin_text_check.py DIR")
     found = problems_in(read_folder(argv[0]))
     for line in found:
         print(line)
     if found:
         sys.exit(1)
-    print("Meets the directory's rules for organizations that are not Verified")
+    print("The plugin holds only text and images")
 
 
 if __name__ == "__main__":
