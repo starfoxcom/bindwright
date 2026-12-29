@@ -161,13 +161,7 @@ h1 {
 .project-name { font-size: var(--type-s); color: var(--text-2); }
 .project-review { display: block; font-size: var(--type-xs); line-height: 1.3; color: var(--gray); }
 .project-track { min-width: 0; }
-/* Each row starts 80 ms after the one above it (--row is its index) and takes 900 ms. */
-.project-bar {
-  display: flex; height: 12px; border-radius: 99px; overflow: hidden; background: var(--key);
-  transform: scaleX(0); transform-origin: left;
-  transition: transform 900ms ease-out calc(var(--row) * 80ms);
-}
-.projects.counted .project-bar { transform: scaleX(1); }
+.project-bar { display: flex; height: 12px; border-radius: 99px; overflow: hidden; background: var(--key); }
 .project-bar i { flex: none; height: 100%; }
 .seg-skipped { background: var(--info); }
 .seg-ok { background: var(--accent); }
@@ -476,16 +470,6 @@ footer .version a:hover { color: var(--text); }
   .project-track { grid-area: track; }
   .project-breakdown { grid-area: breakdown; margin-top: 0; }
 }
-
-/* Each block below the hero fades in as it enters the view (reveal.js). If that script
-   never runs, the fallback animation shows every block after two seconds. */
-.reveal main > section:not(.hero) > * {
-  opacity: 0; transform: translateY(16px);
-  transition: opacity 600ms ease-out, transform 600ms ease-out;
-}
-.reveal:not(.reveal-ready) main > section:not(.hero) > * { animation: reveal-fallback 0s 2s forwards; }
-.reveal main > section:not(.hero) > .shown { opacity: 1; transform: none; }
-@keyframes reveal-fallback { to { opacity: 1; transform: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }

@@ -58,7 +58,7 @@ Radii: 12 px for keys and buttons, 18 px for panels. No other values.
 
 - No tracked all-caps labels, no middle-dot metadata strings, no monospace labels, no arrows appended to links.
 - No gradients, glows, glass, or dot-grid backgrounds.
-- Motion is quiet: each block below the first screen fades in once as it enters the view, and otherwise motion only confirms a state change (key press, switch, file tree update). With `prefers-reduced-motion`, every block shows at once and nothing animates.
+- Motion is quiet: outside the drawn terminal scenes it only confirms a state change (key press, switch, file tree update). Nothing fades in, counts up or grows because the page loaded or was scrolled. With `prefers-reduced-motion`, nothing animates.
 - Copy is plain, sentence case, specific. No em dashes, no "it's not X, it's Y", no aspirational filler.
 - Every color has a job. If a color cannot be explained as active, a status, or part of the scenes' terminal palette, remove it.
 
