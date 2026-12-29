@@ -4,7 +4,7 @@ Claude Code starts hooks, monitors and servers from files at fixed places in a p
 of its manifest, and gains new kinds over time. So this lists what the plugin may hold and refuses
 the rest: FILES, Markdown files one folder deep under skills/, and the manifest keys in
 MANIFEST_KEYS. Each text is plain UTF-8, no skill holds an `@` file mention, which would attach a
-file of the user's, and no skill's frontmatter has a key outside SKILL_KEYS, such as
+file of the user's, and no skill file's frontmatter has a key outside SKILL_KEYS, such as
 `allowed-tools`, which would grant the skill permissions by itself.
 Everything that runs ships in the helper package. The packer runs this on every pack.
 
@@ -52,7 +52,7 @@ def _frontmatter_value_ok(value):
 
 
 def _frontmatter_problems(rel, text):
-    """The skill's frontmatter lines the check cannot read, else its keys outside SKILL_KEYS."""
+    """The skill file's frontmatter lines the check cannot read, else its keys outside SKILL_KEYS."""
     lines = text.split("\n")
     if lines[0] != "---":
         # Parsers read `---` after a BOM or before any whitespace (a form feed, a lone CR, a Unicode
@@ -102,7 +102,7 @@ def _text_problems(rel, data):
         for number, line in enumerate(text.split("\n"), 1)
         if FILE_MENTION.search(line)
     ]
-    return problems + (_frontmatter_problems(rel, text) if rel.endswith("/SKILL.md") else [])
+    return problems + _frontmatter_problems(rel, text)
 
 
 def problems_in(files):
