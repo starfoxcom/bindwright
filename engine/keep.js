@@ -45,8 +45,8 @@ export function isOwned(path, patterns) {
   return patterns.some((p) => patternRegex(p).test(path));
 }
 
-export const OPEN = "bindwright:keep";
-export const CLOSE = "bindwright:end-keep";
+const OPEN = "bindwright:keep";
+const CLOSE = "bindwright:end-keep";
 
 // A line holding `bindwright:keep` opens a kept section and a line holding
 // `bindwright:end-keep` closes it, inside whatever comment the file's

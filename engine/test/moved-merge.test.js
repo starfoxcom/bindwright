@@ -27,7 +27,6 @@ const THEIRS = doc(A, B, NEW);
 // Each row: the last update's text, the repo's, the templates', and the settled text.
 const SETTLED = {
   "a section moved up": [BASE, doc(A, C, B), THEIRS, doc(A, NEW, B)],
-  "a section moved up, a kept one at its old place": [BASE, doc(A, C, B, OWN), THEIRS, doc(A, NEW, B, OWN)],
   "Windows line endings": [crlf(BASE), crlf(doc(A, C, B)), crlf(THEIRS), crlf(doc(A, NEW, B))],
   "a section moved to the end of a file without a final newline": [doc(C, A, B), doc(A, B, C).trimEnd(),
     doc(NEW, A, B), doc(A, B, NEW).trimEnd()],
@@ -38,6 +37,7 @@ const TIMES = (wait) => `## A\n\n${wait}`;
 const CLASHING = {
   "a moved section the project edited too": [BASE, doc(A, C.replace("c two", "c mine"), B), THEIRS],
   "a moved section that stands twice": [BASE, doc(A, C, C, B), THEIRS],
+  "a moved section with the project's own text at its old place": [BASE, doc(A, C, B, OWN), THEIRS],
   "a moved section inside a kept one": [BASE, doc(A, kept(C), B), THEIRS],
   "a section moved under a renamed heading": [BASE, doc(A, C.replace("## C", "## Other"), B), THEIRS],
   "an edited line whose old text the project uses in another section": [doc(TIMES("wait 30"), B),
@@ -47,6 +47,12 @@ const CLASHING = {
   "a new section after the moved one": [BASE, doc(A, C, B), doc(A, B, NEW, "## D\n\nd text")],
   "a new section before the moved one": [BASE, doc(A, C, B), doc(A, B, "## D\n\nd text", NEW)],
   "a line added to the section above the moved one": [BASE, doc(A, C, B), doc(A, `${B}\n\nb seven`, NEW)],
+  "an underlined heading after the moved section": [BASE, doc(A, C, B), doc(A, B, NEW, "D\n---\n\nd text")],
+  "a paragraph moved without its heading": [doc(`${B}\n\ntail`), doc("## B\n\ntail", B.replace("## B", "## D")),
+    doc(`${B}\n\nb seven\n\ntail`)],
+  "the start of a section moved without its rest": [doc(A, B, `${C}\n\nc four`),
+    doc(A, C, B, "c four"), doc(A, B, `${C}\n\nc more\n\nc four`)],
+  "a moved section in a file with an unclosed keep marker": [BASE, doc(A, "<!-- bindwright:keep -->", C, B), THEIRS],
   "a line that reads as a marker": [doc(A, B, C), doc(A, C, B, "Title\n======="), THEIRS],
 };
 

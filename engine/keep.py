@@ -49,8 +49,8 @@ def is_owned(path, patterns):
     return any(_pattern_regex(p).fullmatch(path) for p in patterns)
 
 
-OPEN = "bindwright:keep"
-CLOSE = "bindwright:end-keep"
+_OPEN = "bindwright:keep"
+_CLOSE = "bindwright:end-keep"
 
 
 class KeepError(ValueError):
@@ -65,17 +65,17 @@ def kept_sections(text, file):
     sections = []
     opened = 0
     for n, line in enumerate(text.split("\n"), 1):
-        if CLOSE in line:
+        if _CLOSE in line:
             if not opened:
-                raise KeepError("%s line %d: %s without a %s before it" % (file, n, CLOSE, OPEN))
+                raise KeepError("%s line %d: %s without a %s before it" % (file, n, _CLOSE, _OPEN))
             sections.append([opened, n])
             opened = 0
-        elif OPEN in line:
+        elif _OPEN in line:
             if opened:
-                raise KeepError("%s line %d: %s inside the section opened on line %d" % (file, n, OPEN, opened))
+                raise KeepError("%s line %d: %s inside the section opened on line %d" % (file, n, _OPEN, opened))
             opened = n
     if opened:
-        raise KeepError("%s line %d: %s is never closed" % (file, opened, OPEN))
+        raise KeepError("%s line %d: %s is never closed" % (file, opened, _OPEN))
     return sections
 
 
@@ -88,11 +88,11 @@ def _is_only_kept(lines):
     """Whether every line is blank or part of a kept section that opens and closes here."""
     is_inside = False
     for line in lines:
-        if CLOSE in line:
+        if _CLOSE in line:
             if not is_inside:
                 return False
             is_inside = False
-        elif OPEN in line:
+        elif _OPEN in line:
             if is_inside:
                 return False
             is_inside = True
@@ -138,7 +138,7 @@ def _beside_kept(ours, base, theirs):
     one spot."""
     if any(_NOT_PROSE.search(line) for line in base + theirs):
         return None
-    if not base or not any(OPEN in line for line in ours):
+    if not base or not any(_OPEN in line for line in ours):
         return None
     fits = []
     for at in range(len(ours) - len(base) + 1):
