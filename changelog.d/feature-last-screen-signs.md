@@ -1,0 +1,3 @@
+### Changed
+
+- **The careless screen signs cover the last part of the checklist they come from.** `screens.md` gets nine more lines. They ask for one thing the eye lands on first, colours, a font and icons picked for the product, and a control next to what it changes. Filters, search and sorting on the web live in the address, so a reload or a shared link keeps them. Text gets the width it needs, related things sit close together, an empty list says what goes there, and a well-known brand shows as its logo. Four older lines say more: no greeting takes the top of a screen, one thing has one name on every screen, hovering or selecting something never pushes its neighbours, and no dots, bars or slashes join separate facts. Your project's own rules still win over any line.
