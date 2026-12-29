@@ -50,7 +50,6 @@ import shutil
 import subprocess
 import sys
 import time
-from itertools import dropwhile
 
 INTERPRETER = r"(?:python3?|py|node|deno|bun|perl|ruby|php|bash|sh|zsh|pwsh|powershell)(?:\.exe)?"
 PROGRAM = re.compile(r"(?:.*[/\\])?" + INTERPRETER, re.I)
@@ -78,15 +77,11 @@ INLINE_CALL = re.compile(r"(?:^|[\s;&|(])(?:(?:python3?|py)(?:\.exe)?(?:[ \t]+-\
                          r"|node(?:\.exe)?(?:[ \t]+-\S+)*?[ \t]+(?:-e|-p|--eval|--print))[ \t]+['\"]", re.I)
 # One closed quoted part of such a script. A double-quoted one ends at a `$(` too, whose own quotes nest.
 SCRIPT_PART = re.compile(r"'[^']*'|\"(?:[^\"\\$]|\\.|\$(?!\())*(?:\"|(?=\$\())", re.S)
-# `/tmp` or `C:/tmp`, but not Claude Code's own scratchpad (`/tmp/claude-<id>/` on Linux) or a name of the shape
-# `mktemp` makes (`/tmp/tmp.` and 10 letters or digits), which no other session shares.
-FIXED_FOLDER = re.compile(r"(?:/tmp|[a-z]:[\\/]tmp)(?![\w.-]|/claude-\d+/|[\\/]tmp\.[a-z0-9]{10}(?![\w.-]))", re.I)
-REDIRECT_THERE = re.compile(r">[|&]?[ \t]*" + FIXED_FOLDER.pattern, re.I)
-# A redirection with its target, and where one command ends and the next begins.
-REDIRECTED = re.compile(r"(?:(?<!\S)[\d*])?&?[<>]+[&|]?[ \t]*[^\s;&|<>()]*")
-COMMAND_END = re.compile(r"[;&|\n()]")
-# The shell words a command can follow.
-LEADING_WORDS = {"if", "then", "elif", "else", "while", "until", "do", "!", "time"}
+# A redirect into `/tmp` or `C:/tmp`, but not into Claude Code's own scratchpad (`/tmp/claude-<id>/` on
+# Linux) or a name of the shape `mktemp` makes (`/tmp/tmp.` and 10 letters or digits), which no other
+# session shares.
+FIXED_FOLDER_REDIRECT = (r">[|&]?[ \t]*(?:/tmp|[a-z]:[\\/]tmp)"
+                         r"(?![\w.-]|/claude-\d+/|[\\/]tmp\.[a-z0-9]{10}(?![\w.-]))")
 # What follows a here-document's whole word. Before anything else, HEREDOC has read only part of it.
 WORD_END = re.compile(r"[\s;&|<>()]|\Z")
 # Comments, quoted strings and escapes as each shell reads them, in one pass across lines, so
@@ -335,48 +330,15 @@ def masked_calls(text):
     return masked(text, "bash", as_quote), end
 
 
-def bare(text, shell, replace="''"):
+def bare(text, shell):
     """The command with quoted strings taken out, and PowerShell here-string bodies; a bash
     command only up to the end of the first line that may open a here-document, quoted or not
-    (`"$(cat <<'EOF'`), since reading too little only misses a pattern. `replace` is what
-    `masked` puts in their place."""
+    (`"$(cat <<'EOF'`), since reading too little only misses a pattern."""
     if shell == "bash":
         first = first_opener(text)
         if first:
             text = "\n".join(text.split("\n")[:first[0] + 1])
-    return masked(text, shell, replace)
-
-
-def as_argument(match):
-    """A quoted string or an escape as `''`, which still counts as a word; a comment or an escaped line
-    end as a blank, which does not."""
-    found = match.group()
-    return " " if found.startswith(("#", "<#")) or found[1:] == "\n" else "''"
-
-
-def writes_there(words):
-    """Whether one command, as its words, plainly writes into a fixed folder: `mkdir` or `tee` with a path
-    there, or `cp` or `mv` with its last one there. A `cp` or `mv` that names its target or source in an
-    option (`-t`, `--target-directory`, `-Path`, `-Destination`) is left unread."""
-    words = list(dropwhile(lambda word: word.lower() in LEADING_WORDS, words))
-    name = words[0].lower() if words else ""
-    paths = [word for word in words[1:] if not word.startswith("-")]
-    if name in ("mkdir", "tee"):
-        return any(map(FIXED_FOLDER.match, paths))
-    if name not in ("cp", "mv") or len(paths) < 2 or any(re.match(r"--t|-[^-]*t", word) for word in words[1:]):
-        return False
-    return bool(FIXED_FOLDER.match(paths[-1]))
-
-
-def writes_fixed_folder(text, shell):
-    """Whether the command plainly writes into `/tmp` or `C:/tmp`, by a redirection or by `writes_there`. Each
-    command is read by its words, never by one pattern over the line, so the time stays linear."""
-    text = bare(text.replace("\r\n", "\n"), shell, as_argument)
-    if REDIRECT_THERE.search(text):
-        return True
-    commands = COMMAND_END.split(REDIRECTED.sub(" ", text))
-    # A backtick left by now is Bash's older command substitution, which is not plain.
-    return any(writes_there(command.strip("{} \t").split()) for command in commands if "`" not in command)
+    return masked(text, shell, "''")
 
 
 class Followed:
@@ -703,7 +665,7 @@ RULES = [
      cased(Followed(r"\bgh\s+(?:pr|issue)\s+(?:create|comment|edit|review)\b", r"\n|;&",
                     r"\s(?:--body|-b)(?:[=\s]|$)", flags=0)),
      "the shell can cut or change the text. Write the body to a file and pass `--body-file`.", OBSERVE),
-    ("a scratch file written to a fixed folder (`/tmp`, `C:/tmp`)", writes_fixed_folder,
+    ("a scratch file written to a fixed folder (`/tmp`, `C:/tmp`)", both(FIXED_FOLDER_REDIRECT),
      "other sessions share it, and nothing cleans it up. Use the session's scratchpad instead.", OBSERVE),
     ("`jq` in Git Bash", lambda text, shell: GIT_BASH and shell == "bash" and JQ.search(bare(text, shell)),
      "Git Bash has no `jq`. Filter with the `--jq` option of `gh`, or with Python.", OBSERVE),
