@@ -119,7 +119,7 @@ function dateAndTime(time) {
 export function scratchLine(usage) {
   if (!usage?.isOver || !Number.isFinite(usage.total) || !Number.isFinite(usage.measuredAt)) return null;
   const amount = usage.isPartial ? `over ${gigabytes(usage.total)}` : gigabytes(usage.total);
-  return `Claude Code's session scratch folders held ${amount} when last measured, on `
+  return `Claude Code's session scratch folders held ${amount} on `
     + `${dateAndTime(usage.measuredAt)}: /bindwright:doctor measures again and names the biggest. Nothing was deleted.`;
 }
 

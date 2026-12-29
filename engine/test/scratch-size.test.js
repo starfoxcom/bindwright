@@ -65,7 +65,7 @@ test("the line comes at the limit and not one byte under it", () => {
     assert.equal(scratchLine(usage) !== null, isOver, name);
   }
   const line = scratchLine(scratchUsage({ roots, limit: 1 }));
-  assert.match(line, /held 0\.0 GB when last measured, on .*Nothing was deleted\.$/);
+  assert.match(line, /held 0\.0 GB on .*Nothing was deleted\.$/);
 });
 
 test("a missing folder counts nothing, and a walk past its budget stops inside a folder", () => {
@@ -102,7 +102,7 @@ test("the line gives the date it was measured however old, and none when that is
   ];
   for (const [name, measuredAt, when] of rows) {
     const line = scratchLine({ isOver: true, total: 6 * 1024 ** 3, measuredAt });
-    const wanted = `held 6.0 GB when last measured, on ${when}:`;
+    const wanted = `held 6.0 GB on ${when}:`;
     if (when) assert.ok(line?.includes(wanted), `${name}: ${line}`);
     else assert.equal(line, null, name);
   }
