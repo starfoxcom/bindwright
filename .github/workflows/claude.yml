@@ -239,7 +239,7 @@ jobs:
           # The order stamp for the hold, in nanoseconds. The verdict's stamp
           # is taken by the review job after it joins the review group, so it
           # outranks every hold written before that join.
-          echo "stamp=$(date +%s%N)" >> "$GITHUB_OUTPUT"
+          echo "stamp=$(python3 -I -c 'import time; print(time.time_ns())')" >> "$GITHUB_OUTPUT"
           echo "::notice::PR #$PR_NUMBER HEAD SHA = $HEAD_SHA, base = $BASE_SHA"
 
       # The gate script and settings from the PR's base commit, or from the
@@ -266,7 +266,7 @@ jobs:
               echo "::error::Could not read $1 at $2: $err"
               return 1
             fi
-            base64 -d "$3.b64" > "$3" || return 1
+            base64 -d < "$3.b64" > "$3" || return 1
             rm -f "$3.b64"
           }
           GATE_SHA="$BASE_SHA"
@@ -615,7 +615,7 @@ jobs:
           BASE_REF: ${{ needs.hold.outputs.base_ref }}
           HELD_STAMP: ${{ needs.hold.outputs.stamp }}
         run: |
-          STAMP=$(date +%s%N)
+          STAMP=$(python3 -I -c 'import time; print(time.time_ns())')
           if [ -z "$PR_NUMBER" ]; then
             echo "::notice::Not on a PR, so HEAD SHA resolution is skipped"
             echo "head_sha=" >> "$GITHUB_OUTPUT"
