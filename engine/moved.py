@@ -3,8 +3,9 @@ merge reports a clash at the section's old place, though the old text still stan
 the new one. The Python twin of moved.js; a test runs both on the same cases."""
 
 import re
+from functools import reduce
 
-from keep import KeepError, MARKER_LINE, bare, clash_from, kept_sections
+from keep import KeepError, MARKER_LINE, bare, clash_from, fence_after, kept_sections
 
 # A line that opens a section, underlines its heading or draws a rule between two.
 _EDGE = re.compile(r" {0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+)[ \t]*$)")
@@ -36,9 +37,13 @@ def _parts_of(lines, labels):
     return parts + [{"lines": plain}]
 
 
+def _has_text(line):
+    return bool(line.strip(" \t\r"))
+
+
 def _trimmed(lines):
     """The lines, without the blank ones at either end."""
-    texts = [at for at, line in enumerate(lines) if line.strip(" \t\r")]
+    texts = [at for at, line in enumerate(lines) if _has_text(line)]
     return lines[texts[0]:texts[-1] + 1] if texts else []
 
 
@@ -58,9 +63,12 @@ def _is_same_section(old, now):
     return bool(_EDGE.match(old[0]) and _EDGE.match(now[0])) and old_edges == edges
 
 
-def _ends_section(lines, at, count):
-    """Whether the `count` lines from `at` run up to the next section or the end of the text."""
-    following = next((line for line in lines[at + count:] if line.strip(" \t\r")), None)
+def _is_whole(lines, at, count):
+    """Whether the `count` lines from `at` run up to the next section or the end of the text, both ends
+    outside code, where a comment reads as a heading."""
+    if any(reduce(fence_after, lines[:end], "") for end in (at, at + count)):
+        return False
+    following = next((line for line in lines[at + count:] if _has_text(line)), None)
     return following is None or bool(_EDGE.match(following))
 
 
@@ -77,15 +85,20 @@ def _touches_kept(lines, at, count):
 
 def _moved_place(clash, parts, base):
     """Where the section a clash is about stands now: its part, its place there and its length. None
-    unless the clash covers a whole section of `base`, its heading included, that stands outside every
-    clash and kept section, and the templates' text is that same section."""
+    unless the clash covers a whole section of `base`, its heading included, where the repo has nothing
+    now, that section stands whole in the repo's text outside every clash and kept section, and the
+    templates' text is the same section."""
     old, changed = ([bare(line) for line in _trimmed(clash[side])] for side in ("base", "theirs"))
-    if not old or not changed or not _is_same_section(old, changed):
+    if any(_has_text(line) for line in clash["lines"]) or not old or not changed:
+        return None
+    if not _is_same_section(old, changed) or not _is_whole(changed, 0, len(changed)):
         return None
     rows = [(part, at) for part in parts for at in range(len(part["lines"]))]
     repo = [bare(line) for part in parts for line in part["lines"]]
     before, now = _place_of(old, base), _place_of(old, repo)
-    if before < 0 or now < 0 or not _ends_section(base, before, len(old)):
+    if before < 0 or now < 0:
+        return None
+    if not _is_whole(base, before, len(old)) or not _is_whole(repo, now, len(old)):
         return None
     part, at = rows[now]
     is_in_one_part = rows[now + len(old) - 1][0] is part and "base" not in part
@@ -97,7 +110,7 @@ def _moved_place(clash, parts, base):
 def settle_moved_clashes(merged, labels, texts):
     """Settles each clash of a `git merge-file --diff3` result, its text and number of conflicts, that
     is about a section the repo only moved: the templates' new text takes the old one's place where it
-    now stands, and the repo's side stays where the clash was. Every other clash stays as it is.
+    now stands, and nothing is left where the clash was. Every other clash stays as it is.
     `labels` and `texts` are the merge's own, the repo's first. Settles none when a text holds a line
     that reads as a marker, since git's markers then cannot be told from it."""
     if not merged[1] or any(MARKER_LINE.search(text) for text in texts):

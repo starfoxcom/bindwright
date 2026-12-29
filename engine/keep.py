@@ -116,7 +116,7 @@ _HTML_BLOCK = re.compile(r"^[\uFEFF ]*<(?!!--[^\n]*-->)")
 _UNSURE = "?"
 
 
-def _fence_after(opened, line):
+def fence_after(opened, line):
     """The fence still open after a line: its characters, "" for none, or _UNSURE for good once a
     line may have started code in a way not followed here, since one question too many beats
     settling inside code."""
@@ -195,14 +195,14 @@ def settle_kept_clashes(merged, labels, texts):
     while at < len(lines):
         clash = clash_from(names, at, labels)
         if clash is None:
-            fence = _fence_after(fence, lines[at])
+            fence = fence_after(fence, lines[at])
             if edges and not fence and _FRONT_EDGE.match(lines[at]):
                 edges -= 1
             out.append(lines[at])
             at += 1
             continue
         middle, split, end = clash
-        if any(_fence_after("", line) for line in lines[at + 1:end]):
+        if any(fence_after("", line) for line in lines[at + 1:end]):
             fence = _UNSURE
         settled = None
         if not edges and not fence:

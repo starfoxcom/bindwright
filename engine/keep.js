@@ -107,7 +107,7 @@ const UNSURE = "?";
 
 // The fence still open after a line: its characters, "" for none, or UNSURE for good once a line may
 // have started code in a way not followed here, since one question too many beats settling inside code.
-function fenceAfter(open, line) {
+export function fenceAfter(open, line) {
   if (open === UNSURE || OTHER_FENCE.test(line) || CODE_HTML.test(line)) return UNSURE;
   if (!open && HTML_BLOCK.test(line)) return UNSURE;
   const [mark] = FENCE.exec(line) ?? [""];

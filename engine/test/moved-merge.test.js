@@ -32,12 +32,19 @@ const SETTLED = {
     doc(NEW, A, B), doc(A, B, NEW).trimEnd()],
 };
 
+const CODE = (...lines) => `## Code\n\n\`\`\`\n${lines.join("\n\n")}\n\`\`\``;
+const LONG = B.replace("## B", "# long");
 const TIMES = (wait) => `## A\n\n${wait}`;
 // Each row: the last update's text, the repo's and the templates', whose clash stays as git wrote it.
 const CLASHING = {
   "a moved section the project edited too": [BASE, doc(A, C.replace("c two", "c mine"), B), THEIRS],
   "a moved section that stands twice": [BASE, doc(A, C, C, B), THEIRS],
   "a moved section with the project's own text at its old place": [BASE, doc(A, C, B, OWN), THEIRS],
+  "a line of the project's own at the moved section's old place": [BASE, doc(A, C, B, "my note"), THEIRS],
+  "a moved section the project added to": [BASE, doc(A, `${C}\n\nmine`, B), THEIRS],
+  "commands moved within a code block": [doc(A, CODE("# x\n\nrun x", LONG, "# y\n\nrun y", "# z")),
+    doc(A, CODE("# x\n\nrun x", "# y\n\nrun y", LONG, "# z")),
+    doc(A, CODE("# x\n\nrun x", LONG, "# y\n\nrun new", "# z"))],
   "a moved section inside a kept one": [BASE, doc(A, kept(C), B), THEIRS],
   "a section moved under a renamed heading": [BASE, doc(A, C.replace("## C", "## Other"), B), THEIRS],
   "an edited line whose old text the project uses in another section": [doc(TIMES("wait 30"), B),

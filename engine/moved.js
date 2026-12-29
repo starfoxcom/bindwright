@@ -2,7 +2,7 @@
 // reports a clash at the section's old place, though the old text still stands word for word at the new one.
 // moved.py is the Python twin; a test runs both on the same cases.
 
-import { BLANK, MARKER_LINE, bare, clashFrom, keptSections } from "./keep.js";
+import { BLANK, MARKER_LINE, bare, clashFrom, fenceAfter, keptSections } from "./keep.js";
 
 // A line that opens a section, underlines its heading or draws a rule between two.
 const EDGE = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+)[ \t]*$)/;
@@ -32,9 +32,10 @@ function partsOf(lines, labels) {
   return [...parts, { lines: plain }];
 }
 
+const hasText = (line) => !BLANK.test(line);
+
 // The lines, without the blank ones at either end.
 function trimmed(lines) {
-  const hasText = (line) => !BLANK.test(line);
   const first = lines.findIndex(hasText);
   return first < 0 ? [] : lines.slice(first, lines.findLastIndex(hasText) + 1);
 }
@@ -53,10 +54,12 @@ function isSameSection(old, now) {
   return EDGE.test(old[0]) && EDGE.test(now[0]) && edges(old) === edges(now);
 }
 
-// Whether the `count` lines from `at` run up to the next section or the end of the text.
-function endsSection(lines, at, count) {
-  const next = lines.slice(at + count).find((line) => !BLANK.test(line));
-  return next === undefined || EDGE.test(next);
+// Whether the `count` lines from `at` run up to the next section or the end of the text, both ends outside code,
+// where a comment reads as a heading.
+function isWhole(lines, at, count) {
+  const isInCode = [at, at + count].some((end) => lines.slice(0, end).reduce(fenceAfter, "") !== "");
+  const next = lines.slice(at + count).find(hasText);
+  return !isInCode && (next === undefined || EDGE.test(next));
 }
 
 // Whether any of the `count` lines from `at` belongs to a kept section, its markers included. Markers that do not
@@ -71,15 +74,17 @@ function touchesKept(lines, at, count) {
 }
 
 // Where the section a clash is about stands now: its part, its place there and its length. Null unless the clash
-// covers a whole section of `base`, its heading included, that stands outside every clash and kept section, and
-// the templates' text is that same section.
+// covers a whole section of `base`, its heading included, where the repo has nothing now, that section stands
+// whole in the repo's text outside every clash and kept section, and the templates' text is the same section.
 function movedPlace(clash, parts, base) {
   const [old, changed] = [clash.base, clash.theirs].map((lines) => trimmed(lines).map(bare));
-  if (old.length === 0 || changed.length === 0 || !isSameSection(old, changed)) return null;
+  if (clash.lines.some(hasText) || old.length === 0 || changed.length === 0) return null;
+  if (!isSameSection(old, changed) || !isWhole(changed, 0, changed.length)) return null;
   const rows = parts.flatMap((part) => part.lines.map((_, at) => ({ part, at })));
   const repo = parts.flatMap((part) => part.lines.map(bare));
   const [before, now] = [placeOf(old, base), placeOf(old, repo)];
-  if (before < 0 || now < 0 || !endsSection(base, before, old.length)) return null;
+  if (before < 0 || now < 0) return null;
+  if (!isWhole(base, before, old.length) || !isWhole(repo, now, old.length)) return null;
   const { part, at } = rows[now];
   const isInOnePart = rows[now + old.length - 1].part === part && part.base === undefined;
   if (!isInOnePart || touchesKept(repo, now, old.length)) return null;
@@ -87,8 +92,8 @@ function movedPlace(clash, parts, base) {
 }
 
 // Settles each clash of a `git merge-file --diff3` result, { text, conflicts }, that is about a section the repo
-// only moved: the templates' new text takes the old one's place where it now stands, and the repo's side stays
-// where the clash was. Every other clash stays as it is. `labels` and `texts` are the merge's own, the repo's
+// only moved: the templates' new text takes the old one's place where it now stands, and nothing is left where
+// the clash was. Every other clash stays as it is. `labels` and `texts` are the merge's own, the repo's
 // first. Settles none when a text holds a line that reads as a marker, since git's markers then cannot be told
 // from it.
 export function settleMovedClashes(merged, labels, texts) {
