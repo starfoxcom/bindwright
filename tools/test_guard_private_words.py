@@ -385,6 +385,12 @@ class OtherTools(GuardCase):
                 {"name": "computer", "input": type_on(22)},
                 {"name": "navigate", "input": {"url": "https://example.com", "tabId": 22}},
                 {"name": "computer", "input": type_on(22)}]}, False),
+            ("batch opens the public page over http", "browser_batch", {"actions": [
+                {"name": "navigate", "input": {"url": "http://www.github.com/o/public-tool", "tabId": 22}},
+                {"name": "computer", "input": type_on(22)}]}, True),
+            ("batch goes back to a page nobody listed", "browser_batch", {"actions": [
+                {"name": "navigate", "input": {"url": "back", "tabId": 22}},
+                {"name": "computer", "input": type_on(22)}]}, True),
             ("batch in a private tab", "browser_batch", {"actions": [
                 {"name": "computer", "input": type_on(22)}]}, False),
             ("batch in an unknown tab", "browser_batch", {"actions": [
@@ -450,6 +456,159 @@ class OtherFolders(GuardCase):
     def test_git_C_with_a_space_in_the_path_is_read(self):
         spaced = self.make_repo("my repo", ORIGIN)
         self.assertIsNotNone(self.refused(self.shell(f'git -C "{spaced}" commit -m {WORD}')))
+
+
+class WritesInDoubt(GuardCase):
+    """Writes whose text, repo or folder the command's own words do not settle."""
+
+    def setUp(self):
+        super().setUp()
+        self.private = os.path.join(self.home, "private").replace("\\", "/")
+        self.public = self.repo.replace("\\", "/")
+        os.makedirs(self.private)
+        self.git("init", "-q", self.private)
+        self.git("-C", self.private, "remote", "add", "origin", "https://github.com/o/private-tool.git")
+        for folder in (self.repo, self.private):
+            write(os.path.join(folder, "lines.json"), '{"body": "Summary:\\n' + WORD + ' fails"}')
+            write(os.path.join(folder, "comment.graphql"), "mutation { addComment(input: {}) { id } }")
+        write(os.path.join(self.private, "msg.md"), f"Notes on {WORD}.\n")
+
+    def text_rows(self):
+        """(name, tool, command) of writes from the public repo whose text is easy to miss."""
+        api = "https://api.github.com/repos/o/public-tool/issues"
+        return (
+            ("word after an escaped line break in JSON", "Bash",
+             f"curl -d '{{\"body\":\"Summary:\\n{WORD} fails\"}}' {api}"),
+            ("word after an escaped line break in a JSON file", "Bash",
+             "gh api repos/o/public-tool/issues --input lines.json"),
+            ("word after an escaped line break in $'...'", "Bash",
+             f"gh pr create --body $'Summary\\n{WORD} fails'"),
+            ("word after a PowerShell line break", "PowerShell",
+             f'gh pr create --body "Summary`n{WORD} fails"'),
+            ("comment that holds a link", "Bash",
+             f'gh issue close 5 --comment "{WORD} fixed in https://github.com/o/public-tool/pull/9"'),
+            ("comment that links to a hidden repo", "Bash",
+             f'gh pr close 5 -c "{WORD}, see https://github.com/o/private-tool/pull/9"'),
+            ("file after a release switch", "Bash", "gh release create v2 -p -F msg.md"),
+            ("file after a review switch", "Bash", "gh pr review 5 -r -F msg.md"),
+            ("file after a merge switch", "Bash", "gh pr merge 5 -s -F msg.md"),
+            ("body in a variable", "Bash", f'BODY="uses {WORD}"; gh pr create --body "$BODY"'),
+            ("body in a PowerShell variable", "PowerShell",
+             f"$body = @{{body='{WORD}'}} | ConvertTo-Json; Invoke-RestMethod -Method Post -Uri {api}"
+             " -Body $body"),
+            ("file name in a variable", "Bash", 'F=msg.md; git commit -F "$F"'),
+            ("address in a variable", "Bash",
+             f'API=https://api.github.com/repos/o/public-tool; curl -d {WORD} "$API/issues"'),
+            ("quoted file in a substitution", "Bash", 'gh pr create --body "$(cat "msg.md")"'),
+            ("file read by the shell", "Bash", 'gh pr create --body "$(<msg.md)"'),
+            ("file after other text", "Bash", 'gh pr create --body "Intro $(cat msg.md)"'),
+            ("file read by PowerShell", "PowerShell", "gh pr create --body (Get-Content msg.md -Raw)"),
+            ("body from a redirected file", "Bash", "gh pr create --body-file - < msg.md"),
+            ("API input from a redirected file", "Bash",
+             "gh api repos/o/public-tool/issues --input - < lines.json"),
+            ("clean file PowerShell rewrites", "PowerShell",
+             f"Set-Content body.md '{WORD}'; gh pr create -F body.md"),
+            ("clean file tee rewrites", "Bash", f"echo {WORD} | tee body.md && gh pr create -F body.md"),
+            ("body piped in", "Bash", f"echo {WORD} | gh pr create --body-file -"),
+            ("curl body from a heredoc", "Bash", f"curl {api} -d @- <<EOF\n{WORD}\nEOF"),
+            ("wget body file", "Bash", f"wget --method=POST --body-file=msg.md {api}"),
+            ("curl named file", "Bash", f"curl --data-urlencode body@msg.md {api}"),
+            ("curl form file with a type", "Bash", f"curl -F 'body=<msg.md;type=text/plain' {api}"),
+            ("curl body that names a hidden repo", "Bash",
+             f"curl -d '{WORD}, see https://api.github.com/repos/o/private-tool/x' {api}"),
+        )
+
+    def command_rows(self):
+        """(name, tool, command) of writes from the public repo that are easy to take for another
+        command or another repo."""
+        issues = "'repos/{owner}/{repo}/issues'"
+        return (
+            ("timeout", "Bash", f"timeout 60 gh pr create --body {WORD}"),
+            ("nice", "Bash", f"nice -n 10 git commit -m {WORD}"),
+            ("sudo", "Bash", f"sudo -u me git commit -m {WORD}"),
+            ("env", "Bash", f"env -u GH_TOKEN gh pr create --body {WORD}"),
+            ("xargs", "Bash", f"echo 5 | xargs -n 1 gh issue comment --body {WORD}"),
+            ("body xargs passes on", "Bash", f"echo {WORD} | xargs gh issue comment 5 --body"),
+            ("option between group and action", "Bash", f"gh pr -R o/public-tool create --body {WORD}"),
+            ("option before the group", "Bash", f"gh -R o/public-tool issue create --body {WORD}"),
+            ("new for create", "Bash", f"gh pr new --body {WORD}"),
+            ("arguments in a PowerShell variable", "PowerShell",
+             f"$a = @('pr', 'create', '--body', '{WORD}'); gh @a"),
+            ("merge message", "Bash", f"git merge --no-ff -m 'land {WORD}' origin/main"),
+            ("GraphQL change in a file", "Bash",
+             f"gh api graphql -F query=@comment.graphql -f body={WORD}"),
+            ("GraphQL change with a variable", "Bash",
+             f'gh api graphql -f query="mutation {{ add(body: \\"{WORD}\\", id: \\"$ID\\") }}"'),
+            ("GH_REPO of another command", "Bash",
+             f"GH_REPO=o/private-tool gh pr list; gh pr create --body {WORD}"),
+            ("notes under a ref", "Bash", f"git notes --ref review add -m {WORD}"),
+            ("popd back to the repo", "Bash",
+             f'pushd "{self.private}" && git pull && popd && git commit -m {WORD}'),
+            ("cd in a subshell", "Bash", f'(cd "{self.private}" && git log); git commit -m {WORD}'),
+            ("cd in a substitution", "Bash",
+             f'ROOT=$(cd "{self.private}" && pwd); git commit -m {WORD}'),
+            ("GH_REPO with an endpoint gh fills", "Bash",
+             f"GH_REPO=o/public-tool gh api {issues} -f body={WORD}"),
+        )
+
+    def private_rows(self):
+        """(name, tool, command) of writes that start in the private repo and leave it."""
+        return (
+            ("repo after a switch", "Bash", f"gh pr merge 5 -s -R o/public-tool -b {WORD}"),
+            ("address after a switch", "Bash",
+             f"gh pr merge -s https://github.com/o/public-tool/pull/5 -b {WORD}"),
+            ("Push-Location", "PowerShell", f"Push-Location '{self.public}'; git commit -m {WORD}"),
+            ("another git folder", "Bash", f'git --git-dir="{self.public}/.git" commit -m {WORD}'),
+            ("GH_REPO with an endpoint gh fills", "Bash",
+             f"GH_REPO=o/public-tool gh api 'repos/{{owner}}/{{repo}}/issues' -f body={WORD}"),
+        )
+
+    def allowed_rows(self):
+        """(name, tool, command) of writes the same shapes must not refuse."""
+        message = "\"$(cat <<'EOF'\nclean\nEOF\n)\""
+        return (
+            ("commit in the private repo", "Bash", f'cd "{self.private}" && git commit -m {WORD}'),
+            ("private repo by name, body from a file", "Bash",
+             'gh pr create -R o/private-tool --body "$(cat msg.md)"'),
+            ("push and pop around a private commit", "PowerShell",
+             f"Push-Location '{self.private}'; git commit -m {WORD}; Pop-Location"),
+            ("clean heredoc after a path", "Bash", f"git add {WORD}/clean.md && git commit -m {message}"),
+            ("GraphQL read", "Bash", f"gh api graphql -f query='query {{ search(q: \"{WORD}\") }}'"),
+            ("clean body in a variable", "Bash", 'BODY="clean"; gh pr create --body "$BODY"'),
+            ("clean file in a substitution", "Bash", 'gh pr create --body "$(cat body.md)"'),
+            ("read behind a runner", "Bash", f"timeout 60 gh issue list --search {WORD}"),
+        )
+
+    def test_text_a_command_hides_is_checked(self):
+        for name, tool, command in self.text_rows():
+            with self.subTest(name):
+                self.assertIsNotNone(self.refused(self.shell(command, tool)))
+
+    def test_writes_that_look_like_another_command_are_checked(self):
+        for name, tool, command in self.command_rows():
+            with self.subTest(name):
+                self.assertIsNotNone(self.refused(self.shell(command, tool)))
+
+    def test_writes_that_leave_the_private_repo_are_checked(self):
+        for name, tool, command in self.private_rows():
+            with self.subTest(name):
+                self.assertIsNotNone(self.refused({**self.shell(command, tool), "cwd": self.private}))
+
+    def test_the_same_shapes_pass_when_they_publish_nothing_private(self):
+        for name, tool, command in self.allowed_rows():
+            with self.subTest(name):
+                self.assertIsNone(self.refused(self.shell(command, tool)))
+
+    def test_gh_in_a_clone_with_a_public_upstream_is_checked(self):
+        self.git("-C", self.private, "remote", "add", "upstream", ORIGIN)
+        event = {**self.shell(f"gh issue create --body {WORD}"), "cwd": self.private}
+        self.assertIsNotNone(self.refused(event))
+        self.git("-C", self.private, "config", "remote.origin.gh-resolved", "base")
+        self.assertIsNone(self.refused(event))
+
+    def test_a_write_in_doubt_says_how_to_write_it(self):
+        reason = self.refused(self.shell(f'BODY="{WORD}"; gh pr create --body "$BODY"'))
+        self.assertIn("run the write alone", reason)
 
 
 class HookInProcess(unittest.TestCase):
