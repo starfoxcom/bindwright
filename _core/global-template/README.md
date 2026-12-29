@@ -193,9 +193,11 @@ A session start only reads `~/.claude/bindwright/update-notice.json`. The first 
 
 `hooks/private-words.py` refuses a write that would publish a word from the user's own list, such as the name of a private project, in a public GitHub repo. The list is `~/.bindwright/private-words.txt`, one word or phrase per line with `#` comments, and it stays on the computer: no repo holds it and nothing sends it. Without a list, or with an empty one, the guard does nothing.
 
-It reads the text of `git commit`, `git tag` and `git notes`, of the `gh` commands and GitHub API calls that write, with the body files they name; of the writing tools of a GitHub MCP server; and of what Claude in Chrome types or runs on a github.com repo page, which it knows from the tab list that extension's answers carry. Only when a listed word is there does it ask GitHub, without signing in, whether a visitor can see the repo, and it keeps that answer for an hour. A repo a visitor cannot see takes the write. When GitHub gives no answer and none is saved, the write is refused with the reason.
+It reads the text of `git commit`, `git tag` and `git notes`, of the `gh pr`, `gh issue` and `gh release` commands that write, and of the calls that write to a repo through `gh api`, `curl` or PowerShell's web commands, with the body files they name; of the writing tools of a GitHub MCP server; and of what Claude in Chrome types or runs on a github.com repo page, which it knows from the tab list that extension's answers carry. Only when a listed word is there does it ask GitHub, without signing in, whether a visitor can see the repo, and it keeps that answer for an hour. A repo a visitor cannot see takes the write. When GitHub gives no answer and none is saved, the write is refused with the reason.
 
-It is a safety net for text written the ordinary way. It does not read the files a commit adds, text built at run time, gists, wikis, or a body piped on stdin, and it does not look at what was published before.
+Shell commands are read by the parser in Bindwright's helper, which needs Node 18 or later. A command that holds a listed word and cannot be read is judged by the session's own repo. One that runs in a folder the guard cannot know is refused, with the reason.
+
+It is a safety net for text written the ordinary way. It does not read the files a commit adds, text another program builds while the command runs, a command given to another shell as text (`bash -c "..."`), other `gh` commands such as `gh repo edit`, gists or wikis, and it does not look at what was published before.
 
 `/bindwright:setup` installs it to `~/.claude/hooks/private-words.py` and registers it for `PreToolUse` and `PostToolUse` on the shell and MCP tools.
 

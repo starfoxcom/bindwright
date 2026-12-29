@@ -1,8 +1,9 @@
 """Tests for the private-words guard, run as the hook process Claude Code starts it.
 
 The process tests seed the visibility cache for the repos they name and send HTTPS through a dead
-proxy, so no test reaches GitHub. The mapping tests load the hook in process and replace its one
-request function with a fake. Run from the repo root: python tools/test_guard_private_words.py
+proxy, so no test reaches GitHub. The shell parser is the repo's own helper, named by
+BINDWRIGHT_HELPER. The mapping tests load the hook in process and replace its one request function
+with a fake. Run from the repo root: python tools/test_guard_private_words.py
 """
 
 import importlib.util
@@ -20,6 +21,7 @@ from temp_folder import temp_folder  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOOK = os.path.join(REPO, "_core", "global-template", "hooks", "private-words.py")
+HELPER = os.path.join(REPO, "helper")
 WORD = "quillmoor"
 ORIGIN = "https://github.com/o/public-tool.git"
 DEAD_PROXY = "http://127.0.0.1:9"
@@ -46,6 +48,14 @@ def load_hook():
     return module
 
 
+def bash_path(path):
+    """The path as a Git Bash command names it on Windows (/c/x for C:/x), and as it is elsewhere."""
+    if os.name != "nt":
+        return path
+    drive, rest = os.path.splitdrive(path)
+    return "/" + drive[0].lower() + rest.replace("\\", "/")
+
+
 class GuardCase(unittest.TestCase):
     """A repo with a public origin and a home holding the word list; the public check is seeded."""
 
@@ -58,7 +68,11 @@ class GuardCase(unittest.TestCase):
         self.git("init", "-q", self.repo)
         self.git("-C", self.repo, "remote", "add", "origin", ORIGIN)
         write(os.path.join(self.repo, "msg.md"), f"Notes on {WORD}.\n")
+        write(os.path.join(self.repo, "body.md"), "Clean body.\n")
+        write(os.path.join(self.repo, "pkg", "body.md"), f"Dirty {WORD}.\n")
         write(os.path.join(self.repo, "quillmoor", "clean.md"), "Plain notes.\n")
+        write(os.path.join(self.repo, "file.txt"), f"{WORD}\n")
+        write(os.path.join(self.home, "notes.md"), f"Home {WORD}.\n")
         self.set_words(f"{WORD}\n")
         now = time.time()
         write(self.cache_path(), json.dumps(
@@ -77,20 +91,20 @@ class GuardCase(unittest.TestCase):
     def set_words(self, data):
         write(self.list_path(), data)
 
-    def run_hook(self, stdin):
+    def run_hook(self, stdin, helper=HELPER):
         """Runs the hook with stdin bytes and returns the finished process."""
         env = dict(os.environ)
         for key in list(env):
             if key.lower() in ("http_proxy", "https_proxy", "no_proxy"):
                 del env[key]
         env.update(HOME=self.home, USERPROFILE=self.home, HTTPS_PROXY=DEAD_PROXY,
-                   HTTP_PROXY=DEAD_PROXY, NO_PROXY="")
+                   HTTP_PROXY=DEAD_PROXY, NO_PROXY="", BINDWRIGHT_HELPER=helper)
         return subprocess.run([sys.executable, HOOK], input=stdin, capture_output=True,
-                              env=env, cwd=self.repo, timeout=30, check=False)
+                              env=env, cwd=self.repo, timeout=60, check=False)
 
-    def refused(self, event):
+    def refused(self, event, helper=HELPER):
         """The reason the hook gives for event, or None when it lets the call run."""
-        done = self.run_hook(json.dumps(event).encode("utf-8"))
+        done = self.run_hook(json.dumps(event).encode("utf-8"), helper)
         self.assertEqual(done.returncode, 0, done.stderr.decode("utf-8", "replace"))
         if not done.stdout:
             return None
@@ -104,10 +118,12 @@ class GuardCase(unittest.TestCase):
 
 
 class ShellWrites(GuardCase):
-    """Shell writes: refused when they publish a listed word to a public repo."""
+    """Shell writes: refused when they publish a listed word to a public repo, passed otherwise."""
 
     def refused_rows(self):
+        """(name, tool, command) of writes that publish the word to a public repo."""
         msg = os.path.join(self.repo, "msg.md")
+        api = "https://api.github.com/repos/o/public-tool/issues"
         return (
             ("inline body", "Bash", f'gh pr create --title t --body "uses {WORD}" -R o/public-tool'),
             ("body file", "Bash", "gh pr create -R o/public-tool --body-file msg.md"),
@@ -117,31 +133,107 @@ class ShellWrites(GuardCase):
              f'gh issue comment 5 -R o/public-tool --body-file "{msg}"'),
             ("repo as a url", "Bash", f"gh pr create -R https://github.com/o/public-tool --body {WORD}"),
             ("repo with equals", "Bash", f"gh pr create --repo=o/public-tool --body {WORD}"),
+            ("GH_REPO in front", "Bash", f"GH_REPO=o/public-tool gh pr create --body {WORD}"),
             ("git commit on origin", "Bash", f"git commit -m {WORD}"),
             ("git commit file", "Bash", "git commit -F msg.md"),
+            ("git commit -am", "Bash", f"git commit -am {WORD}"),
+            ("git commit -aF file", "Bash", "git commit -aF file.txt"),
+            ("git commit with a config option", "Bash", f'git -c user.name="A B" commit -m {WORD}'),
             ("git tag", "Bash", f"git tag -a v1 -m {WORD}"),
+            ("git notes add", "Bash", f"git notes add -m {WORD}"),
+            ("git tag file", "Bash", "git tag -a v1 -F msg.md"),
+            ("git notes file", "Bash", "git notes add -F msg.md"),
             ("gh issue create on origin", "Bash", f"gh issue create --title t --body {WORD}"),
             ("gh api field", "Bash", f"gh api repos/o/public-tool/issues -f body={WORD}"),
+            ("gh api quoted field", "Bash", f'gh api repos/o/public-tool/issues -F "body=see {WORD}"'),
             ("gh api file field", "Bash", "gh api repos/o/public-tool/issues -F body=@msg.md"),
+            ("gh api slash value", "Bash", f'gh api -f "body=/{WORD} fix" repos/o/public-tool/issues'),
             ("gh api method and input", "Bash",
              "gh api --method POST repos/o/public-tool/issues --input msg.md"),
-            ("curl data file", "Bash", "curl -d @msg.md https://api.github.com/repos/o/public-tool/issues"),
+            ("gh api over two lines", "Bash",
+             f"gh api \\\n  repos/o/public-tool/issues \\\n  -f body={WORD}"),
+            ("curl data file", "Bash", f"curl -d @msg.md {api}"),
+            ("curl body with a semicolon", "Bash", f"curl -d '{{\"body\":\"a; {WORD}\"}}' {api}"),
+            ("curl address on the next line", "Bash", f"curl -X POST -d {WORD} \\\n  {api}"),
             ("PowerShell InFile", "PowerShell",
-             "Invoke-RestMethod -Method Post -Uri https://api.github.com/repos/o/public-tool/issues "
-             "-InFile msg.md"),
+             f"Invoke-RestMethod -Method Post -Uri {api} -InFile msg.md"),
+            ("PowerShell RestMethod body", "PowerShell",
+             f"Invoke-RestMethod -Method Post -Uri {api} -Body '{WORD}'"),
             ("PowerShell Body", "PowerShell",
-             f"Invoke-WebRequest -Method Post -Uri https://api.github.com/repos/o/public-tool/issues "
-             f"-Body '{WORD}'"),
-            ("PowerShell body file", "PowerShell",
-             "gh issue create --repo o/public-tool --body-file msg.md"),
+             f"Invoke-WebRequest -Method Post -Uri {api} -Body '{WORD}'"),
+            ("PowerShell options in lower case", "PowerShell", f"irm {api} -method post -body '{WORD}'"),
+            ("PowerShell body file", "PowerShell", "gh issue create --repo o/public-tool --body-file msg.md"),
+            ("PowerShell gh body", "PowerShell", f"gh pr create -R o/public-tool --body '{WORD}'"),
             ("cd into the repo", "Bash", f'cd "{self.repo}" && git commit -m {WORD}'),
-            ("git -C the repo from elsewhere", "Bash", f'git -C "{self.repo}" commit -m {WORD}'),
-            ("message value starting with a path", "Bash", f'git commit -m "/{WORD} fix"'),
+            ("git -C the repo", "Bash", f'git -C "{self.repo}" commit -m {WORD}'),
+            ("message starting with a path", "Bash", f'git commit -m "/{WORD} fix"'),
             ("--body value starting with a dot path", "Bash",
              f'gh pr create -R o/public-tool --body "./{WORD} x"'),
             ("--body= value starting with a path", "Bash", f'gh pr create -R o/public-tool --body="/{WORD}"'),
             ("unquoted value after a flag", "Bash", f"git commit -m /{WORD}"),
             ("path inside a message", "Bash", f'git commit -m "see P:/Repos/{WORD}"'),
+            ("ls then gh pr create", "Bash", f"ls -R src && gh pr create --body {WORD}"),
+            ("cp then gh pr create", "Bash", f"cp -R ../lib . && gh pr create --body {WORD}"),
+            ("git -C elsewhere then commit", "Bash", f"git -C ../private-repo status && git commit -m {WORD}"),
+            ("gh write then api to a private repo", "Bash",
+             f"gh pr create --body {WORD} && gh api repos/o/private-tool/issues -f title=x"),
+            ("issue comment on a public URL", "Bash",
+             f"gh issue comment https://github.com/o/public-tool/issues/5 --body {WORD}"),
+            ("cd to a home folder that is not there", "Bash", f"cd ~/tool && git commit -m {WORD}"),
+            ("body file in the home folder", "Bash", "gh pr create -R o/public-tool --body-file ~/notes.md"),
+            ("cd then a folder body file", "Bash", "cd pkg && gh pr create -R o/public-tool --body-file body.md"),
+            ("git commit -F from stdin", "Bash", f"git commit -F - <<'EOF'\n{WORD}\nEOF"),
+            ("stdin message beside a file named like part of the word", "Bash",
+             f"git commit -F - {WORD[:5]} <<'EOF'\n{WORD}\nEOF"),
+            ("clean body file the same command rewrites", "Bash",
+             f"echo {WORD} > {WORD}/clean.md && gh pr create --body-file {WORD}/clean.md"),
+            ("body written by the same command", "Bash",
+             f"echo {WORD} > msg2.md && gh pr create -R o/public-tool --body-file msg2.md"),
+            ("heredoc message", "Bash",
+             f"gh pr create -R o/public-tool --body \"$(cat <<'EOF'\nsee /srv/{WORD}/app\nEOF\n)\""),
+            ("cd from a run-time folder", "Bash", f'cd "$DIR" && git commit -m {WORD}'),
+            ("a command the parser cannot read", "Bash", f"git commit -m {WORD} $("),
+        )
+
+    def passed_rows(self):
+        """(name, tool, command) of commands that publish nothing to a public repo."""
+        api = "https://api.github.com/repos/o/public-tool/issues"
+        return (
+            ("curl to another host beside an API read", "Bash",
+             f"curl -X POST -d {WORD} https://example.com && curl {api}"),
+            ("gh issue list -R public", "Bash", f"gh issue list --search {WORD} -R o/public-tool"),
+            ("git log grep", "Bash", f"git log --grep {WORD}"),
+            ("git tag list", "Bash", f'git tag -l "{WORD}*"'),
+            ("private repo", "Bash", f"gh pr create --body {WORD} -R o/private-tool"),
+            ("repo not found", "Bash", f"gh pr create --body {WORD} -R o/no-such-repo"),
+            ("issue comment on a private URL", "Bash",
+             f"gh issue comment https://github.com/o/private-tool/issues/5 --body {WORD}"),
+            ("relative folder body file", "Bash",
+             "gh issue comment 5 -R o/public-tool --body-file quillmoor/clean.md"),
+            ("dot folder body file", "Bash",
+             "gh issue comment 5 -R o/public-tool --body-file ./quillmoor/clean.md"),
+            ("absolute folder body file", "Bash",
+             f'gh issue comment 5 -R o/public-tool --body-file "{self.repo}/quillmoor/clean.md"'),
+            ("clean body", "Bash", "gh pr create --body clean -R o/public-tool"),
+            ("private repo with an attached option", "Bash", f"gh pr create -R=o/private-tool --body {WORD}"),
+            ("clean body file with errors silenced", "Bash",
+             f"cp -R clients/{WORD} out 2>/dev/null && gh pr create --body-file {WORD}/clean.md 2>&1"),
+            ("clean body from a clean folder", "Bash", "cd pkg && gh pr create --body clean"),
+            ("not a write", "Bash", f"echo {WORD} > notes.txt"),
+            ("PowerShell read", "PowerShell", f"gh pr list --search {WORD}"),
+            ("cp of a folder named for the word", "Bash",
+             f'cp C:/Repos/{WORD}/a . && cp -r C:/Repos/{WORD}/b . && git commit -m "add a"'),
+            ("quoted path argument with a space", "Bash",
+             f'git add "C:/My Repos/{WORD}/a.txt" && git commit -m "add a"'),
+            ("plain path argument after the message", "Bash", f"git commit -m clean -- {WORD}/file.txt"),
+            ("body file in a folder named for the word", "Bash",
+             f"gh pr create --body-file {WORD}/clean.md"),
+            ("cp into a folder named for the word", "Bash",
+             f"cp -R clients/{WORD} out && gh pr create --body clean"),
+            ("gh api read with a word", "Bash", f"gh api -X GET search/issues -f q={WORD}"),
+            ("curl search", "Bash", f'curl "https://api.github.com/search/issues?q={WORD}"'),
+            ("PowerShell web read", "PowerShell", f"Invoke-RestMethod -Uri {api}?q={WORD}"),
+            ("cd to a folder named for the word", "Bash", f"cd {WORD} && git commit -m clean"),
         )
 
     def test_writes_that_publish_a_listed_word_are_refused(self):
@@ -151,41 +243,28 @@ class ShellWrites(GuardCase):
                 self.assertIsNotNone(reason)
                 self.assertIn(WORD, reason)
 
+    def test_reads_clean_writes_and_hidden_repos_pass(self):
+        for name, tool, command in self.passed_rows():
+            with self.subTest(name):
+                self.assertIsNone(self.refused(self.shell(command, tool)))
+
     def test_refusal_names_the_repo_role_and_the_list(self):
         reason = self.refused(self.shell(f"git commit -m {WORD}"))
         self.assertIn("o/public-tool", reason)
         self.assertIn("a downstream project", reason)
         self.assertIn("private-words.txt", reason)
 
-    def test_reads_private_targets_and_clean_text_pass(self):
-        rows = (
-            ("issue search", "Bash", f"gh issue list --search {WORD} -R o/public-tool"),
-            ("git log grep", "Bash", f"git log --grep {WORD}"),
-            ("private repo", "Bash", f"gh pr create --body {WORD} -R o/private-tool"),
-            ("repo not found", "Bash", f"gh pr create --body {WORD} -R o/no-such-repo"),
-            ("relative folder body file", "Bash",
-             "gh issue comment 5 -R o/public-tool --body-file quillmoor/clean.md"),
-            ("dot folder body file", "Bash",
-             "gh issue comment 5 -R o/public-tool --body-file ./quillmoor/clean.md"),
-            ("absolute folder body file", "Bash",
-             f'gh issue comment 5 -R o/public-tool --body-file "{self.repo}/quillmoor/clean.md"'),
-            ("clean body", "Bash", "gh pr create --body clean -R o/public-tool"),
-            ("not a write", "Bash", f"echo {WORD} > notes.txt"),
-            ("PowerShell read", "PowerShell", f"gh pr list --search {WORD}"),
-            ("path argument of cp", "Bash",
-             f'cp C:/Repos/{WORD}/a . && cp -r C:/Repos/{WORD}/b . && git commit -m "add a"'),
-            ("quoted path argument with a space", "Bash",
-             f'git add "C:/My Repos/{WORD}/a.txt" && git commit -m "add a"'),
-        )
-        for name, tool, command in rows:
-            with self.subTest(name):
-                self.assertIsNone(self.refused(self.shell(command, tool)))
+    def test_an_unreadable_command_says_so_and_how_to_write_it(self):
+        reason = self.refused(self.shell(f"git commit -m {WORD} $("))
+        self.assertIn("could not be read", reason)
+        self.assertIn("plain commands", reason)
 
-    @unittest.skipUnless(os.name == "nt", "Git Bash paths are read on Windows")
-    def test_git_bash_drive_path_is_read_as_a_windows_path(self):
-        drive, rest = os.path.splitdrive(os.path.join(self.repo, "msg.md"))
-        bash_path = "/" + drive[0].lower() + rest.replace("\\", "/")
-        command = f'gh issue comment 5 -R o/public-tool --body-file "{bash_path}"'
+    def test_a_missing_parser_says_what_to_install(self):
+        reason = self.refused(self.shell(f"git commit -m {WORD}"), os.path.join(self.repo, "none"))
+        self.assertIn("/bindwright:update", reason)
+
+    def test_git_bash_drive_paths_are_read_as_windows_paths(self):
+        command = f'gh issue comment 5 -R o/public-tool --body-file "{bash_path(os.path.join(self.repo, "msg.md"))}"'
         self.assertIsNotNone(self.refused(self.shell(command)))
 
 
@@ -232,12 +311,6 @@ class WordList(GuardCase):
     def test_bad_input_on_stdin_exits_silently(self):
         done = self.run_hook(b"{not json")
         self.assertEqual((done.returncode, done.stdout), (0, b""))
-
-    def test_a_long_message_of_escaped_quotes_finishes_within_two_seconds(self):
-        command = 'gh pr create -R o/public-tool --body "' + '\\"' * 100_000 + f" {WORD}"
-        started = time.time()
-        self.assertIsNotNone(self.refused(self.shell(command)))
-        self.assertLess(time.time() - started, 2.0)
 
 
 class NoAnswer(GuardCase):
@@ -292,22 +365,30 @@ class OtherTools(GuardCase):
 
     def test_browser_text_follows_the_repo_of_its_tab(self):
         self.remember_listing()
+        def type_on(tab, text=WORD):
+            return {"tabId": tab, "action": "type", "text": text}
         rows = (
-            ("type on public", "computer", {"tabId": 11, "action": "type", "text": WORD}, True),
-            ("type on private", "computer", {"tabId": 22, "action": "type", "text": WORD}, False),
-            ("type on another site", "computer", {"tabId": 33, "action": "type", "text": WORD}, False),
-            ("unknown tab", "computer", {"tabId": 99, "action": "type", "text": WORD}, False),
+            ("type on public", "computer", type_on(11), True),
+            ("type on private", "computer", type_on(22), False),
+            ("type on another site", "computer", type_on(33), False),
+            ("unknown tab", "computer", type_on(99), False),
             ("click", "computer", {"tabId": 11, "action": "left_click", "coordinate": [1, 2]}, False),
             ("form value", "form_input", {"tabId": 11, "ref": "r1", "value": WORD}, True),
             ("script", "javascript_tool", {"tabId": 11, "text": f"document.title='{WORD}'"}, True),
-            ("batch navigates to public", "browser_batch", {"tabId": 22, "actions": [
-                {"name": "computer", "input": {"action": "type", "text": WORD}},
-                {"name": "navigate", "input": {"url": "github.com/o/public-tool/issues"}},
-                {"name": "computer", "input": {"action": "type", "text": WORD}}]}, True),
-            ("batch leaves the repo first", "browser_batch", {"tabId": 22, "actions": [
-                {"name": "computer", "input": {"action": "type", "text": WORD}},
-                {"name": "navigate", "input": {"url": "https://example.com"}},
-                {"name": "computer", "input": {"action": "type", "text": WORD}}]}, False),
+            ("batch in a public tab", "browser_batch", {"actions": [
+                {"name": "computer", "input": type_on(11)}]}, True),
+            ("batch navigates to public", "browser_batch", {"actions": [
+                {"name": "computer", "input": type_on(22)},
+                {"name": "navigate", "input": {"url": "github.com/o/public-tool/issues", "tabId": 22}},
+                {"name": "computer", "input": type_on(22)}]}, True),
+            ("batch leaves the repo first", "browser_batch", {"actions": [
+                {"name": "computer", "input": type_on(22)},
+                {"name": "navigate", "input": {"url": "https://example.com", "tabId": 22}},
+                {"name": "computer", "input": type_on(22)}]}, False),
+            ("batch in a private tab", "browser_batch", {"actions": [
+                {"name": "computer", "input": type_on(22)}]}, False),
+            ("batch in an unknown tab", "browser_batch", {"actions": [
+                {"name": "computer", "input": type_on(99)}]}, False),
         )
         for name, tool, tool_input, expected in rows:
             with self.subTest(name):
@@ -335,22 +416,40 @@ class OtherTools(GuardCase):
 class Speed(GuardCase):
     """A 200,000-character command finishes within two seconds, shapes that stress the reader included."""
 
-    def timed(self, command):
-        started = time.time()
-        self.refused(self.shell(command))
-        return time.time() - started
-
     def test_long_commands_finish_within_two_seconds(self):
         shapes = {
             "long text with a word": "gh pr create -R o/public-tool --body " + "a " * 100_000 + WORD,
-            "git flags": "git " + "-c a=b " * 25_000 + "x",
+            "git flags": "git commit " + "-c a=b " * 25_000 + f"-m {WORD}",
             "quote runs": 'gh pr create -R o/public-tool --body "' + '"/' * 100_000 + f" {WORD}",
+            "escaped quotes": 'gh pr create -R o/public-tool --body "' + '\\"' * 100_000 + f" {WORD}",
             "field flags": "gh api repos/o/public-tool/issues " + "-F " * 50_000 + f"body={WORD}",
             "substitutions": "gh pr create -R o/public-tool --body " + "$(cat " * 30_000 + WORD,
         }
         for name, command in shapes.items():
             with self.subTest(name):
-                self.assertLess(self.timed(command), 2.0)
+                started = time.time()
+                self.assertIsNotNone(self.refused(self.shell(command)))
+                self.assertLess(time.time() - started, 2.0)
+
+
+class OtherFolders(GuardCase):
+    """Writes from folders other than the session's own repo."""
+
+    def make_repo(self, name, origin):
+        path = os.path.join(self.home, name)
+        os.makedirs(path)
+        self.git("init", "-q", path)
+        self.git("-C", path, "remote", "add", "origin", origin)
+        return path
+
+    def test_a_write_from_a_private_folder_to_a_public_url_is_refused(self):
+        event = self.shell(f"gh issue comment https://github.com/o/public-tool/issues/5 --body {WORD}")
+        event["cwd"] = self.make_repo("private", "https://github.com/o/private-tool.git")
+        self.assertIsNotNone(self.refused(event))
+
+    def test_git_C_with_a_space_in_the_path_is_read(self):
+        spaced = self.make_repo("my repo", ORIGIN)
+        self.assertIsNotNone(self.refused(self.shell(f'git -C "{spaced}" commit -m {WORD}')))
 
 
 class HookInProcess(unittest.TestCase):
@@ -366,7 +465,7 @@ class HookInProcess(unittest.TestCase):
         self.asked = []
         self.hook.fetch_answer = self.fake_fetch
 
-    def fake_fetch(self, owner, name):
+    def fake_fetch(self, owner, name, timeout):
         self.asked.append((owner, name))
         return self.answers.pop(0) if self.answers else None
 
@@ -398,7 +497,7 @@ class AnswerMapping(HookInProcess):
             with self.subTest(name):
                 repo = ("o", f"row-{index}")
                 self.answers = [answer]
-                self.assertEqual(self.hook.repo_visibility(repo), expected)
+                self.assertEqual(self.hook.repo_visibility(repo, 5), expected)
                 self.assertEqual(self.asked[-1], repo)
 
 
@@ -407,40 +506,51 @@ class CachedAnswers(HookInProcess):
 
     def test_a_fresh_saved_answer_is_used_without_asking(self):
         self.save_cache(("o", "public-tool"), "public", 60)
-        self.assertEqual(self.hook.repo_visibility(("o", "public-tool")), "public")
+        self.assertEqual(self.hook.repo_visibility(("o", "public-tool"), 5), "public")
         self.assertEqual(self.asked, [])
 
     def test_an_old_answer_is_used_when_github_gives_none(self):
         self.save_cache(("o", "public-tool"), "hidden", 7200)
         self.answers = [None]
-        self.assertEqual(self.hook.repo_visibility(("o", "public-tool")), "hidden")
+        self.assertEqual(self.hook.repo_visibility(("o", "public-tool"), 5), "hidden")
         self.assertEqual(len(self.asked), 1)
 
     def test_an_old_answer_is_replaced_by_a_new_one(self):
         self.save_cache(("o", "public-tool"), "public", 7200)
         self.answers = [(200, b'{"private": true}')]
-        self.assertEqual(self.hook.repo_visibility(("o", "public-tool")), "private")
+        self.assertEqual(self.hook.repo_visibility(("o", "public-tool"), 5), "private")
 
     def test_an_answer_is_saved_with_its_time_and_reused(self):
         self.answers = [(404, b"")]
-        self.assertEqual(self.hook.repo_visibility(("o", "new-tool")), "hidden")
+        self.assertEqual(self.hook.repo_visibility(("o", "new-tool"), 5), "hidden")
         with open(self.hook.home_path(*self.hook.STATE_PARTS, "visibility.json"),
                   encoding="utf-8") as handle:
             saved = json.load(handle)["o/new-tool"]
         self.assertEqual((saved["visibility"], round(time.time() - saved["at"])), ("hidden", 0))
-        self.assertEqual(self.hook.repo_visibility(("o", "new-tool")), "hidden")
+        self.assertEqual(self.hook.repo_visibility(("o", "new-tool"), 5), "hidden")
         self.assertEqual(len(self.asked), 1)
 
     def test_no_answer_and_nothing_saved_gives_none(self):
         self.answers = [None]
-        self.assertIsNone(self.hook.repo_visibility(("o", "unknown-tool")))
+        self.assertIsNone(self.hook.repo_visibility(("o", "unknown-tool"), 5))
 
-    def test_no_listed_word_means_no_request(self):
-        self.set_words(f"{WORD}\n")
-        event = {"tool_name": "Bash", "cwd": self.home,
-                 "tool_input": {"command": "gh pr create --body clean -R o/public-tool"}}
-        self.assertIsNone(self.hook.refusal(self.hook.load_words(), event))
-        self.assertEqual(self.asked, [])
+
+class LookupNames(GuardCase):
+    """Only the repo a write goes to is asked about: no name from a copy or a listing."""
+
+    def test_names_from_copies_and_listings_are_never_asked(self):
+        hook = load_hook()
+        asked = []
+        hook.fetch_answer = lambda owner, name, timeout: asked.append((owner, name)) or None
+        env = {"HOME": self.home, "USERPROFILE": self.home, "BINDWRIGHT_HELPER": HELPER}
+        with unittest.mock.patch.dict(os.environ, env):
+            words = hook.load_words()
+            for command in (f"ls -R {WORD}/src && gh pr create --body clean",
+                            f"cp -R clients/{WORD} out && gh pr create --body clean"):
+                with self.subTest(command):
+                    look = hook.Lookups(self.repo, time.monotonic() + 25)
+                    self.assertIsNone(hook.refusal(words, self.shell(command), look))
+        self.assertEqual(asked, [])
 
 
 class Redirects(HookInProcess):
