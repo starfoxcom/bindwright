@@ -1036,8 +1036,7 @@ jobs:
         run: echo "::warning title=Self-hosted review runner::The routine review ran on a self-hosted runner. It holds the review account tokens, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
 
       # Files of the job's own: npm refuses /dev/null as both its user and
-      # its global config, a path under /dev/null is a real folder path in
-      # Git Bash on Windows, and job-level env cannot name the temp folder.
+      # its global config, and job-level env cannot name the temp folder.
       # The review action installs its packages with Bun, which reads a
       # global .bunfig.toml from XDG_CONFIG_HOME when that is set, reuses
       # a cached package without checking its hash again, and trusts the
@@ -2529,8 +2528,8 @@ jobs:
           with open(dest, 'w', encoding='utf-8', newline='') as f:
               f.write(body.replace('\n' + mark, '', 1))
           PYEOF
-          echo "review=$(base64 -w0 "$RUNNER_TEMP/answer-review.md")" >> "$GITHUB_OUTPUT"
-          echo "request=$(base64 -w0 "$RUNNER_TEMP/$STAGE-deep-request.md")" >> "$GITHUB_OUTPUT"
+          echo "review=$(base64 < "$RUNNER_TEMP/answer-review.md" | tr -d '\n')" >> "$GITHUB_OUTPUT"
+          echo "request=$(base64 < "$RUNNER_TEMP/$STAGE-deep-request.md" | tr -d '\n')" >> "$GITHUB_OUTPUT"
 
   post-review:
     name: Post review
