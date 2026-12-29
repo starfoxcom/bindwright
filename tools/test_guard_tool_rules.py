@@ -75,7 +75,7 @@ class ToolRulesObserveRowsTest(unittest.TestCase):
     RERUN = "`gh run rerun --failed` or `--job`"
     INTERACTIVE = "an interactive git command (`-i`, `-p`)"
     BODY = "an inline body for `gh pr` or `gh issue`"
-    SCRATCH = "a scratch file in a fixed folder (`/tmp`, `C:/tmp`)"
+    SCRATCH = "a scratch file written to a fixed folder (`/tmp`, `C:/tmp`)"
     JQ = "`jq` in Git Bash"
     SWITCH = "a branch switch chained with other commands"
     ROWS = (("git checkout develop && git pull", "bash", SWITCH),
@@ -92,9 +92,16 @@ class ToolRulesObserveRowsTest(unittest.TestCase):
             ('GIT_SEQUENCE_EDITOR="sed -i s/pick/fixup/" git rebase -i HEAD~3', "bash", None),
             ("gh pr create --title t --body b", "bash", BODY), ("gh issue comment 5 -b hi", "powershell", BODY),
             ("gh pr create -B develop --body-file x.md", "bash", None),
-            ("echo hi > /tmp/x", "bash", SCRATCH), ("ls C:/tmp", "powershell", SCRATCH),
-            ("ls /var/tmp/x", "bash", None), ("cat > /tmp/claude-1000/-home-x/abc/scratchpad/x", "bash", None),
-            ("ls C:/tmpfiles", "powershell", None),
+            ("echo hi > /tmp/x", "bash", SCRATCH), ("ls > C:\\tmp\\x", "powershell", SCRATCH),
+            ("make 2>>/tmp/x.log", "bash", SCRATCH), ("cd a && mkdir -p /tmp/x", "bash", SCRATCH),
+            ("make | tee -a /tmp/x", "bash", SCRATCH), ("cp a.txt C:/tmp/ 2>&1", "bash", SCRATCH),
+            ("mv a b /tmp; ls", "bash", SCRATCH),
+            ("cp /tmp/x .", "bash", None), ("mv /tmp/x a.txt && ls", "bash", None),
+            ("ls C:/tmp", "powershell", None), ("find /tmp -name x", "bash", None),
+            ("cat /tmp/x > a.txt", "bash", None), ("rm -rf /tmp/x", "bash", None),
+            ("echo hi > /tmp/tmp.Ab3dE9/x", "bash", None), ("echo hi > /var/tmp/x", "bash", None),
+            ("cat > /tmp/claude-1000/-home-x/abc/scratchpad/x", "bash", None),
+            ("mkdir C:/tmpfiles", "powershell", None),
             ("gh pr list | jq .", "bash", JQ), ("gh pr list --jq .", "bash", None),
             ("gh pr list | jq .", "powershell", None),
             ('git commit -m "gh run rerun 5 --failed; echo > /tmp/x"', "bash", None))

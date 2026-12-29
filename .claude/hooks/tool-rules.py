@@ -77,6 +77,15 @@ INLINE_CALL = re.compile(r"(?:^|[\s;&|(])(?:(?:python3?|py)(?:\.exe)?(?:[ \t]+-\
                          r"|node(?:\.exe)?(?:[ \t]+-\S+)*?[ \t]+(?:-e|-p|--eval|--print))[ \t]+['\"]", re.I)
 # One closed quoted part of such a script. A double-quoted one ends at a `$(` too, whose own quotes nest.
 SCRIPT_PART = re.compile(r"'[^']*'|\"(?:[^\"\\$]|\\.|\$(?!\())*(?:\"|(?=\$\())", re.S)
+# `/tmp` or `C:/tmp`, but not Claude Code's own scratchpad (`/tmp/claude-<id>/` on Linux) or a folder
+# `mktemp` made (`/tmp/tmp.<random>`), which no other session shares.
+FIXED_FOLDER = r"(?:/tmp|[a-z]:[\\/]tmp)(?![\w.-]|/claude-\d+/|[\\/]tmp\.\w)"
+# A plain write there: a redirect, a folder `mkdir` makes, a file `tee` writes, or the last argument
+# of `cp` or `mv`.
+FIXED_FOLDER_WRITE = (
+    r">\|?[ \t]*" + FIXED_FOLDER
+    + r"|(?:^|[;&|(\n])[ \t]*(?:(?:mkdir|tee)[ \t](?:[^;&|<>\n]*[ \t])?" + FIXED_FOLDER
+    + r"|(?:cp|mv)[ \t][^;&|<>\n]*[ \t]" + FIXED_FOLDER + r"[^\s;&|<>()]*[ \t]*(?:$|\d?[<>]|[;&|)\n]))")
 # What follows a here-document's whole word. Before anything else, HEREDOC has read only part of it.
 WORD_END = re.compile(r"[\s;&|<>()]|\Z")
 # Comments, quoted strings and escapes as each shell reads them, in one pass across lines, so
@@ -660,9 +669,7 @@ RULES = [
      cased(Followed(r"\bgh\s+(?:pr|issue)\s+(?:create|comment|edit|review)\b", r"\n|;&",
                     r"\s(?:--body|-b)(?:[=\s]|$)", flags=0)),
      "the shell can cut or change the text. Write the body to a file and pass `--body-file`.", OBSERVE),
-    ("a scratch file in a fixed folder (`/tmp`, `C:/tmp`)",
-     # Claude Code's own session scratchpad lives under /tmp/claude-<id>/ on Linux.
-     both(r"(?:^|(?<=[\s=>]))(?:/tmp|[a-z]:[\\/]tmp)(?![\w.-]|/claude-\d+/)"),
+    ("a scratch file written to a fixed folder (`/tmp`, `C:/tmp`)", both(FIXED_FOLDER_WRITE),
      "other sessions share it, and nothing cleans it up. Use the session's scratchpad instead.", OBSERVE),
     ("`jq` in Git Bash", lambda text, shell: GIT_BASH and shell == "bash" and JQ.search(bare(text, shell)),
      "Git Bash has no `jq`. Filter with the `--jq` option of `gh`, or with Python.", OBSERVE),
