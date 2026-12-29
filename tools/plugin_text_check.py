@@ -1,11 +1,12 @@
-"""Checks that the packed plugin is text and images only, so installing it runs nothing.
+"""Checks that the packed plugin holds only the parts listed here, so installing it starts nothing.
 
-Everything that runs ships in the helper package, which setup installs only at the version and
-SHA-256 the plugin pins. So the plugin may hold no script, no package manager's file, no hooks,
-mods or local servers, no text that is not plain UTF-8, no `@` file mention in a skill, command
-or agent, which would attach a file of the user's, and no skill frontmatter key outside
-SKILL_KEYS, such as `allowed-tools`, which would grant the skill permissions by itself.
-The packer runs this on every pack.
+Claude Code starts hooks, monitors and servers from files at fixed places in a plugin or from keys
+of its manifest, and gains new kinds over time. So this lists what the plugin may hold and refuses
+the rest: FILES, Markdown files one folder deep under skills/, and the manifest keys in
+MANIFEST_KEYS. Each text is plain UTF-8, no skill holds an `@` file mention, which would attach a
+file of the user's, and no skill's frontmatter has a key outside SKILL_KEYS, such as
+`allowed-tools`, which would grant the skill permissions by itself.
+Everything that runs ships in the helper package. The packer runs this on every pack.
 
     python tools/plugin_text_check.py DIR      -> lists each problem, exits 1 on any
 
@@ -17,24 +18,17 @@ import os
 import re
 import sys
 
-TEXT_EXTENSIONS = {".md", ".txt", ".json", ".yaml", ".yml"}
-# Extensionless files that hold text.
-TEXT_NAMES = {"LICENSE", ".gitignore"}
-IMAGE_MAGIC = {
-    ".png": [b"\x89PNG\r\n\x1a\n"],
-    ".jpg": [b"\xff\xd8\xff"],
-    ".jpeg": [b"\xff\xd8\xff"],
-    ".gif": [b"GIF87a", b"GIF89a"],
-    ".ico": [b"\x00\x00\x01\x00"],
+MANIFEST = ".claude-plugin/plugin.json"
+ICON = ".claude-plugin/icon.png"
+FILES = {MANIFEST, ICON, "README.md", "helper.json"}
+SKILL_FILE = re.compile(r"skills/[a-z-]+/[A-Za-z-]+\.md")
+FOLDER_MARKER = ".bindwright-pack.txt"
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+# Keys that only describe the plugin: none places a component, starts one or installs another plugin.
+MANIFEST_KEYS = {
+    "name", "displayName", "version", "description", "author", "homepage", "repository", "license",
+    "keywords", "documentationUrl", "supportUrl", "privacyPolicyUrl", "termsOfServiceUrl",
 }
-PACKAGE_FILES = {
-    "package.json", "package-lock.json", "npm-shrinkwrap.json", ".npmrc", "yarn.lock", ".yarnrc.yml",
-    "pnpm-lock.yaml", "pnpm-workspace.yaml", "bun.lock", "bun.lockb", "requirements.txt", "pyproject.toml",
-    "Pipfile", "Pipfile.lock", "poetry.lock", "uv.lock", "setup.py", "setup.cfg", "Gemfile", "Cargo.toml",
-}
-# What hooks, mods and local servers are declared with.
-DECLARATION_FILES = {"hooks/hooks.json", ".mcp.json"}
-MANIFEST_CODE_KEYS = {"hooks", "mcpServers", "modules", "lspServers"}
 # The frontmatter keys this plugin's skills use; all are core skill keys.
 SKILL_KEYS = {"name", "description", "disable-model-invocation", "argument-hint"}
 # The one frontmatter line form the check reads: `key: plain text` or `key: "JSON string"`.
@@ -46,11 +40,6 @@ YAML_INDICATORS = "-?:,[]{}#&*!|>'\"%@`"
 # file to attach, a dot file such as `.env` included. `name@marketplace` and an `@` right after a
 # backtick are not mentions.
 FILE_MENTION = re.compile(r"(?:^|\s)@\S")
-MENTION_FOLDERS = ("skills/", "commands/", "agents/")
-
-
-def _is_webp(data):
-    return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
 
 
 def _frontmatter_value_ok(value):
@@ -85,6 +74,17 @@ def _frontmatter_problems(rel, text):
     return ["%s has frontmatter keys the plugin's skills may not carry: %s" % (rel, ", ".join(extra))] if extra else []
 
 
+def _manifest_problems(text):
+    try:
+        manifest = json.loads(text)
+    except ValueError:
+        manifest = None
+    if not isinstance(manifest, dict):
+        return ["%s is not a JSON object" % MANIFEST]
+    extra = sorted(set(manifest) - MANIFEST_KEYS)
+    return ["%s has keys outside the allowed list: %s" % (MANIFEST, ", ".join(extra))] if extra else []
+
+
 def _text_problems(rel, data):
     if b"\0" in data:
         return ["%s holds a NUL byte" % rel]
@@ -92,52 +92,37 @@ def _text_problems(rel, data):
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         return ["%s is not UTF-8" % rel]
-    if text.lstrip("﻿").startswith("#!"):
-        return ["%s starts with #!" % rel]
     text = text.replace("\r\n", "\n")
-    problems = []
-    if rel.startswith(MENTION_FOLDERS):
-        problems += [
-            "%s:%d holds an @ file mention, which attaches a file" % (rel, number)
-            for number, line in enumerate(text.split("\n"), 1)
-            if FILE_MENTION.search(line)
-        ]
-    if rel.endswith("SKILL.md") or rel.startswith(("agents/", "commands/")):
-        problems += _frontmatter_problems(rel, text)
-    if rel == ".claude-plugin/plugin.json":
-        code = sorted(MANIFEST_CODE_KEYS & set(json.loads(text)))
-        problems += ["plugin.json declares %s" % ", ".join(code)] if code else []
-    return problems
+    if rel == MANIFEST:
+        return _manifest_problems(text)
+    if not SKILL_FILE.fullmatch(rel):
+        return []
+    problems = [
+        "%s:%d holds an @ file mention, which attaches a file" % (rel, number)
+        for number, line in enumerate(text.split("\n"), 1)
+        if FILE_MENTION.search(line)
+    ]
+    return problems + (_frontmatter_problems(rel, text) if rel.endswith("/SKILL.md") else [])
 
 
 def problems_in(files):
     """Every rule `files` ({path in the plugin: bytes}) breaks, as plain lines."""
     out = []
     for rel in sorted(files):
-        data = files[rel]
-        name = rel.rsplit("/", 1)[-1]
-        ext = os.path.splitext(name)[1].lower()
-        if name in PACKAGE_FILES:
-            out.append("%s is a package manager's file" % rel)
-        elif rel in DECLARATION_FILES:
-            out.append("%s declares hooks or a local server" % rel)
-        elif ext in IMAGE_MAGIC:
-            if not any(data.startswith(m) for m in IMAGE_MAGIC[ext]):
-                out.append("%s is not the image its name says" % rel)
-        elif ext == ".webp":
-            if not _is_webp(data):
-                out.append("%s is not the image its name says" % rel)
-        elif ext in TEXT_EXTENSIONS or name in TEXT_NAMES:
-            out += _text_problems(rel, data)
+        if rel not in FILES and not SKILL_FILE.fullmatch(rel):
+            out.append("%s is not a file the plugin may hold" % rel)
+        elif rel == ICON:
+            out += [] if files[rel].startswith(PNG_MAGIC) else ["%s is not a PNG image" % rel]
         else:
-            out.append("%s is not Markdown, text, JSON, YAML or an allowed image" % rel)
+            out += _text_problems(rel, files[rel])
     return out
 
 
 def read_folder(root):
+    """The files under `root`, but for the marker the packer leaves in a folder pack, which no zip holds."""
     files = {}
     for dirpath, _, filenames in os.walk(root):
-        for name in filenames:
+        for name in set(filenames) - {FOLDER_MARKER}:
             path = os.path.join(dirpath, name)
             with open(path, "rb") as fh:
                 files[os.path.relpath(path, root).replace(os.sep, "/")] = fh.read()
@@ -152,7 +137,7 @@ def main(argv):
         print(line)
     if found:
         sys.exit(1)
-    print("The plugin holds only text and images")
+    print("The plugin holds only the parts it may")
 
 
 if __name__ == "__main__":

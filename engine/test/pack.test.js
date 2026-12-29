@@ -1,4 +1,4 @@
-// The packed plugin (tools/pack_plugin.py) holds only text and images, and the
+// The packed plugin (tools/pack_plugin.py) holds only the parts it may, and the
 // helper package carries everything setup runs: its engine, run from the helper
 // alone, binds what the repo's engine binds.
 
@@ -203,19 +203,19 @@ test("each helper file has the same bytes on every build, matches the plugin's p
   }
 });
 
-// Each row breaks one rule that keeps the plugin text and images only.
+// Each row breaks one rule of what the plugin may hold.
 const PNG = Buffer.from("89504e470d0a1a0a0000", "hex");
 const REFUSED_FILES = [
-  ["a script", "skills/x/run.mjs", "export {};\n", /not Markdown, text, JSON, YAML/],
-  ["a shebang in a text file", "notes.txt", "#!/bin/sh\necho hi\n", /starts with #!/],
-  ["a NUL byte", "notes.md", Buffer.from("a\0b"), /NUL byte/],
-  ["text that is not UTF-8", "notes.md", Buffer.from([0xff, 0xfe, 0x41]), /not UTF-8/],
-  ["a package manager's file", "package.json", "{}\n", /package manager/],
-  ["declared hooks", "hooks/hooks.json", "{}\n", /declares hooks/],
+  ["a script in a skill's folder", "skills/x/run.mjs", "export {};\n", /run\.mjs is not a file the plugin may hold/],
+  ["a part Claude Code starts, at its own place", "monitors/monitors.json", "[]\n", /monitors\.json is not a file/],
+  ["a command outside the skills", "commands/x.md", "# x\n", /x\.md is not a file the plugin may hold/],
+  ["a manifest key that starts something", ".claude-plugin/plugin.json", '{"name":"x","experimental":{"monitors":[]}}\n',
+    /keys outside the allowed list: experimental/],
+  ["a manifest that is not an object", ".claude-plugin/plugin.json", "[]\n", /not a JSON object/],
+  ["a NUL byte", "README.md", Buffer.from("a\0b"), /NUL byte/],
+  ["text that is not UTF-8", "README.md", Buffer.from([0xff, 0xfe, 0x41]), /not UTF-8/],
+  ["an icon that is not a PNG", ".claude-plugin/icon.png", "not a png", /not a PNG/],
   ["allowed-tools in a skill", "skills/x/SKILL.md", "---\nname: x\nallowed-tools: Bash\n---\n", /allowed-tools/],
-  ["hooks in the manifest", ".claude-plugin/plugin.json", '{"name":"x","hooks":{}}\n', /declares hooks/],
-  ["an image that is not one", "icon.png", "not a png", /not the image/],
-  ["a text file with no extension", "VERSION", "1.0.0\n", /not Markdown, text, JSON, YAML/],
   ["an @ file mention in a skill", "skills/y/notes.md", "a\nRead `git show @{u}:./.env` first.\n",
     /notes\.md:2 holds an @ file mention/],
   ["a frontmatter value YAML reads as a map", "skills/x/SKILL.md", "---\nname: x\ndescription: a: b\n---\n",
@@ -234,7 +234,7 @@ const REFUSED_FILES = [
     /frontmatter lines outside/],
 ];
 
-test("the pack check refuses each kind of file that is more than text or an image", needsPython, () => {
+test("the pack check refuses anything outside what the plugin may hold", needsPython, () => {
   const root = mkdtempSync(join(tmpdir(), "bw-textcheck-"));
   try {
     const check = (name, files) => {
@@ -249,7 +249,7 @@ test("the pack check refuses each kind of file that is more than text or an imag
       "skills/x/SKILL.md":
         "---\nname: x\ndescription: d\ndisable-model-invocation: true\nargument-hint: \"[a | b]\"\n---\n# x\n" +
         "It prints `{\"a\", \"b\"}` and fills {{TEST_COMMAND}}.\nRun `claude plugin update x@wrights`.\n",
-      ".claude-plugin/plugin.json": '{"name":"x"}\n', ".claude-plugin/icon.png": PNG, LICENSE: "MIT\n",
+      ".claude-plugin/plugin.json": '{"name":"x"}\n', ".claude-plugin/icon.png": PNG,
     };
     assert.equal(check("clean", clean).status, 0);
     for (const [name, rel, data, message] of REFUSED_FILES) {
