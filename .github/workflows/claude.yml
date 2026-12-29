@@ -57,7 +57,8 @@ on:
 # with no name, and one for every hook the runner's config names, into the checkout's own
 # config, which covers Git 2.54 too. The checkout itself runs before that, under this block
 # alone, so keep such keys, and on Git 2.54 any hook, out of a self-hosted runner's config.
-# On Windows a hook whose name is not valid UTF-8 gets no switch of its own, so keep it out too.
+# A GIT_CONFIG variable in the runner's environment stops the checkout, so keep it out too.
+# The jobs are written for Linux runners.
 env:
   GIT_CONFIG_COUNT: "14"
   GIT_CONFIG_KEY_0: core.hooksPath
@@ -1061,11 +1062,14 @@ jobs:
           # The check runs under env -i in this clone, which has a config of its
           # own: the checkout's hooks-off switches go into it too, and one for
           # each hook the runner's config includes for this folder alone.
-          LC_ALL=C git config --local -z --get-regexp '^(core\.hookspath|core\.fsmonitor|hook\..*\.enabled)$' \
-            > "$tree.switches"
-          while IFS= read -r -d '' entry; do
-            git -C "$tree" config --local "${entry%%$'\n'*}" "${entry#*$'\n'}"
-          done < "$tree.switches"
+          (
+            export LC_ALL=C
+            git config --local -z --get-regexp '^(core\.hookspath|core\.fsmonitor|hook\..*\.enabled)$' \
+              > "$tree.switches"
+            while IFS= read -r -d '' entry; do
+              git -C "$tree" config --local "${entry%%$'\n'*}" "${entry#*$'\n'}"
+            done < "$tree.switches"
+          )
           # The keys of every hook git reads in a folder: under this job's settings, then under
           # none, as the review action's wrappers run git.
           pattern='^hook\..*\.(command|event)$'
@@ -1085,10 +1089,13 @@ jobs:
             if [ ! -e "$system" ] || cat "$system" > /dev/null 2>&1; then return 1; fi
             "${bare[@]}" GIT_CONFIG_NOSYSTEM=1 "${read[@]}" || [ $? -eq 1 ]
           }
-          LC_ALL=C hook_keys "$tree" > "$tree.names"
-          while IFS= read -r -d '' key; do
-            git -C "$tree" config --local "${key%.*}.enabled" false
-          done < "$tree.names"
+          (
+            export LC_ALL=C
+            hook_keys "$tree" > "$tree.names"
+            while IFS= read -r -d '' key; do
+              git -C "$tree" config --local "${key%.*}.enabled" false
+            done < "$tree.names"
+          )
           mkdir -p "$tree/.git/info"
           cp .git/info/attributes "$tree/.git/info/attributes"
           git -C "$tree" checkout --quiet --detach "$merge"
@@ -1485,10 +1492,13 @@ jobs:
             "${bare[@]}" GIT_CONFIG_NOSYSTEM=1 "${read[@]}" || [ $? -eq 1 ]
           }
           names=$(mktemp "$RUNNER_TEMP/hook-names.XXXXXX")
-          LC_ALL=C hook_keys "$wt" > "$names"
-          while IFS= read -r -d '' key; do
-            git config --local "${key%.*}.enabled" false
-          done < "$names"
+          (
+            export LC_ALL=C
+            hook_keys "$wt" > "$names"
+            while IFS= read -r -d '' key; do
+              git config --local "${key%.*}.enabled" false
+            done < "$names"
+          )
           rm -f "$names"
           git -C "$wt" reset --quiet --hard --no-recurse-submodules
           if ! git -C "$wt" rev-parse --verify --quiet "$BASE_SHA^{commit}" >/dev/null; then
