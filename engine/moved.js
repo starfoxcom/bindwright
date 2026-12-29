@@ -2,26 +2,23 @@
 // reports a clash at the section's old place, though the old text still stands word for word at the new one.
 // moved.py is the Python twin; a test runs both on the same cases.
 
-import { BLANK, CLOSE, MARKER_LINE, OPEN } from "./keep.js";
+import { BLANK, MARKER_LINE, bare, clashFrom, keptSections } from "./keep.js";
 
 const HEADING = /^#{1,6}[ \t]/;
 
-const bare = (line) => (line.endsWith("\r") ? line.slice(0, -1) : line);
-
 // The merge as parts in order. Each part's `lines` are the repo's side; a clash also has the `base` and
 // `theirs` sides, and `raw`, its lines with git's markers.
-function partsOf(lines, [ours, base, theirs]) {
+function partsOf(lines, labels) {
   const names = lines.map(bare);
   const parts = [];
   let plain = [];
   for (let at = 0; at < lines.length; at++) {
-    const middle = names[at] === `<<<<<<< ${ours}` ? names.indexOf(`||||||| ${base}`, at) : -1;
-    const split = middle < 0 ? -1 : names.indexOf("=======", middle);
-    const end = split < 0 ? -1 : names.indexOf(`>>>>>>> ${theirs}`, split);
-    if (end < 0) {
+    const clash = clashFrom(names, at, labels);
+    if (clash === null) {
       plain.push(lines[at]);
       continue;
     }
+    const { middle, split, end } = clash;
     parts.push({ lines: plain }, {
       lines: lines.slice(at + 1, middle),
       base: lines.slice(middle + 1, split),
@@ -52,22 +49,23 @@ function placeOf(text, lines) {
   return { at: fits[0], heading };
 }
 
-// Whether any of the `count` lines from `at` belongs to a kept section, its markers included.
-function touchesKept(lines, at, count) {
-  let isInside = false;
-  return lines.slice(0, at + count).some((line, i) => {
-    const isClose = line.includes(CLOSE);
-    if (isClose) isInside = false;
-    else if (line.includes(OPEN)) isInside = true;
-    return i >= at && (isInside || isClose);
-  });
+// Whether the new text holds the old one's headings and no others, and opens in the same section. Text of a
+// neighbouring section that git put in the same clash would otherwise move along with it.
+function hasSameSections(old, now) {
+  const headings = (lines) => lines.filter((line) => HEADING.test(line)).join("\n");
+  return headings(old) === headings(now) && HEADING.test(old[0]) === HEADING.test(now[0]);
 }
 
+// Whether any of the `count` lines from `at` belongs to a kept section, its markers included.
+const touchesKept = (lines, at, count) => keptSections(lines.join("\n"), "the merged text")
+  .some(([first, last]) => first <= at + count && last > at);
+
 // Where the text a clash is about stands now: its part, its place there and its length. Null unless it is in the
-// section it had in `base`, outside every clash and kept section, while the clash is in another section.
+// section it had in `base`, outside every clash and kept section, while the clash is in another section, and
+// the templates' text brings no other section with it.
 function movedPlace(clash, parts, base) {
-  const old = trimmed(clash.base).map(bare);
-  if (old.length === 0 || trimmed(clash.theirs).length === 0) return null;
+  const [old, changed] = [clash.base, clash.theirs].map((lines) => trimmed(lines).map(bare));
+  if (old.length === 0 || changed.length === 0 || !hasSameSections(old, changed)) return null;
   const rows = parts.flatMap((part) => part.lines.map((_, at) => ({ part, at })));
   const repo = parts.flatMap((part) => part.lines.map(bare));
   const [before, now] = [placeOf(old, base), placeOf(old, repo)];

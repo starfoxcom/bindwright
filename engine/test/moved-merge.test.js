@@ -44,6 +44,9 @@ const CLASHING = {
     doc(TIMES("wait 45"), B, "## D\n\nwait 30"), doc(TIMES("wait 60"), B)],
   "a line moved within its section": [doc("## A\n\none\n\ntwo\n\nthree"),
     doc("## A\n\nmine\n\ntwo\n\nthree\n\none"), doc("## A\n\nnew\n\ntwo\n\nthree")],
+  "a new section after the moved one": [BASE, doc(A, C, B), doc(A, B, NEW, "## D\n\nd text")],
+  "a new section before the moved one": [BASE, doc(A, C, B), doc(A, B, "## D\n\nd text", NEW)],
+  "a line added to the section above the moved one": [BASE, doc(A, C, B), doc(A, `${B}\n\nb seven`, NEW)],
   "a line that reads as a marker": [doc(A, B, C), doc(A, C, B, "Title\n======="), THEIRS],
 };
 

@@ -79,6 +79,11 @@ def kept_sections(text, file):
     return sections
 
 
+def bare(line):
+    """The line without the carriage return a Windows line ending leaves on it."""
+    return line[:-1] if line.endswith("\r") else line
+
+
 def _is_only_kept(lines):
     """Whether every line is blank or part of a kept section that opens and closes here."""
     is_inside = False
@@ -143,9 +148,21 @@ def _beside_kept(ours, base, theirs):
     return fits[0] if len(fits) == 1 else None
 
 
-def line_index(lines, mark, start):
+def _line_index(lines, mark, start):
     """The first line from `start` on that equals the mark, -1 for none or a negative start."""
     return next((i for i in range(start, len(lines)) if lines[i] == mark), -1) if start >= 0 else -1
+
+
+def clash_from(lines, at, labels):
+    """Where the clash that opens on line `at` of a `git merge-file --diff3` result has its middle, split
+    and end marker lines, None when none opens there. `lines` come without their line endings; `labels`
+    are the merge's own, the repo's first."""
+    if lines[at] != "<<<<<<< " + labels[0]:
+        return None
+    middle = _line_index(lines, "||||||| " + labels[1], at)
+    split = _line_index(lines, "=======", middle)
+    end = _line_index(lines, ">>>>>>> " + labels[2], split)
+    return None if end < 0 else (middle, split, end)
 
 
 # A line of a text that reads as one git writes around a clash.
@@ -169,32 +186,30 @@ def settle_kept_clashes(merged, labels, texts):
     if not merged[1] or any(MARKER_LINE.search(text) for text in texts):
         return merged
     lines = merged[0].split("\n")
-    bare = [line[:-1] if line.endswith("\r") else line for line in lines]
+    names = [bare(line) for line in lines]
     edges = 2 if any(_FRONT_OPENER.match(text) for text in texts) else 0
     fence = ""
     out = []
     conflicts = 0
     at = 0
     while at < len(lines):
-        if bare[at] != "<<<<<<< " + labels[0]:
+        clash = clash_from(names, at, labels)
+        if clash is None:
             fence = _fence_after(fence, lines[at])
             if edges and not fence and _FRONT_EDGE.match(lines[at]):
                 edges -= 1
             out.append(lines[at])
             at += 1
             continue
-        middle = line_index(bare, "||||||| " + labels[1], at)
-        split = line_index(bare, "=======", middle)
-        end = line_index(bare, ">>>>>>> " + labels[2], split)
-        if any(_fence_after("", line) for line in lines[at + 1:max(at, end)]):
+        middle, split, end = clash
+        if any(_fence_after("", line) for line in lines[at + 1:end]):
             fence = _UNSURE
         settled = None
-        if end >= 0 and not edges and not fence:
+        if not edges and not fence:
             settled = _beside_kept(lines[at + 1:middle], lines[middle + 1:split], lines[split + 1:end])
-        last = max(at, end)
         if settled is None:
             conflicts += 1
-            settled = lines[at:last + 1]
+            settled = lines[at:end + 1]
         out.extend(settled)
-        at = last + 1
+        at = end + 1
     return "\n".join(out), conflicts

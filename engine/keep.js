@@ -72,6 +72,9 @@ export function keptSections(text, file) {
 
 export const BLANK = /^[ \t\r]*$/;
 
+// The line without the carriage return a Windows line ending leaves on it.
+export const bare = (line) => (line.endsWith("\r") ? line.slice(0, -1) : line);
+
 // Whether every line is blank or part of a kept section that opens and closes here.
 function isOnlyKept(lines) {
   let isInside = false;
@@ -136,6 +139,16 @@ export const MARKER_LINE = /(?:^|\n)(?:<{7} |\|{7} |>{7} |={7}\r?(?:\n|$))/;
 const FRONT_OPENER = /^\uFEFF?\s*---/;
 const FRONT_EDGE = /^\uFEFF?---[ \t]*\r?$/;
 
+// Where the clash that opens on line `at` of a `git merge-file --diff3` result has its other marker lines, null
+// when none opens there. `lines` come without their line endings; `labels` are the merge's own, the repo's first.
+export function clashFrom(lines, at, [ours, base, theirs]) {
+  if (lines[at] !== `<<<<<<< ${ours}`) return null;
+  const middle = lines.indexOf(`||||||| ${base}`, at);
+  const split = middle < 0 ? -1 : lines.indexOf("=======", middle);
+  const end = split < 0 ? -1 : lines.indexOf(`>>>>>>> ${theirs}`, split);
+  return end < 0 ? null : { middle, split, end };
+}
+
 // Git reports changes on neighbouring lines as a clash, so a kept section right beside a line the
 // templates changed clashes though neither side touched the other's text. Settles those clashes in
 // a `git merge-file --diff3` result, { text, conflicts }, and leaves every other one as it is.
@@ -145,29 +158,27 @@ const FRONT_EDGE = /^\uFEFF?---[ \t]*\r?$/;
 // every clash, and a clash that holds a fence leaves the rest of the text unsure.
 export function settleKeptClashes(merged, labels, texts) {
   if (!merged.conflicts || texts.some((text) => MARKER_LINE.test(text))) return merged;
-  const [ours, base, theirs] = labels;
   const lines = merged.text.split("\n");
-  const bare = lines.map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+  const names = lines.map(bare);
   let edges = texts.some((text) => FRONT_OPENER.test(text)) ? 2 : 0;
   let fence = "";
   const out = [];
   let conflicts = 0;
   for (let at = 0; at < lines.length; at++) {
-    if (bare[at] !== `<<<<<<< ${ours}`) {
+    const clash = clashFrom(names, at, labels);
+    if (clash === null) {
       fence = fenceAfter(fence, lines[at]);
       if (edges && !fence && FRONT_EDGE.test(lines[at])) edges--;
       out.push(lines[at]);
       continue;
     }
-    const middle = bare.indexOf(`||||||| ${base}`, at);
-    const split = middle < 0 ? -1 : bare.indexOf("=======", middle);
-    const end = split < 0 ? -1 : bare.indexOf(`>>>>>>> ${theirs}`, split);
-    if (lines.slice(at + 1, Math.max(at, end)).some((line) => fenceAfter("", line))) fence = UNSURE;
-    const settled = end < 0 || edges || fence ? null
+    const { middle, split, end } = clash;
+    if (lines.slice(at + 1, end).some((line) => fenceAfter("", line))) fence = UNSURE;
+    const settled = edges || fence ? null
       : besideKept(lines.slice(at + 1, middle), lines.slice(middle + 1, split), lines.slice(split + 1, end));
     if (settled === null) conflicts++;
-    out.push(...(settled ?? lines.slice(at, Math.max(at, end) + 1)));
-    at = Math.max(at, end);
+    out.push(...(settled ?? lines.slice(at, end + 1)));
+    at = end;
   }
   return { text: out.join("\n"), conflicts };
 }

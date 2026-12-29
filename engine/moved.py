@@ -4,31 +4,25 @@ the new one. The Python twin of moved.js; a test runs both on the same cases."""
 
 import re
 
-from keep import CLOSE, MARKER_LINE, OPEN, line_index
+from keep import MARKER_LINE, bare, clash_from, kept_sections
 
 _HEADING = re.compile(r"#{1,6}[ \t]")
-
-
-def _bare(line):
-    return line[:-1] if line.endswith("\r") else line
 
 
 def _parts_of(lines, labels):
     """The merge as parts in order. Each part's "lines" are the repo's side; a clash also has the
     "base" and "theirs" sides, and "raw", its lines with git's markers."""
-    names = [_bare(line) for line in lines]
+    names = [bare(line) for line in lines]
     parts = []
     plain = []
     at = 0
     while at < len(lines):
-        is_clash = names[at] == "<<<<<<< " + labels[0]
-        middle = line_index(names, "||||||| " + labels[1], at) if is_clash else -1
-        split = line_index(names, "=======", middle)
-        end = line_index(names, ">>>>>>> " + labels[2], split)
-        if end < 0:
+        clash = clash_from(names, at, labels)
+        if clash is None:
             plain.append(lines[at])
             at += 1
             continue
+        middle, split, end = clash
         parts.append({"lines": plain})
         parts.append({
             "lines": lines[at + 1:middle],
@@ -61,29 +55,28 @@ def _place_of(text, lines):
     return fits[0], heading
 
 
-def _touches_kept(lines, first, count):
-    """Whether any of the `count` lines from `first` belongs to a kept section, its markers included."""
-    is_inside = False
-    for at, line in enumerate(lines[:first + count]):
-        is_close = CLOSE in line
-        if is_close:
-            is_inside = False
-        elif OPEN in line:
-            is_inside = True
-        if at >= first and (is_inside or is_close):
-            return True
-    return False
+def _has_same_sections(old, now):
+    """Whether the new text holds the old one's headings and no others, and opens in the same section.
+    Text of a neighbouring section that git put in the same clash would otherwise move along with it."""
+    old_headings, headings = ([line for line in lines if _HEADING.match(line)] for lines in (old, now))
+    return old_headings == headings and bool(_HEADING.match(old[0])) == bool(_HEADING.match(now[0]))
+
+
+def _touches_kept(lines, at, count):
+    """Whether any of the `count` lines from `at` belongs to a kept section, its markers included."""
+    kept = kept_sections("\n".join(lines), "the merged text")
+    return any(first <= at + count and last > at for first, last in kept)
 
 
 def _moved_place(clash, parts, base):
     """Where the text a clash is about stands now: its part, its place there and its length. None
     unless it is in the section it had in `base`, outside every clash and kept section, while the
-    clash is in another section."""
-    old = [_bare(line) for line in _trimmed(clash["base"])]
-    if not old or not _trimmed(clash["theirs"]):
+    clash is in another section, and the templates' text brings no other section with it."""
+    old, changed = ([bare(line) for line in _trimmed(clash[side])] for side in ("base", "theirs"))
+    if not old or not changed or not _has_same_sections(old, changed):
         return None
     rows = [(part, at) for part in parts for at in range(len(part["lines"]))]
-    repo = [_bare(line) for part in parts for line in part["lines"]]
+    repo = [bare(line) for part in parts for line in part["lines"]]
     before, now = _place_of(old, base), _place_of(old, repo)
     if before is None or now is None or before[1] != now[1]:
         return None
@@ -91,7 +84,7 @@ def _moved_place(clash, parts, base):
     number = next(i for i, part in enumerate(parts) if part is clash)
     clash_at = sum(len(part["lines"]) for part in parts[:number])
     above = _heading_at(repo, clash_at - 1) if clash_at else None
-    is_same_section = above == heading or heading in [_bare(line) for line in clash["lines"]]
+    is_same_section = above == heading or heading in [bare(line) for line in clash["lines"]]
     part, at = rows[first]
     is_in_one_part = rows[first + len(old) - 1][0] is part and "base" not in part
     if is_same_section or not is_in_one_part or _touches_kept(repo, first, len(old)):
@@ -108,7 +101,7 @@ def settle_moved_clashes(merged, labels, texts):
     if not merged[1] or any(MARKER_LINE.search(text) for text in texts):
         return merged
     parts = _parts_of(merged[0].split("\n"), labels)
-    base = [_bare(line) for line in texts[1].split("\n")]
+    base = [bare(line) for line in texts[1].split("\n")]
     ending = "\r" if "\r\n" in texts[0] else ""
     conflicts = merged[1]
     for clash in [part for part in parts if "base" in part]:
@@ -116,10 +109,10 @@ def settle_moved_clashes(merged, labels, texts):
         if place is None:
             continue
         part, at, count = place
-        text = [_bare(line) + ending for line in _trimmed(clash["theirs"])]
+        text = [bare(line) + ending for line in _trimmed(clash["theirs"])]
         # The file's last line may have no line ending.
         if not part["lines"][at + count - 1].endswith("\r"):
-            text[-1] = _bare(text[-1])
+            text[-1] = bare(text[-1])
         part["lines"][at:at + count] = text
         del clash["base"]
         conflicts -= 1
