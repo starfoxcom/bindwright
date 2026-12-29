@@ -18,10 +18,12 @@ const SKIPPED_FOLDER = "node_modules";
 // An env file with one of these name parts is a template, which holds no live secret.
 const PLACEHOLDER_PARTS = new Set(["example", "sample", "template", "dist"]);
 const ENV_NAME = /^\.env($|\P{L})|\.env$/u;
-const BACKUP_NAME = /\.(bak|dump|sqlite3?)$|\.(sql|dump|sqlite3?)\.(gz|bz2|xz|zip|7z)$/;
+// What editors and hand-made copies leave beside a file, and database files and dumps.
+const BACKUP_NAME =
+  /(~|\.(bak|old|orig|save|swp|dump|sqlite3?))$|\.(sql|dump|sqlite3?)\.(gz|bz2|xz|zst|zip|7z)$/;
 // Archives and plain SQL are often meant to be there (a download, a schema, a migration), so they
 // count only when a whole word of the name says backup: "dbeaver.zip" does not.
-const ARCHIVE_OR_SQL_NAME = /\.(sql|zip|7z|rar|tar|tar\.(gz|bz2|xz|zst)|tgz|tbz2|txz)$/;
+const ARCHIVE_OR_SQL_NAME = /\.(sql|zip|7z|rar|tar|tgz|tbz2|txz|gz|bz2|xz|zst)$/;
 const BACKUP_WORD = /(^|\P{L})(backups?|db|databases?|dumps?)\P{L}/u;
 
 const slashed = (path) => path.replace(/\\/g, "/");
