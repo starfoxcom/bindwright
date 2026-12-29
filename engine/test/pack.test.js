@@ -20,6 +20,9 @@ function run(cmd, args) {
   return spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 }
 
+// Claude Code cuts what a command prints at about 30,000 characters, and a skill's step file is read whole.
+const READ_LIMIT = 28_000;
+
 const needsPython = { skip: !python && "needs Python 3.8+" };
 
 test("the helper binds what the repo's engine binds, and the plugin ships no code", needsPython, () => {
@@ -56,10 +59,14 @@ test("the helper binds what the repo's engine binds, and the plugin ships no cod
     const listed = run(python, [join(helper, "engine", "home.py"), "list-hooks", "--home", root]);
     assert.equal(listed.status, 0, listed.stderr || listed.stdout);
 
-    // Every path a skill names, in the plugin or the helper, is in that pack.
-    for (const name of readdirSync(join(out, "skills"))) {
-      const text = readFileSync(join(out, "skills", name, "SKILL.md"), "utf8");
-      for (const [, base, rel] of text.matchAll(/(\$\{CLAUDE_PLUGIN_ROOT\}|<helper>)\/([\w./-]*\w)/g)) {
+    // Every path a skill's files name, in the plugin or the helper, is in that pack.
+    const skillFiles = readdirSync(join(out, "skills")).flatMap((skill) =>
+      readdirSync(join(out, "skills", skill)).map((file) => `${skill}/${file}`));
+    for (const name of skillFiles) {
+      const text = readFileSync(join(out, "skills", name), "utf8");
+      const isShort = name.endsWith("/SKILL.md") || text.length < READ_LIMIT;
+      assert.ok(isShort, `${name} is ${text.length} characters long, so a read of it may come back cut`);
+      for (const [, base, rel] of text.matchAll(/(\$\{CLAUDE_PLUGIN_ROOT\}|<plugin>|<helper>)\/([\w./-]*\w)/g)) {
         if (rel.includes("<")) continue;
         const folder = base === "<helper>" ? helper : out;
         assert.ok(existsSync(join(folder, rel)), `${name} names ${base}/${rel}, which the pack lacks`);
