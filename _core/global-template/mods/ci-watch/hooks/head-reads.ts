@@ -3,11 +3,11 @@ import type { EngineInterface } from 'claude-code'
 import {
   jsonLines, keptText, type Listed, listedText, type ReadText, RECORD, VERSION, versionAt,
 } from './bind-reads'
-import { gitIn } from './branch'
+import { readCommits } from './branch'
 import { ghApi } from './nothing-new'
 
 // How a Bindwright update's exemptions read the head of a PR: from GitHub for a branch it holds, or from the
-// session's clone for a commit a push is about to send. Every read that is not clean is undefined.
+// clone that holds the commit a push is about to send. Every read that is not clean is undefined.
 
 /** A PR head's files, read in one place, so its exemptions ask the same questions of either copy. */
 export type Head = {
@@ -21,8 +21,11 @@ export type Head = {
   patchesOf: (paths: readonly string[]) => Promise<Map<string, string | null> | undefined>
 }
 
-/** A PR's base on GitHub, and the local commit its head becomes. */
-export type Commits = { baseTip: string; tip: string }
+/**
+ * A PR's base on GitHub, and the local commit its head becomes, in the shell's folder or in `clone` when the push
+ * runs in another one.
+ */
+export type Commits = { baseTip: string; tip: string; clone?: string }
 
 // The patches GitHub's compare shows for the named files. A JSON string is a jq string literal: both escape the same
 // characters, and JSON writes no `\(`.
@@ -45,27 +48,28 @@ export function gitHubHead($: EngineInterface, repo: string, compare: string, he
   }
 }
 
-// The text of a git object in the session's clone, or undefined when it is not there or is not UTF-8, which reads as
+// The text of a git object in the commits' clone, or undefined when it is not there or is not UTF-8, which reads as
 // U+FFFD.
-async function blobText($: EngineInterface, name: string): Promise<string | undefined> {
-  const blob = await gitIn($, undefined, ['cat-file', 'blob', name], { isTrimmed: false })
+async function blobText($: EngineInterface, { clone }: Commits, name: string): Promise<string | undefined> {
+  const blob = await readCommits($, clone, ['cat-file', 'blob', name], { isTrimmed: false })
   return blob.exitCode === 0 && !blob.out.includes('\uFFFD') ? blob.out : undefined
 }
 
 type BindRecord = { version?: unknown; files?: Record<string, unknown> }
 
 // The bind record at a local commit, or undefined when it is missing or not a JSON object.
-async function localRecord($: EngineInterface, tip: string): Promise<BindRecord | undefined> {
-  const text = await blobText($, `${tip}:${RECORD}`)
+async function localRecord($: EngineInterface, commits: Commits): Promise<BindRecord | undefined> {
+  const text = await blobText($, commits, `${commits.tip}:${RECORD}`)
   const record = text === undefined ? undefined : jsonLines([text])?.[0]
   return typeof record === 'object' && record !== null ? record : undefined
 }
 
 // A file's patch as GitHub shows it: git's hunks without the header before them, null for a change without any and for
 // one that also changes the file's mode, which the hunks do not show.
-async function localPatch($: EngineInterface, { baseTip, tip }: Commits, path: string) {
+async function localPatch($: EngineInterface, { baseTip, tip, clone }: Commits, path: string) {
   const options = ['-r', '-p', '--no-renames', '--no-ext-diff', '--no-textconv', '--unified=3']
-  const diff = await gitIn($, undefined, ['diff-tree', ...options, baseTip, tip, '--', path], { isTrimmed: false })
+  const args = ['diff-tree', ...options, baseTip, tip, '--', path]
+  const diff = await readCommits($, clone, args, { isTrimmed: false })
   if (diff.exitCode !== 0 || diff.out.includes('\uFFFD')) return undefined
   const hunks = diff.out.indexOf('\n@@ ')
   const hasNewMode = /^old mode \d/m.test(diff.out.slice(0, hunks))
@@ -85,9 +89,9 @@ async function localPatches($: EngineInterface, commits: Commits, paths: readonl
 /** The head as the local commit `tip`, before a push sends it, for a base whose tip that commit contains. */
 export function cloneHead($: EngineInterface, commits: Commits): Head {
   let reading: Promise<BindRecord | undefined> | undefined
-  const record = () => (reading ??= localRecord($, commits.tip))
+  const record = () => (reading ??= localRecord($, commits))
   return {
-    textOf: ({ sha }) => (sha === null ? Promise.resolve(undefined) : blobText($, sha)),
+    textOf: ({ sha }) => (sha === null ? Promise.resolve(undefined) : blobText($, commits, sha)),
     recordVersion: async () => {
       const version = (await record())?.version
       return typeof version === 'string' && VERSION.test(version) ? version : undefined
@@ -112,11 +116,11 @@ const isRegular = (mode: string) => mode === '100644' || mode === '100755'
  * unless `keepsIrregular` lists that one as `irregular` with no blob to read.
  */
 export async function filesPast(
-  $: EngineInterface, { baseTip, tip }: Commits, { isFromFork = false, keepsIrregular = false } = {},
+  $: EngineInterface, { baseTip, tip, clone }: Commits, { isFromFork = false, keepsIrregular = false } = {},
 ): Promise<Listed[] | undefined> {
   const from = isFromFork ? ['--merge-base'] : []
   const options = ['-r', '--raw', '--no-abbrev', '--no-renames', '--ignore-submodules=none', ...from]
-  const diff = await gitIn($, undefined, ['diff-tree', ...options, baseTip, tip, '--'])
+  const diff = await readCommits($, clone, ['diff-tree', ...options, baseTip, tip, '--'])
   if (diff.exitCode !== 0) return undefined
   const listed: Listed[] = []
   for (const line of diff.out.split(/\r?\n/).filter(text => text !== '')) {

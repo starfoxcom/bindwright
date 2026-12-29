@@ -178,6 +178,8 @@ export type Seen = {
   env: Record<string, string>
   /** The push URLs of each remote `git remote get-url --push --all` prints, by folder and remote name. */
   pushUrls?: Record<string, Record<string, string[]>>
+  /** The commit of each branch `git rev-parse --verify` finds, by folder and branch name. */
+  cloneTips?: Record<string, Record<string, string>>
   /** The remote each folder's config names for its checked-out branch: a remote's name, an address of its own,
    *  or null with no branch checked out. */
   pushRemote?: Record<string, string | null>
@@ -818,6 +820,11 @@ function pushCheckAnswer(
 ): [number, string] | undefined {
   const [verb] = words
   if (verb === 'version') return [0, `${seen.gitVersion ?? 'git version 2.56.0'}\n`]
+  if (verb === 'rev-parse' && words.includes('--verify')) {
+    const branch = /^refs\/heads\/(.+)\^\{commit\}$/.exec(words.at(-1) ?? '')?.[1] ?? ''
+    const tip = seen.cloneTips?.[folder]?.[branch]
+    return tip === undefined ? [1, ''] : [0, `${tip}\n`]
+  }
   if (verb === 'merge-base' && words[1] !== '--is-ancestor') return [0, `${words.at(-2)}\n`]
   if (verb === 'push') {
     seen.dryRuns = [...(seen.dryRuns ?? []), words.join(' ')]

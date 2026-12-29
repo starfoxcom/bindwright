@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import {
   isAfter, isDocEdit, jsonLines, jsonStrings, type Listed, PIN, pinAt, RECORD, readAt, versionAt,
 } from './bind-reads'
-import { gitIn } from './branch'
+import { readCommits } from './branch'
 import { fillsOpenCells } from './filled-cells'
 import { cloneHead, type Commits, filesPast, gitHubHead, type Head } from './head-reads'
 import { landsHeldFiles, type PrBranches } from './held-pr'
@@ -245,9 +245,9 @@ async function movesRelease(
   const before = await versionAt($, repo, RECORD, commits.prHead)
   const after = before && (await head.recordVersion())
   if (!before || !after || !isAfter(after, before)) return false
-  const { baseTip, tip, prHead } = commits
-  const pushed = await filesPast($, { baseTip: prHead, tip }, { keepsIrregular: true })
-  const shown = await filesPast($, { baseTip, tip: prHead }, { isFromFork: true, keepsIrregular: true })
+  const { baseTip, tip, prHead, clone } = commits
+  const pushed = await filesPast($, { baseTip: prHead, tip, clone }, { keepsIrregular: true })
+  const shown = await filesPast($, { baseTip, tip: prHead, clone }, { isFromFork: true, keepsIrregular: true })
   if (pushed === undefined || shown === undefined) return false
   const ownPaths = new Set([...shown, ...files].map(file => file.paths[0]!))
   for (const file of pushed) {
@@ -266,13 +266,14 @@ async function movesRelease(
  * Whether a push of the local commit `tip` to an open PR, whose head on GitHub is `prHead`, only lands what a
  * Bindwright update wrote: it leaves the PR one of the exact exemptions, moves the rest of an update to a later
  * release, or only fills open cells of its credential inventory. The commit must hold the base's tip, and its files
- * are read from the session's clone.
+ * are read from the shell's folder, or from `clone` when the push runs in another one.
  */
 export async function pushLandsUpdate(
-  $: EngineInterface, repo: string, branches: PrBranches, { prHead, tip }: { prHead: string; tip: string },
+  $: EngineInterface, repo: string, branches: PrBranches,
+  { prHead, tip, clone }: { prHead: string; tip: string; clone?: string },
 ): Promise<boolean> {
-  const commits = { baseTip: branches.baseTip, tip, prHead }
-  const contains = await gitIn($, undefined, ['merge-base', '--is-ancestor', commits.baseTip, tip])
+  const commits = { baseTip: branches.baseTip, tip, prHead, clone }
+  const contains = await readCommits($, clone, ['merge-base', '--is-ancestor', commits.baseTip, tip])
   const listed: Listed[] | undefined = contains.exitCode === 0 ? await filesPast($, commits) : undefined
   if (listed === undefined || !(await requiresPullRequest($, repo, branches.base))) return false
   const files = listed.map(file => ({ ...file, patch: null }))
