@@ -8,6 +8,30 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.33.0] — 2026-12-28
+
+The careless-screen checklist grows and now loads with files that usually hold a screen, updates can write only the files you name, and review trials clean up after themselves.
+
+### Added
+
+- **An update can write just the files you name.** When a file of an update ships in a pull request of its own, such as the review workflow, `/bindwright:update` now writes that file alone on its branch. Before, it ran the whole update there and then put every other file back by hand, one by one.
+
+### Changed
+
+- **Bindwright installs from the wrights marketplace only.** The README and the plugin's own page no longer announce a listing in Anthropic's plugin directory, which takes plugins with hooks and local code only from verified publishers. Nothing changes for an existing install.
+- **The list of careless screen signs has eight more lines.** The list now also asks for real photos instead of drawings made in code, colours that always signal the same thing, no stock phrases, one format for dates and numbers, one main action, no border where spacing already separates, one width for pages of the same kind, and things that line up exactly. Two older lines say more: sparkles that only say "AI" are not an icon, and a row that opens something shows it under the pointer and on keyboard focus. Any rule of your project still wins where it disagrees. Own docs to check: `An emoji is not an icon`, `each control inside the row keeps its own action`.
+- **The careless screen signs have a file of their own, and six more lines.** The list moved from `visual.md` into a new `screens.md`, which loads when a session reads a file that usually holds a screen, so sessions that open none no longer carry it. `visual.md` keeps a pointer that asks a session to read the list before it adds, edits or reviews a screen whenever the list has not loaded by itself. The new lines ask for controls that look and work the same on every screen, numbers only where the order matters, errors that say what went wrong and what to do next, no pop-up message for what the screen already shows, no fade-in on page load or scroll, and corners that match when one box sits close inside another. Three older lines say more: grid and dot patterns count as decoration, numbers compared down a column line up digit under digit, and an arrow icon stands for what the button or link does. `/bindwright:update` adds the new file. If you edited the list in `visual.md`, move your lines to `screens.md`. Own docs to check: `Signs of a careless screen`, `no glow, gradient or blur`, `no arrows, stars or other symbols`.
+
+### Fixed
+
+- **A review trial cleans up after itself.** Each reviewer and judge of `/bindwright:review-trial` now works in a temp folder of its own and deletes it at the end, and the skill removes what one that was cut off left behind. Replaying old commits ran their tests as they were then, so leaks fixed long ago came back, and on one computer they had filled 16.8 GB.
+- **Two reviewers on the same change no longer overwrite each other's files.** The rules for the two local reviews, on a pull request that edits the review workflow and in a project without CI reviews, now give each reviewer a scratch folder of its own.
+- **A script's headless browser really stops.** The rule on scratch files now says to stop a browser by its profile folder and to let it pick its own debugging port. On Windows the process a script starts can hand over to another one and exit, so stopping it left the browser running.
+- **An update merges a renamed skill you already moved.** When a session skill sat under its new name while the update's record still held the old one, the update offered its whole text to merge by hand and called the old file deleted. It now looks the file's last version up under the old name and merges your edits as usual.
+- **An update's small first PR follows your commit format.** The PR that moves the pin of Bindwright's helper used a fixed title without a scope, which breaks the commit rule Bindwright itself installs, so a review could block it. It now has a scope, and a project with another format gets its own.
+- **An update gets a branch of its own in every project whose update opens a pull request.** Only projects whose reviews check Bindwright's template text got one, so in the others the update ran on whatever branch was checked out, beside unrelated work. The new branch starts from yours when the branch updates land on does not have your setup or your last update yet, and the update asks which answers to use when the two hold different ones.
+- **A shipped file no longer reads as still waiting.** A file that ships in a later pull request keeps its entry in Bindwright's record until the next update. The update now says so, and leaves the file out of what is still to do.
+
 ## [v8.32.0] — 2026-12-26
 
 An update can merge its small helper pull request before the rest of it runs and asks about fewer conflicts beside sections you kept, and after a red check ci-watch can count the research you do from the moment the first check fails.
