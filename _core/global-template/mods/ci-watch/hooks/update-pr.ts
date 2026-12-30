@@ -26,9 +26,10 @@ import { landsReleaseWorkflow } from './release-workflow'
 // record names, with exactly the text the head's record keeps for it, as the release wrote it. The base requires a
 // pull request, so its files went through one; the head holds the base's tip. Any answer that is not a clean yes is
 // no, so an update that adds a file of its own, or changes an added file after the update wrote it, keeps the
-// research. A push to an open PR is judged the same way, its files read from the session's clone, since GitHub does
-// not hold them yet, and one to the rest of an update must also move it to a later release, with each of its files as
-// that release wrote it (movesRelease), or only fill open cells of the credential inventory (filled-cells.ts).
+// research. A push to an open PR is judged the same way, its files read from the clone the push runs in, since
+// GitHub does not hold them yet, and one to the rest of an update must also move it to a later release, with each of
+// its files as that release wrote it (movesRelease), or only fill open cells of the credential inventory
+// (filled-cells.ts).
 
 // GitHub's compare lists at most this many files, so a list this long may be cut.
 const MAX_FILES = 300
