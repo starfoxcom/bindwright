@@ -349,7 +349,7 @@ for (const row of HELD_ROWS) {
   })
 }
 
-// A push from another clone that names one of its branches is read in that clone, for an update's own files alone.
+// A push from another clone that names one of its branches is read in that clone, by pushLandsUpdate alone.
 const OTHER = '/p/other'
 const FROM_OTHER = `git -C ${OTHER} push origin`
 const OTHER_ROWS: { name: string; command: string; state?: Partial<Seen>; refused: boolean }[] = [

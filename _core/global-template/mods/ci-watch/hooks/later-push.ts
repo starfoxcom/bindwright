@@ -12,13 +12,13 @@ type PlainPush = NonNullable<ReturnType<typeof plainPushNames>>
 
 // Which open PRs of this session a push changes. git itself says which refs the push would update and where,
 // through a dry run of the same push; for a push from another folder, that clone's config says only where it sends,
-// so one that may reach a PR's repo changes it, unless the one branch it names holds only what an update wrote. A
-// PR is changed when one of those updates lands on its branch in its repo and carries other own work than its head
-// on GitHub: its diff from where it leaves its base branch, at the tip GitHub shows now, read as git's patch ID of
-// each file. Line numbers do not count, so a push that only merges the base in leaves it as it was, while
+// so one that may reach a PR's repo changes it, unless pushLandsUpdate (update-pr.ts) passes the one branch it
+// names. A PR is changed when one of those updates lands on its branch in its repo and carries other own work than
+// its head on GitHub: its diff from where it leaves its base branch, at the tip GitHub shows now, read as git's patch
+// ID of each file. Line numbers do not count, so a push that only merges the base in leaves it as it was, while
 // whitespace and the context lines keep what each change holds and where it sits; only in a file the base changed
-// too may the context lines differ. A push after which the PR holds only what a Bindwright update wrote
-// (update-pr.ts) brings no work of its own either. Any answer that is not a clean yes counts as a change.
+// too may the context lines differ. A push that pushLandsUpdate passes brings no work of its own either. Any answer
+// that is not a clean yes counts as a change.
 
 /**
  * One ref a push would update: the remote's address, the local source and remote destination, and git's flag. A push
@@ -208,9 +208,9 @@ async function isSameWork(
 }
 
 // Whether the updates leave the PR's own work as GitHub shows it: none lands on its branch in its head repo, or each
-// one that does carries the same patch ID as its head or leaves the PR only a Bindwright update's own files. Deleting
+// one that does carries the same patch ID as its head or is one pushLandsUpdate passes. Deleting
 // the branch changes it, and so does a push after a commit in the same command, whose work the branch does not hold
-// yet. A push from another folder to its head repo is read in that clone, for an update's own files alone. The base
+// yet. A push from another folder to its head repo is read in that clone, by pushLandsUpdate alone. The base
 // branch lives in `baseRepo`.
 async function leavesWork(
   $: EngineInterface, baseRepo: string, pr: PrRefs, updates: readonly Update[], push: PlainPush,

@@ -265,8 +265,8 @@ async function movesRelease(
 
 /**
  * Whether a push of the local commit `tip` to an open PR, whose head on GitHub is `prHead`, only lands what a
- * Bindwright update wrote: it leaves the PR one of the exact exemptions, moves the rest of an update to a later
- * release, or only fills open cells of its credential inventory. The commit must hold the base's tip, and its files
+ * Bindwright update or a marketplace pin move wrote: it leaves the PR one of the exact exemptions, moves the rest of
+ * an update to a later release, or only fills open cells of its credential inventory. The commit must hold the base's tip, and its files
  * are read from the shell's folder, or from `clone` when the push runs in another one.
  */
 export async function pushLandsUpdate(
