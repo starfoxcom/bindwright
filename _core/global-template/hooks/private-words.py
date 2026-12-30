@@ -141,8 +141,22 @@ FOLDER_WORD = re.compile(r"(?<![\w.-])(?:" + "|".join(sorted(FOLDER_COMMANDS)) +
                          re.IGNORECASE)
 TOKEN_ENDS = re.compile(r"[\s\"'()<>|;&=@,{}\x60]+")
 ESCAPED_BREAK = re.compile(r"[\\\x60][nrt]")
-# env: the plain values each variable is given. values: the same values as words, built ones too.
-Line = namedtuple("Line", "raw shell commands env values")
+NO_NODE = "Node 18 or later is not on PATH: install Node, then run /bindwright:update"
+NO_PARSER = "Bindwright's helper is missing: run /bindwright:update to install it"
+BROKEN = "the parser gave no reading"
+UNREAD = "the parser found syntax it cannot read"
+NOT_READ = (" The command could not be read ({}), so its text was checked as it is: write it as plain"
+            " commands.")
+UNSURE_FOLDER = " It may run in more than one folder here: name the folder with git -C or a plain cd."
+IN_DOUBT = (" Part of this write's text is only known when it runs, so the whole command and its files"
+            " were checked: run the write alone, with its text in it or in a file that already exists.")
+UNCLEAR = (", and it is not clear which repo it goes to: write the repo in the command, with --repo or in"
+           " the address, or run the write from its folder.")
+PUBLIC = " and {} is a public repo. Describe it by role instead, such as `a downstream project`."
+NO_ANSWER = ", and GitHub could not be asked whether {} is public. Try again once it answers."
+LISTED = " The words are listed in ~/.bindwright/private-words.txt."
+# values: every value the line gives each variable, as words, by name.
+Line = namedtuple("Line", "raw shell commands values")
 # text: what the write publishes. resolve: gives its repos. blank: the words that name its files and
 # repo. names: the files among its words. doubt: its text may hold more than its words show.
 Write = namedtuple("Write", "text resolve blank names doubt")
@@ -422,14 +436,11 @@ def parser_script():
 def parse_result(result):
     """The parser's object when it is well formed, else None."""
     data = json_object(result[1]) if result and result[0] == 0 else None
-    if data is None or not isinstance(data.get("assignments"), list):
+    if data is None or not all(isinstance(data.get(key), list) for key in ("assignments", "commands")):
         return None
-    commands = data.get("commands")
-    if not isinstance(commands, list) or not all(
-            isinstance(words, list) and all(isinstance(word, (str, dict)) for word in words)
-            for words in commands):
-        return None
-    return data
+    is_read = all(isinstance(words, list) and all(isinstance(word, (str, dict)) for word in words)
+                  for words in data["commands"])
+    return data if is_read else None
 
 
 def parse_shell(command, shell, look):
@@ -449,22 +460,10 @@ def line_values(assignments):
     """Every value the line gives each variable, as words, by name."""
     values = {}
     for item in assignments:
-        if isinstance(item, dict) and isinstance(item.get("name"), str) and isinstance(
-                item.get("value"), (str, dict)):
-            values.setdefault(item["name"].split(":")[-1].lstrip("$").upper(), []).append(item["value"])
-    return values
-
-
-def line_env(assignments):
-    """Every value the line gives each variable, by name; None for a value built at run time."""
-    env = {}
-    for item in assignments:
         if isinstance(item, dict) and isinstance(item.get("name"), str):
-            value = item.get("value")
-            text = source(value).strip("\"'") if isinstance(value, (str, dict)) else ""
-            built = isinstance(value, dict) and re.search(r"[$(@\x60]", text)
-            env.setdefault(item["name"].split(":")[-1].upper(), []).append(None if built else text)
-    return env
+            value = item.get("value") if isinstance(item.get("value"), (str, dict)) else ""
+            values.setdefault(item["name"].split(":")[-1].lstrip("$").upper(), []).append(value)
+    return values
 
 
 def source(word):
@@ -525,11 +524,12 @@ def may_be_anything(args, values, line, known=None):
 def elsewhere(pattern, line, words):
     """What a pattern finds in a line beyond the given words, so a variable may hold it. A command
     inside one of the words is not read as part of that word."""
-    is_plain = [not is_built(word) or line.shell == "powershell" and "$(" not in source(word)
-                and is_one_string(word, line) for word in words]
-    own = [source(word) if plain else shape(word) for word, plain in zip(words, is_plain)]
     found = Counter(pattern.findall(line.raw))
-    return list((found - Counter(hit for text in own for hit in pattern.findall(text))).elements())
+    for word in words:
+        is_plain = not is_built(word) or line.shell == "powershell" and "$(" not in source(word) and (
+            is_one_string(word, line))
+        found -= Counter(pattern.findall(source(word) if is_plain else shape(word)))
+    return list(found.elements())
 
 
 def is_one_string(word, line):
@@ -560,7 +560,7 @@ def unwrap(words):
     for word in words[1:at]:
         name, equals, value = shape(word).partition("=")
         if equals and not is_option(word):
-            own[name.upper()] = [None if is_built(word) else value]
+            own[name.upper()] = [part_of(value)]
     return words[at:], own
 
 
@@ -591,7 +591,8 @@ class Folders:
         self.pushed = []
         self.reached = [session]
         changes = any(command_name(words) in FOLDER_COMMANDS for words in line.commands)
-        self.is_doubtful = changes and may_be_in_subshell(line.raw)
+        last = max((match.start() for match in FOLDER_WORD.finditer(line.raw)), default=0)
+        self.is_doubtful = changes and bool(re.search(r"[(\x60]", line.raw[:last]))
 
     def follow(self, name, args):
         """Moves to the folder a folder command gives."""
@@ -606,12 +607,6 @@ class Folders:
     def now(self):
         """The folders a command here may run in; None among them is one that cannot be known."""
         return tuple(dict.fromkeys(self.reached)) if self.is_doubtful else (self.current,)
-
-
-def may_be_in_subshell(raw):
-    """Whether a parenthesis or a backtick stands anywhere before a folder command."""
-    last = max((match.start() for match in FOLDER_WORD.finditer(raw)), default=0)
-    return bool(re.search(r"[(\x60]", raw[:last]))
 
 
 def flag_values(args, short, longs):
@@ -683,7 +678,7 @@ def git_write(args, folders, line):
         at += 2 if option in GIT_GLOBAL_VALUES else 1
     subcommand, rest = (args[at] if at < len(args) else ""), args[at + 1:]
     # A word built at run time here may hold options too, -C among them.
-    if "GIT_DIR" in line.env or not isinstance(subcommand, str):
+    if "GIT_DIR" in line.values or not isinstance(subcommand, str):
         folders = (None,)
     if subcommand != "commit" and not git_creates(subcommand, rest):
         return None
@@ -740,7 +735,7 @@ def named_repo(value):
 def gh_folder(folders, line):
     """The resolver of the repo gh picks by itself: GH_REPO, else the folder's. A line with several
     gh commands may set GH_REPO for one of them only, so there both count."""
-    values = line.env.get("GH_REPO", [])
+    values = line.values.get("GH_REPO", [])
     if not values:
         return folder_repos(folders, for_gh=True)
     named = [named_repo(value) for value in values]
@@ -774,7 +769,7 @@ def held_repos(args, texts, line):
     used = {True: set(), False: set()}
     for before, word in zip(args, args[1:]):
         is_text = shape(before) in texts and not may_split(word, line)
-        used[is_text].update(map(str.upper, VARIABLE.findall(source(word)) if is_built(word) else []))
+        used[is_text].update(name.upper() for name in VARIABLE.findall(source(word)))
     held = [value for name in used[True] - used[False] for value in line.values.get(name, [])]
     options = [word for whole in line.commands for word in repo_option_words(unwrap(whole)[0])]
     return [possible_repo(link) for link in elsewhere(REPO_LINK, line, args + held)] + (
@@ -886,10 +881,8 @@ def api_write(args, folders, line):
         return None
     write = build_write([*args[:at], without_repo(args[at]), *args[at + 1:]], set(),
                         flag_values(args, None, ("--input",)), folders, folders, resolve)
-    if path == ["graphql"]:
-        reads = only_reads(gh_queries(args, folders, line), write.text)
-    else:
-        reads = api_reads(args)
+    reads = api_reads(args) if path != ["graphql"] else only_reads(
+        gh_queries(args, folders, line), write.text)
     # A variable alone in the address's place may hold options too.
     known = None if is_many(args[at]) and shape(args[at]).startswith("\0") else at
     return None if reads and not may_be_anything(args, API_VALUES, line, known) else write
@@ -923,11 +916,6 @@ def http_changes(words, shell):
                for word, text, following in zip(words, texts, texts[1:] + [""]))
 
 
-def may_be_address(word):
-    """Whether a word may turn out to be a web address, or to hold one among several words."""
-    return is_many(word) or is_built(word) and bool(BUILT_ADDRESS.match(shape(word)))
-
-
 def http_write(words, folders, line):
     """The Write of a web request that changes a repo through the GitHub API; else None. It goes to
     each API address written in it, and to an unknown one when a variable may hold another."""
@@ -937,8 +925,9 @@ def http_write(words, folders, line):
     addresses = {index: match.group(1) for index, match in matches.items() if match}
     found = [address_target(address, unknown_repo) for address in addresses.values()]
     targets = [target for target in found if target]
-    others = [word for index, word in enumerate(words) if index not in addresses]
-    if any(map(may_be_address, others)) and (not targets or elsewhere(
+    may_hold_another = any(is_many(word) or BUILT_ADDRESS.match(shape(word))
+                           for index, word in enumerate(words) if index not in addresses)
+    if may_hold_another and (not targets or elsewhere(
             API_MENTION, line, [word for whole in line.commands
                                 if command_name(unwrap(whole)[0]) in PROGRAMS for word in whole])):
         targets.append(unknown_repo)
@@ -978,7 +967,7 @@ def shell_plan(command, shell, look):
     commands, assignments, note = parse_shell(command, shell, look)
     if note is not None:
         return [(command, folder_repos((look.session,), for_gh=True), NOT_READ.format(note))]
-    line = Line(command, shell, commands, line_env(assignments), line_values(assignments))
+    line = Line(command, shell, commands, line_values(assignments))
     folders, pairs, cleared = Folders(look.session, line), [], []
     for whole in commands:
         whole = whole + XARGS_WORDS if command_name(whole) == "xargs" else whole
@@ -990,7 +979,7 @@ def shell_plan(command, shell, look):
             continue
         moves = any(shape(word).startswith(RUNNER_MOVES) for word in whole[:len(whole) - len(words)])
         here = (None,) if moves else folders.now()
-        with_own = line._replace(env={**line.env, **own})
+        with_own = line._replace(values={**line.values, **own})
         write = (git_write(args, here, with_own) if name == "git"
                  else gh_write(args, here, with_own) if name == "gh"
                  else http_write(words, here, with_own) if name in PROGRAMS else None)
@@ -1000,17 +989,6 @@ def shell_plan(command, shell, look):
         if is_doubtful(write, line):
             pairs.append((line_text(write, line, here, cleared), write.resolve, IN_DOUBT))
     return pairs
-
-
-NO_NODE = "Node 18 or later is not on PATH: install Node, then run /bindwright:update"
-NO_PARSER = "Bindwright's helper is missing: run /bindwright:update to install it"
-BROKEN = "the parser gave no reading"
-UNREAD = "the parser found syntax it cannot read"
-NOT_READ = (" The command could not be read ({}), so its text was checked as it is: write it as plain"
-            " commands.")
-UNSURE_FOLDER = " It may run in more than one folder here: name the folder with git -C or a plain cd."
-IN_DOUBT = (" Part of this write's text is only known when it runs, so the whole command and its files"
-            " were checked: run the write alone, with its text in it or in a file that already exists.")
 
 
 def repo_from(text):
@@ -1098,20 +1076,12 @@ class Lookups:
 def repo_reason(word, repo, note, look):
     """Why a write that publishes word to repo is refused, or None when it may run."""
     opening = "BLOCKED (private words): `" + word + "` is in this text"
-    listed = " The words are listed in ~/.bindwright/private-words.txt."
     if repo is None:
-        return (opening + ", and it is not clear which repo it goes to: write the repo in the command,"
-                " with --repo or in the address, or run the write from its folder." + listed + note)
+        return opening + UNCLEAR + LISTED + note
     if not all(re.fullmatch(NAME, part) for part in repo):
         return None
-    state, slug = look.state(repo), "/".join(repo)
-    if state == "public":
-        return (opening + " and " + slug + " is a public repo. Describe it by role instead, such as"
-                " `a downstream project`." + listed + note)
-    if state is None:
-        return (opening + ", and GitHub could not be asked whether " + slug + " is public. Try again"
-                " once it answers." + listed + note)
-    return None
+    reason = {"public": PUBLIC, None: NO_ANSWER}.get(look.state(repo))
+    return opening + reason.format("/".join(repo)) + LISTED + note if reason else None
 
 
 def browser_plan(short, tool_input, session_id):
