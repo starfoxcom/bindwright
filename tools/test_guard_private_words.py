@@ -170,6 +170,8 @@ class ShellWrites(GuardCase):
             ("PowerShell body file", "PowerShell", "gh issue create --repo o/public-tool --body-file msg.md"),
             ("PowerShell gh body", "PowerShell", f"gh pr create -R o/public-tool --body '{WORD}'"),
             ("cd into the repo", "Bash", f'cd "{self.repo}" && git commit -m {WORD}'),
+            ("API address with a port", "Bash", f"curl -d {WORD} {api.replace('.com', '.com:443')}"),
+            ("API host with a last dot", "Bash", f"curl -d {WORD} {api.replace('.com', '.com.')}"),
             ("git -C the repo", "Bash", f'git -C "{self.repo}" commit -m {WORD}'),
             ("message starting with a path", "Bash", f'git commit -m "/{WORD} fix"'),
             ("--body value starting with a dot path", "Bash",
@@ -634,6 +636,7 @@ class WritesInDoubt(GuardCase):
 
     def private_rows(self):
         """(name, tool, command) of writes that start in the private repo and leave it."""
+        api = "https://api.github.com/repos/o/public-tool/issues"
         return (
             ("repo after a switch", "Bash", f"gh pr merge 5 -s -R o/public-tool -b {WORD}"),
             ("address after a switch", "Bash",
@@ -656,6 +659,33 @@ class WritesInDoubt(GuardCase):
              f'T="-Ro/public-tool"; gh pr create --draft $T --body {WORD}'),
             ("repo option a loop gives", "Bash",
              f'for T in "-R o/public-tool"; do gh issue create $T --title t --body {WORD}; done'),
+            ("repo option a loop over several lines gives", "Bash",
+             f'for T in \\\n  "-R o/public-tool" \\\n; do gh issue create $T --title t --body {WORD}; done'),
+            ("repo option beside a quoted semicolon", "Bash",
+             f'for T in "--label a;b" "-R o/public-tool"; do gh issue create $T --body {WORD}; done'),
+            ("repo option a PowerShell loop gives", "PowerShell",
+             f"foreach ($r in '--repo=o/public-tool') {{ gh issue create $r --body {WORD} }}"),
+            ("repo option in a PowerShell list after a title", "PowerShell",
+             f"$t = 'a','--repo','o/public-tool'; gh issue create --body {WORD} --title $t"),
+            ("repo option piped to a PowerShell block", "PowerShell",
+             f"'--repo=o/public-tool' | % {{ gh issue create $_ --title t --body {WORD} }}"),
+            ("repo option between PowerShell escapes", "PowerShell",
+             f'$body = "Summary`n{WORD}"; $repo = "--repo=o/public-tool"; $title = "Fix`tit"; '
+             "gh issue create $repo --title $title --body $body"),
+            ("repo option xargs passes on", "Bash",
+             f'echo "-R o/public-tool" | xargs gh issue create --title t --body {WORD}'),
+            ("repo option a function passes on", "Bash",
+             f'post() {{ gh issue create "$@" --body {WORD}; }}; post --repo o/public-tool'),
+            ("page address of a repo named for the word", "Bash",
+             f"gh pr merge -s https://github.com/o/{WORD}-sdk/pull/5 -b {WORD}"),
+            ("page address of a repo named for the word in a variable", "Bash",
+             f'U=https://github.com/o/{WORD}-sdk/pull/5; gh pr comment "$U" --body {WORD}'),
+            ("repo option in a variable the text holds too", "Bash",
+             f'T=--repo=o/public-tool; gh issue create $T --title t --body "$T {WORD}"'),
+            ("second web address in a variable", "Bash",
+             f"U={api}; curl -d {WORD} {api.replace('public', 'private')} \"$U\""),
+            ("web address in a variable after a read", "Bash",
+             f'curl -s https://api.github.com/rate_limit --next -d {WORD} "$U"'),
             ("review of a page address after a switch", "Bash",
              f"gh pr review --comment https://github.com/o/public-tool/pull/5 --body {WORD}"),
             ("git options in a variable", "Bash", f'OPTS="-C ../public"; git $OPTS commit -m {WORD}'),
@@ -705,6 +735,22 @@ class WritesInDoubt(GuardCase):
              f'cd "{self.private}" && cp -R /srv/a /srv/b && gh issue comment "$N" --body {WORD}'),
             ("number in a variable after a copy from a variable", "Bash",
              f'cd "{self.private}" && cp -R "$SRC" out && gh issue comment "$N" --body {WORD}'),
+            ("body PowerShell reads from a file", "PowerShell",
+             f"cd '{self.private}'; $body = Get-Content msg.md -Raw; gh issue create --title t --body $body"),
+            ("PowerShell body that links a repo named for the word", "PowerShell",
+             f"cd '{self.private}'; $body = \"see https://github.com/o/{WORD}/pull/3, not`n--repo\"; "
+             "foreach ($n in 1..3) { gh issue comment $n --body $body }"),
+            ("number PowerShell counts", "PowerShell",
+             f"cd '{self.private}'; $n = (Get-ChildItem -Recurse).Count; gh issue comment $n --body {WORD}"),
+            ("number from a listing of the private repo", "Bash",
+             f'cd "{self.private}" && for N in $(gh issue list -R o/private-tool -q x); do '
+             f"gh issue comment $N --repo o/private-tool --body {WORD}; done"),
+            ("body in a variable that links a repo named for the word", "Bash",
+             f'cd "{self.private}" && B="see https://github.com/o/{WORD}/pull/9" && '
+             'gh issue comment "$N" --body "$B"'),
+            ("private API address after a read of it", "Bash",
+             f'curl -s {api.replace("public", "private")}; '
+             f'curl -d "$B {WORD}" -o "$OUT" {api.replace("public", "private")}'),
             ("private API address with built options", "Bash",
              f'curl -sS -H "Authorization: Bearer $T" -o "$OUT/a.json" -d {WORD} {api.replace("public", "private")}'),
             ("API read with plain switches", "Bash",
@@ -910,11 +956,14 @@ class LookupNames(GuardCase):
                             f"cp -R clients/{WORD} out && gh pr create --body clean",
                             f'cp -R clients/{WORD} out && gh issue comment "$N" --body {WORD}',
                             f"gh issue comment 5 --body https://github.com/clients/{WORD}",
-                            f"gh issue close 5 --reason https://github.com/clients/{WORD}",
                             f'gh issue comment "$N" --body "see https://github.com/clients/{WORD}"'):
                 with self.subTest(command):
                     look = hook.Lookups(self.repo, time.monotonic() + 25, words)
                     self.assertIsNone(hook.refusal(words, self.shell(command), look))
+            with self.subTest("a page address the write may go to"):
+                look = hook.Lookups(self.repo, time.monotonic() + 25, words)
+                command = f"gh pr merge -s https://github.com/clients/{WORD}/pull/5 -b {WORD}"
+                self.assertIn("not clear which repo", hook.refusal(words, self.shell(command), look))
         self.assertEqual(asked, [])
 
 

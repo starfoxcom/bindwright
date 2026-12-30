@@ -17,9 +17,12 @@ of two ways:
   of the write twice. The whole command and every file it names are then checked too, for every
   repo the write could go to. A repo, address, folder or method given at run time counts as
   unknown, never as the harmless one. A number in a variable, as in gh issue comment "$N", is
-  judged by the folder's repo, every github.com address in the line and every --repo a variable or
-  a loop of the line holds. A web request is judged by the API address written in it. A link whose
-  own name holds a listed word is left out, so it is never sent.
+  judged by the folder's repo and by what the rest of the line holds, since the variable may hold
+  that: each github.com address outside the write's own text counts too, and a --repo that is no
+  option of another command counts as unknown. An address whose own name holds a listed word
+  counts as unknown without being asked about, unless --repo or the place after the action names
+  it. A web request is judged by the API address written in it, and by an unknown one when a
+  variable in it may hold another.
 
 A command the parser cannot read is checked as its raw text against the session folder's repos. Not
 read: files a commit or release adds, text another program builds or a variable an earlier call
@@ -48,7 +51,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections import namedtuple
+from collections import Counter, namedtuple
 
 LIST_PARTS = (".bindwright", "private-words.txt")
 STATE_PARTS = (".bindwright", "private-words")
@@ -109,13 +112,20 @@ SWITCHES = "adefinpqrsvwz"
 MAX_PATH = 260
 REPO_PAGE = re.compile(r"https?://(?:www\.)?github\.com/\S+")
 # A place in a line that names a repo, and the repo when it is plain text.
-PLAIN_REPO = r"(" + NAME + "/" + NAME + r"(?![\w.$\x60-]))?"
+PLAIN_REPO = r"(" + NAME + "/" + NAME + r"(?![\w.$\x60\0-]))?"
 REPO_LINK = re.compile(r"(?<![\w.-])(?:www\.)?github\.com/" + PLAIN_REPO)
-REPO_FLAG = re.compile(r"(?<![\w-])(?:-R|--repo\b)[ =,\"']*(?:https?://)?(?:github\.com/)?" + PLAIN_REPO)
-LOOP_WORDS = re.compile(r"\bfor\s+\w+\s+in\s+([^;\n]*)")
-SUBSTITUTION = re.compile(r"\$\([^)]*\)|\x60[^\x60]*\x60")
-ENDPOINT = re.compile(r"(?:https?://api\.github\.com)?/?(?:repos/|repositories/|graphql\b)")
-API_START = r"(?:https?://)?(?:[^/@]*@)?api\.github\.com(?![^/])"
+# A gh option that names a repo, and not a word such as PowerShell's -Raw or -Recurse.
+REPO_OPTION = re.compile(r"(?<![\w-])(?:--repo\b|-[" + SWITCHES + r"]*R(?![A-Za-z]+(?![\w./-])))")
+# The programs whose own -R has nothing to do with a repo's name.
+R_PROGRAMS = frozenset("chgrp chmod chown cp diff grep less ls rm rsync".split())
+# A PowerShell value that is one string, where the parser says it may be several words.
+ONE_STRING = re.compile(r'"(?:[^"\x60]|\x60.|"")*"|@(["\'])\r?\n.*\n\1@', re.DOTALL)
+VARIABLE = re.compile(r"\$\{?(?:\w+:)?(\w+)")
+API_START = r"(?:https?://)?(?:[^/@]*@)?api\.github\.com\.?(?::\d*)?(?![^/])"
+API_MENTION = re.compile(r"api\.github\.com", re.IGNORECASE)
+ENDPOINT = re.compile("(?:" + API_START + ")?/?(?:repos/|repositories/|graphql\\b)")
+# A word that opens with a part built at run time, so all of it may be an address.
+BUILT_ADDRESS = re.compile(r"(?:--url=|-Uri:)?(?:https?://)?(?:[\w.:@%][\w.:@%-]*)?\0", re.IGNORECASE)
 WEB_ADDRESS = re.compile(r"(?:--url=|-Uri:)?(" + API_START + ".*)", re.IGNORECASE)
 ADDRESS_START = re.compile(r"^.*?\brepos/[^/]+/[^/?#\"']+")
 GITHUB_HOST = re.compile(r"(?:.*[^a-z0-9])?github\.com(?![a-z0-9]).*")
@@ -131,8 +141,8 @@ FOLDER_WORD = re.compile(r"(?<![\w.-])(?:" + "|".join(sorted(FOLDER_COMMANDS)) +
                          re.IGNORECASE)
 TOKEN_ENDS = re.compile(r"[\s\"'()<>|;&=@,{}\x60]+")
 ESCAPED_BREAK = re.compile(r"[\\\x60][nrt]")
-# held: what the variables and loops of the line give, without the commands they run.
-Line = namedtuple("Line", "raw shell commands env held")
+# env: the plain values each variable is given. values: the same values as words, built ones too.
+Line = namedtuple("Line", "raw shell commands env values")
 # text: what the write publishes. resolve: gives its repos. blank: the words that name its files and
 # repo. names: the files among its words. doubt: its text may hold more than its words show.
 Write = namedtuple("Write", "text resolve blank names doubt")
@@ -435,6 +445,16 @@ def parse_shell(command, shell, look):
     return data["commands"], data["assignments"], None
 
 
+def line_values(assignments):
+    """Every value the line gives each variable, as words, by name."""
+    values = {}
+    for item in assignments:
+        if isinstance(item, dict) and isinstance(item.get("name"), str) and isinstance(
+                item.get("value"), (str, dict)):
+            values.setdefault(item["name"].split(":")[-1].lstrip("$").upper(), []).append(item["value"])
+    return values
+
+
 def line_env(assignments):
     """Every value the line gives each variable, by name; None for a value built at run time."""
     env = {}
@@ -484,12 +504,38 @@ def is_many(word):
     return isinstance(word, dict) and bool(word.get("canBeMany"))
 
 
-def may_be_anything(args, values, known=None):
-    """Whether a word built at run time may hold an option or a target: any that may turn into
-    several, and any that is no value of the given options. The word at known is left out."""
-    return any(index != known and (is_many(word) or (
+def may_split(word, line):
+    """Whether a word may put options of its own on a command. A PowerShell variable stays one word
+    when each value the line gives it is one string, as a list is not."""
+    if not is_many(word) or line.shell != "powershell":
+        return is_many(word)
+    name = VARIABLE.fullmatch(source(word))
+    values = line.values.get(name.group(1).upper(), []) if name else []
+    return not values or not all(is_one_string(value, line) for value in values)
+
+
+def may_be_anything(args, values, line, known=None):
+    """Whether a word built at run time may hold an option or a target: any that may split, and any
+    that is no value of the given options. The word at known is left out."""
+    return any(index != known and (may_split(word, line) or (
         is_built(word) and not is_option(word) and shape(args[index - 1]) not in values))
                for index, word in enumerate(args))
+
+
+def elsewhere(pattern, line, words):
+    """What a pattern finds in a line beyond the given words, so a variable may hold it. A command
+    inside one of the words is not read as part of that word."""
+    is_plain = [not is_built(word) or line.shell == "powershell" and "$(" not in source(word)
+                and is_one_string(word, line) for word in words]
+    own = [source(word) if plain else shape(word) for word, plain in zip(words, is_plain)]
+    found = Counter(pattern.findall(line.raw))
+    return list((found - Counter(hit for text in own for hit in pattern.findall(text))).elements())
+
+
+def is_one_string(word, line):
+    """Whether a value is one string, which the parser cannot tell for one in PowerShell's double
+    quotes."""
+    return not is_many(word) or line.shell == "powershell" and bool(ONE_STRING.fullmatch(source(word)))
 
 
 def command_name(words):
@@ -704,8 +750,8 @@ def gh_folder(folders, line):
 
 def gh_target(args, folders, line):
     """(resolver, indexes of the words that name the repo): the page address after the action, else
-    every --repo value, else the repo gh picks and any page address the command names. A word built
-    at run time may be an address too, so with one every repo the line names counts."""
+    every --repo value, else the repo gh picks, each with any page address the command names and any
+    repo a word built at run time may hold."""
     texts = GH_TEXTS if args[1:2] == ["review"] else GH_TEXTS | {"-c", "--comment"}
     pages = [index for index, word in enumerate(args) if REPO_PAGE.fullmatch(shape(word))
              and shape(args[index - 1]) not in texts]
@@ -714,18 +760,40 @@ def gh_target(args, folders, line):
     if not isinstance(args[0], str):
         return unknown_repo, set()
     flagged = flag_values(args, "R", ("--repo",))
-    links = REPO_LINK.findall(line.raw) + REPO_FLAG.findall(line.held) if (
-        may_be_anything(args, texts)) else [shape(args[index]) for index in pages]
     picked = [named_repo(value) for value, _ in flagged] or [gh_folder(folders, line)]
-    return union(*picked, askable(links)), {index for _, index in flagged}
+    picked += [possible_repo(shape(args[index])) for index in pages]
+    if may_be_anything(args, texts, line):
+        picked += held_repos(args, texts, line)
+    return union(*picked), {index for _, index in flagged}
 
 
-def askable(names):
-    """The resolver of the repos a command may go to by the names in its line. One that holds a
-    listed word is left out, since asking GitHub about it would send the word."""
-    named = union(*map(named_repo, names))
-    return lambda look: [repo for repo in named(look)
-                         if repo is None or not look.words.search("/".join(repo))]
+def held_repos(args, texts, line):
+    """The resolvers of the repos a variable of a gh command may hold: each page address outside the
+    command's own words and the variables its text options use, and an unknown one for a --repo that
+    is no option of the line's commands."""
+    used = {True: set(), False: set()}
+    for before, word in zip(args, args[1:]):
+        is_text = shape(before) in texts and not may_split(word, line)
+        used[is_text].update(map(str.upper, VARIABLE.findall(source(word)) if is_built(word) else []))
+    held = [value for name in used[True] - used[False] for value in line.values.get(name, [])]
+    options = [word for whole in line.commands for word in repo_option_words(unwrap(whole)[0])]
+    return [possible_repo(link) for link in elsewhere(REPO_LINK, line, args + held)] + (
+        [unknown_repo] if elsewhere(REPO_OPTION, line, options + held) else [])
+
+
+def repo_option_words(words):
+    """The words of a command whose -R or --repo is its own: all of git's and gh's, and the options
+    of a program that has its own -R."""
+    name = command_name(words)
+    return words if name in ("git", "gh") else list(filter(is_option, words)) if name in R_PROGRAMS else []
+
+
+def possible_repo(name):
+    """The resolver of a repo a write may go to by a name in its line. One that holds a listed word
+    counts as unknown, since asking GitHub about it would send the word."""
+    named = named_repo(name)
+    return lambda look: [None if repo and look.words.search("/".join(repo)) else repo
+                         for repo in named(look)]
 
 
 def gh_changes(args):
@@ -824,7 +892,7 @@ def api_write(args, folders, line):
         reads = api_reads(args)
     # A variable alone in the address's place may hold options too.
     known = None if is_many(args[at]) and shape(args[at]).startswith("\0") else at
-    return None if reads and not may_be_anything(args, API_VALUES, known) else write
+    return None if reads and not may_be_anything(args, API_VALUES, line, known) else write
 
 
 def api_reads(args):
@@ -855,17 +923,25 @@ def http_changes(words, shell):
                for word, text, following in zip(words, texts, texts[1:] + [""]))
 
 
+def may_be_address(word):
+    """Whether a word may turn out to be a web address, or to hold one among several words."""
+    return is_many(word) or is_built(word) and bool(BUILT_ADDRESS.match(shape(word)))
+
+
 def http_write(words, folders, line):
-    """The Write of a web request that changes a repo through the GitHub API; else None. An API
-    address written in it settles where it goes; without one, any built word may be the address."""
+    """The Write of a web request that changes a repo through the GitHub API; else None. It goes to
+    each API address written in it, and to an unknown one when a variable may hold another."""
     if API_HOST not in line.raw.lower() or not http_changes(words, line.shell):
         return None
     matches = {index: WEB_ADDRESS.match(shape(word)) for index, word in enumerate(words)}
     addresses = {index: match.group(1) for index, match in matches.items() if match}
     found = [address_target(address, unknown_repo) for address in addresses.values()]
     targets = [target for target in found if target]
-    if not addresses and any(map(is_built, words)):
-        targets = [unknown_repo]
+    others = [word for index, word in enumerate(words) if index not in addresses]
+    if any(map(may_be_address, others)) and (not targets or elsewhere(
+            API_MENTION, line, [word for whole in line.commands
+                                if command_name(unwrap(whole)[0]) in PROGRAMS for word in whole])):
+        targets.append(unknown_repo)
     write = build_write([without_repo(word) if index in addresses else word
                          for index, word in enumerate(words)], set(), [], (), folders, union(*targets))
     is_graphql = ["graphql"] in map(address_path, addresses.values())
@@ -902,10 +978,7 @@ def shell_plan(command, shell, look):
     commands, assignments, note = parse_shell(command, shell, look)
     if note is not None:
         return [(command, folder_repos((look.session,), for_gh=True), NOT_READ.format(note))]
-    values = [source(item["value"]) for item in assignments if isinstance(item, dict)
-              and isinstance(item.get("value"), (str, dict))]
-    held = SUBSTITUTION.sub("$", "\n".join(values + LOOP_WORDS.findall(command)))
-    line = Line(command, shell, commands, line_env(assignments), held)
+    line = Line(command, shell, commands, line_env(assignments), line_values(assignments))
     folders, pairs, cleared = Folders(look.session, line), [], []
     for whole in commands:
         whole = whole + XARGS_WORDS if command_name(whole) == "xargs" else whole
