@@ -73,6 +73,9 @@ GLOBAL = ".bindwright/global/"
 GLOBAL_CORE = "_core/global-template/"
 # The attribution guard's modules, which ship beside its hook file.
 GUARD_PACKAGE = [f"hooks/no_ai_attribution/{m}.py" for m in ("__init__", "files", "routes", "shell")]
+# The private words guard and its modules.
+PRIVATE_WORDS = ["hooks/private-words.py"] + [
+    f"hooks/private_words/{m}.py" for m in ("__init__", "plans", "repos", "words", "writes")]
 
 # Setup's own state, which the repo keeps for /bindwright:update: the answers
 # as given, and the render they produced (the base of a three-way merge, so
@@ -229,7 +232,7 @@ def _global_files(a, ctx, read_file):
         ["hooks/tool-rules.py", verbatim("hooks/tool-rules.py")],
         ["hooks/session-title.py", verbatim("hooks/session-title.py")],
         ["hooks/browser-leftovers.py", verbatim("hooks/browser-leftovers.py")],
-        ["hooks/private-words.py", verbatim("hooks/private-words.py")],
+        *([p, verbatim(p)] for p in PRIVATE_WORDS),
         ["hooks/reply-style.py", verbatim("hooks/reply-style.py")],
         ["hooks/update-notice.py", verbatim("hooks/update-notice.py")],
         ["agents/builder.md", verbatim("agents/builder.md")],

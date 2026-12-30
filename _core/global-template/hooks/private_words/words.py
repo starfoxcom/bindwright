@@ -1,0 +1,259 @@
+"""The words of a shell command, as the helper's parser gives them, and what they may hold."""
+
+import os
+import re
+from collections import Counter
+
+from private_words.repos import home_path, json_object, MAX_READ, program, run, seconds_left
+
+PARSE_SECONDS = 15
+PUSH_COMMANDS = frozenset({"pushd", "push-location"})
+POP_COMMANDS = frozenset({"popd", "pop-location"})
+FOLDER_COMMANDS = frozenset({"cd", "chdir", "set-location", "sl"}) | PUSH_COMMANDS | POP_COMMANDS
+RUNNERS = frozenset({"sudo", "doas", "env", "command", "exec", "time", "timeout", "nohup", "nice",
+                     "ionice", "stdbuf", "setsid", "xargs", "winpty"})
+CMDLETS = frozenset({"invoke-restmethod", "irm", "invoke-webrequest", "iwr"})
+PROGRAMS = frozenset({"git", "gh", "curl", "wget"}) | CMDLETS | FOLDER_COMMANDS
+# The one-letter git and gh options that take no value, so another may be joined to them.
+SWITCHES = "adefinpqrsvwz"
+MAX_PATH = 260
+# A PowerShell value that is one string, where the parser says it may be several words.
+ONE_STRING = re.compile(r'"(?:[^"\x60]|\x60.|"")*"|\'(?:[^\']|\'\')*\'|@(["\'])\r?\n.*\n\1@', re.DOTALL)
+# One with nothing in it for PowerShell to fill in.
+PLAIN_STRING = re.compile(r'"[^"$\x60]*"|\'[^\']*\'')
+VARIABLE = re.compile(r"\$\{?(?:\w+:)?(\w+)")
+QUOTED_HEREDOC = re.compile(r"\$\(\s*cat <<-?\s*([\"'])(\w+)\1\n.*?\n?\s*\2\s*\)", re.DOTALL)
+FOLDER_WORD = re.compile(r"(?<![\w.-])(?:" + "|".join(sorted(FOLDER_COMMANDS)) + r")(?![\w.-])",
+                         re.IGNORECASE)
+NO_NODE = "Node 18 or later is not on PATH: install Node, then run /bindwright:update"
+NO_PARSER = "Bindwright's helper is missing: run /bindwright:update to install it"
+BROKEN = "the parser gave no reading"
+UNREAD = "the parser found syntax it cannot read"
+
+
+def parser_script():
+    """The helper's shell parser: BINDWRIGHT_HELPER's copy, else the one setup installed."""
+    helper = home_path(".bindwright", "helper")
+    folders = [os.environ["BINDWRIGHT_HELPER"]] if os.environ.get("BINDWRIGHT_HELPER") else [
+        os.path.join(helper, "node_modules", "bindwright"),
+        os.path.join(helper, "python", "bindwright")]
+    scripts = [os.path.join(folder, "hooks", "shell-words.mjs") for folder in folders]
+    return next((script for script in scripts if os.path.isfile(script)), None)
+
+
+def parse_result(result):
+    """The parser's object when it is well formed, else None."""
+    data = json_object(result[1]) if result and result[0] == 0 else None
+    if data is None or not all(isinstance(data.get(key), list) for key in ("assignments", "commands")):
+        return None
+    is_read = all(isinstance(words, list) and all(isinstance(word, (str, dict)) for word in words)
+                  for words in data["commands"])
+    return data if is_read else None
+
+
+def parse_shell(command, shell, look):
+    """(the line's simple commands as word lists, its assignments, why it was not read or None)."""
+    node, script = program("node", look.session), parser_script()
+    if node is None or script is None:
+        return None, [], NO_NODE if node is None else NO_PARSER
+    result = run([node, script, shell], seconds_left(look.deadline, PARSE_SECONDS),
+                 command.encode("utf-8", "replace"))
+    data = parse_result(result)
+    if data is None or data.get("error"):
+        return None, [], BROKEN if data is None else UNREAD
+    return data["commands"], data["assignments"], None
+
+
+def line_values(assignments):
+    """Every value the line gives each variable, as words, by name."""
+    values = {}
+    for item in assignments:
+        if isinstance(item, dict) and isinstance(item.get("name"), str):
+            value = item.get("value") if isinstance(item.get("value"), (str, dict)) else ""
+            value = source(value)[1:-1] if PLAIN_STRING.fullmatch(source(value)) else value
+            values.setdefault(item["name"].split(":")[-1].lstrip("$").upper(), []).append(value)
+    return values
+
+
+def source(word):
+    """The text a word puts on a command: its value, or the source of a word built at run time."""
+    return word if isinstance(word, str) else str(word.get("dynamic", ""))
+
+
+def is_built(word):
+    """Whether a word's text is only known at run time: not a quoted heredoc, $'...' or @'...'@."""
+    if isinstance(word, str):
+        return False
+    text = QUOTED_HEREDOC.sub("", source(word))
+    if text.startswith("@'"):
+        return False
+    text = text[2:] if text.startswith("$'") else text
+    return "$" in text or "\x60" in text or text[:1] in ("(", "@")
+
+
+def shape(word):
+    """A word as the program sees it, without its quotes and with a NUL for each part built at run
+    time. Every option, setting, name and address is read from it."""
+    return word if isinstance(word, str) else str(word.get("shape", "\0"))
+
+
+def is_option(word):
+    text = shape(word)
+    return len(text) > 1 and text.startswith("-")
+
+
+def part_of(text):
+    """A part of a word's shape as a word: plain text unless something in it is built at run time."""
+    return {"dynamic": text, "shape": text} if "\0" in text else text
+
+
+def is_many(word):
+    """Whether a word may turn into several, options among them, such as $ARGS."""
+    return isinstance(word, dict) and bool(word.get("canBeMany"))
+
+
+def may_split(word, line):
+    """Whether a word may put options of its own on a command. A PowerShell variable stays one word
+    when each value the line gives it is one string, as a list is not."""
+    if not is_many(word) or line.shell != "powershell":
+        return is_many(word)
+    # The parser marks a bare number too, which PowerShell passes as it is.
+    if not is_built(word):
+        return False
+    name = VARIABLE.fullmatch(source(word))
+    values = line.values.get(name.group(1).upper(), []) if name else []
+    return not values or not all(is_one_string(value, line) for value in values)
+
+
+def may_be_anything(args, values, line, known=None):
+    """Whether a word built at run time may hold an option or a target: any that may split, and any
+    that is no value of the given options. The word at known is left out."""
+    return any(index != known and (may_split(word, line) or (
+        is_built(word) and not is_option(word) and shape(args[index - 1]) not in values))
+               for index, word in enumerate(args))
+
+
+def elsewhere(pattern, line, words):
+    """What a pattern finds in a line beyond the given words, so a variable may hold it. A command
+    inside one of the words is not read as part of that word."""
+    found = Counter(pattern.findall(line.raw))
+    for word in words:
+        is_plain = not is_built(word) or line.shell == "powershell" and "$(" not in source(word) and (
+            is_one_string(word, line))
+        found -= Counter(pattern.findall(source(word) if is_plain else shape(word)))
+    return list(found.elements())
+
+
+def is_one_string(word, line):
+    """Whether a value is one string, which the parser cannot tell for one in PowerShell's double
+    quotes."""
+    return not is_many(word) or line.shell == "powershell" and bool(ONE_STRING.fullmatch(source(word)))
+
+
+def command_name(words):
+    """The lower-case program a command runs, without a Windows extension ('' if built)."""
+    if not words or not isinstance(words[0], str):
+        return ""
+    root, extension = os.path.splitext(os.path.basename(words[0].replace("\\", "/")).lower())
+    return root if extension in (".exe", ".cmd", ".bat", ".com") else root + extension
+
+
+def unwrap(words):
+    """(the words from the program a runner such as timeout or sudo starts, the variables set
+    before it). A command no runner starts is given back as it is."""
+    if command_name(words) not in RUNNERS:
+        return words, {}
+    at = next((index for index in range(1, len(words))
+               if command_name(words[index:index + 1]) in PROGRAMS), len(words))
+    # In sudo -u git git commit, the first git is a user.
+    while command_name(words[at + 1:at + 2]) in PROGRAMS:
+        at += 1
+    own = {}
+    for word in words[1:at]:
+        name, equals, value = shape(word).partition("=")
+        if equals and not is_option(word):
+            own[name.upper()] = [part_of(value)]
+    return words[at:], own
+
+
+def expand_path(text):
+    """A path with ~ at the home folder and, on Windows, a Git Bash drive (/c/x) as C:/x."""
+    if text.startswith("~"):
+        return os.path.expanduser(text)
+    drive = len(text) >= 2 and text[0] == "/" and text[1].isalpha() and text[2:3] in ("", "/")
+    if os.name == "nt" and drive:
+        return text[1].upper() + ":" + text[2:]
+    return text
+
+
+def change_folder(folder, args):
+    """The folder after cd, pushd, Set-Location or chdir; None when the target is not literal."""
+    target = next((word for word in args if not is_option(word)), None)
+    if folder is None or not isinstance(target, str):
+        return None
+    return os.path.normpath(os.path.join(folder, expand_path(target)))
+
+
+class Folders:
+    """The folder each command of a line runs in. A line that changes folder inside a subshell
+    leaves it unknown which change still holds, so there every folder reached so far counts."""
+
+    def __init__(self, session, line):
+        self.current = session
+        self.pushed = []
+        self.reached = [session]
+        changes = any(command_name(words) in FOLDER_COMMANDS for words in line.commands)
+        last = max((match.start() for match in FOLDER_WORD.finditer(line.raw)), default=0)
+        self.is_doubtful = changes and bool(re.search(r"[(\x60]", line.raw[:last]))
+
+    def follow(self, name, args):
+        """Moves to the folder a folder command gives."""
+        if name in POP_COMMANDS:
+            self.current = self.pushed.pop() if self.pushed else None
+        else:
+            if name in PUSH_COMMANDS:
+                self.pushed.append(self.current)
+            self.current = change_folder(self.current, args)
+        self.reached.append(self.current)
+
+    def now(self):
+        """The folders a command here may run in; None among them is one that cannot be known."""
+        return tuple(dict.fromkeys(self.reached)) if self.is_doubtful else (self.current,)
+
+
+def flag_values(args, short, longs):
+    """(value, index of the word holding it) of each use of a flag: apart, attached, after =, or at
+    the end of joined short options. The value is None when no word follows."""
+    found = []
+    for index, word in enumerate(args):
+        if not is_option(word):
+            continue
+        text = shape(word)
+        name, equals, value = text.partition("=")
+        attached = re.match(f"-[{SWITCHES}]*{short}=?(.+)", text, re.DOTALL) if short else None
+        if name in longs and equals:
+            found.append((part_of(value), index))
+        elif text in longs or (short and re.fullmatch("-[A-Za-z]*" + short, text)):
+            found.append((args[index + 1] if index + 1 < len(args) else None, index + 1))
+        elif attached:
+            found.append((part_of(attached.group(1)), index))
+    return found
+
+
+def read_file(folders, path):
+    """The start of a file, from the first of the folders that holds it; None when unreadable."""
+    for folder in folders if isinstance(path, str) and path != "-" else ():
+        place = os.path.join(folder or "", expand_path(path))
+        try:
+            if os.path.isfile(place):
+                with open(place, "rb") as handle:
+                    return handle.read(MAX_READ).decode("utf-8", "replace")
+        except OSError:
+            continue
+    return None
+
+
+def contents(names, folders):
+    """The text of every name that is a file in one of the folders."""
+    short = [name for name in dict.fromkeys(names) if 0 < len(name) <= MAX_PATH]
+    return [text for text in (read_file(folders, name) for name in short) if text is not None]

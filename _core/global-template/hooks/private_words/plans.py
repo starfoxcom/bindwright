@@ -1,0 +1,172 @@
+"""What each tool call would publish and where, and why it is refused."""
+
+import os
+import re
+import time
+
+from private_words.repos import (
+    fixed, home_path, Lookups, NAME, read_json, save, STATE_PARTS, unknown_repo)
+from private_words.writes import may_write, shell_plan
+
+TABS_KEEP_SECONDS = 3 * 86400
+HOOK_SECONDS = 25
+BROWSER = "mcp__claude-in-chrome__"
+PAGE = re.compile(r"https?://(?:www\.)?github\.com/(" + NAME + r")/(" + NAME + r")(?:[/?#]|\Z)",
+                  re.IGNORECASE)
+HISTORY_MOVES = ("back", "forward")
+TAB_LINE = re.compile(r'tabId (\d+): "[^\n]*" \("(https?://[^"\n]+)"\)')
+WRITE_VERB = re.compile(r"(?:^|_)(?:create|update|edit|add|push|merge|submit|reply|comment|write|"
+                        r"delete|close)(?:_|$)")
+SESSION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
+GITHUB_OWNERS = frozenset(
+    "orgs users settings notifications search marketplace sponsors topics collections login "
+    "features about explore apps enterprise codespaces new organizations".split())
+ESCAPED_BREAK = re.compile(r"[\\\x60][nrt]")
+UNCLEAR = (", and it is not clear which repo it goes to: write the repo in the command, with --repo or in"
+           " the address, or run the write from its folder.")
+PUBLIC = " and {} is a public repo. Describe it by role instead, such as `a downstream project`."
+NO_ANSWER = ", and GitHub could not be asked whether {} is public. Try again once it answers."
+LISTED = " The words are listed in ~/.bindwright/private-words.txt."
+
+
+def strings(value):
+    """Every string inside a value, nested lists and dicts included."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return [text for item in value for text in strings(item)]
+    return []
+
+
+def page_repo(address):
+    """The (owner, name) of the github.com repo a page address is in, or None."""
+    match = PAGE.match(address) if isinstance(address, str) else None
+    if match is None or match.group(1).lower() in GITHUB_OWNERS:
+        return None
+    return (match.group(1), match.group(2))
+
+
+def entry_text(name, args):
+    """The text a browser entry puts into a page, or None when it puts none."""
+    if name == "computer" and args.get("action") == "type":
+        return args.get("text")
+    if name == "form_input":
+        return args.get("value")
+    return args.get("text") if name == "javascript_tool" else None
+
+
+def tabs_path(session_id):
+    """The file of the page addresses a session's tabs listed; None for an id of another shape."""
+    known = isinstance(session_id, str) and SESSION_ID.fullmatch(session_id)
+    return home_path(*STATE_PARTS, f"tabs-{session_id}.json") if known else None
+
+
+def remember_tabs(event):
+    """Saves the page address of each tab a tab listing shows, for this session's later calls."""
+    name, path = event.get("tool_name"), tabs_path(event.get("session_id"))
+    if path is None or not (isinstance(name, str) and name.startswith(BROWSER)):
+        return
+    text = "\n".join(strings(event.get("tool_response")))
+    found = {match.group(1): match.group(2) for match in TAB_LINE.finditer(text)}
+    if not found:
+        return
+    save(path, {**read_json(path), **found})
+    prune_folder(os.path.dirname(path))
+
+
+def prune_folder(folder):
+    """Deletes the state files not written for three days."""
+    limit = time.time() - TABS_KEEP_SECONDS
+    try:
+        for name in os.listdir(folder):
+            path = os.path.join(folder, name)
+            if os.path.getmtime(path) < limit:
+                os.remove(path)
+    except OSError:
+        pass
+
+
+def repo_reason(word, repo, note, look):
+    """Why a write that publishes word to repo is refused, or None when it may run."""
+    opening = "BLOCKED (private words): `" + word + "` is in this text"
+    if repo is None:
+        return opening + UNCLEAR + LISTED + note
+    if not all(re.fullmatch(NAME, part) for part in repo):
+        return None
+    reason = {"public": PUBLIC, None: NO_ANSWER}.get(look.state(repo))
+    return opening + reason.format("/".join(repo)) + LISTED + note if reason else None
+
+
+def browser_plan(short, tool_input, session_id):
+    """The (text, resolve, note) checks for typed browser text, each with its tab's page repo."""
+    path = tabs_path(session_id)
+    pages = read_json(path) if path else {}
+    entries = tool_input.get("actions") if short == "browser_batch" else [
+        {"name": short, "input": tool_input}]
+    pairs = []
+    for entry in entries if isinstance(entries, list) else []:
+        args = entry.get("input") if isinstance(entry, dict) else None
+        if not isinstance(args, dict):
+            continue
+        tab, name = str(args.get("tabId")), entry.get("name")
+        if name == "navigate":
+            url = args.get("url") if isinstance(args.get("url"), str) else ""
+            pages[tab] = url if "://" in url or url in HISTORY_MOVES else "https://" + url
+            continue
+        text = entry_text(name, args)
+        if isinstance(text, str):
+            page = pages.get(tab)
+            resolve = unknown_repo if page in HISTORY_MOVES else fixed(page_repo(page))
+            pairs.append((text, resolve, ""))
+    return pairs
+
+
+def mcp_plan(name, tool_input):
+    """The (text, resolve, note) checks for an MCP tool that writes to owner's repo."""
+    owner, repo = tool_input.get("owner"), tool_input.get("repo")
+    is_write = WRITE_VERB.search(name.rsplit("__", 1)[-1])
+    if not (is_write and isinstance(owner, str) and isinstance(repo, str)):
+        return []
+    target = fixed((owner, repo))
+    return [(text, target, "") for key, value in tool_input.items()
+            if key not in ("owner", "repo") for text in strings(value)]
+
+
+def plan_for(event, look):
+    """The (text, resolve, note) checks for the text a tool call publishes, if any."""
+    name, tool_input = event.get("tool_name"), event.get("tool_input")
+    if not isinstance(name, str) or not isinstance(tool_input, dict):
+        return []
+    if name in ("Bash", "PowerShell"):
+        command = tool_input.get("command")
+        if not isinstance(command, str) or not may_write(command):
+            return []
+        return shell_plan(command, "powershell" if name == "PowerShell" else "bash", look)
+    if name.startswith(BROWSER):
+        return browser_plan(name[len(BROWSER):], tool_input, event.get("session_id"))
+    if name.startswith("mcp__"):
+        return mcp_plan(name, tool_input)
+    return []
+
+
+def refusal(words, event, look):
+    """The reason a tool call is refused, or None when it may run."""
+    for text, resolve, note in plan_for(event, look):
+        # An escaped line break or tab ends in a letter, which would hide a word right after it.
+        found = words.search(text) or words.search(ESCAPED_BREAK.sub(" ", text))
+        for repo in (resolve(look) if found else []):
+            reason = repo_reason(found.group(0), repo, note, look)
+            if reason:
+                return reason
+    return None
+
+
+def judge(event, words):
+    """Why a tool call is refused, or None; a finished one only has its tab listing remembered."""
+    if event.get("hook_event_name") == "PostToolUse":
+        return remember_tabs(event)
+    cwd = event.get("cwd")
+    session = cwd if isinstance(cwd, str) and cwd else os.getcwd()
+    return refusal(words, event, Lookups(session, time.monotonic() + HOOK_SECONDS, words))

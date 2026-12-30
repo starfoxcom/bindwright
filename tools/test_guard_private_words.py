@@ -10,6 +10,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -42,11 +43,16 @@ def write(path, data):
 
 
 def load_hook():
-    """The hook module loaded in process; its main does not run."""
-    spec = importlib.util.spec_from_file_location("private_words", HOOK)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    """The hook loaded in process, its modules fresh and as attributes; its main does not run."""
+    for name in [name for name in sys.modules if name.split(".")[0] == "private_words"]:
+        del sys.modules[name]
+    spec = importlib.util.spec_from_file_location("private_words_hook", HOOK)
+    hook = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hook)
+    hook.load_judge()
+    for name in ("repos", "writes", "plans"):
+        setattr(hook, name, sys.modules["private_words." + name])
+    return hook
 
 
 def bash_path(path):
@@ -265,6 +271,14 @@ class ShellWrites(GuardCase):
         reason = self.refused(self.shell(f"git commit -m {WORD} $("))
         self.assertIn("could not be read", reason)
         self.assertIn("plain commands", reason)
+
+    def test_a_missing_module_folder_refuses_github_calls_and_says_so(self):
+        alone = os.path.join(self.home, "private-words.py")
+        shutil.copy(HOOK, alone)
+        for command, is_refused in ((f"gh pr create --body {WORD}", True), ("ls ~/.bindwright", False)):
+            with self.subTest(command), unittest.mock.patch.object(sys.modules[__name__], "HOOK", alone):
+                reason = self.refused(self.shell(command))
+                self.assertEqual("private_words/" in (reason or ""), is_refused)
 
     def test_a_missing_parser_says_what_to_install(self):
         reason = self.refused(self.shell(f"git commit -m {WORD}"), os.path.join(self.repo, "none"))
@@ -682,6 +696,24 @@ class WritesInDoubt(GuardCase):
              f'U=https://github.com/o/{WORD}-sdk/pull/5; gh pr comment "$U" --body {WORD}'),
             ("repo option in a variable the text holds too", "Bash",
              f'T=--repo=o/public-tool; gh issue create $T --title t --body "$T {WORD}"'),
+            ("page address in a variable another one takes", "Bash",
+             f'URL=https://github.com/o/public-tool/pull/5; N=$URL; gh pr comment "$N" --body "Ref $URL {WORD}"'),
+            ("page address a loop takes from a variable", "Bash",
+             'URL=https://github.com/o/public-tool/pull/5; for N in "$URL"; do '
+             f'gh pr comment "$N" --body "Ref $URL {WORD}"; done'),
+            ("page address another command gives", "Bash",
+             "gh issue list -R o/public-tool --json url -q '.[].url' | "
+             f"xargs -n1 gh issue comment --body {WORD}"),
+            ("page address of an API read", "Bash",
+             f'U=$(gh api repos/o/public-tool/issues/5 -q .html_url); gh issue comment "$U" --body {WORD}'),
+            ("web address of another request", "Bash",
+             f"U=$(curl -s {api}/5 | jq -r .comments_url); curl -d {WORD} "
+             f"{api.replace('public', 'private')} \"$U\""),
+            ("page address with the host in capitals", "Bash",
+             f"gh pr comment https://GitHub.com/o/public-tool/pull/5 --body {WORD}"),
+            ("public repo PowerShell sets in GH_REPO", "PowerShell",
+             f"$env:GH_REPO = 'o/public-tool'; gh issue create --title t --body {WORD}"),
+            ("pull request that reverts one", "Bash", f"gh pr revert 5 -R o/public-tool --body {WORD}"),
             ("second web address in a variable", "Bash",
              f"U={api}; curl -d {WORD} {api.replace('public', 'private')} \"$U\""),
             ("web address in a variable after a read", "Bash",
@@ -738,16 +770,21 @@ class WritesInDoubt(GuardCase):
             ("body PowerShell reads from a file", "PowerShell",
              f"cd '{self.private}'; $body = Get-Content msg.md -Raw; gh issue create --title t --body $body"),
             ("PowerShell body that links a repo named for the word", "PowerShell",
-             f"cd '{self.private}'; $body = \"see https://github.com/o/{WORD}/pull/3, not`n--repo\"; "
-             "foreach ($n in 1..3) { gh issue comment $n --body $body }"),
+             f"cd '{self.private}'; $body = \"see https://github.com/o/{WORD}/pull/3`n--repo\"; "
+             "gh issue comment 5 --body $body"),
             ("number PowerShell counts", "PowerShell",
              f"cd '{self.private}'; $n = (Get-ChildItem -Recurse).Count; gh issue comment $n --body {WORD}"),
             ("number from a listing of the private repo", "Bash",
              f'cd "{self.private}" && for N in $(gh issue list -R o/private-tool -q x); do '
              f"gh issue comment $N --repo o/private-tool --body {WORD}; done"),
-            ("body in a variable that links a repo named for the word", "Bash",
-             f'cd "{self.private}" && B="see https://github.com/o/{WORD}/pull/9" && '
-             'gh issue comment "$N" --body "$B"'),
+            ("number from an API read of the private repo", "Bash",
+             f'cd "{self.private}" && for N in $(gh api "repos/{{owner}}/{{repo}}/issues" -q x); do '
+             f"gh issue comment $N --body {WORD}; done"),
+            ("private repo PowerShell sets in GH_REPO", "PowerShell",
+             f"$env:GH_REPO = 'o/private-tool'; gh issue create --title t --body {WORD}"),
+            ("PowerShell body in single quotes that links a public repo", "PowerShell",
+             f"cd '{self.private}'; $body = '{WORD}, see https://github.com/o/public-tool/pull/9'; "
+             "gh issue create --title t --body $body"),
             ("private API address after a read of it", "Bash",
              f'curl -s {api.replace("public", "private")}; '
              f'curl -d "$B {WORD}" -o "$OUT" {api.replace("public", "private")}'),
@@ -842,17 +879,17 @@ class HookInProcess(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.answers = []
         self.asked = []
-        self.hook.fetch_answer = self.fake_fetch
+        self.hook.repos.fetch_answer = self.fake_fetch
 
     def fake_fetch(self, owner, name, timeout):
         self.asked.append((owner, name))
         return self.answers.pop(0) if self.answers else None
 
     def set_words(self, data):
-        write(self.hook.home_path(*self.hook.LIST_PARTS), data)
+        write(self.hook.repos.home_path(*self.hook.LIST_PARTS), data)
 
     def save_cache(self, repo, state, age):
-        path = self.hook.home_path(*self.hook.STATE_PARTS, "visibility.json")
+        path = self.hook.repos.home_path(*self.hook.repos.STATE_PARTS, "visibility.json")
         write(path, json.dumps({"/".join(repo): {"visibility": state, "at": time.time() - age}}))
 
 
@@ -876,7 +913,7 @@ class AnswerMapping(HookInProcess):
             with self.subTest(name):
                 repo = ("o", f"row-{index}")
                 self.answers = [answer]
-                self.assertEqual(self.hook.repo_visibility(repo, 5), expected)
+                self.assertEqual(self.hook.repos.repo_visibility(repo, 5), expected)
                 self.assertEqual(self.asked[-1], repo)
 
 
@@ -895,14 +932,14 @@ class CutCommands(HookInProcess):
 
     def test_no_cut_command_makes_the_hook_raise(self):
         built = {"dynamic": '"$X"', "shape": "\0", "canBeEmpty": True, "canBeMany": True}
-        look = self.hook.Lookups(self.home, time.monotonic() + 60, re.compile(WORD))
+        look = self.hook.repos.Lookups(self.home, time.monotonic() + 60, re.compile(WORD))
         for command in self.COMMANDS:
             for end in range(len(command) + 1):
                 for words in ([*command[:end]], [*command[:end], built], [built, *command[1:end]]):
                     with self.subTest(words=words), unittest.mock.patch.object(
-                            self.hook, "parse_shell", lambda *_, words=words: ([words], [], None)):
+                            self.hook.writes, "parse_shell", lambda *_, words=words: ([words], [], None)):
                         for shell in ("bash", "powershell"):
-                            plan = self.hook.shell_plan("api.github.com " + " ".join(command), shell, look)
+                            plan = self.hook.writes.shell_plan("api.github.com " + " ".join(command), shell, look)
                             for _, resolve, _ in plan:
                                 resolve(look)
 
@@ -912,33 +949,33 @@ class CachedAnswers(HookInProcess):
 
     def test_a_fresh_saved_answer_is_used_without_asking(self):
         self.save_cache(("o", "public-tool"), "public", 60)
-        self.assertEqual(self.hook.repo_visibility(("o", "public-tool"), 5), "public")
+        self.assertEqual(self.hook.repos.repo_visibility(("o", "public-tool"), 5), "public")
         self.assertEqual(self.asked, [])
 
     def test_an_old_answer_is_used_when_github_gives_none(self):
         self.save_cache(("o", "public-tool"), "hidden", 7200)
         self.answers = [None]
-        self.assertEqual(self.hook.repo_visibility(("o", "public-tool"), 5), "hidden")
+        self.assertEqual(self.hook.repos.repo_visibility(("o", "public-tool"), 5), "hidden")
         self.assertEqual(len(self.asked), 1)
 
     def test_an_old_answer_is_replaced_by_a_new_one(self):
         self.save_cache(("o", "public-tool"), "public", 7200)
         self.answers = [(200, b'{"private": true}')]
-        self.assertEqual(self.hook.repo_visibility(("o", "public-tool"), 5), "private")
+        self.assertEqual(self.hook.repos.repo_visibility(("o", "public-tool"), 5), "private")
 
     def test_an_answer_is_saved_with_its_time_and_reused(self):
         self.answers = [(404, b"")]
-        self.assertEqual(self.hook.repo_visibility(("o", "new-tool"), 5), "hidden")
-        with open(self.hook.home_path(*self.hook.STATE_PARTS, "visibility.json"),
+        self.assertEqual(self.hook.repos.repo_visibility(("o", "new-tool"), 5), "hidden")
+        with open(self.hook.repos.home_path(*self.hook.repos.STATE_PARTS, "visibility.json"),
                   encoding="utf-8") as handle:
             saved = json.load(handle)["o/new-tool"]
         self.assertEqual((saved["visibility"], round(time.time() - saved["at"])), ("hidden", 0))
-        self.assertEqual(self.hook.repo_visibility(("o", "new-tool"), 5), "hidden")
+        self.assertEqual(self.hook.repos.repo_visibility(("o", "new-tool"), 5), "hidden")
         self.assertEqual(len(self.asked), 1)
 
     def test_no_answer_and_nothing_saved_gives_none(self):
         self.answers = [None]
-        self.assertIsNone(self.hook.repo_visibility(("o", "unknown-tool"), 5))
+        self.assertIsNone(self.hook.repos.repo_visibility(("o", "unknown-tool"), 5))
 
 
 class LookupNames(GuardCase):
@@ -948,7 +985,7 @@ class LookupNames(GuardCase):
         self.git("-C", self.repo, "remote", "set-url", "origin", "https://github.com/o/private-tool")
         hook = load_hook()
         asked = []
-        hook.fetch_answer = lambda owner, name, timeout: asked.append((owner, name)) or None
+        hook.repos.fetch_answer = lambda owner, name, timeout: asked.append((owner, name)) or None
         env = {"HOME": self.home, "USERPROFILE": self.home, "BINDWRIGHT_HELPER": HELPER}
         with unittest.mock.patch.dict(os.environ, env):
             words = hook.load_words()
@@ -958,12 +995,12 @@ class LookupNames(GuardCase):
                             f"gh issue comment 5 --body https://github.com/clients/{WORD}",
                             f'gh issue comment "$N" --body "see https://github.com/clients/{WORD}"'):
                 with self.subTest(command):
-                    look = hook.Lookups(self.repo, time.monotonic() + 25, words)
-                    self.assertIsNone(hook.refusal(words, self.shell(command), look))
+                    look = hook.repos.Lookups(self.repo, time.monotonic() + 25, words)
+                    self.assertIsNone(hook.plans.refusal(words, self.shell(command), look))
             with self.subTest("a page address the write may go to"):
-                look = hook.Lookups(self.repo, time.monotonic() + 25, words)
+                look = hook.repos.Lookups(self.repo, time.monotonic() + 25, words)
                 command = f"gh pr merge -s https://github.com/clients/{WORD}/pull/5 -b {WORD}"
-                self.assertIn("not clear which repo", hook.refusal(words, self.shell(command), look))
+                self.assertIn("not clear which repo", hook.plans.refusal(words, self.shell(command), look))
         self.assertEqual(asked, [])
 
 
@@ -980,7 +1017,7 @@ class Redirects(HookInProcess):
         request = urllib.request.Request("https://api.github.com/repos/o/r")
         for name, newurl, expected in self.ROWS:
             with self.subTest(name):
-                redirect = self.hook.SameHostRedirects().redirect_request(
+                redirect = self.hook.repos.SameHostRedirects().redirect_request(
                     request, None, 301, "Moved", {}, newurl)
                 self.assertEqual(redirect is not None, expected)
 
