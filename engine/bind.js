@@ -34,6 +34,9 @@ export const GLOBAL = ".bindwright/global/";
 const GLOBAL_CORE = "_core/global-template/";
 // The attribution guard's modules, which ship beside its hook file.
 export const GUARD_PACKAGE = ["__init__", "files", "routes", "shell"].map((m) => `hooks/no_ai_attribution/${m}.py`);
+// The private words guard and its modules.
+const PRIVATE_WORDS = ["hooks/private-words.py",
+  ...["__init__", "plans", "repos", "words", "writes"].map((m) => `hooks/private_words/${m}.py`)];
 
 // Setup's own state, which the repo keeps for /bindwright:update: the answers
 // as given, and the render they produced (the base of a three-way merge, so
@@ -159,7 +162,7 @@ export function planFiles(answers, coreFiles, precommitProfiles) {
 
 // The ~/.claude files, as [dest, text] under GLOBAL: the global CLAUDE.md
 // additions, the memory index, the push guard, the builder agent, the reply
-// style, the session-title and browser-leftovers hooks, the attribution guard when
+// style, the session-title, browser-leftovers and private-words hooks, the attribution guard when
 // the guards live in ~/.claude, and the research hook for a tool without its own.
 async function globalFiles(a, ctx, readFile) {
   const verbatim = async (p) => (await readFile(GLOBAL_CORE + p)).replace(/\r\n/g, "\n");
@@ -171,6 +174,7 @@ async function globalFiles(a, ctx, readFile) {
     ["hooks/tool-rules.py", await verbatim("hooks/tool-rules.py")],
     ["hooks/session-title.py", await verbatim("hooks/session-title.py")],
     ["hooks/browser-leftovers.py", await verbatim("hooks/browser-leftovers.py")],
+    ...await Promise.all(PRIVATE_WORDS.map(async (p) => [p, await verbatim(p)])),
     ["hooks/reply-style.py", await verbatim("hooks/reply-style.py")],
     ["hooks/update-notice.py", await verbatim("hooks/update-notice.py")],
     ["agents/builder.md", await verbatim("agents/builder.md")],

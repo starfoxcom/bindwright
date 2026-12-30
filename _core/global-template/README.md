@@ -16,6 +16,8 @@ global-template/
 │   ├── browser-leftovers.py               # SessionStart hook that finds browser profiles sessions left behind
 │   ├── code-research-first.py.template    # Generic PreToolUse hook (rendered at bind time)
 │   ├── code-research-profiles.json        # Per-tool profiles consumed by the renderer
+│   ├── private-words.py                   # PreToolUse and PostToolUse hook that keeps listed words out of public repos
+│   ├── private_words/                     # Its modules: the word reader, the write finder, the repo lookups, the plans
 │   ├── push-guard.py                      # PreToolUse hook that blocks ordinary force pushes
 │   ├── tool-rules.py                      # PreToolUse hook that refuses shell patterns sessions drift back to
 │   ├── no-ai-attribution.py               # PreToolUse hook that blocks AI attribution in commits and PRs
@@ -187,6 +189,20 @@ It runs when a new session starts (not on a resume or a compaction), at most onc
 A session start only reads `~/.claude/bindwright/update-notice.json`. The first start of a day claims it by creating a marker file beside the cache, which only one session can do, and starts a background copy of itself that asks the network and saves the pins, so a session start never waits on the network and a new version shows from the next start; offline, the last pins stay. Each version is announced at most once a day. Any error prints nothing.
 
 `/bindwright:setup` installs it to `~/.claude/hooks/update-notice.py` and registers it for `SessionStart` whenever a wrights plugin is installed, unless the user turned it off with `/bindwright:setup global`.
+
+## 4f. Install the private words guard (optional)
+
+`hooks/private-words.py` refuses a write that would publish a word from the user's own list, such as the name of a private project, in a public GitHub repo. The list is `~/.bindwright/private-words.txt`, one word or phrase per line with `#` comments, and it stays on the computer: no repo holds it and nothing sends it. Without a list, or with an empty one, the guard does nothing.
+
+It reads the text of `git commit`, `git merge`, `git tag` and `git notes`, of the `gh pr`, `gh issue` and `gh release` commands that write, and of the calls that write to a repo through `gh api`, `curl`, `wget` or PowerShell's web commands, with the body files they name; of the writing tools of a GitHub MCP server; and of what Claude in Chrome types or runs on a github.com repo page, which it knows from the tab list that extension's answers carry. Only when a listed word is there does it ask GitHub, without signing in, whether a visitor can see the repo, and it keeps that answer for an hour. A repo a visitor cannot see takes the write. When GitHub gives no answer and none is saved, the write is refused with the reason.
+
+Shell commands are read by the parser in Bindwright's helper, which needs Node 18 or later. A write whose text or file is only known when it runs, such as a body held in a variable or a file the same command writes, is checked against the whole command and every file it names. So a listed word anywhere in that command refuses it, and the reason says how to write it plainly. When the repo is in doubt, as after a `cd` inside parentheses or in a clone with several GitHub remotes and no default saved for `gh`, one public repo among those it could reach is enough. A repo, folder or API address given by a variable counts as unknown, which refuses too, while an issue or pull request number in a variable is judged by the folder's repo and by every repo the rest of the command names, since the variable may hold any of them: each github.com or API address outside the write's own literal text, and each `--repo` of another `gh` command. A `--repo` held by a variable or a loop counts as unknown. A `GH_REPO` counts beside the folder's repo, since the line does not show whether `gh` gets it, unless a runner such as `env` gives it to that very command. A web request is judged by the API address written in it, and in the same way when a variable in it may hold another, also when the address may come from a `gh api` call in the same command. The guard asks GitHub about a repo whose own name holds a listed word only when the write goes there by its folder, by `--repo` or by an address of its own. Any other such address counts as an unknown repo and is never asked about. In a remote's address, an SSH alias without a dot, or with `github.com` in it, is read as GitHub's. A command the parser cannot read is judged by the session folder's own repos and refused when it names any repo itself, and a write from a folder the guard cannot know is refused, with the reason.
+
+A change sent through GitHub's GraphQL API names its target by an id, so one sent with `gh` is judged by the repo `gh` would pick in that folder, and one sent by a web request counts as going to an unknown repo. A query the guard cannot see counts as a change.
+
+It is a safety net for text written the ordinary way. It does not read the files a commit or a release adds, text another program builds while the command runs, a variable set by an earlier command, a command given to another shell as text (`bash -c "..."`), other `gh` commands such as `gh repo edit`, gists or wikis, and it does not look at what was published before.
+
+`/bindwright:setup` installs it to `~/.claude/hooks/private-words.py`, with its modules in the `private_words/` folder beside it, and registers it for `PreToolUse` and `PostToolUse` on the shell and MCP tools.
 
 ---
 

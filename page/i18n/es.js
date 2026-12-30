@@ -342,6 +342,10 @@ export default {
   "settings.browser-leftovers.text":
     "Una vez al día, ofrece borrar los perfiles de navegador que dejaron los scripts de sesiones anteriores.",
   "settings.browser-leftovers.value": "Sí",
+  "settings.private-words.title": "Guardia de palabras privadas",
+  "settings.private-words.text":
+    "Rechaza commits, pull requests y comentarios en repos públicos que tengan una palabra de tu lista.",
+  "settings.private-words.value": "No",
   "settings.update-notice.title": "Aviso de actualización",
   "settings.update-notice.text":
     "Al empezar una sesión, avisa una vez al día que salió una versión nueva de Bindwright o FindWright.",
