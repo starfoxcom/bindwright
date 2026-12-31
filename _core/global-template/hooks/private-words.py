@@ -15,15 +15,26 @@ pr, issue or release change, or a gh api call that changes. Each write is checke
   repo is the one it names, else the one git or gh picks in its folder.
 - In doubt: a word is built at run time, a body comes from another program, or the line names a file
   of the write twice. The whole command, as written and as its programs get its words, and every file
-  it names are then checked too, for every repo the write could go to. A repo, address, folder or
-  method given at run time counts as unknown, never as the harmless one. A cd is sure to hold only
-  when it opens the command and no & in it may start a background job; after any other, every folder
-  reached counts, one that is not there yet is unknown, and so is any past the first 16. A number in a
-  variable, as in gh issue comment "$N", is judged by the folder's repo and by every repo the rest of
-  the line names, since the variable may hold it: each github.com or API address outside the write's
-  own literal words, and each --repo or API address of another gh command. A --repo that is no
-  command's option counts as unknown, and so does a repo the write only may go to whose own name holds
-  a listed word, which is never asked about.
+  it names in plain text are then checked too, for every repo the write could go to. A repo, address,
+  folder or method given at run time counts as unknown, never as the harmless one, and so does the
+  repo or folder of a command with a word that may hide an option, in a private repo too:
+  - A gh pr, issue or release change shows its action and the name of each option as plain text, has
+    no braces bash expands, and outside its options' values holds only plain text, variables ($N,
+    ${N}) and what a command prints that has no variables, parentheses or braces of its own. Anything
+    else there, such as ${N:-5}, $((N+1)), $'...' or PowerShell's (...), leaves its repo unknown.
+  - Before a git subcommand and among the words of a runner such as env, a word with such braces or
+    one that may be several, as a variable without quotes in bash, leaves the folder unknown. So do
+    an option built at run time before the subcommand and a runner's word that opens with a built
+    part. A runner's word leaves GH_REPO unknown too, but a gh write that names its repo keeps it.
+  - A gh issue develop may name its branch's repo in an option, so its issue is plain text too, each
+    variable is one word and the value of an option, and only options its help lists count.
+  A cd is sure to hold only when it opens the command and no & in it may start a background job;
+  after any other, every folder reached counts, one that is not there yet is unknown, and so is any
+  past the first 16. A number in a variable, as in gh issue comment "$N", is judged by the repo --repo
+  names, else by the folder's, and by every repo the rest of the line names, since the variable may
+  hold it: each github.com or API address outside the write's own literal words, and each --repo or
+  API address of another gh command. A --repo that is no command's option counts as unknown, and so
+  does a repo the write only may go to whose own name holds a listed word, which is never asked about.
 
 A file a write publishes that cannot be read before the command runs, as with a variable in its path,
 one not there yet, one that is not UTF-8 text or one of more than a million bytes, refuses the write
@@ -39,15 +50,21 @@ A command the parser cannot read is refused in any repo, with no lookup, when it
 beside commit, merge, tag or notes, gh beside a pr, issue or release change, or gh api beside an
 option that sends something, wherever in it they stand. Any other one runs.
 
-Not read: a command whose program is not written out as git or gh, as when a variable holds it
-("$GH" pr create), one that a program other than the RUNNERS in words.py starts, files a commit or
-release adds, a branch name git push sends, text another program builds or prints, cat included, and
-text or files given on standard input beyond what the command itself holds, a web request (curl,
-wget, PowerShell's web commands), a variable an earlier call set, a commit made before its folder has
-a GitHub remote, a command given as text to another shell (bash -c "..."), gists, wikis, and gh
-commands other than pr, issue, release and api. A GraphQL change names its target by an id, so it is
-judged by the repo gh would pick. MCP tools are checked by their text, browser text by the address of
-its tab, which only the extension's own tab list gives, never the text of a page.
+It catches honest slips, in commands written the way people and Claude write them, not attempts to
+hide a word. A variable is taken to hold what the rest of the command spells in plain text, so an
+option, an address, a file or a listed word it gets in escapes, in pieces or from another program
+goes unseen.
+
+Not read: a command whose program is not written out as git or gh, as when a variable holds it ("$GH"
+pr create), one that a program other than the RUNNERS in words.py starts, files a commit or release
+adds, a branch name git push sends, text another program builds or prints, cat included, and text or
+files given on standard input beyond what the command itself holds, the names a file pattern turns
+into, a web request (curl, wget, PowerShell's web commands), a variable an earlier call set, a commit
+made before its folder has a GitHub remote, a command given as text to another shell (bash -c "..."),
+gists, wikis, and gh commands other than pr, issue, release and api. A GraphQL change names its
+target by an id, so it is judged by the repo gh would pick. MCP tools are checked by their text,
+browser text by the address of its tab, which only the extension's own tab list gives, never the text
+of a page.
 
 A repo is public when api.github.com says so for its address, asked without a login or the GitHub
 CLI: a 200 with private false is public, and a 404 is hidden (a visitor cannot see it, so the write
