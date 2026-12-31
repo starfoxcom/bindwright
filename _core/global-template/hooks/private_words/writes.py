@@ -173,7 +173,7 @@ def git_write(args, folders, line):
     options = GIT_OPTIONS.get(shape(subcommand), GIT_OPTIONS["commit"])
     write = build_write(rest, options, skipped, flag_values(rest, ("-F", "--file"), options), folders, (),
                         folder_repos(folders))
-    return write._replace(doubt=write.doubt or hides_option(rest, options))
+    return write._replace(doubt=write.doubt or hides_option(rest, options, line))
 
 
 def git_creates(subcommand, rest):
@@ -222,7 +222,7 @@ def gh_options(args, line):
         return None
     options = Options(GH_SWITCHES.get(f"{group} {action}", ""), "",
                       GH_LONGS if action == "review" else GH_LONGS | {"--comment"})
-    is_unread = hides_option(args, options) or action == "develop" and not is_written_out(args, options, line)
+    is_unread = hides_option(args, options, line) or action == "develop" and not is_written_out(args, options, line)
     return None if is_unread else options
 
 
@@ -386,7 +386,7 @@ def api_write(args, folders, line):
     path = address_path(shape(args[at])) if at else []
     own = gh_folder(folders, line)
     resolve = own if is_filled(path) else address_target(shape(args[at]), own) if at else None
-    unsure = hides_option(args, API_OPTIONS, None if at and shape(args[at]).startswith("\0") else at)
+    unsure = hides_option(args, API_OPTIONS, line, None if at and shape(args[at]).startswith("\0") else at)
     # Any word may hold the address then, as in -f {body=text,repos/o/tool/issues}.
     if resolve is None and (unsure or at is None and any(map(is_many, args))):
         at, resolve = at or 0, unknown_repo
