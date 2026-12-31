@@ -971,6 +971,9 @@ class UnsettledWrites(TwoRepos):
              f'F=$(mktemp); cat > "$F" <<EOF\n{WORD}\nEOF\ngh pr create --title t --body-file "$F"', True),
             ("curl file joined to several switches", "Bash", f'curl -sSd@"$F" {api}', True),
             ("curl upload joined to its option", "Bash", f'curl -T"$F" {api}', True),
+            ("curl upload joined to a digit switch", "Bash", f'curl -4T"$F" {api}', True),
+            ("curl text joined to a digit switch", "Bash", f'curl -4sSd "title={WORD}" {api}', True),
+            ("curl text joined to a sign switch", "Bash", f'curl -#d "title={WORD}" {api}', True),
             ("curl upload that is not there yet", "Bash", f"npm run notes; curl -sTnotes.json {api}", True),
             ("wget file joined to its option", "Bash", f'wget --post-file="$F" {api}', True),
             ("API read that writes its answer", "Bash", 'gh api repos/o/public-tool/issues > "$F"', False),
@@ -1024,7 +1027,9 @@ class UnsettledWrites(TwoRepos):
             ("program in a variable", "Bash", "\"$GH\" pr create --title t --body 'Work for O'\\''Brien'", True),
             ("text in a variable", "Bash",
              "BODY='Work for O'\\''Brien'; gh pr create --title t --body \"$BODY\"", True),
-            ("PowerShell", "PowerShell", "& $gh pr create --title t --body 'Work for O''Brien'", True)))
+            ("PowerShell", "PowerShell", "& $gh pr create --title t --body 'Work for O''Brien'", True),
+            ("PowerShell text in a variable", "PowerShell",
+             "$body = 'Work for O''Brien'; gh pr create --title t --body $body", True)))
 
     def test_a_program_in_a_variable_is_named_as_the_cause(self):
         event = {**self.shell(f'"$GH" pr create --title t --body {WORD}'), "cwd": self.private}
@@ -1073,6 +1078,13 @@ class UnsettledWrites(TwoRepos):
              f'URL=$(gh api repos/o/public-tool/issues/5 --jq .comments_url); "$CURL" -d "body={WORD}" "$URL"', True),
             ("command in the default of a variable", "Bash",
              f"${{CMD:-gh pr create}} --title t --body {WORD}", True),
+            ("web request that sends a tag and a file", "Bash",
+             '"$CURL" -d tag=v1 -d @"$F" https://api.github.com/repos/o/public-tool/releases', True),
+            ("web program named in the value", "Bash",
+             'CURL="nice curl"; $CURL -d @"$F" https://api.github.com/repos/o/public-tool/issues', True),
+            ("list of my pull requests beside a web read", "Bash",
+             '"$GH" pr list --author @me --json number; curl -s https://api.github.com/rate_limit', False),
+            ("search beside an API read", "Bash", '"$GH" search prs --author @me --json number; gh api user', False),
             ("person assigned beside a web read", "Bash",
              '"$GH" pr create --title t --body clean --assignee @me && curl -s https://api.github.com/repos/o/r/pulls',
              False),

@@ -51,17 +51,23 @@ BUILT_ADDRESS = re.compile(r"(?:--url=|-Uri:)?(?:https?://)?(?:[\w.:@%][\w.:@%-]
 PLAIN_ADDRESS = re.compile(r"(?:--url=|-Uri:)?https?://[^/\0]+(?:/|\Z)", re.IGNORECASE)
 WEB_ADDRESS = re.compile(r"(?:--url=|-Uri:)?(" + API_START + ".*)", re.IGNORECASE)
 ADDRESS_START = re.compile(r"^.*?\brepos/[^/]+/[^/?#\"']+")
-HTTP_SENDS = re.compile(r"-[A-Za-z]*[dFTXK]|--(?:config|data|json|form|upload-file|post|body|request|method)|"
+# Any letters joined to a curl option, and those of its switches that take no value.
+JOINED = r"-[A-Za-z0-9#:]*"
+CURL_SWITCHES = r"-[0-46#:aBfgGiIjJklLMnNOpqRsSvVZ]*"
+HTTP_SENDS = re.compile(JOINED + r"[dFTXK]|--(?:config|data|json|form|upload-file|post|body|request|method)|"
                         r"-(?i:me|b|inf|form)")
-HTTP_METHOD = re.compile(r"-[A-Za-z]*X|--request|--method")
+HTTP_METHOD = re.compile(JOINED + r"X|--request|--method")
+HTTP_GET = re.compile(JOINED + r"G|--get")
 CMDLET_SENDS = re.compile(r"-(?i:me|b|inf|form|cu)")
-HTTP_READS = re.compile(r"(?i:-[a-z]*X|--request|--method|-Method)[ =:]?[\"']?(?i:GET|HEAD)"
+HTTP_READS = re.compile("(?i:" + JOINED + r"X|--request|--method|-Method)[ =:]?[\"']?(?i:GET|HEAD)"
                         r"(?=[\s\"'()<>|;&,{}\x60]|\Z)")
-# A curl or wget word that names a file to send, after @ or <, and an option whose value is one.
-HTTP_FILE = re.compile(r"(?:-[A-Za-z]+|[\w\[\].-]+=)?[@<]")
-# A curl file joined to its option, after switches that take no value.
-HTTP_FILE_JOINED = re.compile(r"-[0-9aBfgGiIjJklLnNOpqRsSvZ]*[TK](?=\D)")
-HTTP_FILE_OPTION = re.compile(r"--(?:[\w-]*-file|config)|-[A-Za-z]*[TK]|-(?i:inf\w*)")
+# A curl or wget word that names a file to send, after @ or <, and an option whose value is one, apart
+# or joined to it.
+HTTP_FILE = re.compile("(?:" + JOINED + r"|[\w\[\].-]+=)?[@<]")
+HTTP_FILE_JOINED = re.compile(CURL_SWITCHES + r"[TK](?!\d*\Z)")
+HTTP_FILE_OPTION = re.compile(r"--(?:[\w-]*-file|config)|" + JOINED + r"[TK]|-(?i:inf\w*)")
+# A word such as pr or status, which only git, gh and their like take right after their name.
+SUBCOMMAND = re.compile(r"[a-z][a-z-]*")
 # The git subcommands that may write, and an option a gh api call sends something with.
 GIT_WRITES = frozenset({"commit", "merge", "tag", "notes"})
 API_SENDS = re.compile(r"-[XfF]|--(?:method|field|raw-field|input)")
@@ -325,7 +331,7 @@ def http_changes(words, shell):
     if name not in CMDLETS and any(
             is_many(word) and not WEB_ADDRESS.match(shape(word)) for word in words):
         return True
-    is_get = any(re.fullmatch("--get|-[A-Za-z]*G", text) for text in texts)
+    is_get = any(map(HTTP_GET.fullmatch, texts))
     patterns = [] if name in CMDLETS else [HTTP_METHOD if is_get else HTTP_SENDS]
     if is_powershell and not texts[0].lower().endswith(".exe"):
         patterns.append(CMDLET_SENDS)
@@ -405,6 +411,13 @@ def value_words(value):
             for word in words]
 
 
+def has_subcommand(words, values):
+    """Whether a subcommand follows the program of a command, or the first word of a value that holds
+    its program, so that it is no web request."""
+    seconds = [group[1] for group in [words, *map(value_words, values)] if len(group) > 1]
+    return any(SUBCOMMAND.fullmatch(shape(word)) and shape(word) not in PROGRAMS for word in seconds)
+
+
 def built_write(words, folders, line):
     """The Write of a command whose program is built at run time, when its words or the values the line
     gives its variables name a write. Which program that is stays open, so its repo is unknown, and
@@ -415,14 +428,15 @@ def built_write(words, folders, line):
     # A word with a space in it is text, such as a message, past the option it may be joined to.
     plain = " ".join(re.match(r"-[\w-]*|", text).group() if re.search(r"\s", text) else text
                      for text in map(source, args))
-    if names_write(plain, ("git", "gh")):
-        files = [(path, index) for path, index in flag_values(
-            args, "F", ("--file", "--body-file", "--notes-file", "--input"))
-                 if path is not None and "=" not in shape(path)] + field_files(args)
-    elif may_reach_api(words, line) and names_write(plain + " " + API_HOST):
-        files = http_files(args)
-    else:
+    is_named = names_write(plain, ("git", "gh"))
+    is_web = not has_subcommand(words, values[1:]) and may_reach_api(words, line) and names_write(
+        plain + " " + API_HOST)
+    if not is_named and not is_web:
         return None
+    files = [(path, index) for path, index in flag_values(
+        args, "F", ("--file", "--body-file", "--notes-file", "--input"))
+             if path is not None and "=" not in shape(path)] + field_files(args)
+    files += http_files(args) if is_web else []
     sources = (None,) if any(shape(word).startswith("-C") for word in args) else folders
     return build_write(args, set(), files, sources, folders, unnamed_repo)._replace(doubt=True)
 
