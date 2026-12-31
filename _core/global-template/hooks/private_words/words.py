@@ -17,6 +17,7 @@ PROGRAMS = frozenset({"git", "gh", "curl", "wget"}) | CMDLETS | FOLDER_COMMANDS
 # The one-letter git and gh options that take no value, so another may be joined to them.
 SWITCHES = "adefinpqrsvwz"
 MAX_PATH = 260
+MAX_FOLDERS = 16
 # A PowerShell value that is one string, where the parser says it may be several words.
 ONE_STRING = re.compile(r'"(?:[^"\x60]|\x60.|"")*"|\'(?:[^\']|\'\')*\'|@(["\'])\r?\n.*\n\1@', re.DOTALL)
 # One with nothing in it for PowerShell to fill in.
@@ -232,7 +233,9 @@ class Folders:
         self.sure -= 1
         if self.sure < 0:
             moved = self.reached + moved
-        self.reached = list(dict.fromkeys(moved))
+        reached = list(dict.fromkeys(moved))
+        # Each cd that may not run can double the folders, so past the limit the rest are one unknown.
+        self.reached = reached if len(reached) <= MAX_FOLDERS else [*reached[:MAX_FOLDERS], None]
 
     def now(self):
         """The folders a command here may run in; None among them is one that cannot be known."""

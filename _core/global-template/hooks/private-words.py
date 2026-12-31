@@ -17,24 +17,23 @@ of two ways:
   of the write twice. The whole command and every file it names are then checked too, for every
   repo the write could go to. A repo, address, folder or method given at run time counts as
   unknown, never as the harmless one. A cd is sure to hold only when it opens the command; after
-  any other, every folder reached counts, and one that is not there yet is unknown. A program in a
-  variable is read as the git, gh or web command the line gives the variable, its -C and --repo
-  included, else it is known by the plain word after it. A number in a variable, as in gh
-  issue comment "$N", is
-  judged by the folder's repo and by every repo the rest of the line names, since the variable may
-  hold it: each github.com or API address outside the write's own literal words, and each --repo or
-  API address of another gh command. A --repo that is no command's option counts as unknown, and so
-  does a repo the write only may go to whose own name holds a listed word, which is never asked
-  about. A web request is
-  judged by the API address written in it, and in the same way when a variable in it may hold
-  another.
+  any other, every folder reached counts, one that is not there yet is unknown, and so is any past
+  the first 16. A command whose program is in a variable is a write when its words, or the values the
+  line gives that variable, hold a word for one, as below. No value is worked out, so its repo is
+  unknown. A number in a variable, as in gh issue comment "$N", is judged by the folder's repo and by
+  every repo the rest of the line names, since the variable may hold it: each github.com or API
+  address outside the write's own literal words, and each --repo or API address of another gh
+  command. A --repo that is no command's option counts as unknown, and so does a repo the write only
+  may go to whose own name holds a listed word, which is never asked about. A web request is judged
+  by the API address written in it, and in the same way when a variable in it may hold another.
 
 A file a write publishes that cannot be read before the command runs, as with a variable in its path
-or one not there yet, refuses the write unless its repo is one a visitor cannot see. Only files an option names count.
+or one not there yet, refuses the write unless its repo is one a visitor cannot see. Only files an option names
+count.
 
 A command the parser cannot read is refused in any repo, with no lookup, when its words name git
 beside commit, merge, tag or notes, gh beside a pr, issue or release change, or GitHub's API beside
-an option that sends something. Any other one runs.
+an option that sends something, wherever in it they stand. Any other one runs.
 
 Not read: files a commit or release adds, text another program builds or prints, cat included, and
 text or files given on standard input beyond what the command itself holds, a variable an earlier

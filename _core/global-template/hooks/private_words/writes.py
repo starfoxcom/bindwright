@@ -54,16 +54,13 @@ HTTP_SENDS = re.compile(r"-[A-Za-z]*[dFTXK]|--(?:config|data|json|form|upload-fi
                         r"-(?i:me|b|inf|form)")
 HTTP_METHOD = re.compile(r"-[A-Za-z]*X|--request|--method")
 CMDLET_SENDS = re.compile(r"-(?i:me|b|inf|form|cu)")
-HTTP_READS = re.compile(r"(?i:-[a-z]*X|--request|--method|-Method)[ =:]?(?i:GET|HEAD)(?: |\Z)")
+HTTP_READS = re.compile(r"(?i:-[a-z]*X|--request|--method|-Method)[ =:]?[\"']?(?i:GET|HEAD)[\"']?(?!\S)")
 # A curl or wget word that names a file to send, after @ or <, and an option whose value is one.
 HTTP_FILE = re.compile(r"(?:-[A-Za-z]+|[\w\[\].-]+=)?[@<]")
 HTTP_FILE_OPTION = re.compile(r"--(?:[\w-]*-file|config)|-[A-Za-z]*[TK]|-(?i:inf\w*)")
 # The git subcommands that may write, and an option a gh api call sends something with.
 GIT_WRITES = frozenset({"commit", "merge", "tag", "notes"})
 API_SENDS = re.compile(r"-[XfF]|--(?:method|field|raw-field|input)")
-# The first program in a variable's value that may write to GitHub, with what is joined to its end.
-NAMED_PROGRAM = re.compile(r"(?<![\w.])(" + "|".join(sorted(PROGRAMS - FOLDER_COMMANDS)) +
-                           r")(?:\.exe)?(?![\w/\\.@:-])\S*", re.IGNORECASE)
 RUN_TIME_PART = re.compile(r"\$\{?\w+\}?")
 FILE_NAME = re.compile(r"[^\s\"'|&<>()]*\.\w+")
 HEREDOC = re.compile(r"<<-?\s*[\"']?(\w+)[\"']?[^\n]*\n.*?\n?\s*\1\b", re.DOTALL)
@@ -381,11 +378,11 @@ def http_write(words, folders, line):
     return write if targets and not (is_graphql and only_reads(queries, write.text)) else None
 
 
-def names_write(text):
-    """Whether a text names git or gh beside a word it writes with, or GitHub's API beside an option
-    that sends something, wherever in it they stand."""
-    words = set(TOKEN_ENDS.split(text))
-    programs = {command_name([word]) for word in words}
+def names_write(text, programs=None):
+    """Whether a text names git or gh, unless the programs are given, beside a word it writes with, or
+    GitHub's API beside an option that sends something, wherever in it they stand."""
+    words = set(TOKEN_ENDS.split(HTTP_READS.sub(" ", text)))
+    programs = programs or {command_name([word]) for word in words}
     if "git" in programs and words & GIT_WRITES:
         return True
     if "gh" in programs and (any(group in words and actions & words for group, actions in GH_ACTIONS.items())
@@ -395,38 +392,30 @@ def names_write(text):
         HTTP_SENDS.match(word) or CMDLET_SENDS.match(word) for word in words)
 
 
-def value_command(value):
-    """The words of the git, gh or web command a variable's value holds, or None when it names none."""
-    text = source(value).strip("\"'")
-    program = NAMED_PROGRAM.search(text)
-    if program is None:
+def value_words(value):
+    """The words in a variable's value, each with a variable of its own as one built at run time."""
+    words = [word.strip("\"'") for word in source(value).split()]
+    return [{"dynamic": word, "shape": RUN_TIME_PART.sub("\0", word)} if "$" in word else word
+            for word in words]
+
+
+def built_write(words, folders, line):
+    """The Write of a command whose program is built at run time, when its words or the values the line
+    gives its variables name a write. Which program that is stays open, so its repo is unknown, and
+    so is the folder of its files when a -C may move it."""
+    values = [value for name in VARIABLE.findall(source(words[0]))
+              for value in line.values.get(name.upper(), [])]
+    args = [word for value in values for word in value_words(value)] + words[1:]
+    # A word with a space in it is text, such as a message or a script.
+    plain = " ".join(source(word) for word in args if not re.search(r"\s", source(word)))
+    reaches_api = API_HOST in line.raw.lower()
+    if not names_write(plain + (" " + API_HOST if reaches_api else ""), ("git", "gh")):
         return None
-    rest = text[program.end():].strip()
-    if rest and ("$(" in text or "\x60" in text):
-        # What another command prints cannot be told apart from the words after it.
-        return [program.group(1), {"dynamic": rest, "shape": "\0", "canBeMany": True}]
-    words = [word.strip("\"'") for word in rest.split()]
-    return [program.group(1), *(
-        {"dynamic": word, "shape": RUN_TIME_PART.sub("\0", word), "canBeMany": True}
-        if RUN_TIME_PART.search(word) else word for word in words)]
-
-
-def built_writes(words, folders, line):
-    """The Writes of a command whose program is built at run time: each command the line gives its
-    variable, read in the variable's place, else the one the plain word after it belongs to."""
-    name, args = VARIABLE.search(source(words[0])), words[1:]
-    values = line.values.get(name.group(1).upper(), []) if name else words[:1]
-    commands = [value_command(value) for value in values]
-    writes = [write for command in commands if command for write in writes_of(command + args, folders, line)]
-    is_open = not values or any(is_built(value) and not command for value, command in zip(values, commands))
-    if is_open and args and isinstance(args[0], str) and not is_option(args[0]):
-        read = gh_write if args[0] in (*GH_ACTIONS, "api") else git_write
-        write = read(args, folders, line) or http_write(words, folders, line)
-        if write:
-            # A value that names no program, as another variable, may hold a repo or a folder too.
-            also = [unknown_repo] if values else []
-            writes.append(write._replace(resolve=union(write.resolve, *also)))
-    return [write._replace(doubt=True) for write in writes]
+    files = flag_values(args, "F", ("--file", "--body-file", "--notes-file", "--input"))
+    given = [path for path, _ in files if path is not None and "=" not in shape(path)]
+    given += [path for path, _ in field_files(args) + (http_files([words[0], *args]) if reaches_api else [])]
+    sources = (None,) if any(shape(word).startswith("-C") for word in args) else folders
+    return Write("", unknown_repo, [], [], given, True, sources)
 
 
 def unseen_file(write):
@@ -460,17 +449,14 @@ def is_doubtful(write, line):
     return write.doubt or bool(escapes) or any(is_named_twice(name, line) for name in write.names)
 
 
-def writes_of(words, folders, line):
-    """The Writes one command may make: none when it writes nothing to GitHub, several when a
-    variable holds its program."""
+def write_of(words, folders, line):
+    """The Write of one command, or None when it writes nothing to GitHub."""
     name, args = command_name(words), words[1:]
-    if not name and words and not isinstance(words[0], str):
-        return built_writes(words, folders, line)
     if name in ("git", "gh"):
-        write = (git_write if name == "git" else gh_write)(args, folders, line)
-    else:
-        write = http_write(words, folders, line) if name in PROGRAMS else None
-    return [write] if write else []
+        return (git_write if name == "git" else gh_write)(args, folders, line)
+    if name in PROGRAMS:
+        return http_write(words, folders, line)
+    return built_write(words, folders, line) if words and not name else None
 
 
 def write_checks(write, line, folders, cleared):
@@ -504,6 +490,6 @@ def shell_plan(command, shell, look):
         here = (None,) if moves else folders.now()
         with_own = line._replace(own=own, values={
             **line.values, **{name.upper(): given for name, given in own.items()}})
-        for write in writes_of(words, here, with_own):
-            pairs += write_checks(write, line, here, cleared)
+        write = write_of(words, here, with_own)
+        pairs += write_checks(write, line, here, cleared) if write else []
     return pairs
