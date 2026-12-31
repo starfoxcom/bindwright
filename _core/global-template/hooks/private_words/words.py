@@ -3,7 +3,7 @@
 import codecs
 import os
 import re
-from collections import Counter
+from collections import Counter, namedtuple
 
 from private_words.repos import home_path, json_object, MAX_READ, program, run, seconds_left
 
@@ -14,8 +14,9 @@ FOLDER_COMMANDS = frozenset({"cd", "chdir", "set-location", "sl"}) | PUSH_COMMAN
 RUNNERS = frozenset({"sudo", "doas", "env", "command", "exec", "time", "timeout", "nohup", "nice",
                      "ionice", "stdbuf", "setsid", "xargs", "winpty"})
 PROGRAMS = frozenset({"git", "gh"}) | FOLDER_COMMANDS
-# The one-letter git and gh options that take no value, so another may be joined to them.
-SWITCHES = "adefinpqrsvwz"
+# How a command's options are read. switches: the one-letter options that take no value. joined: those
+# whose value is only ever joined to them. longs: the long options that take the next word.
+Options = namedtuple("Options", "switches joined longs")
 MAX_PATH = 260
 MAX_FOLDERS = 16
 # A PowerShell value that is one string, where the parser says it may be several words.
@@ -146,11 +147,11 @@ def may_split(word, line):
     return not values or not all(is_one_string(value, line) for value in values)
 
 
-def may_be_anything(args, values, line, known=None):
+def may_be_anything(args, held, line, known=None):
     """Whether a word built at run time may hold an option or a target: any that may split, and any
-    that is no value of the given options. The word at known is left out."""
+    that is not among the held ones, the values of options. The word at known is left out."""
     return any(index != known and (may_split(word, line) or (
-        is_built(word) and not is_option(word) and shape(args[index - 1]) not in values))
+        is_built(word) and not is_option(word) and index not in held))
                for index, word in enumerate(args))
 
 
@@ -260,34 +261,40 @@ class Folders:
         return tuple(self.reached)
 
 
-def takes_text(word, texts):
-    """Whether the word after an option is its text: one of the given options, on its own or at the
-    end of joined short ones."""
+def option_in(word, options):
+    """(the option a word holds that may take a value, the value joined to it or None, whether it takes
+    the next word). Letters are read one by one, and the first that is no switch takes the rest."""
     text = shape(word)
-    last = re.fullmatch(f"-[{SWITCHES}]*(.)", text)
-    return text in texts or bool(last) and "-" + last.group(1) in texts
-
-
-def flag_values(args, short, longs, texts=frozenset()):
-    """(value, index of the word holding it) of each use of a flag: apart, attached, after =, or at
-    the end of joined short options. The value is None when no word follows. The word after one of
-    the texts, the options whose value is text or a file, is never an option, even behind a dash."""
-    found, is_text = [], False
-    for index, word in enumerate(args):
-        if is_text or not is_option(word):
-            is_text = False
-            continue
-        is_text = takes_text(word, texts)
-        text = shape(word)
+    if text.startswith("--"):
         name, equals, _ = text.partition("=")
-        attached = re.match(f"-[{SWITCHES}]*{short}=?(.+)", text, re.DOTALL) if short else None
-        if name in longs and equals:
-            found.append((after_mark(word, "="), index))
-        elif text in longs or (short and re.fullmatch("-[A-Za-z]*" + short, text)):
-            found.append((args[index + 1] if index + 1 < len(args) else None, index + 1))
-        elif attached:
-            found.append((part_of(attached.group(1)), index))
+        return name, after_mark(word, "=") if equals else None, not equals and name in options.longs
+    letters = text[1:].lstrip(options.switches)
+    name, rest = letters[:1], letters[1:]
+    if rest:
+        return "-" + name, part_of(rest[1:] if rest[0] == "=" and len(rest) > 1 else rest), False
+    return "-" + name, None, bool(name) and name not in options.joined
+
+
+def option_values(args, options):
+    """(option, its value, index of the word holding it) of each option that has one, read as git and
+    gh read them: the word an option takes is its value whatever it starts with, and none follows a
+    --. The value is None when no word follows."""
+    found, index = [], 0
+    while index < len(args) and shape(args[index]) != "--":
+        if is_option(args[index]):
+            name, value, takes_next = option_in(args[index], options)
+            if takes_next:
+                index += 1
+                value = args[index] if index < len(args) else None
+            if takes_next or value is not None:
+                found.append((name, value, index))
+        index += 1
     return found
+
+
+def flag_values(args, names, options):
+    """(value, index of the word holding it) of each use of the named options."""
+    return [(value, index) for name, value, index in option_values(args, options) if name in names]
 
 
 def copies(folders, path):

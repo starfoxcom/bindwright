@@ -3,13 +3,14 @@
 import os
 import re
 from collections import namedtuple
+from string import ascii_lowercase
 
 from private_words.repos import (
     folder_repos, NAME, named_repo, possible, union, unknown_repo)
 from private_words.words import (
     after_mark, change_folder, command_name, contents, elsewhere, flag_values, FOLDER_COMMANDS,
-    Folders, is_built, is_many, is_option, line_values, may_be_anything,
-    parse_shell, read_file, readings, shape, source, SWITCHES, unwrap)
+    Folders, is_built, is_many, is_option, line_values, may_be_anything, option_in, option_values,
+    Options, parse_shell, read_file, readings, shape, source, unwrap)
 
 # What xargs adds to the command it runs.
 XARGS_WORDS = [{"dynamic": "$@", "shape": "\0", "canBeMany": True}]
@@ -24,12 +25,34 @@ GH_ACTIONS = {
     "issue": frozenset("create new edit comment close reopen develop".split()),
     "release": frozenset("create new edit upload".split()),
 }
-# The gh options whose value is text or a file, never the pull request or issue a command is about.
-GH_TEXTS = frozenset("-b --body -t --title -F --body-file -n --notes --notes-file --subject".split())
-# The git options whose value is text or a file.
-GIT_TEXTS = frozenset({"-m", "--message", "-F", "--file"})
+# The one-letter options of each gh write that take no value.
+GH_SWITCHES = {
+    "pr create": "defw", "pr new": "defw", "pr comment": "ew", "pr review": "acr", "pr merge": "dmrs",
+    "pr close": "d", "pr revert": "d", "issue create": "ew", "issue new": "ew", "issue comment": "ew",
+    "issue develop": "cl", "release create": "dp", "release new": "dp",
+}
+# The long gh options that take a value. --comment is a switch in a review and takes one elsewhere.
+GH_LONGS = frozenset(
+    "--add-assignee --add-blocked-by --add-blocking --add-label --add-project --add-reviewer "
+    "--add-sub-issue --assignee --attach --author-email --base --blocked-by --blocking --body --body-file "
+    "--branch-repo --discussion-category --duplicate-of --head --label --match-head-commit --milestone "
+    "--name --notes --notes-file --notes-start-tag --parent --project --reason --recover "
+    "--remove-assignee --remove-blocked-by --remove-blocking --remove-label --remove-project "
+    "--remove-reviewer --remove-sub-issue --repo --reviewer --subject --tag --target --template --title "
+    "--type --worktree".split())
+GH_REPO_OPTIONS = ("-R", "--repo")
+# The long git options that take a value. --squash is a switch in a merge.
+GIT_LONGS = frozenset(
+    "--author --cleanup --date --file --fixup --format --inter-hunk-context --into-name --local-user "
+    "--message --pathspec-from-file --ref --reedit-message --reuse-message --sort --strategy "
+    "--strategy-option --template --trailer --unified".split())
+GIT_OPTIONS = {
+    "commit": Options("aeinopqsvz", "Su", GIT_LONGS), "tag": Options("adefilsv", "n", GIT_LONGS),
+    "merge": Options("enqv", "S", GIT_LONGS), "notes": Options("ef", "", GIT_LONGS),
+}
 API_VALUES = frozenset("-X --method -f --raw-field -F --field -H --header -q --jq -t --template -p "
                        "--preview --input --cache --hostname".split())
+API_OPTIONS = Options("i", "", API_VALUES)
 # The options of a gh api call that only reads.
 API_READS = (API_VALUES - {"-X", "--method", "-f", "--raw-field", "-F", "--field", "--input"}) | {
     "-i", "--include", "--paginate", "--silent", "--slurp", "--verbose"}
@@ -38,6 +61,8 @@ REPO_PAGE = re.compile(r"https?://(?:www\.)?github\.com\.?(?::\d*)?/\S+", re.IGN
 PLAIN_REPO = r"(" + NAME + "/" + NAME + r"(?![\w.$\x60\0-]))?"
 REPO_LINK = re.compile(r"(?<![\w.-])(?:(?:www\.)?github\.com\.?(?::\d*)?|"
                        r"api\.github\.com\.?(?::\d*)?/repos)/" + PLAIN_REPO, re.IGNORECASE)
+# Letters a line may join in front of a gh option.
+SWITCHES = "adefinpqrsvwz"
 # A gh option that names a repo, and not a word such as PowerShell's -Raw or -Recurse.
 REPO_OPTION = re.compile(r"(?<![\w-])(?:--repo\b|-[" + SWITCHES + r"]*R(?![A-Za-z]+(?![\w./-])))")
 # The programs whose own -R has nothing to do with a repo's name.
@@ -107,8 +132,8 @@ def git_write(args, folders, line):
         skipped = {index for index, word in enumerate(rest) if isinstance(word, str) and (
             index > end or not any(map(is_option, rest[max(0, index - 1):index + 1])))}
     # No folder: a file name in a message is only text, since git reads just the file after -F.
-    return build_write(rest, skipped, flag_values(rest, "F", ("--file",), GIT_TEXTS), folders,
-                       (), folder_repos(folders))
+    files = flag_values(rest, ("-F", "--file"), GIT_OPTIONS.get(shape(subcommand), GIT_OPTIONS["commit"]))
+    return build_write(rest, skipped, files, folders, (), folder_repos(folders))
 
 
 def git_creates(subcommand, rest):
@@ -134,29 +159,33 @@ def gh_folder(folders, line):
     return union(*[possible(named_repo(value)) for value in values], folder_repos(folders, for_gh=True))
 
 
-def gh_texts(args):
-    """The options of a gh command whose value is text or a file. -c holds a comment only where a
-    pull request or an issue closes or reopens: elsewhere it is a switch."""
-    return GH_TEXTS | {"-c", "--comment"} if "close" in args or "reopen" in args else GH_TEXTS
+def gh_options(args):
+    """How the options of a gh command are read. In one that is no known write, no lowercase letter is
+    taken to have a value, so none hides a -R."""
+    group = next((word for word in args if isinstance(word, str) and word in GH_ACTIONS), None)
+    action = next((word for word in args if isinstance(word, str) and word in GH_ACTIONS.get(group, ())), None)
+    switches = GH_SWITCHES.get(f"{group} {action}", "") if action else ascii_lowercase
+    return Options(switches, "", GH_LONGS if action == "review" else GH_LONGS | {"--comment"})
 
 
 def gh_target(args, folders, line):
     """(resolver, indexes of the words that name the repo): the page address after the action, else
     every --repo value, else the repo gh picks, each with any page address the command names and any
     repo a word built at run time may hold."""
-    texts = gh_texts(args)
-    pages = [index for index, word in enumerate(args) if REPO_PAGE.fullmatch(shape(word))
-             and shape(args[index - 1]) not in texts]
+    options = gh_options(args)
+    held = {index for name, _, index in option_values(args, options)
+            if name not in (*GH_REPO_OPTIONS, "--branch-repo")}
+    pages = [index for index, word in enumerate(args) if REPO_PAGE.fullmatch(shape(word)) and index not in held]
     if 2 in pages:
         return named_repo(shape(args[2])), {2}
     if not isinstance(args[0], str):
         return unknown_repo, set()
-    flagged = flag_values(args, "R", ("--repo",), texts)
+    flagged = flag_values(args, GH_REPO_OPTIONS, options)
     picked = [named_repo(value) for value, _ in flagged] or [gh_folder(folders, line)]
     # gh issue develop makes its branch in the repo this option names.
-    picked += [named_repo(value) for value, _ in flag_values(args, None, ("--branch-repo",), texts)]
+    picked += [named_repo(value) for value, _ in flag_values(args, ("--branch-repo",), options)]
     picked += [possible(named_repo(shape(args[index]))) for index in pages]
-    if may_be_anything(args, texts, line):
+    if may_be_anything(args, held, line):
         picked += other_repos(line, args)
     return union(*picked), {index for _, index in flagged}
 
@@ -170,7 +199,7 @@ def other_repos(line, own):
         options += repo_option_words(words)
         if command_name(words) == "gh":
             named += [named_repo(value) for value, _ in flag_values(
-                words, "R", ("--repo",), gh_texts(words[1:]))]
+                words, GH_REPO_OPTIONS, gh_options(words))]
             named.append(api_repo(words[1:]))
     return [possible(resolve) for resolve in named if resolve] + (
         [unknown_repo] if elsewhere(REPO_OPTION, line, options) else [])
@@ -219,7 +248,7 @@ def gh_write(args, folders, line):
         return None
     resolve, named = gh_target(args, folders, line)
     # No folder: the files a release adds are left out, as those of a commit are.
-    files = flag_values(args, "F", ("--body-file", "--notes-file"), gh_texts(args))
+    files = flag_values(args, ("-F", "--body-file", "--notes-file"), gh_options(args))
     return build_write(args, named, files, folders, (), resolve)
 
 
@@ -258,7 +287,7 @@ def gh_queries(args, folders, line):
     """The query of each query field of a gh api call. None for one that cannot be seen: a file that
     is missing, in a folder nobody knows, or named twice, as when the line writes it."""
     fields = [shape(value)[len("query="):] for value, _ in flag_values(
-        args, "[fF]", ("--field", "--raw-field")) if value and shape(value).startswith("query=")]
+        args, ("-f", "-F", "--field", "--raw-field"), API_OPTIONS) if value and shape(value).startswith("query=")]
     return [field if field[:1] != "@" else None if None in folders or is_named_twice(field[1:], line)
             else read_file(folders, field[1:]) for field in fields]
 
@@ -268,8 +297,7 @@ def api_address(args):
     option nor its value, else, or when that may be several words, any that opens as an address."""
     at = 1
     while at < len(args) and is_option(args[at]):
-        # In -iX POST, the joined i takes no value.
-        at += 2 if re.sub("^-i(?=.)", "-", shape(args[at])) in API_VALUES else 1
+        at += 2 if option_in(args[at], API_OPTIONS)[2] else 1
     if at < len(args) and not is_many(args[at]) and address_target(shape(args[at]), unknown_repo):
         return at
     opens = (index for index, word in enumerate(args) if index and ENDPOINT.match(shape(word)))
@@ -285,24 +313,26 @@ def api_write(args, folders, line):
     if resolve is None:
         return None
     write = build_write([*args[:at], without_repo(args[at]), *args[at + 1:]], set(),
-                        flag_values(args, None, ("--input",)) + field_files(args), folders, folders, resolve)
+                        flag_values(args, ("--input",), API_OPTIONS) + field_files(args), folders, folders, resolve)
     reads = api_reads(args) if path != ["graphql"] else only_reads(
         gh_queries(args, folders, line), write.text)
+    held = {index for _, _, index in option_values(args, API_OPTIONS)}
     # A variable alone in the address's place may hold options too.
     known = None if is_many(args[at]) and shape(args[at]).startswith("\0") else at
-    return None if reads and not may_be_anything(args, API_VALUES, line, known) else write
+    return None if reads and not may_be_anything(args, held, line, known) else write
 
 
 def field_files(args):
     """(file, index of the word) of each field of a gh api call that takes its value from a file."""
-    return [(after_mark(value), index) for value, index in flag_values(args, "F", ("--field",))
+    return [(after_mark(value), index) for value, index in flag_values(
+        args, ("-F", "--field"), API_OPTIONS)
             if value is not None and "=@" in shape(value)]
 
 
 def api_reads(args):
     """Whether a gh api call is seen to read: each option is one a read uses, written on its own, or
     a plain GET sends the fields as part of the address."""
-    methods = [value for value, _ in flag_values(args, "X", ("--method",))]
+    methods = [value for value, _ in flag_values(args, ("-X", "--method"), API_OPTIONS)]
     if methods:
         return all(isinstance(method, str) and method.upper() == "GET" for method in methods)
     return all(shape(word).partition("=")[0] in API_READS for word in args if is_option(word))
