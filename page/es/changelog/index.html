@@ -60,11 +60,11 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
     <article class="release" id="v8.34.0">
       <div class="release-head">
         <h3><a href="#v8.34.0">v8.34.0</a></h3>
-        <p class="release-date"><time datetime="2026-12-30">2026-12-30</time></p>
+        <p class="release-date"><time datetime="2026-12-31">2026-12-31</time></p>
         <p class="release-counts">4 <span data-t="changelog.count.added.other">funciones nuevas</span>, 6 <span data-t="changelog.count.changed.other">cambios</span>, 14 <span data-t="changelog.count.fixed.other">correcciones</span></p>
       </div>
       <div class="release-body">
-        <p class="release-summary" lang="en">A guard keeps your private names out of public repos and shows where they already are, the doctor looks for secret files on the site you publish, and updates stop at fewer snags.</p>
+        <p class="release-summary" lang="en">An optional guard checks your commit messages, issues, pull requests and releases on public repos for your private names and can list the issues, pull requests and releases that already hold one, the doctor looks for secret files on the site you publish, and updates stop at fewer snags.</p>
         <h4 data-t="changelog.section.added">Nuevo</h4>
         <ul class="entries" lang="en">
           <li><details>
@@ -72,7 +72,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
             <p><code>/bindwright:doctor</code> can now ask the site itself for <code>.env</code> files, <code>.git</code> files and the usual backup names, 15 fixed paths in all, and names each one that comes back looking like the real file. It first asks you whether the site is yours to check, and it looks for a proof that the site publishes your project: the doctor offers to write a small <code>bindwright-proof.txt</code> for you to publish, and until the site serves that same text it sends no other request. It never shows or saves what an exposed file holds. It needs Node 18 or later. It reads the first 16 KB of each answer, and names a file as not checked when the answer does not settle it, such as a redirect, a limit on requests, a server error or a compressed reply. A secret under any other name or path is not found.</p>
           </details></li>
           <li><details>
-            <summary><strong>A guard keeps your private names out of public repos.</strong></summary>
+            <summary><strong>An optional guard checks what you write on public repos for your private names.</strong></summary>
             <p>The new <code>private-words</code> extra reads a list of words you keep in <code>~/.bindwright/private-words.txt</code>, and refuses a commit message, tag, pull request, issue, comment or release that holds one of them when the repo is public. It covers the shell, a GitHub MCP server and what Claude in Chrome types on a github.com page. The list stays on your computer, and without one the guard does nothing. When a listed word turns up, it asks GitHub without signing in whether the repo is public. When a write's text is only known once the command runs, such as a body held in a variable, it checks the whole command and the files it names, and when that text is in a file it cannot read, such as one that is not there yet or is not UTF-8, it refuses the write unless the repo is private. A command its parser cannot read, such as one with a bash array, is refused in any repo when it names a write. It needs Python 3.8 or later and Node 18 or later. It does not read a command whose program is held in a variable (<code>&quot;$GH&quot; pr create</code>) or started by an unusual runner, the files a commit or a release adds, a branch name <code>git push</code> sends, text another program builds or prints while the command runs, a file given on standard input, a web request sent with <code>curl</code>, <code>wget</code> or PowerShell's web commands, a variable set by an earlier command, a commit made before its folder has a GitHub remote, a command given to another shell as text (<code>bash -c &quot;...&quot;</code>), <code>gh</code> commands other than <code>pr</code>, <code>issue</code>, <code>release</code> and <code>api</code>, or text published before. <code>/bindwright:setup global</code> turns it on.</p>
           </details></li>
           <li><details>

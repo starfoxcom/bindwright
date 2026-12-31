@@ -42,7 +42,7 @@ Some of what you pick changes how Claude Code behaves in later sessions, which i
 
 - **Rules and session skills** in the repo, which Claude Code reads in every session there.
 - **Guard hooks**, small scripts Claude Code runs before some commands, such as one that refuses a commit carrying an AI-attribution line.
-- **Extras for your whole computer**, in `~/.claude`: global instructions in `CLAUDE.md`, a push guard for every project, a guard that keeps your private names out of public repos, session titles, the builder agent, a code-style profile, a plain reply style, and mods (small add-ons that show the time and context use, watch CI, keep the task list current and similar).
+- **Extras for your whole computer**, in `~/.claude`: global instructions in `CLAUDE.md`, a push guard for every project, a guard that checks what you write on public repos for your private names, session titles, the builder agent, a code-style profile, a plain reply style, and mods (small add-ons that show the time and context use, watch CI, keep the task list current and similar).
 - **The code-search tool, FindWright**, a separate plugin from the same wrights marketplace, installed and set up by its own setup. Once it has indexed a repo, its hook sends searches there to its tools instead of Grep and Glob.
 
 Outside those, setup asks whether to turn on Claude Code's auto-update for the wrights marketplace, off unless you say yes, and installs an update notice, so a session that starts while a newer Bindwright or FindWright is out says so once a day; `/bindwright:setup global` turns either off.
