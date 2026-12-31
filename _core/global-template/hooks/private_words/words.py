@@ -19,12 +19,19 @@ PROGRAMS = frozenset({"git", "gh"}) | FOLDER_COMMANDS
 Options = namedtuple("Options", "switches joined longs")
 MAX_PATH = 260
 MAX_FOLDERS = 16
+# How far into a word its one-letter options are read, so a long run of letters stays fast.
+MAX_LETTERS = 10
 # A PowerShell value that is one string, where the parser says it may be several words.
 ONE_STRING = re.compile(r'"(?:[^"\x60]|\x60.|"")*"|\'(?:[^\']|\'\')*\'|@(["\'])\r?\n.*\n\1@', re.DOTALL)
+HERE_STRING = re.compile(r"@'\r?\n.*\n'@", re.DOTALL)
 # One with nothing in it for PowerShell to fill in.
 PLAIN_STRING = re.compile(r'"[^"$\x60]*"|\'[^\']*\'')
 NUMBER = re.compile(r"[\d.]+")
 VARIABLE = re.compile(r"\$\{?(?:\w+:)?(\w+)")
+# A part of a word that is a variable or what a command prints, and a word made of these and plain text.
+BUILT_PART = r"\$(?:\{\w+\}|\w+(?!\w)|[@*#?])|\$\([^(){}$\\\x60]*\)"
+READABLE = re.compile(
+    r"(?:[\w./:#@%+=,~*?\[\]-]|" + BUILT_PART + r"|\"(?:[^\"$\\\x60]|" + BUILT_PART + r")*\")+")
 QUOTED_HEREDOC = re.compile(r"\$\(\s*cat <<-?\s*([\"'])(\w+)\1\n.*?\n?\s*\2\s*\)", re.DOTALL)
 # The start of a line whose folder commands are sure to have run, in the line's own shell: after
 # comments and set options, one after another, each before && or ; or a line break.
@@ -107,21 +114,23 @@ def readings(word):
 def is_built(word):
     """Whether a word's text is only known at run time: not a quoted heredoc, $'...' or @'...'@."""
     # The parser marks a bare number too, which PowerShell passes as it is.
-    if isinstance(word, str) or NUMBER.fullmatch(source(word)):
+    if isinstance(word, str) or NUMBER.fullmatch(source(word)) or HERE_STRING.fullmatch(source(word)):
         return False
     if is_many(word):
         return True
     text = QUOTED_HEREDOC.sub("", source(word))
-    if text.startswith("@'"):
-        return False
     text = text[2:] if text.startswith("$'") else text
     return "$" in text or "\x60" in text or text[:1] in ("(", "@")
 
 
-def is_marked(word):
-    """Whether a word is known text the parser gives no text of, such as $'...', so an option or a repo
-    in it goes unseen."""
-    return "\0" in shape(word) and not is_built(word) and not NUMBER.fullmatch(source(word))
+def is_text(word):
+    return isinstance(word, str)
+
+
+def is_readable(word):
+    """Whether a word shows what it may hold: plain text, variables and what simple commands print. One in
+    any other form, such as $'...', may be an option or a repo nobody sees."""
+    return isinstance(word, str) or not has_braces(word) and bool(READABLE.fullmatch(source(word)))
 
 
 def has_braces(word):
@@ -157,7 +166,7 @@ def may_split(word, line):
     when each value the line gives it is one string, as a list is not."""
     if not is_many(word) or line.shell != "powershell":
         return is_many(word)
-    if NUMBER.fullmatch(source(word)):
+    if NUMBER.fullmatch(source(word)) or HERE_STRING.fullmatch(source(word)):
         return False
     name = VARIABLE.fullmatch(source(word))
     values = line.values.get(name.group(1).upper(), []) if name else []
@@ -168,7 +177,7 @@ def may_be_anything(args, held, line, known=None):
     """Whether a word built at run time may hold an option or a target: any that may split, and any
     that is not among the held ones, the values of options. The word at known is left out."""
     return any(index != known and (may_split(word, line) or (
-        (is_built(word) or is_marked(word)) and not is_option(word) and index not in held))
+        is_built(word) and not is_option(word) and index not in held))
                for index, word in enumerate(args))
 
 
@@ -310,19 +319,25 @@ def option_values(args, options):
     return found
 
 
-def hides_option(args, options):
+def hides_option(args, options, known=None):
     """Whether an option may stand where a command's words do not show it: in a name built at run time,
-    in braces, or in a word such as $'...' that is not the value of an option."""
+    in braces, or in a word nobody can read that is not the value of an option. The word at known is
+    left out."""
     taken = option_values(args, options)
-    held = {index for _, _, index in taken}
+    held = {index for _, _, index in taken} | {known}
     return any("\0" in name for name, _, _ in taken) or any(
-        has_braces(word) or index not in held and is_marked(word) for index, word in enumerate(args))
+        has_braces(word) or index not in held and not is_readable(word) for index, word in enumerate(args))
 
 
-def joined_values(words):
-    """What may be a value joined to one-letter options, as in -am"text": the rest of each such word
-    after up to four letters."""
-    return [word[cut:] for word in words if re.match("-[A-Za-z]", word) for cut in range(2, 6)]
+def joined_values(text, switches):
+    """What a text such as -am"text" may join to a one-letter option: the rest after each letter that
+    has only switches in front of it."""
+    found = []
+    for at in range(1, min(len(text), MAX_LETTERS)) if re.match("-[A-Za-z]", text) else ():
+        found.append(text[at + 1:])
+        if text[at] not in switches:
+            break
+    return found
 
 
 def flag_values(args, names, options):

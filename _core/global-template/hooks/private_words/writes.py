@@ -9,14 +9,16 @@ from private_words.repos import (
     folder_repos, NAME, named_repo, possible, union, unknown_repo, unread_options)
 from private_words.words import (
     after_mark, change_folder, command_name, contents, elsewhere, flag_values, FOLDER_COMMANDS,
-    Folders, hides_option, is_built, is_many, is_marked, is_option, joined_values, line_values, may_be_anything,
-    may_split, option_in, option_values, Options, parse_shell, read_file, readings, shape, source, unwrap)
+    Folders, has_braces, hides_option, is_built, is_many, is_option, is_text, joined_values, line_values,
+    may_be_anything, may_split, NUMBER, option_in, option_values, Options, parse_shell, read_file, readings,
+    shape, source, unwrap)
 
 # What xargs adds to the command it runs.
 XARGS_WORDS = [{"dynamic": "$@", "shape": "\0", "canBeMany": True}]
-RUNNER_MOVES = ("-C", "-D", "--chdir")
+RUNNER_MOVES = re.compile("-[A-Za-z0-9]*[CD]|--ch")
 GIT_GLOBAL_VALUES = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace",
-                               "--exec-path", "--config-env"})
+                               "--exec-path", "--config-env", "--attr-source"})
+GIT_COMMAND = re.compile("[a-z][a-z-]*")
 GIT_TAG_READS = frozenset({"-l", "--list", "-d", "--delete", "-v", "--verify", "-n", "--contains",
                            "--no-contains", "--merged", "--no-merged", "--points-at"})
 GIT_NOTES_WRITES = frozenset({"add", "append", "edit"})
@@ -86,8 +88,9 @@ API_SENDS = re.compile(r"-[XfF]|--(?:method|field|raw-field|input)")
 API_GET = re.compile(r"(?:-X|--method)[ =]?[\"']?(?i:GET)(?=[\s\"'()<>|;&,{}\x60]|\Z)")
 FILE_NAME = re.compile(r"[^\s\"'|&<>()]*\.\w+")
 HEREDOC = re.compile(r"<<-?\s*[\"']?(\w+)[\"']?[^\n]*\n.*?\n?\s*\1\b", re.DOTALL)
-# One-letter options in front of a value joined to them, by how many letters there are.
-JOINED_LETTERS = [re.compile("-[A-Za-z]{%d}" % count) for count in range(1, 5)]
+# A word of a line that opens with one-letter options, also as a variable's default.
+JOINED_WORD = re.compile(r"(?:(?<=:[-=+])|(?<![\w-]))-[A-Za-z][^\s\"']*")
+ANY_SWITCHES = GH_GUESS.switches + "".join(options.switches for options in GIT_OPTIONS.values())
 TOKEN_ENDS = re.compile(r"[\s\"'()<>|;&=@,{}\x60]+")
 NOT_READ = "a command that could not be read ({})"
 UNSEEN = "`{}`, a file that cannot be read before the command runs as UTF-8 text of at most a million bytes,"
@@ -103,15 +106,24 @@ Line = namedtuple("Line", "raw shell commands values own")
 Write = namedtuple("Write", "text resolve blank names given doubt sources")
 
 
-def build_write(args, skipped, files, sources, folders, resolve):
+def published_words(args, options, skipped):
+    """The texts of the words of a write that are not skipped, and of the values joined to its options."""
+    taken = {index for _, value, index in option_values(args, options)
+             if value is not None and value is args[index]}
+    shown = [(index, text) for index, word in enumerate(args) if index not in skipped for text in readings(word)]
+    return [text for _, text in shown] + [
+        value for index, text in shown if text[:1] == "-" and index not in taken
+        for value in joined_values(text, options.switches)]
+
+
+def build_write(args, options, skipped, files, sources, folders, resolve):
     """The Write of a command. Its text is every word not skipped, the files its flags give, read in
     the sources, and any file another word names in the folders. It is in doubt when a word is built
     at run time, a given file cannot be read, or the line names one of its files twice, as when it
     writes one."""
     given = [(path, read_file(sources, path)) for path, _ in files]
     skipped = skipped | {index for _, index in files}
-    words = [text for index, word in enumerate(args) if index not in skipped for text in readings(word)]
-    words += joined_values(words)
+    words = published_words(args, options, skipped)
     pieces = [piece for word in words for piece in {word, *re.split("[=@<;]", word)}]
     names = [path for path, _ in given if isinstance(path, str)] + [
         piece for piece in pieces if FILE_NAME.fullmatch(piece)]
@@ -121,19 +133,34 @@ def build_write(args, skipped, files, sources, folders, resolve):
                  any(map(is_built, args)) or "-" in pieces or None in [text for _, text in given], sources)
 
 
-def git_write(args, folders, line):
-    """The Write of a git commit or merge, or of a git tag or notes that creates; else None."""
-    at = 0
+def git_parts(args, folders):
+    """(the subcommand of a git command, the words after it, the folders it runs in). The subcommand is
+    one built at run time, among the words, when no word is sure to be it."""
+    at, unsure = 0, False
     while at < len(args) and is_option(args[at]):
         option = shape(args[at])
+        value = args[at + 1:at + 2] if option in GIT_GLOBAL_VALUES else []
         if option == "-C":
-            folders = tuple(change_folder(folder, args[at + 1:at + 2]) for folder in folders)
+            folders = tuple(change_folder(folder, value) for folder in folders)
         if option.startswith(("--git-dir", "--work-tree")):
             folders = (None,)
+        unsure = unsure or "\0" in option.partition("=")[0] or any(map(has_braces, value))
+        if any(map(is_many, value)):
+            # A value of several words may hold the subcommand, or options in front of it.
+            later = [word for word in args[at + 2:] if is_text(word)]
+            folders, unsure = (None,), unsure or not GIT_COMMAND.fullmatch((later + [""])[0]) or bool(
+                GIT_WRITES.intersection(later[1:]))
         at += 2 if option in GIT_GLOBAL_VALUES else 1
-    subcommand, rest = (args[at] if at < len(args) else ""), args[at + 1:]
-    # A word built at run time here may hold options too, -C among them.
-    if "GIT_DIR" in line.values or not isinstance(subcommand, str):
+    subcommand = args[at] if at < len(args) else ""
+    if unsure or not is_text(subcommand):
+        return {"dynamic": "", "shape": "\0"}, args if unsure else args[at:], (None,)
+    return subcommand, args[at + 1:], folders
+
+
+def git_write(args, folders, line):
+    """The Write of a git commit or merge, or of a git tag or notes that creates; else None."""
+    subcommand, rest, folders = git_parts(args, folders)
+    if "GIT_DIR" in line.values:
         folders = (None,)
     if subcommand != "commit" and not git_creates(subcommand, rest):
         return None
@@ -144,7 +171,7 @@ def git_write(args, folders, line):
             index > end or not any(map(is_option, rest[max(0, index - 1):index + 1])))}
     # No folder: a file name in a message is only text, since git reads just the file after -F.
     options = GIT_OPTIONS.get(shape(subcommand), GIT_OPTIONS["commit"])
-    write = build_write(rest, skipped, flag_values(rest, ("-F", "--file"), options), folders, (),
+    write = build_write(rest, options, skipped, flag_values(rest, ("-F", "--file"), options), folders, (),
                         folder_repos(folders))
     return write._replace(doubt=write.doubt or hides_option(rest, options))
 
@@ -293,11 +320,11 @@ def gh_write(args, folders, line):
         return None
     options = gh_options(args, line)
     if options is None:
-        return build_write(args, set(), flag_values(args, GH_FILE_OPTIONS, GH_GUESS), folders, (),
+        return build_write(args, GH_GUESS, set(), flag_values(args, GH_FILE_OPTIONS, GH_GUESS), folders, (),
                            unread_options)._replace(doubt=True)
     resolve, named = gh_target(args, options, folders, line)
     # No folder: the files a release adds are left out, as those of a commit are.
-    return build_write(args, named, flag_values(args, GH_FILE_OPTIONS, options), folders, (), resolve)
+    return build_write(args, options, named, flag_values(args, GH_FILE_OPTIONS, options), folders, (), resolve)
 
 
 def address_path(address):
@@ -359,21 +386,24 @@ def api_write(args, folders, line):
     path = address_path(shape(args[at])) if at else []
     own = gh_folder(folders, line)
     resolve = own if is_filled(path) else address_target(shape(args[at]), own) if at else None
+    unsure = hides_option(args, API_OPTIONS, None if at and shape(args[at]).startswith("\0") else at)
     # Any word may hold the address then, as in -f {body=text,repos/o/tool/issues}.
-    if resolve is None and (hides_option(args, API_OPTIONS) or at is None and any(map(is_many, args))):
+    if resolve is None and (unsure or at is None and any(map(is_many, args))):
         at, resolve = at or 0, unknown_repo
     if resolve is None:
         return None
-    write = build_write([*args[:at], without_repo(args[at]), *args[at + 1:]], set(),
+    write = build_write([*args[:at], without_repo(args[at]), *args[at + 1:]], API_OPTIONS, set(),
                         flag_values(args, ("--input",), API_OPTIONS) + field_files(args), folders, folders, resolve)
-    # A field in $'...' may take its value from a file.
-    write = write._replace(doubt=write.doubt or any(map(is_marked, args)))
+    # A field that shows no plain start, as in $'...', may take its value from a file.
+    fields = flag_values(args, ("-F", "--field"), API_OPTIONS)
+    if unsure or any("\0" in shape(value) for value, _ in fields if value is not None):
+        write = write._replace(doubt=True)
     reads = api_reads(args) if path != ["graphql"] else only_reads(
         gh_queries(args, folders, line), write.text)
     held = {index for _, _, index in option_values(args, API_OPTIONS)}
     # A variable alone in the address's place may hold options too.
     known = None if is_many(args[at]) and shape(args[at]).startswith("\0") else at
-    return None if reads and not may_be_anything(args, held, line, known) else write
+    return None if reads and not unsure and not may_be_anything(args, held, line, known) else write
 
 
 def field_files(args):
@@ -418,9 +448,9 @@ def line_text(write, line, folders, cleared):
         raw = raw.replace(word, " ", 1)
     words = [text for words in line.commands for word in words for text in readings(word)]
     values = [text for given in line.values.values() for value in given for text in readings(value)]
-    # A value may be joined to one-letter options in any part of the line.
-    joined = [letters.sub(" ", raw) for letters in JOINED_LETTERS]
-    names = [name for text in (line.raw, *joined) for name in TOKEN_ENDS.split(HEREDOC.sub("", text))] + words
+    joined = [value for text in JOINED_WORD.findall(raw) + words + values
+              if text[:1] == "-" for value in joined_values(text, ANY_SWITCHES)]
+    names = [name for text in (HEREDOC.sub("", line.raw), *joined) for name in TOKEN_ENDS.split(text)] + words
     # The words as a program gets them, since a quote inside one hides a listed word in the raw line.
     received = [text for text in words + values if text not in visited]
     if line.shell == "powershell":
@@ -475,8 +505,12 @@ def shell_plan(command, shell, look):
             cleared.extend(word for word in args if isinstance(word, str))
             folders.follow(name, args)
             continue
-        moves = any(shape(word).startswith(RUNNER_MOVES) for word in whole[:len(whole) - len(words)])
-        here = (None,) if moves else folders.now()
+        before = whole[:len(whole) - len(words)]
+        # A runner's word built at run time may move it to another folder or set another repo.
+        unsure = any(may_split(word, line) or shape(word).startswith("\0") and not NUMBER.fullmatch(source(word))
+                     for word in before)
+        own = {**own, "GH_REPO": [{"dynamic": "", "shape": "\0"}]} if unsure else own
+        here = (None,) if unsure or any(RUNNER_MOVES.match(shape(word)) for word in before) else folders.now()
         with_own = line._replace(own=own, values={
             **line.values, **{name.upper(): given for name, given in own.items()}})
         write = write_of(words, here, with_own)
