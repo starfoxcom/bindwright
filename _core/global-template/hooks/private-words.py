@@ -28,8 +28,8 @@ A file a write publishes that cannot be read before the command runs, as with a 
 one not there yet, one that is not UTF-8 text or one of more than a million bytes, refuses the write
 unless its repo is one a visitor cannot see. Only files an option names count. Any other file a write
 in doubt names is searched as UTF-8, UTF-16 with its byte order mark, or Windows-1252, its first
-million bytes alone, and one that is binary is skipped. A listed word is also found behind a JSON
-escape or an HTML entity, but not in any other spelling.
+million bytes alone, and one that is binary is skipped. A listed word is also found with
+any of its characters written as a JSON escape or an HTML entity, but not in any other spelling.
 
 A command the parser cannot read is refused in any repo, with no lookup, when its words name git
 beside commit, merge, tag or notes, gh beside a pr, issue or release change, or gh api beside an
@@ -63,6 +63,7 @@ import json
 import os
 import re
 import sys
+from html.entities import html5
 
 LIST_PARTS = (".bindwright", "private-words.txt")
 # A shell command is read when it names git or gh and holds one of the second.
@@ -77,6 +78,39 @@ NO_FOLDER = ("BLOCKED (private words): the folder private_words/ beside this gua
 BAD_LIST = ("BLOCKED (private words): ~/.bindwright/private-words.txt cannot be read, so no write can be checked"
             " against it. Save it as UTF-8 text, or delete it to turn this guard off.")
 
+LETTER = r"[^\W_]"
+# Where a word may start: after anything but a letter or digit, or after an escape that ends in one.
+WORD_START = rf"(?:(?<!{LETTER})|(?<=[\\\x60][0abefnrtv])|(?<=\\u[0-9a-f]{{4}}))"
+# What may stand between two words of a phrase, escaped or not.
+SPACE = r"(?:\s|[\\\x60][nrt]|\\{1,4}u(?:0020|00a0)|&nbsp;|&#0{0,5}(?:32|160);|&#x0{0,4}(?:20|a0);)+"
+
+
+def character_pattern(character, entity_names):
+    """A pattern of one character of a listed word as it is, as a JSON escape or as an HTML entity. A
+    word is matched character by character, so a text may mix these in any way. The repeats are
+    bounded, since a long run of backslashes would take minutes otherwise."""
+    escaped = re.escape(character)
+    forms = [r"\\{1,4}" if character == "\\" else r"\\{0,4}" + escaped if character in '"/' else escaped]
+    for form in sorted({character, character.lower(), character.upper()}):
+        if len(form) == 1:
+            units = form.encode("utf-16-be").hex()
+            forms.append("".join(r"\\{1,4}u" + units[at:at + 4] for at in range(0, len(units), 4)))
+            forms.append(f"&#(?:0{{0,5}}{ord(form)}|x0{{0,4}}{ord(form):x});")
+            forms += ["&" + name for name in entity_names.get(form, ())]
+    return "(?:" + "|".join(forms) + ")"
+
+
+def words_pattern(entries):
+    """One pattern matching any of the listed words, whatever the case."""
+    entity_names = {}
+    for name, value in html5.items():
+        if name.endswith(";"):
+            entity_names.setdefault(value, []).append(name)
+    alternatives = "|".join(
+        SPACE.join("".join(character_pattern(character, entity_names) for character in part)
+                   for part in entry.split()) for entry in entries)
+    return re.compile(rf"{WORD_START}(?:{alternatives})(?!{LETTER})", re.IGNORECASE)
+
 
 def load_words():
     """One pattern matching every listed word, or None when the list is missing or empty. A list that
@@ -89,12 +123,8 @@ def load_words():
     if "\0" in text:
         raise ValueError("the list is not UTF-8")
     lines = (line.strip() for line in text.splitlines())
-    entries = [r"\s+".join(map(re.escape, line.split())) for line in lines
-               if line and not line.startswith("#")]
-    if not entries:
-        return None
-    edge, alternatives = r"[^\W_]", "|".join(entries)
-    return re.compile(rf"(?<!{edge})(?:{alternatives})(?!{edge})", re.IGNORECASE)
+    entries = [line for line in lines if line and not line.startswith("#")]
+    return words_pattern(entries) if entries else None
 
 
 def load_judge():

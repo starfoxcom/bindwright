@@ -9,6 +9,7 @@ with a fake. Run from the repo root: python tools/test_guard_private_words.py
 import importlib.util
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -945,13 +946,14 @@ class UnsettledWrites(TwoRepos):
         self.assertIn("at most a million bytes", reason)
 
     def test_a_character_written_as_an_escape_is_read(self):
-        self.set_words("O'Brien\nCafé\nCORP\\tom\n")
+        self.set_words("O'Brien\nCafé\nCORP\\tom\nR&D\\new team\n")
         by_number = "\\u{:04x}".format(ord("'"))
         write(os.path.join(self.repo, "accent.json"), json.dumps({"title": "t", "body": "Work for Café"}))
         write(os.path.join(self.repo, "quote.json"), '{"title": "t", "body": "Work for O' + by_number + 'Brien"}')
         write(os.path.join(self.repo, "clean.json"), json.dumps({"title": "t", "body": 'A "naïve" C:\\users\\x'}))
         write(os.path.join(self.repo, "login.json"), json.dumps({"title": "t", "body": "Ask CORP\\tom"}))
         write(os.path.join(self.repo, "line.json"), json.dumps({"title": "t", "body": "Ask:\nCORP\\tom"}))
+        write(os.path.join(self.repo, "slashes.md"), "\\" * 900_000)
         write(os.path.join(self.repo, "digits.md"), "&#" + "1" * 5000 + ";")
         call = "gh api repos/o/public-tool/issues --input "
         self.check(self.repo, (
@@ -959,6 +961,12 @@ class UnsettledWrites(TwoRepos):
             ("apostrophe in JSON", "Bash", call + "quote.json", True),
             ("backslash before a letter in JSON", "Bash", call + "login.json", True),
             ("backslash before a letter after a line break in JSON", "Bash", call + "line.json", True),
+            ("backslash before a letter after a PowerShell line break", "PowerShell",
+             'gh pr create --title t --body "Ask:\x60nCORP\\tom"', True),
+            ("entity beside a backslash", "Bash", "gh pr create --title t --body 'For R&amp;D\\new&nbsp;team'", True),
+            ("every mark of a word written another way", "Bash",
+             "gh pr create --title t --body 'For\\nR&#38;D&bsol;new\\tteam'", True),
+            ("run of backslashes", "Bash", "gh pr create --title t --body-file slashes.md", False),
             ("entity too long to be one", "Bash", "gh pr create --title t --body-file digits.md", False),
             ("other escapes in JSON", "Bash", call + "clean.json", False),
             ("HTML entity", "Bash", 'gh pr create --title t --body "Work for O&#39;Brien"', True)))
@@ -1084,6 +1092,29 @@ class HookInProcess(unittest.TestCase):
     def save_cache(self, repo, state, age):
         path = self.hook.repos.home_path(*self.hook.repos.STATE_PARTS, "visibility.json")
         write(path, json.dumps({"/".join(repo): {"visibility": state, "at": time.time() - age}}))
+
+
+class MixedSpellings(HookInProcess):
+    """A listed word is found however its characters are written, each in a way of its own."""
+
+    WORDS = ("CORP\\tom", "O'Brien", "Café", "R&D\\new team", 'say "hi"', "a/b tool", "naïve😀co")
+    STARTS = ("", "x ", "(", "_", "Ask:\\n", "Ask:\x60n", "\\t", json.dumps("—")[1:-1], "&lt;")
+    ENDS = ("", ".", " x", "\\n", "_", "'", "&gt;")
+
+    @staticmethod
+    def spelled(character, pick):
+        """One character as it is, as an HTML entity by its number, or as JSON writes it."""
+        return pick.choice((character, f"&#{ord(character)};", f"&#x{ord(character):X};",
+                            json.dumps(character)[1:-1], json.dumps(character, ensure_ascii=False)[1:-1]))
+
+    def test_every_mix_of_spellings_is_found(self):
+        seed = 20261230
+        pick, words = random.Random(seed), self.hook.words_pattern(self.WORDS)
+        for _ in range(3000):
+            word = pick.choice(self.WORDS)
+            text = "".join(self.spelled(pick.choice((char, char.swapcase())), pick) for char in word)
+            text = pick.choice(self.STARTS) + text + pick.choice(self.ENDS)
+            self.assertIsNotNone(words.search(text), f"seed {seed}: {word} as {text}")
 
 
 class AnswerMapping(HookInProcess):

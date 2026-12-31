@@ -1,7 +1,5 @@
 """What each tool call would publish and where, and why it is refused."""
 
-import html
-import json
 import os
 import re
 import time
@@ -27,11 +25,6 @@ SESSION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 GITHUB_OWNERS = frozenset(
     "orgs users settings notifications search marketplace sponsors topics collections login "
     "features about explore apps enterprise codespaces new organizations".split())
-ESCAPED_BREAK = re.compile(r"[\\\x60][nrt]")
-# Characters as JSON may write them, by their numbers or behind a backslash.
-JSON_CHARACTERS = re.compile(r'(?:\\u[0-9a-fA-F]{4}|\\["\\/bfnrt])+')
-# A character as an HTML entity, of the lengths GitHub's Markdown reads.
-ENTITY = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
 UNCLEAR = (", and it is not clear which repo it goes to: write the repo in the command, with --repo or in"
            " the address, or run the write from its folder.")
 UNSEEN = "BLOCKED (private words): a listed word would go unseen in {}"
@@ -112,16 +105,6 @@ def prune_folder(folder):
         pass
 
 
-def find_word(words, text):
-    """The first listed word a text holds, as written or as a reader gets it, else None. A JSON escape or
-    an HTML entity may stand for a character of a word, and an escaped line break or tab ends in a letter,
-    which would hide a word right after it."""
-    decoded = JSON_CHARACTERS.sub(lambda match: json.loads(f'"{match.group()}"'), text)
-    decoded = ENTITY.sub(lambda match: html.unescape(match.group()), decoded)
-    forms = (text, ESCAPED_BREAK.sub(" ", text), decoded, ESCAPED_BREAK.sub(" ", decoded))
-    return next((found for found in map(words.search, forms) if found), None)
-
-
 def repo_reason(repo, look):
     """Why a write to repo is refused when it holds, or may hold, a listed word; None when it may run."""
     if repo is None:
@@ -184,7 +167,7 @@ def refusal(words, event, look):
     for text, resolve, note in plan_for(event, look):
         if resolve is None:
             return UNSEEN.format(note) + "." + PLAINLY
-        found = None if text is None else find_word(words, text)
+        found = None if text is None else words.search(text)
         for repo in (resolve(look) if found or text is None else []):
             reason = repo_reason(repo, look)
             if reason and text is None:
