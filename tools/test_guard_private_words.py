@@ -605,6 +605,22 @@ class WritesInDoubt(TwoRepos):
              f'ARGS="-f body={WORD}"; gh api repos/o/public-tool/issues $ARGS'),
             ("fields in a variable after a switch", "Bash",
              f'ARGS="-f body={WORD}"; gh api repos/o/public-tool/issues --silent $ARGS'),
+            ("file option in braces", "Bash", "git commit {-F,msg.md}"),
+            ("file joined to its option in braces", "Bash", "git commit {-Fmsg.md,-q}"),
+            ("file joined to its option in a variable", "Bash", 'ARGS="-Fmsg.md"; git commit $ARGS'),
+            ("word joined to its option inside a variable's default", "Bash", f'git commit "${{M:--m{WORD}}}"'),
+            ("API field in a variable's default before the address", "Bash",
+             f'gh api -i "${{F:--fbody={WORD}}}" repos/o/public-tool/issues'),
+            ("API address after an option letter in $'...'", "Bash",
+             f"gh api -$'f' body={WORD} repos/o/public-tool/issues"),
+            ("API file field in $'...'", "Bash", "gh api repos/o/public-tool/issues -F $'body=@msg.md'"),
+            ("API address in the braces of a field", "Bash",
+             f"gh api -f {{body={WORD},repos/o/public-tool/issues}}"),
+            ("file option in $'...'", "Bash", "git commit $'-F' msg.md"),
+            ("file option of a pull request in $'...'", "Bash", "gh pr create --title t $'-F' msg.md"),
+            ("file option in a PowerShell list", "PowerShell", "gh pr create --title t '-F','msg.md'"),
+            ("API field in $'...'", "Bash", f"gh api repos/o/public-tool/issues $'-fbody={WORD}'"),
+            ("word that braces put together", "Bash", f"git commit -m {WORD[:5]}{{{WORD[5:]},}}"),
             ("body that names the folder it is written in", "Bash",
              f"cd {self.public}/{WORD} && cat > body.md <<'EOF'\nRun it from {self.public}/{WORD}\nEOF\n"
              "gh pr create -F body.md"),
@@ -808,6 +824,12 @@ class WritesInDoubt(TwoRepos):
              f'B="--branch-repo=o/public-tool"; gh issue develop 5 --name {WORD} -c "$B"'),
             ("branch repo in a PowerShell variable", "PowerShell",
              f"$b = '--branch-repo=o/public-tool'; gh issue develop 5 --name {WORD} $b"),
+            ("branch repo in braces", "Bash",
+             f"gh issue develop 5 --name {WORD} {{--checkout,--branch-repo=o/public-tool}}"),
+            ("branch repo in the braces of an option's value", "Bash",
+             f"gh issue develop 5 --name {{{WORD},--branch-repo=o/public-tool}}"),
+            ("branch repo in $'...'", "Bash",
+             f"gh issue develop 5 --name {WORD} $'--branch-repo=o/public-tool'"),
             ("old short option for the issue's repo", "Bash",
              f"gh issue develop 5 -i o/public-tool --name {WORD}"),
             ("old short option joined to a switch", "Bash",
@@ -816,6 +838,24 @@ class WritesInDoubt(TwoRepos):
              f"gh issue develop 5 --issue-repo o/public-tool --name {WORD}"),
             ("old long option with its value joined", "Bash",
              f"gh issue develop 5 --issue-repo=o/public-tool --name {WORD}"),
+        )
+
+    def marked_rows(self):
+        """(name, tool, command) of writes that leave the private repo by a word bash still changes."""
+        return (
+            ("repo option in $'...'", "Bash", f"gh issue comment 5 --body {WORD} $'--repo=o/public-tool'"),
+            ("repo option in $'...' with an escape", "Bash",
+             f"gh issue comment 5 --body {WORD} $'\\x2d-repo=o/public-tool'"),
+            ("repo option behind an empty variable", "Bash",
+             f"R=o/public-tool; gh pr merge 5 --body {WORD} ${{E}}-R $R"),
+            ("repo option in braces", "Bash", f"gh pr create --body {WORD} {{--repo=o/public-tool,--draft}}"),
+            ("repo option braces put together", "Bash", f"gh pr create --body {WORD} --{{repo=o/public-tool,draft}}"),
+            ("repo option in braces with a variable", "Bash",
+             f'gh pr create --body {WORD} {{--draft,"--repo=$R"}}'),
+            ("repo option in the braces of an option's value", "Bash",
+             f"gh pr create --body {{{WORD},--repo=o/public-tool}}"),
+            ("git folder in braces", "Bash", f"git {{-C,{self.public}}} commit -m {WORD}"),
+            ("API call in braces", "Bash", f"gh api {{repos/o/public-tool/issues,-fbody={WORD}}}"),
         )
 
     def private_powershell_rows(self):
@@ -848,6 +888,16 @@ class WritesInDoubt(TwoRepos):
              f'gh issue develop 5 -cR o/private-tool --base "$BASE" --name="{WORD}-$TOPIC"'),
             ("branch of a private issue by its number in PowerShell", "PowerShell",
              f"$t = 'fix'; gh issue develop 5 --checkout --repo o/private-tool --name \"{WORD}-$t\""),
+            ("files of a private release by a pattern", "Bash",
+             f"gh release create v1 dist/*.zip -R o/private-tool --notes {WORD}"),
+            ("API read with a ? that is no pattern", "Bash",
+             f"gh api repos/o/private-tool/issues?state=open -f body={WORD}"),
+            ("tag of a private release that opens with a variable", "Bash",
+             f'gh release edit "$TAG-rc1" -R o/private-tool --notes {WORD}'),
+            ("files of a private commit in braces", "Bash",
+             f'cd "{self.private}" && git commit -m {WORD} src/{{a,b}}.js'),
+            ("body in $'...' after a path", "Bash", f"git add {WORD}/clean.md && git commit -m $'clean\\ntext'"),
+            ("private body in $'...'", "Bash", f"gh issue comment 5 -R o/private-tool --body $'{WORD}\\ntext'"),
             ("address of a private repo named for the word", "Bash",
              f"gh pr comment 5 -R https://github.com/{WORD}/private-tool --body {WORD}"),
             ("page address of a private repo after a text and a public repo", "Bash",
@@ -919,7 +969,7 @@ class WritesInDoubt(TwoRepos):
                 self.assertIsNotNone(self.refused(self.shell(command, tool)))
 
     def test_writes_that_leave_the_private_repo_are_checked(self):
-        for name, tool, command in self.private_rows() + self.develop_rows():
+        for name, tool, command in self.private_rows() + self.develop_rows() + self.marked_rows():
             with self.subTest(name):
                 self.assertIsNotNone(self.refused({**self.shell(command, tool), "cwd": self.private}))
 

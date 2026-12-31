@@ -15,18 +15,19 @@ pr, issue or release change, or a gh api call that changes. Each write is checke
   repo is the one it names, else the one git or gh picks in its folder.
 - In doubt: a word is built at run time, a body comes from another program, or the line names a file
   of the write twice. The whole command, as written and as its programs get its words, and every file
-  it names are then checked too, for every repo the write could go to. A repo, address, folder or
-  method given at run time counts as unknown, never as the harmless one. So does the repo of a gh
-  pr, issue or release change whose action or an option's name is given so, and of a gh issue develop
-  with an option its help does not list, or with a variable that may be several words or is not the
-  value of an option, since it may hold the option that names the branch's repo. A cd is sure to hold
-  only when it opens the command and no & in it may start a background job; after any other, every
-  folder reached counts, one that is not there yet is unknown, and so is any past the first 16. A
-  number in a variable, as in gh issue comment "$N", is judged by the folder's repo and by every repo
-  the rest of the line names, since the variable may hold it: each github.com or API address outside
-  the write's own literal words, and each --repo or API address of another gh command. A --repo that
-  is no command's option counts as unknown, and so does a repo the write only may go to whose own
-  name holds a listed word, which is never asked about.
+  it names in plain text are then checked too, for every repo the write could go to. A repo, address,
+  folder or method given at run time counts as unknown, never as the harmless one. So does the repo
+  of a gh pr, issue or release change whose action or an option's name is given so, or that holds
+  braces bash expands, or a $'...' that is no option's value, since either may hide an option, and of
+  a gh issue develop with an option its help does not list, or with a variable that may be several
+  words or is not the value of an option, since it may hold the option that names the branch's repo.
+  A cd is sure to hold only when it opens the command and no & in it may start a background job;
+  after any other, every folder reached counts, one that is not there yet is unknown, and so is any
+  past the first 16. A number in a variable, as in gh issue comment "$N", is judged by the folder's
+  repo and by every repo the rest of the line names, since the variable may hold it: each github.com
+  or API address outside the write's own literal words, and each --repo or API address of another gh
+  command. A --repo that is no command's option counts as unknown, and so does a repo the write only
+  may go to whose own name holds a listed word, which is never asked about.
 
 A file a write publishes that cannot be read before the command runs, as with a variable in its path,
 one not there yet, one that is not UTF-8 text or one of more than a million bytes, refuses the write
@@ -45,7 +46,8 @@ option that sends something, wherever in it they stand. Any other one runs.
 Not read: a command whose program is not written out as git or gh, as when a variable holds it
 ("$GH" pr create), one that a program other than the RUNNERS in words.py starts, files a commit or
 release adds, a branch name git push sends, text another program builds or prints, cat included, and
-text or files given on standard input beyond what the command itself holds, a web request (curl,
+text or files given on standard input beyond what the command itself holds, the names a file pattern
+turns into, a web request (curl,
 wget, PowerShell's web commands), a variable an earlier call set, a commit made before its folder has
 a GitHub remote, a command given as text to another shell (bash -c "..."), gists, wikis, and gh
 commands other than pr, issue, release and api. A GraphQL change names its target by an id, so it is

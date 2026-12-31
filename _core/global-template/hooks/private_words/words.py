@@ -98,14 +98,19 @@ def source(word):
 
 def readings(word):
     """The texts a word may hold a listed word in: its value, or for a word built at run time its
-    source and what the program sees of it, since a quote inside a word can hide one in the source."""
-    return [word] if isinstance(word, str) else [source(word), shape(word)]
+    source, its text without quotes and the words bash makes of its braces, since a quote or a brace
+    inside a word can hide one in the source."""
+    return [word] if isinstance(word, str) else [
+        source(word), str(word.get("shape", "")), *map(str, word.get("braces") or [])]
 
 
 def is_built(word):
     """Whether a word's text is only known at run time: not a quoted heredoc, $'...' or @'...'@."""
-    if isinstance(word, str):
+    # The parser marks a bare number too, which PowerShell passes as it is.
+    if isinstance(word, str) or NUMBER.fullmatch(source(word)):
         return False
+    if is_many(word):
+        return True
     text = QUOTED_HEREDOC.sub("", source(word))
     if text.startswith("@'"):
         return False
@@ -113,10 +118,23 @@ def is_built(word):
     return "$" in text or "\x60" in text or text[:1] in ("(", "@")
 
 
+def is_marked(word):
+    """Whether a word is known text the parser gives no text of, such as $'...', so an option or a repo
+    in it goes unseen."""
+    return "\0" in shape(word) and not is_built(word) and not NUMBER.fullmatch(source(word))
+
+
+def has_braces(word):
+    """Whether bash makes words of a word's braces, options among them, as of {-F,notes.md}."""
+    return isinstance(word, dict) and bool(word.get("hasBraces"))
+
+
 def shape(word):
     """A word as the program sees it, without its quotes and with a NUL for each part built at run
-    time. Every option, setting, name and address is read from it."""
-    return word if isinstance(word, str) else str(word.get("shape", "\0"))
+    time, braces included. Every option, setting, name and address is read from it."""
+    if isinstance(word, str):
+        return word
+    return "\0" if has_braces(word) else str(word.get("shape", "\0"))
 
 
 def is_option(word):
@@ -131,7 +149,7 @@ def part_of(text):
 
 def is_many(word):
     """Whether a word may turn into several, options among them, such as $ARGS."""
-    return isinstance(word, dict) and bool(word.get("canBeMany"))
+    return has_braces(word) or isinstance(word, dict) and bool(word.get("canBeMany"))
 
 
 def may_split(word, line):
@@ -139,7 +157,6 @@ def may_split(word, line):
     when each value the line gives it is one string, as a list is not."""
     if not is_many(word) or line.shell != "powershell":
         return is_many(word)
-    # The parser marks a bare number too, which PowerShell passes as it is.
     if NUMBER.fullmatch(source(word)):
         return False
     name = VARIABLE.fullmatch(source(word))
@@ -151,7 +168,7 @@ def may_be_anything(args, held, line, known=None):
     """Whether a word built at run time may hold an option or a target: any that may split, and any
     that is not among the held ones, the values of options. The word at known is left out."""
     return any(index != known and (may_split(word, line) or (
-        is_built(word) and not is_option(word) and index not in held))
+        (is_built(word) or is_marked(word)) and not is_option(word) and index not in held))
                for index, word in enumerate(args))
 
 
@@ -291,6 +308,21 @@ def option_values(args, options):
                 found.append((name, value, index))
         index += 1
     return found
+
+
+def hides_option(args, options):
+    """Whether an option may stand where a command's words do not show it: in a name built at run time,
+    in braces, or in a word such as $'...' that is not the value of an option."""
+    taken = option_values(args, options)
+    held = {index for _, _, index in taken}
+    return any("\0" in name for name, _, _ in taken) or any(
+        has_braces(word) or index not in held and is_marked(word) for index, word in enumerate(args))
+
+
+def joined_values(words):
+    """What may be a value joined to one-letter options, as in -am"text": the rest of each such word
+    after up to four letters."""
+    return [word[cut:] for word in words if re.match("-[A-Za-z]", word) for cut in range(2, 6)]
 
 
 def flag_values(args, names, options):

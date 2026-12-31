@@ -9,8 +9,8 @@ from private_words.repos import (
     folder_repos, NAME, named_repo, possible, union, unknown_repo, unread_options)
 from private_words.words import (
     after_mark, change_folder, command_name, contents, elsewhere, flag_values, FOLDER_COMMANDS,
-    Folders, is_built, is_many, is_option, line_values, may_be_anything, may_split, option_in, option_values,
-    Options, parse_shell, read_file, readings, shape, source, unwrap)
+    Folders, hides_option, is_built, is_many, is_marked, is_option, joined_values, line_values, may_be_anything,
+    may_split, option_in, option_values, Options, parse_shell, read_file, readings, shape, source, unwrap)
 
 # What xargs adds to the command it runs.
 XARGS_WORDS = [{"dynamic": "$@", "shape": "\0", "canBeMany": True}]
@@ -86,6 +86,8 @@ API_SENDS = re.compile(r"-[XfF]|--(?:method|field|raw-field|input)")
 API_GET = re.compile(r"(?:-X|--method)[ =]?[\"']?(?i:GET)(?=[\s\"'()<>|;&,{}\x60]|\Z)")
 FILE_NAME = re.compile(r"[^\s\"'|&<>()]*\.\w+")
 HEREDOC = re.compile(r"<<-?\s*[\"']?(\w+)[\"']?[^\n]*\n.*?\n?\s*\1\b", re.DOTALL)
+# One-letter options in front of a value joined to them, by how many letters there are.
+JOINED_LETTERS = [re.compile("-[A-Za-z]{%d}" % count) for count in range(1, 5)]
 TOKEN_ENDS = re.compile(r"[\s\"'()<>|;&=@,{}\x60]+")
 NOT_READ = "a command that could not be read ({})"
 UNSEEN = "`{}`, a file that cannot be read before the command runs as UTF-8 text of at most a million bytes,"
@@ -109,8 +111,7 @@ def build_write(args, skipped, files, sources, folders, resolve):
     given = [(path, read_file(sources, path)) for path, _ in files]
     skipped = skipped | {index for _, index in files}
     words = [text for index, word in enumerate(args) if index not in skipped for text in readings(word)]
-    # A value joined to one-letter options, as in -am"text", starts after up to four letters.
-    words += [word[cut:] for word in words if re.match("-[A-Za-z]", word) for cut in range(2, 6)]
+    words += joined_values(words)
     pieces = [piece for word in words for piece in {word, *re.split("[=@<;]", word)}]
     names = [path for path, _ in given if isinstance(path, str)] + [
         piece for piece in pieces if FILE_NAME.fullmatch(piece)]
@@ -142,8 +143,10 @@ def git_write(args, folders, line):
         skipped = {index for index, word in enumerate(rest) if isinstance(word, str) and (
             index > end or not any(map(is_option, rest[max(0, index - 1):index + 1])))}
     # No folder: a file name in a message is only text, since git reads just the file after -F.
-    files = flag_values(rest, ("-F", "--file"), GIT_OPTIONS.get(shape(subcommand), GIT_OPTIONS["commit"]))
-    return build_write(rest, skipped, files, folders, (), folder_repos(folders))
+    options = GIT_OPTIONS.get(shape(subcommand), GIT_OPTIONS["commit"])
+    write = build_write(rest, skipped, flag_values(rest, ("-F", "--file"), options), folders, (),
+                        folder_repos(folders))
+    return write._replace(doubt=write.doubt or hides_option(rest, options))
 
 
 def git_creates(subcommand, rest):
@@ -185,16 +188,15 @@ def gh_action(args):
 
 def gh_options(args, line):
     """How the options of a gh write are read; None when its action or an option's name is built at run
-    time, since a word may then be a repo, a file or a text, and for a gh issue develop that is not
-    written out."""
+    time or an option may be hidden, since a word may then be a repo, a file or a text, and for a gh
+    issue develop that is not written out."""
     group, action = gh_action(args)
     if not isinstance(group, str) or not isinstance(action, str) or action not in GH_ACTIONS.get(group, ()):
         return None
     options = Options(GH_SWITCHES.get(f"{group} {action}", ""), "",
                       GH_LONGS if action == "review" else GH_LONGS | {"--comment"})
-    if action == "develop" and not is_written_out(args, options, line):
-        return None
-    return None if any("\0" in name for name, _, _ in option_values(args, options)) else options
+    is_unread = hides_option(args, options) or action == "develop" and not is_written_out(args, options, line)
+    return None if is_unread else options
 
 
 def is_written_out(args, options, line):
@@ -261,10 +263,12 @@ def is_filled(path):
 
 
 def repo_option_words(words):
-    """The words of a command whose -R or --repo is its own: all of git's and gh's, and the options
-    of a program that has its own -R."""
+    """The words of a command whose -R or --repo is its own: those of git and gh, and the options of a
+    program that has its own -R. One behind a part built at run time, as in $EMPTY-R, may be read or not."""
     name = command_name(words)
-    return words if name in ("git", "gh") else list(filter(is_option, words)) if name in R_PROGRAMS else []
+    if name in ("git", "gh"):
+        return [word for word in words if not re.match("\0+-", shape(word))]
+    return list(filter(is_option, words)) if name in R_PROGRAMS else []
 
 
 def gh_changes(args):
@@ -289,7 +293,8 @@ def gh_write(args, folders, line):
         return None
     options = gh_options(args, line)
     if options is None:
-        return build_write(args, set(), flag_values(args, GH_FILE_OPTIONS, GH_GUESS), folders, (), unread_options)
+        return build_write(args, set(), flag_values(args, GH_FILE_OPTIONS, GH_GUESS), folders, (),
+                           unread_options)._replace(doubt=True)
     resolve, named = gh_target(args, options, folders, line)
     # No folder: the files a release adds are left out, as those of a commit are.
     return build_write(args, named, flag_values(args, GH_FILE_OPTIONS, options), folders, (), resolve)
@@ -337,11 +342,12 @@ def gh_queries(args, folders, line):
 
 def api_address(args):
     """The index of a gh api call's address, None without one: the first word that is neither an
-    option nor its value, else, or when that may be several words, any that opens as an address."""
+    option nor its value, else, or when that one opens with a part built at run time, any that opens as
+    an address."""
     at = 1
     while at < len(args) and is_option(args[at]):
         at += 2 if option_in(args[at], API_OPTIONS)[2] else 1
-    if at < len(args) and not is_many(args[at]) and address_target(shape(args[at]), unknown_repo):
+    if at < len(args) and not shape(args[at]).startswith("\0") and address_target(shape(args[at]), unknown_repo):
         return at
     opens = (index for index, word in enumerate(args) if index and ENDPOINT.match(shape(word)))
     return next(opens, at if at < len(args) else None)
@@ -353,10 +359,15 @@ def api_write(args, folders, line):
     path = address_path(shape(args[at])) if at else []
     own = gh_folder(folders, line)
     resolve = own if is_filled(path) else address_target(shape(args[at]), own) if at else None
+    # Any word may hold the address then, as in -f {body=text,repos/o/tool/issues}.
+    if resolve is None and (hides_option(args, API_OPTIONS) or at is None and any(map(is_many, args))):
+        at, resolve = at or 0, unknown_repo
     if resolve is None:
         return None
     write = build_write([*args[:at], without_repo(args[at]), *args[at + 1:]], set(),
                         flag_values(args, ("--input",), API_OPTIONS) + field_files(args), folders, folders, resolve)
+    # A field in $'...' may take its value from a file.
+    write = write._replace(doubt=write.doubt or any(map(is_marked, args)))
     reads = api_reads(args) if path != ["graphql"] else only_reads(
         gh_queries(args, folders, line), write.text)
     held = {index for _, _, index in option_values(args, API_OPTIONS)}
@@ -407,12 +418,14 @@ def line_text(write, line, folders, cleared):
         raw = raw.replace(word, " ", 1)
     words = [text for words in line.commands for word in words for text in readings(word)]
     values = [text for given in line.values.values() for value in given for text in readings(value)]
-    names = TOKEN_ENDS.split(HEREDOC.sub("", line.raw)) + words
+    # A value may be joined to one-letter options in any part of the line.
+    joined = [letters.sub(" ", raw) for letters in JOINED_LETTERS]
+    names = [name for text in (line.raw, *joined) for name in TOKEN_ENDS.split(HEREDOC.sub("", text))] + words
     # The words as a program gets them, since a quote inside one hides a listed word in the raw line.
     received = [text for text in words + values if text not in visited]
     if line.shell == "powershell":
         received.append(raw.replace("''", "'").replace('""', '"'))
-    return "\n".join([raw, *received, *contents(names, folders)])
+    return "\n".join([raw, *joined, *received, *contents(names, folders)])
 
 
 def is_named_twice(name, line):

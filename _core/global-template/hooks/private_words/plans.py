@@ -28,8 +28,9 @@ GITHUB_OWNERS = frozenset(
 UNCLEAR = (", and it is not clear which repo it goes to: write the repo in the command, with --repo or in"
            " the address, or run the write from its folder.")
 NOT_IN_FULL = (", and the gh command is not written out far enough to tell its repo: write its action and the name"
-               " of each option in full. In a gh issue develop, write the issue in full too, put each variable in"
-               " quotes right after its option, and use only the options its --help lists.")
+               " of each option in full, without braces, and keep $'...' for the value of an option. In a gh issue"
+               " develop, write the issue in full too, put each variable in quotes right after its option, and use"
+               " only the options its --help lists.")
 UNSEEN = "BLOCKED (private words): a listed word would go unseen in {}"
 PLAINLY = (" Write it as plain commands, with each file made first, as UTF-8 text of at most a million bytes,"
            " and named by its whole path.")
