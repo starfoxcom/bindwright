@@ -179,11 +179,14 @@ def gh_action(args):
     return (found + ["", ""])[:2]
 
 
-def gh_options(args):
+def gh_options(args, line):
     """How the options of a gh write are read; None when its action or an option's name is built at run
-    time, since a word may then be a repo, a file or a text."""
+    time, since a word may then be a repo, a file or a text. The same goes for a gh issue develop with a
+    word that may hold options, as one of them names the repo its branch is made in."""
     group, action = gh_action(args)
     if not isinstance(group, str) or not isinstance(action, str) or action not in GH_ACTIONS.get(group, ()):
+        return None
+    if action == "develop" and any(may_split(word, line) for word in args):
         return None
     options = Options(GH_SWITCHES.get(f"{group} {action}", ""), "",
                       GH_LONGS if action == "review" else GH_LONGS | {"--comment"})
@@ -196,10 +199,10 @@ def gh_target(args, options, folders, line):
     repo a word built at run time may hold."""
     taken = option_values(args, options)
     held = {index for name, _, index in taken if name not in (*GH_REPO_OPTIONS, "--branch-repo")}
-    pages = [index for index, word in enumerate(args) if REPO_PAGE.fullmatch(shape(word)) and index not in held]
+    given = {index for _, _, index in taken}
+    pages = [index for index, word in enumerate(args) if REPO_PAGE.fullmatch(shape(word)) and index not in given]
     # gh issue develop makes its branch in the repo this option names.
     branch = [named_repo(value) for value, _ in flag_values(args, ("--branch-repo",), options)]
-    given = {index for _, _, index in taken}
     target = [index for index, word in enumerate(args) if not is_option(word) and index not in given][2:3]
     if target and target[0] in pages and not any(may_split(word, line) for word in args[:target[0]]):
         return union(named_repo(shape(args[target[0]])), *branch), set(target)
@@ -218,9 +221,10 @@ def other_repos(line, own):
     named, options = [named_repo(link) for link in elsewhere(REPO_LINK, line, own)], []
     for words in (unwrap(whole)[0] for whole in line.commands):
         options += repo_option_words(words)
-        if command_name(words) == "gh":
+        # The write itself is left out, also when xargs adds a word to it.
+        if command_name(words) == "gh" and own[:len(words) - 1] != words[1:]:
             named += [named_repo(value) for value, _ in flag_values(
-                words, GH_REPO_OPTIONS, gh_options(words[1:]) or GH_ANY_REPO)]
+                words, GH_REPO_OPTIONS, gh_options(words[1:], line) or GH_ANY_REPO)]
             named.append(api_repo(words[1:]))
     return [possible(resolve) for resolve in named if resolve] + (
         [unknown_repo] if elsewhere(REPO_OPTION, line, options) else [])
@@ -267,7 +271,7 @@ def gh_write(args, folders, line):
         return api_write(args, folders, line)
     if not gh_changes(args):
         return None
-    options = gh_options(args)
+    options = gh_options(args, line)
     if options is None:
         return build_write(args, set(), flag_values(args, GH_FILE_OPTIONS, GH_GUESS), folders, (), unread_options)
     resolve, named = gh_target(args, options, folders, line)

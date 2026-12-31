@@ -64,6 +64,9 @@ def bash_path(path):
     return "/" + drive[0].lower() + rest.replace("\\", "/")
 
 
+PRIVATE_ISSUE = "https://github.com/o/private-tool/issues/5"
+
+
 class GuardCase(unittest.TestCase):
     """A repo with a public origin and a home holding the word list; the public check is seeded."""
 
@@ -206,8 +209,7 @@ class ShellWrites(GuardCase):
             ("repo joined to a switch", "Bash", f"gh pr create -dRo/public-tool -t clean -b {WORD}"),
             ("branch of an issue", "Bash", f"gh issue develop 5 --name {WORD}-fix"),
             ("branch of an issue given by its address in another repo", "Bash",
-             "gh issue develop https://github.com/o/private-tool/issues/5 --branch-repo o/public-tool "
-             f"--name {WORD}-fix"),
+             f"gh issue develop {PRIVATE_ISSUE} --branch-repo o/public-tool --name {WORD}-fix"),
             ("branch of an issue in another repo", "Bash",
              f"gh issue develop 5 -R o/private-tool --branch-repo o/public-tool --name {WORD}-fix"),
             ("cd from a run-time folder", "Bash", f'cd "$DIR" && git commit -m {WORD}'),
@@ -709,6 +711,10 @@ class WritesInDoubt(TwoRepos):
              f'gh pr "$ACTION" 5 --comment -R o/public-tool -b "{WORD} note"'),
             ("repo after joined text that ends in a capital", "Bash",
              f'gh pr merge 5 -$METHOD -tA -R o/public-tool -b "{WORD} cleanup"'),
+            ("branch repo in a variable", "Bash",
+             f'B="--branch-repo o/public-tool"; gh issue develop 5 --name {WORD} $B'),
+            ("branch repo in a variable after an address", "Bash",
+             f'B="--branch-repo o/public-tool"; gh issue develop {PRIVATE_ISSUE} --name {WORD} $B'),
             ("page address after an action behind the address of another repo", "Bash",
              "gh pr -R https://github.com/o/private-tool comment https://github.com/o/public-tool/pull/5 "
              f"--body {WORD}"),
@@ -816,6 +822,10 @@ class WritesInDoubt(TwoRepos):
         message = "\"$(cat <<'EOF'\nclean\nEOF\n)\""
         return (
             ("file a release adds", "Bash", "gh release create v1 file.txt --notes clean"),
+            ("number in a variable in a private repo named for the word", "Bash",
+             f'gh issue comment "$N" --repo {WORD}/private-tool --body "{WORD} note"'),
+            ("address of a private repo named for the word", "Bash",
+             f"gh pr comment 5 -R https://github.com/{WORD}/private-tool --body {WORD}"),
             ("page address of a private repo after a text and a public repo", "Bash",
              f"gh pr comment -R o/public-tool -b {WORD} https://github.com/o/private-tool/pull/5"),
             ("joined text that starts like a repo beside a number in a variable", "Bash",
