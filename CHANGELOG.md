@@ -8,6 +8,14 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v8.34.1] — 2026-12-31
+
+The private words guard no longer refuses a private release in PowerShell because of a Windows file path.
+
+### Fixed
+
+- **The private words guard lets Windows paths through in a private release.** In PowerShell it refused a `gh release` with a listed word in it, even with a private repo in `--repo`, when a file path had a backslash together with a `*` or a variable, as in `.\dist\*.zip`. It now reads a backslash as plain text there. In Bash it also reads quoted and escaped parts of a path, as in `'my files'/*.zip`.
+
 ## [v8.34.0] — 2026-12-31
 
 An optional guard checks your commit messages, issues, pull requests and releases on public repos for your private names and can list the issues, pull requests and releases that already hold one, the doctor looks for secret files on the site you publish, and updates stop at fewer snags.
