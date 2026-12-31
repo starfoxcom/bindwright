@@ -28,12 +28,15 @@ GITHUB_OWNERS = frozenset(
     "orgs users settings notifications search marketplace sponsors topics collections login "
     "features about explore apps enterprise codespaces new organizations".split())
 ESCAPED_BREAK = re.compile(r"[\\\x60][nrt]")
-# A character as JSON may write it, by its number or behind a backslash.
-JSON_CHARACTER = re.compile(r"((?:\\u[0-9a-fA-F]{4})+)|\\([\"\\/])")
+# Characters as JSON may write them, by their numbers or behind a backslash.
+JSON_CHARACTERS = re.compile(r'(?:\\u[0-9a-fA-F]{4}|\\["\\/bfnrt])+')
+# A character as an HTML entity, of the lengths GitHub's Markdown reads.
+ENTITY = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
 UNCLEAR = (", and it is not clear which repo it goes to: write the repo in the command, with --repo or in"
            " the address, or run the write from its folder.")
 UNSEEN = "BLOCKED (private words): a listed word would go unseen in {}"
-PLAINLY = " Write it as plain commands, with each file made first, as UTF-8, and named by its whole path."
+PLAINLY = (" Write it as plain commands, with each file made first, as UTF-8 text of at most a million bytes,"
+           " and named by its whole path.")
 PUBLIC = " and {} is a public repo."
 BY_ROLE = " Describe it by role instead, such as `a downstream project`."
 NO_ANSWER = ", and GitHub could not be asked whether {} is public. Try again once it answers."
@@ -113,9 +116,9 @@ def find_word(words, text):
     """The first listed word a text holds, as written or as a reader gets it, else None. A JSON escape or
     an HTML entity may stand for a character of a word, and an escaped line break or tab ends in a letter,
     which would hide a word right after it."""
-    decoded = html.unescape(JSON_CHARACTER.sub(
-        lambda match: json.loads(f'"{match.group(1)}"') if match.group(1) else match.group(2), text))
-    forms = (text, ESCAPED_BREAK.sub(" ", text), ESCAPED_BREAK.sub(" ", decoded))
+    decoded = JSON_CHARACTERS.sub(lambda match: json.loads(f'"{match.group()}"'), text)
+    decoded = ENTITY.sub(lambda match: html.unescape(match.group()), decoded)
+    forms = (text, ESCAPED_BREAK.sub(" ", text), decoded, ESCAPED_BREAK.sub(" ", decoded))
     return next((found for found in map(words.search, forms) if found), None)
 
 

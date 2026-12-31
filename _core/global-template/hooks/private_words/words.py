@@ -1,5 +1,6 @@
 """The words of a shell command, as the helper's parser gives them, and what they may hold."""
 
+import codecs
 import os
 import re
 from collections import Counter
@@ -303,11 +304,14 @@ def plain_text(data):
 
 
 def likely_text(data):
-    """The start of a file as each program may read it: as UTF-8, or when it is not that, also as
-    UTF-16 and in Windows's western code page."""
-    text = plain_text(data)
-    return text if text is not None else "\n".join(
-        data[:MAX_READ].decode(encoding, "replace") for encoding in ("utf-8", "utf-16", "cp1252"))
+    """The start of a file as each program may read it: as UTF-8, as UTF-16 behind its mark, or as both
+    UTF-8 and Windows's western code page. Any other file with a NUL is binary and holds no text."""
+    text, start = plain_text(data), data[:MAX_READ]
+    if text is not None:
+        return text
+    if start.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return start.decode("utf-16", "replace")
+    return "" if b"\0" in start else "\n".join(start.decode(code, "replace") for code in ("utf-8", "cp1252"))
 
 
 def is_placed(folders, path):

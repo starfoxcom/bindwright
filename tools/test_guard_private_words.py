@@ -939,16 +939,27 @@ class UnsettledWrites(TwoRepos):
             ("UTF-16 body file to a private repo", "Bash",
              "gh pr create -R o/private-tool --title t --body-file wide.md", False)))
 
+    def test_a_file_past_the_limit_is_refused_by_its_size(self):
+        write(os.path.join(self.repo, "long.md"), "x " * 500_001)
+        reason = self.refused(self.shell("gh pr create --title t --body-file long.md"))
+        self.assertIn("at most a million bytes", reason)
+
     def test_a_character_written_as_an_escape_is_read(self):
-        self.set_words("O'Brien\nCafé\n")
+        self.set_words("O'Brien\nCafé\nCORP\\tom\n")
         by_number = "\\u{:04x}".format(ord("'"))
         write(os.path.join(self.repo, "accent.json"), json.dumps({"title": "t", "body": "Work for Café"}))
         write(os.path.join(self.repo, "quote.json"), '{"title": "t", "body": "Work for O' + by_number + 'Brien"}')
         write(os.path.join(self.repo, "clean.json"), json.dumps({"title": "t", "body": 'A "naïve" C:\\users\\x'}))
+        write(os.path.join(self.repo, "login.json"), json.dumps({"title": "t", "body": "Ask CORP\\tom"}))
+        write(os.path.join(self.repo, "line.json"), json.dumps({"title": "t", "body": "Ask:\nCORP\\tom"}))
+        write(os.path.join(self.repo, "digits.md"), "&#" + "1" * 5000 + ";")
         call = "gh api repos/o/public-tool/issues --input "
         self.check(self.repo, (
             ("accent in JSON", "Bash", call + "accent.json", True),
             ("apostrophe in JSON", "Bash", call + "quote.json", True),
+            ("backslash before a letter in JSON", "Bash", call + "login.json", True),
+            ("backslash before a letter after a line break in JSON", "Bash", call + "line.json", True),
+            ("entity too long to be one", "Bash", "gh pr create --title t --body-file digits.md", False),
             ("other escapes in JSON", "Bash", call + "clean.json", False),
             ("HTML entity", "Bash", 'gh pr create --title t --body "Work for O&#39;Brien"', True)))
 
