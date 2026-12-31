@@ -260,13 +260,24 @@ class Folders:
         return tuple(self.reached)
 
 
-def flag_values(args, short, longs):
+def takes_text(word, texts):
+    """Whether the word after an option is its text: one of the given options, on its own or at the
+    end of joined short ones."""
+    text = shape(word)
+    last = re.fullmatch(f"-[{SWITCHES}]*(.)", text)
+    return text in texts or bool(last) and "-" + last.group(1) in texts
+
+
+def flag_values(args, short, longs, texts=frozenset()):
     """(value, index of the word holding it) of each use of a flag: apart, attached, after =, or at
-    the end of joined short options. The value is None when no word follows."""
-    found = []
+    the end of joined short options. The value is None when no word follows. The word after one of
+    the texts, the options whose value is text or a file, is never an option, even behind a dash."""
+    found, is_text = [], False
     for index, word in enumerate(args):
-        if not is_option(word):
+        if is_text or not is_option(word):
+            is_text = False
             continue
+        is_text = takes_text(word, texts)
         text = shape(word)
         name, equals, _ = text.partition("=")
         attached = re.match(f"-[{SWITCHES}]*{short}=?(.+)", text, re.DOTALL) if short else None

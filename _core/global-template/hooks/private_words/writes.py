@@ -26,6 +26,8 @@ GH_ACTIONS = {
 }
 # The gh options whose value is text or a file, never the pull request or issue a command is about.
 GH_TEXTS = frozenset("-b --body -t --title -F --body-file -n --notes --notes-file --subject".split())
+# The git options whose value is text or a file.
+GIT_TEXTS = frozenset({"-m", "--message", "-F", "--file"})
 API_VALUES = frozenset("-X --method -f --raw-field -F --field -H --header -q --jq -t --template -p "
                        "--preview --input --cache --hostname".split())
 # The options of a gh api call that only reads.
@@ -105,8 +107,8 @@ def git_write(args, folders, line):
         skipped = {index for index, word in enumerate(rest) if isinstance(word, str) and (
             index > end or not any(map(is_option, rest[max(0, index - 1):index + 1])))}
     # No folder: a file name in a message is only text, since git reads just the file after -F.
-    return build_write(rest, skipped, flag_values(rest, "F", ("--file",)), folders, (),
-                       folder_repos(folders))
+    return build_write(rest, skipped, flag_values(rest, "F", ("--file",), GIT_TEXTS), folders,
+                       (), folder_repos(folders))
 
 
 def git_creates(subcommand, rest):
@@ -132,21 +134,27 @@ def gh_folder(folders, line):
     return union(*[possible(named_repo(value)) for value in values], folder_repos(folders, for_gh=True))
 
 
+def gh_texts(args):
+    """The options of a gh command whose value is text or a file. -c holds a comment only where a
+    pull request or an issue closes or reopens: elsewhere it is a switch."""
+    return GH_TEXTS | {"-c", "--comment"} if "close" in args or "reopen" in args else GH_TEXTS
+
+
 def gh_target(args, folders, line):
     """(resolver, indexes of the words that name the repo): the page address after the action, else
     every --repo value, else the repo gh picks, each with any page address the command names and any
     repo a word built at run time may hold."""
-    texts = GH_TEXTS if args[1:2] == ["review"] else GH_TEXTS | {"-c", "--comment"}
+    texts = gh_texts(args)
     pages = [index for index, word in enumerate(args) if REPO_PAGE.fullmatch(shape(word))
              and shape(args[index - 1]) not in texts]
     if 2 in pages:
         return named_repo(shape(args[2])), {2}
     if not isinstance(args[0], str):
         return unknown_repo, set()
-    flagged = flag_values(args, "R", ("--repo",))
+    flagged = flag_values(args, "R", ("--repo",), texts)
     picked = [named_repo(value) for value, _ in flagged] or [gh_folder(folders, line)]
     # gh issue develop makes its branch in the repo this option names.
-    picked += [named_repo(value) for value, _ in flag_values(args, None, ("--branch-repo",))]
+    picked += [named_repo(value) for value, _ in flag_values(args, None, ("--branch-repo",), texts)]
     picked += [possible(named_repo(shape(args[index]))) for index in pages]
     if may_be_anything(args, texts, line):
         picked += other_repos(line, args)
@@ -161,7 +169,8 @@ def other_repos(line, own):
     for words in (unwrap(whole)[0] for whole in line.commands):
         options += repo_option_words(words)
         if command_name(words) == "gh":
-            named += [named_repo(value) for value, _ in flag_values(words, "R", ("--repo",))]
+            named += [named_repo(value) for value, _ in flag_values(
+                words, "R", ("--repo",), gh_texts(words[1:]))]
             named.append(api_repo(words[1:]))
     return [possible(resolve) for resolve in named if resolve] + (
         [unknown_repo] if elsewhere(REPO_OPTION, line, options) else [])
@@ -210,8 +219,8 @@ def gh_write(args, folders, line):
         return None
     resolve, named = gh_target(args, folders, line)
     # No folder: the files a release adds are left out, as those of a commit are.
-    return build_write(args, named, flag_values(args, "F", ("--body-file", "--notes-file")), folders,
-                       (), resolve)
+    files = flag_values(args, "F", ("--body-file", "--notes-file"), gh_texts(args))
+    return build_write(args, named, files, folders, (), resolve)
 
 
 def address_path(address):
