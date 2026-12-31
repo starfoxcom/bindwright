@@ -963,6 +963,7 @@ class UnsettledWrites(TwoRepos):
              f'T=$(cat "$HOME/.token"); curl -H "Authorization: $T" -d t=1 {api}', False),
             ("file the line writes with the word", "Bash",
              f'F=$(mktemp); cat > "$F" <<EOF\n{WORD}\nEOF\ngh pr create --title t --body-file "$F"', True),
+            ("curl file joined to several switches", "Bash", f'curl -sSd@"$F" {api}', True),
             ("wget file joined to its option", "Bash", f'wget --post-file="$F" {api}', True),
             ("API read that writes its answer", "Bash", 'gh api repos/o/public-tool/issues > "$F"', False),
             ("curl user name and wget time limit", "Bash",
@@ -1003,7 +1004,11 @@ class UnsettledWrites(TwoRepos):
             os.makedirs(os.path.join(self.private, name))
         self.check(self.private, (
             ("two subshells of a private repo", "Bash",
-             f"(cd api && npm test); (cd web && npm test); git commit -m {WORD}", False),))
+             f"(cd api && npm test); (cd web && npm test); git commit -m {WORD}", True),
+            ("subshell of a private repo", "Bash", f"(cd api && npm test); git commit -m {WORD}", False),
+            ("folder the line makes under a name that is there", "Bash",
+             f'mkdir -p "{self.home}"; cd "{self.home}" && git clone https://github.com/o/public-tool api '
+             f"&& cd api && git commit -m {WORD}", True)))
 
     def test_a_program_in_a_variable_counts_as_each_it_may_be(self):
         self.check(self.repo, (
@@ -1013,10 +1018,31 @@ class UnsettledWrites(TwoRepos):
             ("git behind a runner", "Bash", f'GIT=git; timeout 60 "$GIT" commit -m {WORD}', True),
             ("whole command", "Bash", f'CMD="gh pr create --title t --body {WORD}"; $CMD', True),
             ("command in front of its options", "Bash", f'GC="git commit"; $GC -m {WORD}', True),
+            ("gh by its path in front of an option", "Bash",
+             f'GH="/c/Program Files/GitHub CLI/gh.exe"; "$GH" --repo o/public-tool issue create --body {WORD}', True),
+            ("gh in a folder built at run time", "Bash",
+             f'GH="$HOME/.local/bin/gh"; "$GH" -R o/public-tool issue create --body {WORD}', True),
+            ("gh a command finds, in a variable", "Bash",
+             f'GH=$(command -v gh); "$GH" -R o/public-tool issue create --body {WORD}', True),
+            ("folder a command prints inside the value", "Bash",
+             f'GIT="git -C $(git rev-parse --show-toplevel)"; $GIT commit -m {WORD}', True),
+            ("gh found or named", "Bash",
+             f'GH=$(command -v gh || echo gh); $GH issue create -R o/public-tool --body {WORD}', True),
+            ("whole command with a variable in it", "Bash",
+             f'CMD="gh issue create -R $REPO --title t --body {WORD}"; $CMD', True),
+            ("command cut after its group", "Bash", f'CMD="gh pr"; $CMD create --title t --body {WORD}', True),
+            ("missing file inside the value", "Bash",
+             'CMD="gh release create v1 --notes-file dist/notes.md"; npm run notes; $CMD', True),
+            ("private folder inside the value", "Bash", f'GIT="git -C {self.private}"; $GIT commit -m {WORD}', False),
+            ("clean commit through a variable", "Bash", 'GIT="git -C $DIR"; $GIT commit -m clean', False),
             ("read", "Bash", f'"$GH" pr list --search {WORD}', False),
             ("another program", "Bash", f'"$PY" build.py {WORD}; git merge-base a b', False)))
         self.check(self.private, (
             ("private repo", "Bash", f'"$GH" pr create --title t --body {WORD}', False),
+            ("public folder inside the value", "Bash", f'GIT="git -C {self.public}"; $GIT commit -m {WORD}', True),
+            ("public repo inside the value", "Bash",
+             f'GH="gh -R o/public-tool"; $GH issue create --title t --body {WORD}', True),
+            ("value held by another variable", "Bash", f'GIT=$TOOL; $GIT commit -m {WORD}', True),
             ("script in a folder named git", "Bash",
              f'PY="$HOME/git/bin/python"; "$PY" -m pytest; git commit -m {WORD}', False),
             ("back to the public folder", "Bash", f'cd "{self.public}"; cd -; git commit -m {WORD}', True),
@@ -1032,19 +1058,27 @@ class UnsettledWrites(TwoRepos):
                  f"gh issue create -R o/private-tool --title t --body {WORD}", False),
                 ("commit", "Bash", f"git commit -m {WORD}", False)))
 
-    def test_a_command_nobody_could_read_is_checked_by_its_files_and_folders(self):
-        self.check(self.repo, (
+    def test_a_write_in_a_command_nobody_could_read_is_refused_in_any_repo(self):
+        arrays = (
+            ("commit", "Bash", 'A=(-a); git commit "${A[@]}" -m clean', True),
+            ("API call", "Bash", 'A=(-f title=x); gh api repos/o/public-tool/issues "${A[@]}"', True),
+            ("web request", "Bash",
+             'API=https://api.github.com; A=(-d x); curl "${A[@]}" "$API/repos/o/public-tool/issues"', True),
+            ("pull requests read in a loop", "Bash", 'A=(1 2); for n in "${A[@]}"; do gh pr view "$n"; done', False),
+            ("log of a file named notes", "Bash", 'A=(--oneline); git log "${A[@]}" -- notes.md', False),
+            ("merge base", "Bash", 'A=(a b); git merge-base "${A[@]}"', False),
+            ("API read", "Bash", 'A=(--paginate); gh api repos/o/public-tool/issues "${A[@]}"', False),
+            ("web read", "Bash",
+             'A=(-H x); curl -fsSL "${A[@]}" https://api.github.com/repos/o/public-tool/releases', False))
+        no_parser = (
             ("message file", "Bash", "git commit -F msg.md", True),
-            ("read", "Bash", "git status --porcelain", False),
-            ("file in a variable", "Bash", 'gh pr create --title t --body-file "$F"', True),
             ("file on the next line", "Bash", 'gh pr create --title t \\\n  --body-file "$F"', True),
-            ("another program", "Bash", "gh auth status; echo print", False)),
-            helper=os.path.join(self.home, "none"))
-        self.check(self.private, (
-            ("another folder", "Bash", f'cd "{self.public}" && git commit -m {WORD}', True),
-            ("folder git is given", "Bash", f'git -C "{self.public}" commit -m {WORD}', True),
-            ("its own folder", "Bash", f"git commit -m {WORD}", False)),
-            helper=os.path.join(self.home, "none"))
+            ("status", "Bash", "git status --porcelain", False),
+            ("checks of a pull request", "Bash", "gh pr checks 5", False),
+            ("another program", "Bash", "gh auth status; echo print", False))
+        for folder in (self.repo, self.private):
+            self.check(folder, arrays)
+            self.check(folder, no_parser, helper=os.path.join(self.home, "none"))
 
     def test_a_file_that_cannot_be_found_is_named(self):
         reason = self.refused(self.shell('gh pr create --title t --body-file "$D/msg.md"'))
@@ -1197,6 +1231,10 @@ class LookupNames(GuardCase):
             with self.subTest("folder of a subshell, from a folder without a repo on GitHub"):
                 look = hook.repos.Lookups(self.home, time.monotonic() + 25, words)
                 self.assertIn("not clear which repo", hook.plans.refusal(words, self.shell(command), look))
+            with self.subTest("a command nobody could read"):
+                look = hook.repos.Lookups(client, time.monotonic() + 25, words)
+                command = 'A=(x); git -C ../other commit "${A[@]}" -m ok'
+                self.assertIn("could not be read", hook.plans.refusal(words, self.shell(command), look))
         self.assertEqual(asked, [])
 
 

@@ -24,8 +24,6 @@ PLAIN_STRING = re.compile(r'"[^"$\x60]*"|\'[^\']*\'')
 NUMBER = re.compile(r"[\d.]+")
 VARIABLE = re.compile(r"\$\{?(?:\w+:)?(\w+)")
 QUOTED_HEREDOC = re.compile(r"\$\(\s*cat <<-?\s*([\"'])(\w+)\1\n.*?\n?\s*\2\s*\)", re.DOTALL)
-FOLDER_WORD = re.compile(r"(?<![\w.-])(?:" + "|".join(sorted(FOLDER_COMMANDS)) + r")(?![\w.-])",
-                         re.IGNORECASE)
 # The start of a line whose folder commands are sure to have run, in the line's own shell: after
 # comments and set options, one after another, each before && or ; or a line break.
 SURE_FOLDERS = re.compile(
@@ -163,10 +161,12 @@ def is_one_string(word, line):
 
 
 def command_name(words):
-    """The lower-case program a command runs, without a Windows extension ('' if built)."""
-    if not words or not isinstance(words[0], str):
+    """The lower-case program a command runs, without a Windows extension ('' when it is built at run
+    time). A program in a folder built at run time is known by its own name."""
+    name = os.path.basename(shape(words[0]).replace("\\", "/")).lower() if words else ""
+    if "\0" in name:
         return ""
-    root, extension = os.path.splitext(os.path.basename(words[0].replace("\\", "/")).lower())
+    root, extension = os.path.splitext(name)
     return root if extension in (".exe", ".cmd", ".bat", ".com") else root + extension
 
 
@@ -222,15 +222,13 @@ class Folders:
         self.sure = len(FOLDER_START.findall(opening)) if is_plain else 0
 
     def follow(self, name, args):
-        """Moves to the folders a folder command gives. One that is not there is dropped only when the
-        same command reaches one that is, from another folder."""
+        """Moves to the folders a folder command gives, those not there yet included."""
         if name in PUSH_COMMANDS:
             self.pushed.append(self.reached)
         if name in POP_COMMANDS:
             moved = self.pushed.pop() if self.pushed else [None]
         else:
             moved = [change_folder(folder, args) for folder in self.reached]
-            moved = [folder for folder in moved if folder and os.path.isdir(folder)] or moved
         self.sure -= 1
         if self.sure < 0:
             moved = self.reached + moved

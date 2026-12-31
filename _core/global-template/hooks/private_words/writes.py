@@ -8,7 +8,7 @@ from private_words.repos import (
     API_HOST, folder_repos, NAME, named_repo, possible, union, unknown_repo)
 from private_words.words import (
     after_mark, change_folder, CMDLETS, command_name, contents, elsewhere, flag_values, FOLDER_COMMANDS,
-    FOLDER_WORD, Folders, is_built, is_many, is_option, line_values, may_be_anything,
+    Folders, is_built, is_many, is_option, line_values, may_be_anything,
     parse_shell, PROGRAMS, read_file, shape, source, SWITCHES, unwrap,
     VARIABLE)
 
@@ -56,12 +56,15 @@ HTTP_METHOD = re.compile(r"-[A-Za-z]*X|--request|--method")
 CMDLET_SENDS = re.compile(r"-(?i:me|b|inf|form|cu)")
 HTTP_READS = re.compile(r"(?i:-[a-z]*X|--request|--method|-Method)[ =:]?(?i:GET|HEAD)(?: |\Z)")
 # A curl or wget word that names a file to send, after @ or <, and an option whose value is one.
-HTTP_FILE = re.compile(r"(?:-[A-Za-z]|[\w\[\].-]+=)?[@<]")
+HTTP_FILE = re.compile(r"(?:-[A-Za-z]+|[\w\[\].-]+=)?[@<]")
 HTTP_FILE_OPTION = re.compile(r"--(?:[\w-]*-file|config)|-[A-Za-z]*[TK]|-(?i:inf\w*)")
-# In a command nobody could read: a word that may move a write, and a write.
-MAY_MOVE = re.compile(r"(?<![\w-])(?:-C|--git-dir|--work-tree)\b|\b(?:GIT_DIR|GH_REPO)\b")
-RAW_WRITE = re.compile(r"\bgit\b.*\b(?:commit|merge|tag|notes)\b|\bgh\b.*\b(?:pr|issue|release|api)\b|api\.github\.com",
-                       re.IGNORECASE | re.DOTALL)
+# The git subcommands that may write, and an option a gh api call sends something with.
+GIT_WRITES = frozenset({"commit", "merge", "tag", "notes"})
+API_SENDS = re.compile(r"-[XfF]|--(?:method|field|raw-field|input)")
+# The first program in a variable's value that may write to GitHub, with what is joined to its end.
+NAMED_PROGRAM = re.compile(r"(?<![\w.])(" + "|".join(sorted(PROGRAMS - FOLDER_COMMANDS)) +
+                           r")(?:\.exe)?(?![\w/\\.@:-])\S*", re.IGNORECASE)
+RUN_TIME_PART = re.compile(r"\$\{?\w+\}?")
 FILE_NAME = re.compile(r"[^\s\"'|&<>()]*\.\w+")
 HEREDOC = re.compile(r"<<-?\s*[\"']?(\w+)[\"']?[^\n]*\n.*?\n?\s*\1\b", re.DOTALL)
 TOKEN_ENDS = re.compile(r"[\s\"'()<>|;&=@,{}\x60]+")
@@ -378,18 +381,52 @@ def http_write(words, folders, line):
     return write if targets and not (is_graphql and only_reads(queries, write.text)) else None
 
 
-def built_write(words, folders, line):
-    """The Write of a command whose program a variable holds: the one its first word names, or, when
-    that is no plain word, all of a line that gives the variable a git, gh or web command."""
-    first = words[1] if len(words) > 1 else None
-    if isinstance(first, str) and not is_option(first):
-        write = gh_write if first in (*GH_ACTIONS, "api") else git_write
-        return write(words[1:], folders, line) or http_write(words, folders, line)
-    name = VARIABLE.search(source(words[0]))
-    values = line.values.get(name.group(1).upper(), []) if name else []
-    may_write = any(command_name(value.split()) in PROGRAMS - FOLDER_COMMANDS
-                    for value in values if isinstance(value, str))
-    return Write("", unknown_repo, [], [], [], True, folders) if may_write else None
+def names_write(text):
+    """Whether a text names git or gh beside a word it writes with, or GitHub's API beside an option
+    that sends something, wherever in it they stand."""
+    words = set(TOKEN_ENDS.split(text))
+    programs = {command_name([word]) for word in words}
+    if "git" in programs and words & GIT_WRITES:
+        return True
+    if "gh" in programs and (any(group in words and actions & words for group, actions in GH_ACTIONS.items())
+                             or "api" in words and any(map(API_SENDS.match, words))):
+        return True
+    return API_HOST in text.lower() and any(
+        HTTP_SENDS.match(word) or CMDLET_SENDS.match(word) for word in words)
+
+
+def value_command(value):
+    """The words of the git, gh or web command a variable's value holds, or None when it names none."""
+    text = source(value).strip("\"'")
+    program = NAMED_PROGRAM.search(text)
+    if program is None:
+        return None
+    rest = text[program.end():].strip()
+    if rest and ("$(" in text or "\x60" in text):
+        # What another command prints cannot be told apart from the words after it.
+        return [program.group(1), {"dynamic": rest, "shape": "\0", "canBeMany": True}]
+    words = [word.strip("\"'") for word in rest.split()]
+    return [program.group(1), *(
+        {"dynamic": word, "shape": RUN_TIME_PART.sub("\0", word), "canBeMany": True}
+        if RUN_TIME_PART.search(word) else word for word in words)]
+
+
+def built_writes(words, folders, line):
+    """The Writes of a command whose program is built at run time: each command the line gives its
+    variable, read in the variable's place, else the one the plain word after it belongs to."""
+    name, args = VARIABLE.search(source(words[0])), words[1:]
+    values = line.values.get(name.group(1).upper(), []) if name else words[:1]
+    commands = [value_command(value) for value in values]
+    writes = [write for command in commands if command for write in writes_of(command + args, folders, line)]
+    is_open = not values or any(is_built(value) and not command for value, command in zip(values, commands))
+    if is_open and args and isinstance(args[0], str) and not is_option(args[0]):
+        read = gh_write if args[0] in (*GH_ACTIONS, "api") else git_write
+        write = read(args, folders, line) or http_write(words, folders, line)
+        if write:
+            # A value that names no program, as another variable, may hold a repo or a folder too.
+            also = [unknown_repo] if values else []
+            writes.append(write._replace(resolve=union(write.resolve, *also)))
+    return [write._replace(doubt=True) for write in writes]
 
 
 def unseen_file(write):
@@ -423,31 +460,36 @@ def is_doubtful(write, line):
     return write.doubt or bool(escapes) or any(is_named_twice(name, line) for name in write.names)
 
 
-def raw_plan(line, look, note):
-    """The checks of a command nobody could read. A write in it is refused unless its repo is one a
-    visitor cannot see; the repo is unknown when the command names one or a folder itself."""
-    if not RAW_WRITE.search(line.raw):
-        return []
-    moves = any(pattern.search(line.raw) for pattern in (REPO_OPTION, REPO_LINK, FOLDER_WORD, MAY_MOVE))
-    return [(None, union(gh_folder((look.session,), line), *([unknown_repo] if moves else [])),
-             NOT_READ.format(note))]
-
-
-def write_of(words, folders, line):
-    """The Write of one command, or None when it writes nothing to GitHub."""
+def writes_of(words, folders, line):
+    """The Writes one command may make: none when it writes nothing to GitHub, several when a
+    variable holds its program."""
     name, args = command_name(words), words[1:]
+    if not name and words and not isinstance(words[0], str):
+        return built_writes(words, folders, line)
     if name in ("git", "gh"):
-        return (git_write if name == "git" else gh_write)(args, folders, line)
-    if name in PROGRAMS:
-        return http_write(words, folders, line)
-    return built_write(words, folders, line) if words and not isinstance(words[0], str) else None
+        write = (git_write if name == "git" else gh_write)(args, folders, line)
+    else:
+        write = http_write(words, folders, line) if name in PROGRAMS else None
+    return [write] if write else []
+
+
+def write_checks(write, line, folders, cleared):
+    """The checks of one write that may run in the given folders."""
+    checks = [(write.text, write.resolve, UNSURE_FOLDER if len(folders) > 1 else "")]
+    if is_doubtful(write, line):
+        checks.append((line_text(write, line, folders, cleared), write.resolve, IN_DOUBT))
+    unseen = unseen_file(write)
+    if unseen is not None:
+        checks.append((None, write.resolve, UNSEEN.format(unseen)))
+    return checks
 
 
 def shell_plan(command, shell, look):
-    """The (text, resolve, note) checks of a shell command that may write to GitHub."""
+    """The (text, resolve, note) checks of a shell command that may write to GitHub. One that nobody
+    could read and that names a write has neither a text nor a repo."""
     commands, assignments, note = parse_shell(command, shell, look)
     if note is not None:
-        return raw_plan(Line(command, shell, [], {}, {}), look, note)
+        return [(None, None, NOT_READ.format(note))] if names_write(command) else []
     line = Line(command, shell, commands, line_values(assignments), {})
     folders, pairs, cleared = Folders(look.session, line), [], []
     for whole in commands:
@@ -462,13 +504,6 @@ def shell_plan(command, shell, look):
         here = (None,) if moves else folders.now()
         with_own = line._replace(own=own, values={
             **line.values, **{name.upper(): given for name, given in own.items()}})
-        write = write_of(words, here, with_own)
-        if write is None:
-            continue
-        pairs.append((write.text, write.resolve, UNSURE_FOLDER if len(here) > 1 else ""))
-        if is_doubtful(write, line):
-            pairs.append((line_text(write, line, here, cleared), write.resolve, IN_DOUBT))
-        unseen = unseen_file(write)
-        if unseen is not None:
-            pairs.append((None, write.resolve, UNSEEN.format(unseen)))
+        for write in writes_of(words, here, with_own):
+            pairs += write_checks(write, line, here, cleared)
     return pairs

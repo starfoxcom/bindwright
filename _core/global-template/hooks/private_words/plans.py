@@ -138,7 +138,8 @@ def mcp_plan(name, tool_input):
 
 def plan_for(event, look):
     """The (text, resolve, note) checks for the text a tool call the guard has to read publishes. No
-    text means it cannot be read before the call runs; note then says what cannot."""
+    text means it cannot be read before the call runs; note then says what cannot. No resolve means
+    the call is refused whatever its repo."""
     name, tool_input = event["tool_name"], event["tool_input"]
     if name in ("Bash", "PowerShell"):
         return shell_plan(tool_input["command"], "powershell" if name == "PowerShell" else "bash", look)
@@ -150,6 +151,8 @@ def plan_for(event, look):
 def refusal(words, event, look):
     """The reason a tool call is refused, or None when it may run."""
     for text, resolve, note in plan_for(event, look):
+        if resolve is None:
+            return UNSEEN.format(note) + "." + PLAINLY
         # An escaped line break or tab ends in a letter, which would hide a word right after it.
         found = text is not None and (words.search(text) or words.search(ESCAPED_BREAK.sub(" ", text)))
         for repo in (resolve(look) if found or text is None else []):
