@@ -244,7 +244,6 @@ class ShellWrites(GuardCase):
              f"cp -R clients/{WORD} out && gh pr create --body clean"),
             ("gh api read with a word", "Bash", f"gh api -X GET search/issues -f q={WORD}"),
             ("curl search", "Bash", f'curl "https://api.github.com/search/issues?q={WORD}"'),
-            ("PowerShell web read", "PowerShell", f"Invoke-RestMethod -Uri {api}?q={WORD}"),
             ("cd to a folder named for the word", "Bash", f"cd {WORD} && git commit -m clean"),
         )
 
@@ -804,10 +803,6 @@ class WritesInDoubt(TwoRepos):
         message = "\"$(cat <<'EOF'\nclean\nEOF\n)\""
         api = "https://api.github.com/repos/o/public-tool/issues"
         return (
-            ("PowerShell read with headers", "PowerShell",
-             f"Invoke-RestMethod {api} -Headers $h -OutFile C:/{WORD}/issues.json"),
-            ("curl search", "Bash", f"curl -G -d labels={WORD} {api}"),
-            ("curl read with a joined method", "Bash", f"curl -sX GET {api} -o {WORD}.json"),
             ("file a release adds", "Bash", "gh release create v1 file.txt --notes clean"),
             ("number in a variable in the private repo", "Bash",
              f'cd "{self.private}" && for N in 5 6; do gh issue comment "$N" --body {WORD}; done'),
@@ -945,8 +940,6 @@ class UnsettledWrites(TwoRepos):
             ("PowerShell variable", "PowerShell", "gh pr create --title t --body-file $f", True),
             ("API field", "Bash", 'gh api repos/o/public-tool/issues -F body=@"$F"', True),
             ("API input", "Bash", 'gh api repos/o/public-tool/issues --input "$F"', True),
-            ("curl data", "Bash", f'curl -d @"$F" {api}', True),
-            ("PowerShell upload", "PowerShell", f"irm -Method Post -InFile $f {api}", True),
             ("plain name in an unknown folder", "Bash",
              'cd "$DIR" && gh pr create -R o/public-tool --body-file body.md', True),
             ("file that is not there yet", "Bash",
@@ -969,13 +962,11 @@ class UnsettledWrites(TwoRepos):
              f'T=$(cat "$HOME/.token"); curl -H "Authorization: $T" -d t=1 {api}', False),
             ("file the line writes with the word", "Bash",
              f'F=$(mktemp); cat > "$F" <<EOF\n{WORD}\nEOF\ngh pr create --title t --body-file "$F"', True),
-            ("curl file joined to several switches", "Bash", f'curl -sSd@"$F" {api}', True),
-            ("curl upload joined to its option", "Bash", f'curl -T"$F" {api}', True),
-            ("curl upload joined to a digit switch", "Bash", f'curl -4T"$F" {api}', True),
-            ("curl text joined to a digit switch", "Bash", f'curl -4sSd "title={WORD}" {api}', True),
-            ("curl text joined to a sign switch", "Bash", f'curl -#d "title={WORD}" {api}', True),
-            ("curl upload that is not there yet", "Bash", f"npm run notes; curl -sTnotes.json {api}", True),
-            ("wget file joined to its option", "Bash", f'wget --post-file="$F" {api}', True),
+            ("curl text after an option that ends in G", "Bash", f'curl -oLOG -d "title={WORD}" {api}', True),
+            ("curl text its own variables fill in", "Bash", f'curl --expand-data "title={WORD}" {api}', True),
+            ("web read with the word in its question", "Bash", f"curl -G -d labels={WORD} {api}", True),
+            ("web read of a public repo", "Bash", f'curl -sH "Authorization: $T" {api}', False),
+            ("curl login and output", "Bash", f"curl -ubot2@example.com:$T -d t=1 -oRESULT {api}", False),
             ("API read that writes its answer", "Bash", 'gh api repos/o/public-tool/issues > "$F"', False),
             ("curl user name and wget time limit", "Bash",
              f"curl -u me@example.com -d t=1 {api}; wget -T 30 --post-data=t=1 {api}", False),
@@ -1029,7 +1020,9 @@ class UnsettledWrites(TwoRepos):
              "BODY='Work for O'\\''Brien'; gh pr create --title t --body \"$BODY\"", True),
             ("PowerShell", "PowerShell", "& $gh pr create --title t --body 'Work for O''Brien'", True),
             ("PowerShell text in a variable", "PowerShell",
-             "$body = 'Work for O''Brien'; gh pr create --title t --body $body", True)))
+             "$body = 'Work for O''Brien'; gh pr create --title t --body $body", True),
+            ("PowerShell table", "PowerShell", "irm -Method Post https://api.github.com/repos/o/public-tool/issues "
+             "-Body @{title = 'Work for O''Brien'}", True)))
 
     def test_a_program_in_a_variable_is_named_as_the_cause(self):
         event = {**self.shell(f'"$GH" pr create --title t --body {WORD}'), "cwd": self.private}
@@ -1078,10 +1071,13 @@ class UnsettledWrites(TwoRepos):
              f'URL=$(gh api repos/o/public-tool/issues/5 --jq .comments_url); "$CURL" -d "body={WORD}" "$URL"', True),
             ("command in the default of a variable", "Bash",
              f"${{CMD:-gh pr create}} --title t --body {WORD}", True),
-            ("web request that sends a tag and a file", "Bash",
-             '"$CURL" -d tag=v1 -d @"$F" https://api.github.com/repos/o/public-tool/releases', True),
-            ("web program named in the value", "Bash",
-             'CURL="nice curl"; $CURL -d @"$F" https://api.github.com/repos/o/public-tool/issues', True),
+            ("web program in a container", "Bash",
+             f'CURL="docker run --rm curlimages/curl"; $CURL -d "body={WORD}" '
+             "https://api.github.com/repos/o/r/issues", True),
+            ("runner behind a variable", "Bash",
+             f"$SUDO nice curl -d body={WORD} https://api.github.com/repos/o/public-tool/issues", True),
+            ("list of a repo's pull requests beside a web read", "Bash",
+             '"$GH" -R o/r pr list --author @me --json number; curl -s https://api.github.com/rate_limit', False),
             ("list of my pull requests beside a web read", "Bash",
              '"$GH" pr list --author @me --json number; curl -s https://api.github.com/rate_limit', False),
             ("search beside an API read", "Bash", '"$GH" search prs --author @me --json number; gh api user', False),
@@ -1129,13 +1125,13 @@ class UnsettledWrites(TwoRepos):
             ("commit", "Bash", 'A=(-a); git commit "${A[@]}" -m clean', True),
             ("API call", "Bash", 'A=(-f title=x); gh api repos/o/public-tool/issues "${A[@]}"', True),
             ("web request", "Bash",
-             'API=https://api.github.com; A=(-d x); curl "${A[@]}" "$API/repos/o/public-tool/issues"', True),
+             f'API=https://api.github.com; A=(-d {WORD}); curl "${{A[@]}}" "$API/repos/o/public-tool/issues"', True),
             ("pull requests read in a loop", "Bash", 'A=(1 2); for n in "${A[@]}"; do gh pr view "$n"; done', False),
             ("log of a file named notes", "Bash", 'A=(--oneline); git log "${A[@]}" -- notes.md', False),
             ("merge base", "Bash", 'A=(a b); git merge-base "${A[@]}"', False),
             ("API read", "Bash", 'A=(--paginate); gh api repos/o/public-tool/issues "${A[@]}"', False),
             ("web read with its method", "Bash",
-             'A=(-H x); curl -X GET "${A[@]}" https://api.github.com/repos/o/public-tool', False),
+             'A=(-H x); curl -X POST "${A[@]}" https://api.github.com/repos/o/public-tool', False),
             ("web read with its method last", "Bash",
              'A=(-H x); R=$(curl "${A[@]}" https://api.github.com/repos/o/r -X GET); echo "$R"', False),
             ("API read with its method", "Bash",

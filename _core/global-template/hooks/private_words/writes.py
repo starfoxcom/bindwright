@@ -8,7 +8,7 @@ from private_words.repos import (
     API_HOST, folder_repos, NAME, named_repo, possible, union, unknown_repo,
     unnamed_repo)
 from private_words.words import (
-    after_mark, change_folder, CMDLETS, command_name, contents, elsewhere, flag_values, FOLDER_COMMANDS,
+    after_mark, change_folder, command_name, contents, elsewhere, flag_values, FOLDER_COMMANDS,
     Folders, is_built, is_many, is_option, line_values, may_be_anything,
     parse_shell, PROGRAMS, read_file, shape, source, SWITCHES, unwrap,
     VARIABLE)
@@ -51,26 +51,10 @@ BUILT_ADDRESS = re.compile(r"(?:--url=|-Uri:)?(?:https?://)?(?:[\w.:@%][\w.:@%-]
 PLAIN_ADDRESS = re.compile(r"(?:--url=|-Uri:)?https?://[^/\0]+(?:/|\Z)", re.IGNORECASE)
 WEB_ADDRESS = re.compile(r"(?:--url=|-Uri:)?(" + API_START + ".*)", re.IGNORECASE)
 ADDRESS_START = re.compile(r"^.*?\brepos/[^/]+/[^/?#\"']+")
-# Any letters joined to a curl option, and those of its switches that take no value.
-JOINED = r"-[A-Za-z0-9#:]*"
-CURL_SWITCHES = r"-[0-46#:aBfgGiIjJklLMnNOpqRsSvVZ]*"
-HTTP_SENDS = re.compile(JOINED + r"[dFTXK]|--(?:config|data|json|form|upload-file|post|body|request|method)|"
-                        r"-(?i:me|b|inf|form)")
-HTTP_METHOD = re.compile(JOINED + r"X|--request|--method")
-HTTP_GET = re.compile(JOINED + r"G|--get")
-CMDLET_SENDS = re.compile(r"-(?i:me|b|inf|form|cu)")
-HTTP_READS = re.compile("(?i:" + JOINED + r"X|--request|--method|-Method)[ =:]?[\"']?(?i:GET|HEAD)"
-                        r"(?=[\s\"'()<>|;&,{}\x60]|\Z)")
-# A curl or wget word that names a file to send, after @ or <, and an option whose value is one, apart
-# or joined to it.
-HTTP_FILE = re.compile("(?:" + JOINED + r"|[\w\[\].-]+=)?[@<]")
-HTTP_FILE_JOINED = re.compile(CURL_SWITCHES + r"[TK](?!\d*\Z)")
-HTTP_FILE_OPTION = re.compile(r"--(?:[\w-]*-file|config)|" + JOINED + r"[TK]|-(?i:inf\w*)")
-# A word such as pr or status, which only git, gh and their like take right after their name.
-SUBCOMMAND = re.compile(r"[a-z][a-z-]*")
 # The git subcommands that may write, and an option a gh api call sends something with.
 GIT_WRITES = frozenset({"commit", "merge", "tag", "notes"})
 API_SENDS = re.compile(r"-[XfF]|--(?:method|field|raw-field|input)")
+API_GET = re.compile(r"(?:-X|--method)[ =]?[\"']?(?i:GET)(?=[\s\"'()<>|;&,{}\x60]|\Z)")
 RUN_TIME_PART = re.compile(r"\$\{?\w+\}?")
 FILE_NAME = re.compile(r"[^\s\"'|&<>()]*\.\w+")
 HEREDOC = re.compile(r"<<-?\s*[\"']?(\w+)[\"']?[^\n]*\n.*?\n?\s*\1\b", re.DOTALL)
@@ -322,41 +306,6 @@ def api_reads(args):
     return all(shape(word).partition("=")[0] in API_READS for word in args if is_option(word))
 
 
-def http_changes(words, shell):
-    """Whether a web request sends a body or uses a method other than GET, or takes options from a
-    variable, which may hold either. In PowerShell a plain curl or wget may be a cmdlet's alias, so
-    there an option of either kind counts."""
-    texts = list(map(shape, words))
-    name, is_powershell = command_name(words), shell == "powershell"
-    if name not in CMDLETS and any(
-            is_many(word) and not WEB_ADDRESS.match(shape(word)) for word in words):
-        return True
-    is_get = any(map(HTTP_GET.fullmatch, texts))
-    patterns = [] if name in CMDLETS else [HTTP_METHOD if is_get else HTTP_SENDS]
-    if is_powershell and not texts[0].lower().endswith(".exe"):
-        patterns.append(CMDLET_SENDS)
-    return any((is_powershell and source(word).startswith("@")) or (
-        any(pattern.match(text) for pattern in patterns)
-        and not HTTP_READS.match(text + " " + following))
-               for word, text, following in zip(words, texts, texts[1:] + [""]))
-
-
-def http_files(words):
-    """(file, index of the word) of each file a web request sends."""
-    found = []
-    for index, word in enumerate(words[1:], 1):
-        if HTTP_FILE_OPTION.fullmatch(shape(word).partition("=")[0]) and "=" in shape(word):
-            found.append((after_mark(word, "="), index))
-        elif command_name(words) not in CMDLETS and (HTTP_FILE.match(shape(word)) or re.match(
-                r"--data-urlencode [^=@]+@", f"{shape(words[index - 1])} {shape(word)}")):
-            found.append((after_mark(word), index))
-        elif command_name(words) not in CMDLETS and HTTP_FILE_JOINED.match(shape(word)):
-            found.append((after_mark(word, HTTP_FILE_JOINED), index))
-        elif HTTP_FILE_OPTION.fullmatch(shape(words[index - 1])) and not shape(word).isdigit():
-            found.append((word, index))
-    return found
-
-
 def may_reach_api(words, line):
     """Whether a web request may go to the GitHub API: the line names its host, or reads it with gh
     api and the request has no plain address of its own, so what was read may hold it."""
@@ -367,9 +316,10 @@ def may_reach_api(words, line):
 
 
 def http_write(words, folders, line):
-    """The Write of a web request that changes a repo through the GitHub API; else None. It goes to
-    each API address written in it, and to an unknown one when a variable may hold another."""
-    if not may_reach_api(words, line) or not http_changes(words, line.shell):
+    """The Write of a web request to a repo's address in the GitHub API; else None. A read counts too,
+    since the many options that send something are not told apart. It goes to each API address written
+    in it, and to an unknown one when a variable may hold another."""
+    if not may_reach_api(words, line):
         return None
     matches = {index: WEB_ADDRESS.match(shape(word)) for index, word in enumerate(words)}
     addresses = {index: match.group(1) for index, match in matches.items() if match}
@@ -383,7 +333,7 @@ def http_write(words, folders, line):
         is_unknown = not targets or elsewhere(API_MENTION, line, known)
         targets += other_repos(line, words) + ([unknown_repo] if is_unknown else [])
     write = build_write([without_repo(word) if index in addresses else word
-                         for index, word in enumerate(words)], set(), http_files(words), folders, folders,
+                         for index, word in enumerate(words)], set(), [], folders, folders,
                         union(*targets))
     is_graphql = ["graphql"] in map(address_path, addresses.values())
     queries = re.findall(r'query\\*"\s*:\s*\\*"([^"]*)', write.text)
@@ -391,17 +341,15 @@ def http_write(words, folders, line):
 
 
 def names_write(text, programs=None):
-    """Whether a text names git or gh, unless the programs are given, beside a word it writes with, or
-    GitHub's API beside an option that sends something, wherever in it they stand."""
-    words = set(TOKEN_ENDS.split(HTTP_READS.sub(" ", text)))
+    """Whether a text names git or gh, unless the programs are given, beside a word it writes with,
+    wherever in it they stand."""
+    words = set(TOKEN_ENDS.split(API_GET.sub(" ", text)))
     programs = programs or {command_name([word]) for word in words}
     if "git" in programs and words & GIT_WRITES:
         return True
-    if "gh" in programs and (any(group in words and actions & words for group, actions in GH_ACTIONS.items())
-                             or "api" in words and any(map(API_SENDS.match, words))):
-        return True
-    return API_HOST in text.lower() and any(
-        HTTP_SENDS.match(word) or CMDLET_SENDS.match(word) for word in words)
+    return "gh" in programs and (
+        any(group in words and actions & words for group, actions in GH_ACTIONS.items())
+        or "api" in words and any(map(API_SENDS.match, words)))
 
 
 def value_words(value):
@@ -411,33 +359,26 @@ def value_words(value):
             for word in words]
 
 
-def has_subcommand(words, values):
-    """Whether a subcommand follows the program of a command, or the first word of a value that holds
-    its program, so that it is no web request."""
-    seconds = [group[1] for group in [words, *map(value_words, values)] if len(group) > 1]
-    return any(SUBCOMMAND.fullmatch(shape(word)) and shape(word) not in PROGRAMS for word in seconds)
-
-
 def built_write(words, folders, line):
     """The Write of a command whose program is built at run time, when its words or the values the line
-    gives its variables name a write. Which program that is stays open, so its repo is unknown, and
-    so is the folder of its files when a -C may move it."""
+    gives its variables name a write, or when it may be a web request to the GitHub API. Which program
+    that is stays open, so its repo is unknown, and so is the folder of its files when a -C may move
+    it."""
     values = [words[0]] + [value for name in VARIABLE.findall(source(words[0]))
                            for value in line.values.get(name.upper(), [])]
     args = [word for value in values for word in value_words(value)] + words[1:]
     # A word with a space in it is text, such as a message, past the option it may be joined to.
     plain = " ".join(re.match(r"-[\w-]*|", text).group() if re.search(r"\s", text) else text
                      for text in map(source, args))
-    is_named = names_write(plain, ("git", "gh"))
-    is_web = not has_subcommand(words, values[1:]) and may_reach_api(words, line) and names_write(
-        plain + " " + API_HOST)
-    if not is_named and not is_web:
+    files, sources = [], folders
+    if names_write(plain, ("git", "gh")):
+        files = [(path, index) for path, index in flag_values(
+            args, "F", ("--file", "--body-file", "--notes-file", "--input"))
+                 if path is not None and "=" not in shape(path)] + field_files(args)
+        sources = (None,) if any(shape(word).startswith("-C") for word in args) else folders
+    elif not any(API_HOST in source(word).lower() for word in args) and not (
+            may_reach_api(words, line) and any(BUILT_ADDRESS.match(shape(word)) for word in words[1:])):
         return None
-    files = [(path, index) for path, index in flag_values(
-        args, "F", ("--file", "--body-file", "--notes-file", "--input"))
-             if path is not None and "=" not in shape(path)] + field_files(args)
-    files += http_files(args) if is_web else []
-    sources = (None,) if any(shape(word).startswith("-C") for word in args) else folders
     return build_write(args, set(), files, sources, folders, unnamed_repo)._replace(doubt=True)
 
 
@@ -459,6 +400,8 @@ def line_text(write, line, folders, cleared):
     names = TOKEN_ENDS.split(HEREDOC.sub("", line.raw)) + words
     # The words as a program gets them, since a quote inside one hides a listed word in the raw line.
     received = [word for word in words + values if word not in visited]
+    if line.shell == "powershell":
+        received.append(raw.replace("''", "'").replace('""', '"'))
     return "\n".join([raw, *received, *contents(names, folders)])
 
 
@@ -498,10 +441,15 @@ def write_checks(write, line, folders, cleared):
 
 def shell_plan(command, shell, look):
     """The (text, resolve, note) checks of a shell command that may write to GitHub. One that nobody
-    could read and that names a write has neither a text nor a repo."""
+    could read has neither a text nor a repo when it names a write, and is all text when it names the
+    GitHub API."""
     commands, assignments, note = parse_shell(command, shell, look)
+    if note is not None and names_write(command):
+        return [(None, None, NOT_READ.format(note))]
     if note is not None:
-        return [(None, None, NOT_READ.format(note))] if names_write(command) else []
+        line, here = Line(command, shell, [], {}, {}), (look.session,)
+        write = Write("", unknown_repo, [], [], [], True, here)
+        return write_checks(write, line, here, []) if API_HOST in command.lower() else []
     line = Line(command, shell, commands, line_values(assignments), {})
     folders, pairs, cleared = Folders(look.session, line), [], []
     for whole in commands:

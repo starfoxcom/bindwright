@@ -20,8 +20,8 @@ MAX_PATH = 260
 MAX_FOLDERS = 16
 # A PowerShell value that is one string, where the parser says it may be several words.
 ONE_STRING = re.compile(r'"(?:[^"\x60]|\x60.|"")*"|\'(?:[^\']|\'\')*\'|@(["\'])\r?\n.*\n\1@', re.DOTALL)
-# One with nothing in it for PowerShell to fill in. A quote inside it is written twice.
-PLAIN_STRING = re.compile(r'(["\'])(?:(?!\1)[^$\x60]|\1\1)*\1|\'(?:[^\']|\'\')*\'')
+# One with nothing in it for PowerShell to fill in.
+PLAIN_STRING = re.compile(r'"[^"$\x60]*"|\'[^\']*\'')
 NUMBER = re.compile(r"[\d.]+")
 VARIABLE = re.compile(r"\$\{?(?:\w+:)?(\w+)")
 QUOTED_HEREDOC = re.compile(r"\$\(\s*cat <<-?\s*([\"'])(\w+)\1\n.*?\n?\s*\2\s*\)", re.DOTALL)
@@ -81,9 +81,7 @@ def line_values(assignments):
     for item in assignments:
         if isinstance(item, dict) and isinstance(item.get("name"), str):
             value = item.get("value") if isinstance(item.get("value"), (str, dict)) else ""
-            text = source(value)
-            if PLAIN_STRING.fullmatch(text):
-                value = text[1:-1].replace(text[0] * 2, text[0])
+            value = source(value)[1:-1] if PLAIN_STRING.fullmatch(source(value)) else value
             values.setdefault(item["name"].split(":")[-1].lstrip("$").upper(), []).append(value)
     return values
 

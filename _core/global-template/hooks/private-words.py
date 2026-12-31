@@ -7,9 +7,9 @@ where no letter or digit touches its ends. A missing, unreadable or empty list e
 
 A shell command is read by the helper's parser, one simple command at a time, in order. A write
 to GitHub is a git commit or merge, a git tag that creates, a git notes add, append or edit, a gh
-pr, issue or release change, a gh api call that changes, or a curl, wget or PowerShell web request
-with a body or write method to an API address of a repo or of GraphQL. Each write is checked in one
-of two ways:
+pr, issue or release change, a gh api call that changes, or any curl, wget or PowerShell web request
+to an API address of a repo, a read included, or to GraphQL unless it is seen to read. Each write is
+checked in one of two ways:
 
 - Plain: its text is every word it holds, except a commit's paths, and every file it publishes. Its
   repo is the one it names, else the one git or gh picks in its folder.
@@ -18,10 +18,11 @@ of two ways:
   it names are then checked too, for every repo the write could go to. A repo, address, folder or
   method given at run time counts as unknown, never as the harmless one. A cd is sure to hold only
   when it opens the command; after any other, every folder reached counts, one that is not there yet
-  is unknown, and so is any past
-  the first 16. A command whose program is in a variable is a write when its words, or the values the
-  line gives that variable, hold a word for one, as below. No value is worked out, so its repo is
-  unknown. A number in a variable, as in gh issue comment "$N", is judged by the folder's repo and by
+  is unknown, and so is any past the first 16. A command whose program is in a variable is a write
+  when its words, or the values the line gives that variable, hold a word for one, as below, or when
+  it may be a web request to GitHub's API: its words name it, or hold an address built at run time in
+  a line that reaches it. No value is worked out, so its repo is unknown. A number in a variable, as
+  in gh issue comment "$N", is judged by the folder's repo and by
   every repo the rest of the line names, since the variable may hold it: each github.com or API
   address outside the write's own literal words, and each --repo or API address of another gh
   command. A --repo that is no command's option counts as unknown, and so does a repo the write only
@@ -29,16 +30,18 @@ of two ways:
   by the API address written in it, and in the same way when a variable in it may hold another.
 
 A file a write publishes that cannot be read before the command runs, as with a variable in its path
-or one not there yet, refuses the write unless its repo is one a visitor cannot see. Only files an option names
-count.
+or one not there yet, refuses the write unless its repo is one a visitor cannot see. Only files an
+option of git or gh names count: one a web request sends is searched when it can be read, no more.
 
 A command the parser cannot read is refused in any repo, with no lookup, when its words name git
-beside commit, merge, tag or notes, gh beside a pr, issue or release change, or GitHub's API beside
-an option that sends something, wherever in it they stand. Any other one runs.
+beside commit, merge, tag or notes, gh beside a pr, issue or release change, or gh api beside an
+option that sends something, wherever in it they stand. One that names GitHub's API otherwise is
+searched as text that may go to any repo. Any other one runs.
 
 Not read: files a commit or release adds, text another program builds or prints, cat included, and
-text or files given on standard input beyond what the command itself holds, a variable an earlier
-call set, a commit made before its folder has a GitHub remote, a command given as text to another
+text or files given on standard input beyond what the command itself holds, a file a web request
+sends that cannot be read before it runs, a variable an earlier call set, a commit made before its
+folder has a GitHub remote, a command given as text to another
 shell (bash -c "..."), gists, wikis, and gh commands other than pr, issue, release and api. A
 GraphQL change names its target by an id, so one gh sends is judged by the repo gh would pick, and
 one a web request sends goes to an unknown repo. MCP tools are checked by their text, browser text
