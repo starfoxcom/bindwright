@@ -111,6 +111,7 @@ class Words:
     """The listed words, searched for in a text as it is written, as JSON, and as a page shows both."""
 
     def __init__(self, entries):
+        self.entries = entries
         alternatives = "|".join(SPACE.join(map(re.escape, entry.split())) for entry in entries)
         self.pattern = re.compile(f"{WORD_START}(?:{alternatives})(?!{LETTER})", re.IGNORECASE)
 
