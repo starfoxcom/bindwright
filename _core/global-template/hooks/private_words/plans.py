@@ -24,7 +24,11 @@ GITHUB_OWNERS = frozenset(
 ESCAPED_BREAK = re.compile(r"[\\\x60][nrt]")
 UNCLEAR = (", and it is not clear which repo it goes to: write the repo in the command, with --repo or in"
            " the address, or run the write from its folder.")
-PUBLIC = " and {} is a public repo. Describe it by role instead, such as `a downstream project`."
+UNSEEN = ("BLOCKED (private words): this publishes `{}`, a file the guard cannot find before the command"
+          " runs, so a listed word in it would go unseen")
+PLAIN_PATH = " Write the file's whole path as plain text."
+PUBLIC = " and {} is a public repo."
+BY_ROLE = " Describe it by role instead, such as `a downstream project`."
 NO_ANSWER = ", and GitHub could not be asked whether {} is public. Try again once it answers."
 LISTED = " The words are listed in ~/.bindwright/private-words.txt."
 
@@ -88,15 +92,14 @@ def prune_folder(folder):
         pass
 
 
-def repo_reason(word, repo, note, look):
-    """Why a write that publishes word to repo is refused, or None when it may run."""
-    opening = "BLOCKED (private words): `" + word + "` is in this text"
+def repo_reason(repo, look):
+    """Why a write to repo is refused when it holds, or may hold, a listed word; None when it may run."""
     if repo is None:
-        return opening + UNCLEAR + LISTED + note
+        return UNCLEAR
     if not all(re.fullmatch(NAME, part) for part in repo):
         return None
     reason = {"public": PUBLIC, None: NO_ANSWER}.get(look.state(repo))
-    return opening + reason.format("/".join(repo)) + LISTED + note if reason else None
+    return reason.format("/".join(repo)) if reason else None
 
 
 def browser_plan(short, tool_input, session_id):
@@ -135,7 +138,8 @@ def mcp_plan(name, tool_input):
 
 
 def plan_for(event, look):
-    """The (text, resolve, note) checks for the text a tool call the guard has to read publishes."""
+    """The (text, resolve, note) checks for the text a tool call the guard has to read publishes. No
+    text means a file that cannot be found yet, which note names."""
     name, tool_input = event["tool_name"], event["tool_input"]
     if name in ("Bash", "PowerShell"):
         return shell_plan(tool_input["command"], "powershell" if name == "PowerShell" else "bash", look)
@@ -148,11 +152,14 @@ def refusal(words, event, look):
     """The reason a tool call is refused, or None when it may run."""
     for text, resolve, note in plan_for(event, look):
         # An escaped line break or tab ends in a letter, which would hide a word right after it.
-        found = words.search(text) or words.search(ESCAPED_BREAK.sub(" ", text))
-        for repo in (resolve(look) if found else []):
-            reason = repo_reason(found.group(0), repo, note, look)
+        found = text is not None and (words.search(text) or words.search(ESCAPED_BREAK.sub(" ", text)))
+        for repo in (resolve(look) if found or text is None else []):
+            reason = repo_reason(repo, look)
+            if reason and text is None:
+                return UNSEEN.format(note) + reason + PLAIN_PATH
             if reason:
-                return reason
+                by_role = BY_ROLE if "is a public repo" in reason else ""
+                return f"BLOCKED (private words): `{found.group(0)}` is in this text{reason}{by_role}{LISTED}{note}"
     return None
 
 

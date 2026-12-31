@@ -26,6 +26,12 @@ VARIABLE = re.compile(r"\$\{?(?:\w+:)?(\w+)")
 QUOTED_HEREDOC = re.compile(r"\$\(\s*cat <<-?\s*([\"'])(\w+)\1\n.*?\n?\s*\2\s*\)", re.DOTALL)
 FOLDER_WORD = re.compile(r"(?<![\w.-])(?:" + "|".join(sorted(FOLDER_COMMANDS)) + r")(?![\w.-])",
                          re.IGNORECASE)
+# A place in a line where a folder command may not run, or runs in a shell of its own.
+BLOCK_START = re.compile(r"[(\x60]|(?:^|[;&|\n]|\b(?:then|do|else)\b)\s*"
+                         r"(?:if|for|while|until|select|case|function|\{)(?=\s)|"
+                         r"\b(?:try|else|finally|do)\s*\{")
+# A command up to an end that keeps it in the line's own shell.
+SURE_END = re.compile(r"(?:[^;&|\n]|(?<=[<>])&|&(?=>))*(?:;|\n|&&|\|\||\Z)")
 NO_NODE = "Node 18 or later is not on PATH: install Node, then run /bindwright:update"
 NO_PARSER = "Bindwright's helper is missing: run /bindwright:update to install it"
 BROKEN = "the parser gave no reading"
@@ -160,12 +166,15 @@ def command_name(words):
 
 
 def unwrap(words):
-    """(the words from the program a runner such as timeout or sudo starts, the variables set
-    before it, by name). A command no runner starts is given back as it is."""
+    """(the words from the program a runner such as timeout or sudo starts, or from the first built
+    word when no known one is there, the variables set before it, by name). A command no runner
+    starts is given back as it is."""
     if command_name(words) not in RUNNERS:
         return words, {}
     at = next((index for index in range(1, len(words))
-               if command_name(words[index:index + 1]) in PROGRAMS), len(words))
+               if command_name(words[index:index + 1]) in PROGRAMS), None)
+    if at is None:
+        at = next((index for index, word in enumerate(words) if shape(word).startswith("\0")), len(words))
     # In sudo -u git git commit, the first git is a user.
     while command_name(words[at + 1:at + 2]) in PROGRAMS:
         at += 1
@@ -195,17 +204,30 @@ def change_folder(folder, args):
     return os.path.normpath(os.path.join(folder, expand_path(target)))
 
 
+def is_sure(raw, start):
+    """Whether the folder command at start has run, in the line's own shell, before any later command
+    does: it opens the line or follows a ; or a line break, or a && in a list that is the rest of the
+    line, and no pipe or & ends it."""
+    before = raw[:start].rstrip(" \t\r")
+    if not SURE_END.match(raw, start):
+        return False
+    return before[-1:] in ("", ";", "\n") or before.endswith("&&") and not re.search(r"[;\n]", raw[start:])
+
+
 class Folders:
-    """The folder each command of a line runs in. A line that changes folder inside a subshell
-    leaves it unknown which change still holds, so there every folder reached so far counts."""
+    """The folder each command of a line runs in. A line that changes folder in a subshell, a block
+    or a list that may stop before it leaves it unknown which change holds, so there every folder
+    reached so far counts."""
 
     def __init__(self, session, line):
         self.current = session
         self.pushed = []
         self.reached = [session]
         changes = any(command_name(words) in FOLDER_COMMANDS for words in line.commands)
-        last = max((match.start() for match in FOLDER_WORD.finditer(line.raw)), default=0)
-        self.is_doubtful = changes and bool(re.search(r"[(\x60]", line.raw[:last]))
+        starts = [match.start() for match in FOLDER_WORD.finditer(line.raw)]
+        self.is_doubtful = changes and bool(starts) and (
+            bool(BLOCK_START.search(line.raw[:starts[-1]]))
+            or not all(is_sure(line.raw, start) for start in starts))
 
     def follow(self, name, args):
         """Moves to the folder a folder command gives."""
@@ -230,10 +252,10 @@ def flag_values(args, short, longs):
         if not is_option(word):
             continue
         text = shape(word)
-        name, equals, value = text.partition("=")
+        name, equals, _ = text.partition("=")
         attached = re.match(f"-[{SWITCHES}]*{short}=?(.+)", text, re.DOTALL) if short else None
         if name in longs and equals:
-            found.append((part_of(value), index))
+            found.append((after_mark(word, "="), index))
         elif text in longs or (short and re.fullmatch("-[A-Za-z]*" + short, text)):
             found.append((args[index + 1] if index + 1 < len(args) else None, index + 1))
         elif attached:
@@ -241,20 +263,46 @@ def flag_values(args, short, longs):
     return found
 
 
-def read_file(folders, path):
-    """The start of a file, from the first of the folders that holds it; None when unreadable."""
-    for folder in folders if isinstance(path, str) and path != "-" else ():
+def copies(folders, path):
+    """The start of the file a path names in each of the folders that holds one."""
+    texts = []
+    for folder in dict.fromkeys(folders) if isinstance(path, str) and path != "-" else ():
         place = os.path.join(folder or "", expand_path(path))
         try:
             if os.path.isfile(place):
                 with open(place, "rb") as handle:
-                    return handle.read(MAX_READ).decode("utf-8", "replace")
+                    texts.append(handle.read(MAX_READ).decode("utf-8", "replace"))
         except OSError:
             continue
-    return None
+    return texts
+
+
+def is_placed(folders, path):
+    """Whether it is known which file a path names: a plain one, in folders that are known."""
+    return isinstance(path, str) and (None not in folders or os.path.isabs(expand_path(path)))
+
+
+def read_file(folders, path):
+    """The text of a file, with each copy a write may take when several folders hold one; None when
+    there is none or it is not known which file it is."""
+    texts = copies(folders, path) if is_placed(folders, path) else []
+    return "\n".join(texts) if texts else None
+
+
+def after_mark(word, mark="[@<]"):
+    """The word for what a word holds after its first mark, such as the file after an @."""
+    text, seen = (re.split(mark, form, maxsplit=1)[-1] for form in (source(word), shape(word)))
+    return text if isinstance(word, str) else {**word, "dynamic": text, "shape": seen}
+
+
+def is_written(path, line):
+    """Whether a line writes a file itself, by the same spelling, so its text is in the line."""
+    name = re.escape(source(path).strip("\"'"))
+    return bool(re.search(r"(?:>\|?|\b(?:tee|out-file|set-content)\b[^|;\n]*?)\s*[\"']?" + name,
+                          line.raw, re.IGNORECASE))
 
 
 def contents(names, folders):
     """The text of every name that is a file in one of the folders."""
     short = [name for name in dict.fromkeys(names) if 0 < len(name) <= MAX_PATH]
-    return [text for text in (read_file(folders, name) for name in short) if text is not None]
+    return [text for name in short for text in copies(folders, name)]

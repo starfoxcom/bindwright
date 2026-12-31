@@ -7,9 +7,9 @@ from collections import namedtuple
 from private_words.repos import (
     API_HOST, folder_repos, NAME, named_repo, possible, union, unknown_repo)
 from private_words.words import (
-    change_folder, CMDLETS, command_name, contents, elsewhere, flag_values, FOLDER_COMMANDS,
-    Folders, is_built, is_many, is_option, line_values, may_be_anything, parse_shell, PROGRAMS,
-    read_file, shape, source, SWITCHES, unwrap)
+    after_mark, change_folder, CMDLETS, command_name, contents, elsewhere, flag_values, FOLDER_COMMANDS,
+    FOLDER_WORD, Folders, is_built, is_many, is_option, is_placed, is_written, line_values, may_be_anything,
+    parse_shell, PROGRAMS, read_file, shape, source, SWITCHES, unwrap)
 
 # What xargs adds to the command it runs.
 XARGS_WORDS = [{"dynamic": "$@", "shape": "\0", "canBeMany": True}]
@@ -54,6 +54,15 @@ HTTP_SENDS = re.compile(r"-[A-Za-z]*[dFTXK]|--(?:config|data|json|form|upload-fi
 HTTP_METHOD = re.compile(r"-[A-Za-z]*X|--request|--method")
 CMDLET_SENDS = re.compile(r"-(?i:me|b|inf|form|cu)")
 HTTP_READS = re.compile(r"(?i:-[a-z]*X|--request|--method|-Method)[ =:]?(?i:GET|HEAD)(?: |\Z)")
+# A curl or wget word that names a file to send, after @ or <, and an option whose value is one.
+HTTP_FILE = re.compile(r"(?:-[A-Za-z]|--[\w-]+=)?[\w\[\].-]*=?[@<]")
+HTTP_FILE_OPTION = re.compile(r"--(?:[\w-]*-file|config)|-[A-Za-z]*[TK]|-(?i:inf\w*)")
+# A file a program reads as its input, when a variable holds part of its path.
+BUILT_INPUT = re.compile(r"(?<!<)<\s*([\"']?[^\s<>\"'()]*\$[^\s\"')]*[\"']?)")
+# In a command nobody could read: a word that may move a write, and a file it may publish.
+MAY_MOVE = re.compile(r"(?<![\w-])(?:-C|--git-dir|--work-tree)\b|\b(?:GIT_DIR|GH_REPO)\b")
+RAW_FILE = re.compile(r"\b(?:git|gh)\b[^|;\n]*?\s(?:-F|--file|--body-file|--notes-file|--input)(?:\s+|=)[\"']?"
+                      r"(?:[\w\[\]]+=@)?(?![\w\[\]]+=)([^\s\"']+)")
 FILE_NAME = re.compile(r"[^\s\"'|&<>()]*\.\w+")
 HEREDOC = re.compile(r"<<-?\s*[\"']?(\w+)[\"']?[^\n]*\n.*?\n?\s*\1\b", re.DOTALL)
 TOKEN_ENDS = re.compile(r"[\s\"'()<>|;&=@,{}\x60]+")
@@ -66,8 +75,9 @@ IN_DOUBT = (" Part of this write's text is only known when it runs, so the whole
 # such as env gives the command itself.
 Line = namedtuple("Line", "raw shell commands values own")
 # text: what the write publishes. resolve: gives its repos. blank: the words that name its files and
-# repo. names: the files among its words. doubt: its text may hold more than its words show.
-Write = namedtuple("Write", "text resolve blank names doubt")
+# repo. names: the files among its words. given: the files its options publish, as words. doubt: its text
+# may hold more than its words show.
+Write = namedtuple("Write", "text resolve blank names given doubt")
 
 
 def build_write(args, skipped, files, sources, folders, resolve):
@@ -85,7 +95,7 @@ def build_write(args, skipped, files, sources, folders, resolve):
         piece for piece in pieces if FILE_NAME.fullmatch(piece)]
     texts = words + [text for _, text in given if text is not None] + contents(pieces, folders)
     blank = [args[index] for index in skipped if index < len(args) and isinstance(args[index], str)]
-    return Write("\n".join(texts), resolve, blank, names,
+    return Write("\n".join(texts), resolve, blank, names, [path for path, _ in given if path is not None],
                  any(map(is_built, args)) or "-" in pieces or None in [text for _, text in given])
 
 
@@ -129,11 +139,13 @@ def git_creates(subcommand, rest):
 
 def gh_folder(folders, line):
     """The resolver of the repo gh picks by itself: the GH_REPO a runner gives this command, else the
-    folder's and each GH_REPO of the line. The line does not show whether gh gets one set any other
-    way, as before another command, without an export or after the write."""
-    given = line.own.get("GH_REPO", [])
-    named = map(named_repo, given or line.values.get("GH_REPO", []))
-    return union(*named, *([] if given else [folder_repos(folders, for_gh=True)]))
+    folder's, and any GH_REPO of the line or of the session. The line does not show whether gh gets
+    one set any other way, as before another command, without an export or after the write."""
+    if "GH_REPO" in line.own:
+        return union(*map(named_repo, line.own["GH_REPO"]))
+    session = os.environ.get("GH_REPO")
+    values = line.values.get("GH_REPO", []) + ([session] if session else [])
+    return union(*[possible(named_repo(value)) for value in values], folder_repos(folders, for_gh=True))
 
 
 def gh_target(args, folders, line):
@@ -278,12 +290,18 @@ def api_write(args, folders, line):
     if resolve is None:
         return None
     write = build_write([*args[:at], without_repo(args[at]), *args[at + 1:]], set(),
-                        flag_values(args, None, ("--input",)), folders, folders, resolve)
+                        flag_values(args, None, ("--input",)) + field_files(args), folders, folders, resolve)
     reads = api_reads(args) if path != ["graphql"] else only_reads(
         gh_queries(args, folders, line), write.text)
     # A variable alone in the address's place may hold options too.
     known = None if is_many(args[at]) and shape(args[at]).startswith("\0") else at
     return None if reads and not may_be_anything(args, API_VALUES, line, known) else write
+
+
+def field_files(args):
+    """(file, index of the word) of each field of a gh api call that takes its value from a file."""
+    return [(after_mark(value), index) for value, index in flag_values(args, "F", ("--field",))
+            if value is not None and "=@" in shape(value)]
 
 
 def api_reads(args):
@@ -314,6 +332,19 @@ def http_changes(words, shell):
                for word, text, following in zip(words, texts, texts[1:] + [""]))
 
 
+def http_files(words):
+    """(file, index of the word) of each file a web request sends."""
+    found = []
+    for index, word in enumerate(words[1:], 1):
+        if HTTP_FILE_OPTION.fullmatch(shape(word).partition("=")[0]) and "=" in shape(word):
+            found.append((after_mark(word, "="), index))
+        elif HTTP_FILE.match(shape(word)) and command_name(words) not in CMDLETS:
+            found.append((after_mark(word), index))
+        elif HTTP_FILE_OPTION.fullmatch(shape(words[index - 1])):
+            found.append((word, index))
+    return found
+
+
 def may_reach_api(words, line):
     """Whether a web request may go to the GitHub API: the line names its host, or reads it with gh
     api and the request has no plain address of its own, so what was read may hold it."""
@@ -340,10 +371,31 @@ def http_write(words, folders, line):
         is_unknown = not targets or elsewhere(API_MENTION, line, known)
         targets += other_repos(line, words) + ([unknown_repo] if is_unknown else [])
     write = build_write([without_repo(word) if index in addresses else word
-                         for index, word in enumerate(words)], set(), [], (), folders, union(*targets))
+                         for index, word in enumerate(words)], set(), http_files(words), folders, folders,
+                        union(*targets))
     is_graphql = ["graphql"] in map(address_path, addresses.values())
     queries = re.findall(r'query\\*"\s*:\s*\\*"([^"]*)', write.text)
     return write if targets and not (is_graphql and only_reads(queries, write.text)) else None
+
+
+def built_write(words, folders, line):
+    """The Write of a command whose program a variable holds: the one it is with each program its
+    words fit. Without a plain word after it the variable may hold a whole command, so all of the
+    line counts, for every repo it could reach."""
+    if any(isinstance(word, str) and not is_option(word) for word in words[1:]):
+        found = (write(words[1:], folders, line) for write in (gh_write, git_write))
+        return next(filter(None, found), None) or http_write(words, folders, line)
+    resolve = union(folder_repos(folders), gh_folder(folders, line), *other_repos(line, []))
+    return Write("", resolve, [], [], [], True)
+
+
+def unseen_file(write, line, folders):
+    """The name of a file a write publishes that nobody can find before the line runs, or None. One
+    the line writes itself is in the line's text."""
+    reads_input = "-" in write.given
+    given = write.given + ([{"dynamic": path} for path in BUILT_INPUT.findall(line.raw)] if reads_input else [])
+    return next((source(path).strip("\"'").replace("\0", "...") for path in given
+                 if path != "-" and not is_placed(folders, path) and not is_written(path, line)), None)
 
 
 def line_text(write, line, folders, cleared):
@@ -370,13 +422,32 @@ def is_doubtful(write, line):
     return write.doubt or bool(escapes) or any(is_named_twice(name, line) for name in write.names)
 
 
+def raw_plan(line, look, note):
+    """The checks of a command nobody could read: its raw text and the files it names, for the session
+    folder's repos and an unknown one when it names a repo or a folder itself."""
+    here = (look.session,)
+    moves = any(pattern.search(line.raw) for pattern in (REPO_OPTION, REPO_LINK, FOLDER_WORD, MAY_MOVE))
+    resolve = union(gh_folder(here, line), *([unknown_repo] if moves else []))
+    text = "\n".join([line.raw, *contents(TOKEN_ENDS.split(line.raw), here)])
+    unseen = [name for name in RAW_FILE.findall(line.raw) if name != "-" and read_file(here, name) is None]
+    return [(text, resolve, NOT_READ.format(note))] + [(None, resolve, name) for name in unseen]
+
+
+def write_of(words, folders, line):
+    """The Write of one command, or None when it writes nothing to GitHub."""
+    name, args = command_name(words), words[1:]
+    if name in ("git", "gh"):
+        return (git_write if name == "git" else gh_write)(args, folders, line)
+    if name in PROGRAMS:
+        return http_write(words, folders, line)
+    return built_write(words, folders, line) if words and not isinstance(words[0], str) else None
+
+
 def shell_plan(command, shell, look):
     """The (text, resolve, note) checks of a shell command that may write to GitHub."""
     commands, assignments, note = parse_shell(command, shell, look)
     if note is not None:
-        names_repo = REPO_OPTION.search(command) or REPO_LINK.search(command)
-        resolve = union(folder_repos((look.session,), for_gh=True), *([unknown_repo] if names_repo else []))
-        return [(command, resolve, NOT_READ.format(note))]
+        return raw_plan(Line(command, shell, [], {}, {}), look, note)
     line = Line(command, shell, commands, line_values(assignments), {})
     folders, pairs, cleared = Folders(look.session, line), [], []
     for whole in commands:
@@ -391,12 +462,13 @@ def shell_plan(command, shell, look):
         here = (None,) if moves else folders.now()
         with_own = line._replace(own=own, values={
             **line.values, **{name.upper(): given for name, given in own.items()}})
-        write = (git_write(args, here, with_own) if name == "git"
-                 else gh_write(args, here, with_own) if name == "gh"
-                 else http_write(words, here, with_own) if name in PROGRAMS else None)
+        write = write_of(words, here, with_own)
         if write is None:
             continue
         pairs.append((write.text, write.resolve, UNSURE_FOLDER if len(here) > 1 else ""))
         if is_doubtful(write, line):
             pairs.append((line_text(write, line, here, cleared), write.resolve, IN_DOUBT))
+        unseen = unseen_file(write, line, here)
+        if unseen is not None:
+            pairs.append((None, write.resolve, unseen))
     return pairs

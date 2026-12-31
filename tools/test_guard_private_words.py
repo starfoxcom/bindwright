@@ -492,8 +492,8 @@ class OtherFolders(GuardCase):
         self.assertIsNotNone(self.refused(self.shell(f'git -C "{spaced}" commit -m {WORD}')))
 
 
-class WritesInDoubt(GuardCase):
-    """Writes whose text, repo or folder the command's own words do not settle."""
+class TwoRepos(GuardCase):
+    """A private repo beside the public one the session starts in."""
 
     def setUp(self):
         super().setUp()
@@ -506,6 +506,10 @@ class WritesInDoubt(GuardCase):
             write(os.path.join(folder, "lines.json"), '{"body": "Summary:\\n' + WORD + ' fails"}')
             write(os.path.join(folder, "comment.graphql"), "mutation { addComment(input: {}) { id } }")
         write(os.path.join(self.private, "msg.md"), f"Notes on {WORD}.\n")
+
+
+class WritesInDoubt(TwoRepos):
+    """Writes whose text, repo or folder the command's own words do not settle."""
 
     def text_rows(self):
         """(name, tool, command) of writes from the public repo whose text is easy to miss."""
@@ -918,6 +922,99 @@ class WritesInDoubt(GuardCase):
         self.assertIn("run the write alone", reason)
 
 
+class UnsettledWrites(TwoRepos):
+    """A file, folder, program or repo the line does not settle counts as any it may be. Each row says
+    whether the call is refused."""
+
+    def check(self, folder, rows, helper=HELPER):
+        for name, tool, command, is_refused in rows:
+            with self.subTest(name):
+                event = {**self.shell(command, tool), "cwd": folder}
+                self.assertEqual(self.refused(event, helper) is not None, is_refused)
+
+    def test_a_file_that_cannot_be_found_yet_is_refused_unless_the_repo_is_private(self):
+        api = "https://api.github.com/repos/o/public-tool/issues"
+        self.check(self.repo, (
+            ("folder in a variable", "Bash", 'D=.; gh pr create --title t --body-file "$D/msg.md"', True),
+            ("commit message", "Bash", 'git commit -F "$F"', True),
+            ("PowerShell variable", "PowerShell", "gh pr create --title t --body-file $f", True),
+            ("API field", "Bash", 'gh api repos/o/public-tool/issues -F body=@"$F"', True),
+            ("API input", "Bash", 'gh api repos/o/public-tool/issues --input "$F"', True),
+            ("curl data", "Bash", f'curl -d @"$F" {api}', True),
+            ("PowerShell upload", "PowerShell", f"irm -Method Post -InFile $f {api}", True),
+            ("standard input", "Bash", 'gh pr create --title t -F - < "$D/msg.md"', True),
+            ("plain name in an unknown folder", "Bash",
+             'cd "$DIR" && gh pr create -R o/public-tool --body-file body.md', True),
+            ("private repo by name", "Bash", 'gh pr create -R o/private-tool --body-file "$F"', False),
+            ("clean file the line writes", "Bash",
+             'F=$(mktemp); cat > "$F" <<EOF\nClean.\nEOF\ngh pr create --title t --body-file "$F"', False),
+            ("file the line writes with the word", "Bash",
+             f'F=$(mktemp); cat > "$F" <<EOF\n{WORD}\nEOF\ngh pr create --title t --body-file "$F"', True),
+            ("clean file the line writes, joined to its option", "Bash",
+             'F=$(mktemp); echo clean > "$F"; gh pr create --title t --body-file="$F"', False),
+            ("wget file joined to its option", "Bash", f'wget --post-file="$F" {api}', True),
+            ("API read that writes its answer", "Bash", 'gh api repos/o/public-tool/issues > "$F"', False),
+            ("PowerShell body without a file", "PowerShell", f"irm -Method Post -Body @{{t = 1}} {api}", False)))
+        self.check(self.private, (
+            ("commit in a private repo", "Bash", 'git commit -F "$F"', False),
+            ("pull request in a private repo", "Bash", 'gh pr create --title t --body-file "$F"', False)))
+
+    def test_every_folder_a_write_may_run_in_counts(self):
+        self.check(self.repo, (
+            ("file in the second folder", "Bash",
+             "ROOT=$(git rev-parse --show-toplevel); cd pkg && gh pr create --title t --body-file body.md", True),
+            ("clean file in the only folder", "Bash", "gh pr create --title t --body-file body.md", False),
+            ("cd in an if", "Bash",
+             f'if [ -n "$X" ]; then cd "{self.private}"; fi; git commit -m {WORD}', True),
+            ("cd in an if of several lines", "Bash",
+             f'if [ -n "$X" ]\nthen\n  cd "{self.private}"\nfi\ngit commit -m {WORD}', True),
+            ("cd after a test", "Bash", f'[ -f x ] && cd "{self.private}"; git commit -m {WORD}', True),
+            ("cd after a failure", "Bash", f'make || cd "{self.private}"; git commit -m {WORD}', True),
+            ("cd in a pipe", "Bash", f'cd "{self.private}" | cat; git commit -m {WORD}', True),
+            ("cd with its errors hidden", "Bash", f'cd "{self.private}" 2>&1; git commit -m {WORD}', False),
+            ("cd in one list with the commit", "Bash",
+             f'git status && cd "{self.private}" && git commit -m {WORD}', False),
+            ("cd on a line of its own", "Bash", f'make || true\ncd "{self.private}"\ngit commit -m {WORD}', False)))
+
+    def test_a_program_in_a_variable_counts_as_each_it_may_be(self):
+        self.check(self.repo, (
+            ("gh by its path", "Bash", f'GH="/c/Program Files/GitHub CLI/gh.exe"; "$GH" pr create --body {WORD}', True),
+            ("gh in PowerShell", "PowerShell", f"$gh = 'gh.exe'; & $gh pr create --title t --body {WORD}", True),
+            ("gh a command finds", "Bash", f"$(command -v gh) issue create --title t --body {WORD}", True),
+            ("git behind a runner", "Bash", f'GIT=git; timeout 60 "$GIT" commit -m {WORD}', True),
+            ("whole command", "Bash", f'CMD="gh pr create --title t --body {WORD}"; $CMD', True),
+            ("read", "Bash", f'"$GH" pr list --search {WORD}', False),
+            ("another program", "Bash", f'"$PY" build.py {WORD}; git merge-base a b', False)))
+        self.check(self.private, (
+            ("private repo", "Bash", f'"$GH" pr create --title t --body {WORD}', False),))
+
+    def test_a_repo_the_session_gives_gh_counts(self):
+        with unittest.mock.patch.dict(os.environ, {"GH_REPO": "o/public-tool"}):
+            self.check(self.private, (
+                ("issue", "Bash", f"gh issue create --title t --body {WORD}", True),
+                ("repo named by the write", "Bash",
+                 f"gh issue create -R o/private-tool --title t --body {WORD}", False),
+                ("commit", "Bash", f"git commit -m {WORD}", False)))
+
+    def test_a_command_nobody_could_read_is_checked_by_its_files_and_folders(self):
+        self.check(self.repo, (
+            ("message file", "Bash", "git commit -F msg.md", True),
+            ("clean message file", "Bash", "git commit -F body.md", False),
+            ("file in a variable", "Bash", 'gh pr create --title t --body-file "$F"', True),
+            ("clean API field", "Bash", "gh api repos/o/public-tool/issues -F title=clean", False)),
+            helper=os.path.join(self.home, "none"))
+        self.check(self.private, (
+            ("another folder", "Bash", f'cd "{self.public}" && git commit -m {WORD}', True),
+            ("folder git is given", "Bash", f'git -C "{self.public}" commit -m {WORD}', True),
+            ("its own folder", "Bash", f"git commit -m {WORD}", False)),
+            helper=os.path.join(self.home, "none"))
+
+    def test_a_file_that_cannot_be_found_is_named(self):
+        reason = self.refused(self.shell('gh pr create --title t --body-file "$D/msg.md"'))
+        self.assertIn("$D/msg.md", reason)
+        self.assertIn("whole path", reason)
+
+
 class HookInProcess(unittest.TestCase):
     """The hook loaded in process, with its one request function replaced by a fake."""
 
@@ -1051,6 +1148,15 @@ class LookupNames(GuardCase):
                 look = hook.repos.Lookups(self.repo, time.monotonic() + 25, words)
                 command = f"gh pr merge -s https://github.com/clients/{WORD}/pull/5 -b {WORD}"
                 self.assertIn("not clear which repo", hook.plans.refusal(words, self.shell(command), look))
+            client = os.path.join(self.home, "client").replace("\\", "/")
+            self.git("init", "-q", client)
+            self.git("-C", client, "remote", "add", "origin", f"https://github.com/clients/{WORD}")
+            for name, command in (
+                    ("GH_REPO of another command", f"GH_REPO=clients/{WORD} gh pr list; gh pr create --body {WORD}"),
+                    ("folder of a subshell", f'(cd "{client}" && git log); gh issue create --body {WORD}')):
+                with self.subTest(name):
+                    look = hook.repos.Lookups(self.repo, time.monotonic() + 25, words)
+                    self.assertIn("not clear which repo", hook.plans.refusal(words, self.shell(command), look))
         self.assertEqual(asked, [])
 
 
