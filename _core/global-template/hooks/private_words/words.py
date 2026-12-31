@@ -29,19 +29,19 @@ PLAIN_STRING = re.compile(r'"[^"$\x60]*"|\'[^\']*\'')
 NUMBER = re.compile(r"[\d.]+")
 VARIABLE = re.compile(r"\$\{?(?:\w+:)?(\w+)")
 # A part of a word that is a variable or what a command prints, and a word made of these and plain text.
-BUILT_PART = r"\$(?:\{\w+\}|\w+(?!\w)|[@*#?])|\$\([^(){}$\x60]*\)"
+BUILT_PART = r"\$(?:\{\w+\}|\w+(?!\w)|[@*#?])|\$\([^(){}$\\\x60]*\)"
 
 
-def readable_words(plain, quoted):
-    """The pattern of a word that shows what it may hold, by what else is plain text in a shell, bare
-    and between double quotes."""
-    return re.compile(
-        r"(?:[\w./:#@%+=,~*?\[\]-]|" + plain + "|" + BUILT_PART
-        + r"|\"(?:[^\"$\\\x60]|" + quoted + "|" + BUILT_PART + r")*\")+", re.DOTALL)
+def readable_words(more):
+    """The pattern of a word that shows what it may hold. more is the pattern of what a shell takes as
+    plain text, bare and between double quotes, beyond the characters read as plain in every shell."""
+    return re.compile(r"(?:[\w./:#@%+=,~*?\[\]-]|" + more + "|" + BUILT_PART
+                      + r"|\"(?:[^\"$\\\x60]|" + more + "|" + BUILT_PART + r")*\")+")
 
 
-# A backslash is plain text in PowerShell, and in bash it makes the next character plain.
-READABLE = {"bash": readable_words(r"\\.|'[^']*'", r"\\."), "powershell": readable_words(r"\\", r"\\")}
+# A backslash is plain text in PowerShell. One at the end of a word or in front of a quote is not:
+# Windows PowerShell 5.1 can then join the words after it, a --repo among them, to this one.
+READABLE = {"bash": readable_words("(?!)"), "powershell": readable_words(r'\\(?!"|\Z)')}
 QUOTED_HEREDOC = re.compile(r"\$\(\s*cat <<-?\s*([\"'])(\w+)\1\n.*?\n?\s*\2\s*\)", re.DOTALL)
 # The start of a line whose folder commands are sure to have run, in the line's own shell: after
 # comments and set options, one after another, each before && or ; or a line break.

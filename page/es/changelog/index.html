@@ -64,12 +64,12 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
         <p class="release-counts">1 <span data-t="changelog.count.fixed.one">corrección</span></p>
       </div>
       <div class="release-body">
-        <p class="release-summary" lang="en">The private words guard no longer refuses a private release in PowerShell because of a Windows file path.</p>
+        <p class="release-summary" lang="en">The private words guard refuses fewer private releases in PowerShell over a backslash in a file path.</p>
         <h4 data-t="changelog.section.fixed">Correcciones</h4>
         <ul class="entries" lang="en">
           <li><details>
-            <summary><strong>The private words guard lets Windows paths through in a private release.</strong></summary>
-            <p>In PowerShell it refused a <code>gh release</code> with a listed word in it, even with a private repo in <code>--repo</code>, when a file path had a backslash together with a <code>*</code> or a variable, as in <code>.\dist\*.zip</code>. It now reads a backslash as plain text there. In Bash it also reads quoted and escaped parts of a path, as in <code>'my files'/*.zip</code>.</p>
+            <summary><strong>The private words guard refuses fewer private releases in PowerShell.</strong></summary>
+            <p>It refused a <code>gh release</code> with a listed word in it, even with a private repo in <code>--repo</code>, when a file path had a backslash together with a <code>*</code> or a variable, as in <code>.\dist\*.zip</code> or <code>&quot;$env:TEMP\app.zip&quot;</code>. It now reads that backslash as part of the path. Some paths with a variable are still refused, such as <code>$env:TEMP\app.zip</code> without quotes, <code>&quot;${env:TEMP}\app.zip&quot;</code>, or one that ends in a backslash. Write the file's path without a variable there.</p>
           </details></li>
         </ul>
       </div>

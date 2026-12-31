@@ -10,11 +10,11 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.34.1] — 2026-12-31
 
-The private words guard no longer refuses a private release in PowerShell because of a Windows file path.
+The private words guard refuses fewer private releases in PowerShell over a backslash in a file path.
 
 ### Fixed
 
-- **The private words guard lets Windows paths through in a private release.** In PowerShell it refused a `gh release` with a listed word in it, even with a private repo in `--repo`, when a file path had a backslash together with a `*` or a variable, as in `.\dist\*.zip`. It now reads a backslash as plain text there. In Bash it also reads quoted and escaped parts of a path, as in `'my files'/*.zip`.
+- **The private words guard refuses fewer private releases in PowerShell.** It refused a `gh release` with a listed word in it, even with a private repo in `--repo`, when a file path had a backslash together with a `*` or a variable, as in `.\dist\*.zip` or `"$env:TEMP\app.zip"`. It now reads that backslash as part of the path. Some paths with a variable are still refused, such as `$env:TEMP\app.zip` without quotes, `"${env:TEMP}\app.zip"`, or one that ends in a backslash. Write the file's path without a variable there.
 
 ## [v8.34.0] — 2026-12-31
 
