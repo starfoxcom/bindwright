@@ -30,8 +30,18 @@ NUMBER = re.compile(r"[\d.]+")
 VARIABLE = re.compile(r"\$\{?(?:\w+:)?(\w+)")
 # A part of a word that is a variable or what a command prints, and a word made of these and plain text.
 BUILT_PART = r"\$(?:\{\w+\}|\w+(?!\w)|[@*#?])|\$\([^(){}$\\\x60]*\)"
-READABLE = re.compile(
-    r"(?:[\w./:#@%+=,~*?\[\]-]|" + BUILT_PART + r"|\"(?:[^\"$\\\x60]|" + BUILT_PART + r")*\")+")
+
+
+def readable_words(more):
+    """The pattern of a word that shows what it may hold. more is the pattern of what a shell takes as
+    plain text, bare and between double quotes, beyond the characters read as plain in every shell."""
+    return re.compile(r"(?:[\w./:#@%+=,~*?\[\]-]|" + more + "|" + BUILT_PART
+                      + r"|\"(?:[^\"$\\\x60]|" + more + "|" + BUILT_PART + r")*\")+")
+
+
+# A backslash is plain text in PowerShell. One at the end of a word or in front of a quote is not:
+# Windows PowerShell 5.1 can then join the words after it, a --repo among them, to this one.
+READABLE = {"bash": readable_words("(?!)"), "powershell": readable_words(r'\\(?!"|\Z)')}
 QUOTED_HEREDOC = re.compile(r"\$\(\s*cat <<-?\s*([\"'])(\w+)\1\n.*?\n?\s*\2\s*\)", re.DOTALL)
 # The start of a line whose folder commands are sure to have run, in the line's own shell: after
 # comments and set options, one after another, each before && or ; or a line break.
@@ -127,10 +137,10 @@ def is_text(word):
     return isinstance(word, str)
 
 
-def is_readable(word):
+def is_readable(word, line):
     """Whether a word shows what it may hold: plain text, variables and what simple commands print. One in
     any other form, such as $'...', may be an option or a repo nobody sees."""
-    return isinstance(word, str) or not has_braces(word) and bool(READABLE.fullmatch(source(word)))
+    return isinstance(word, str) or not has_braces(word) and bool(READABLE[line.shell].fullmatch(source(word)))
 
 
 def has_braces(word):
@@ -324,14 +334,14 @@ def option_values(args, options):
     return found
 
 
-def hides_option(args, options, known=None):
+def hides_option(args, options, line, known=None):
     """Whether an option may stand where a command's words do not show it: in a name built at run time,
     in braces, or in a word nobody can read that is not the value of an option. The word at known is
     left out."""
     taken = option_values(args, options)
     held = {index for _, _, index in taken} | {known}
     return any("\0" in name for name, _, _ in taken) or any(
-        has_braces(word) or index not in held and not is_readable(word) for index, word in enumerate(args))
+        has_braces(word) or index not in held and not is_readable(word, line) for index, word in enumerate(args))
 
 
 def joined_values(text, switches):
