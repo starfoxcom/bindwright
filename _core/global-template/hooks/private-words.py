@@ -111,18 +111,15 @@ class Words:
     """The listed words, searched for in a text as it is written, as JSON, and as a page shows both."""
 
     def __init__(self, entries):
+        self.entries = entries
         alternatives = "|".join(SPACE.join(map(re.escape, entry.split())) for entry in entries)
         self.pattern = re.compile(f"{WORD_START}(?:{alternatives})(?!{LETTER})", re.IGNORECASE)
 
-    def matches(self, text):
-        """The match of each listed word a text holds, which may come once for each way of reading it."""
-        written = (text, without_json_escapes(text))
-        for form in dict.fromkeys((*written, *map(without_entities, written))):
-            yield from self.pattern.finditer(form)
-
     def search(self, text):
         """The match of the first listed word a text holds, or None."""
-        return next(self.matches(text), None)
+        written = (text, without_json_escapes(text))
+        forms = dict.fromkeys((*written, *map(without_entities, written)))
+        return next(filter(None, map(self.pattern.search, forms)), None)
 
 
 def load_words():

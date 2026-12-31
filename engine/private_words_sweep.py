@@ -123,6 +123,8 @@ class Sweep:
         owner, _, name = repo.partition("/")
         self.repo_fields = ["-f", f"o={owner}", "-f", f"r={name}"]
         self.words = words
+        # Two entries that differ in case alone are one word.
+        self.each = {entry.casefold(): (entry, guard.Words([entry])) for entry in words.entries}
         self.found = []
         self.unread = []
         self.texts = 0
@@ -142,12 +144,19 @@ class Sweep:
         run = start_gh(self.program, ["api", "--paginate",
                                       f"repos/{self.repo}/{path}{separator}per_page={PAGE_SIZE}",
                                       "--jq", jq])
+        is_cut = False
         for line in run.lines():
-            if line.startswith("["):  # gh prints the body of a failed answer among the rows
-                self.read_item(json.loads(line))
+            if not line.startswith("["):  # gh prints the body of a failed answer among the rows
+                continue
+            try:
+                item = json.loads(line)
+            except ValueError:
+                is_cut = True
+                continue
+            self.read_item(item)
         code, why = run.finish()
-        if code:
-            self.add_unread(what, why)
+        if code or is_cut:
+            self.add_unread(what, why or "gh's answer was cut off")
 
     def read_item(self, item):
         """Checks a listed text's fields now, and queues its edit history when it has one."""
@@ -209,8 +218,12 @@ class Sweep:
         if data is None:
             self.add_batch_unread(batch, why)
             return
-        edited = [item for item, node in zip(batch, data["nodes"])
-                  if node and node.get("lastEditedAt")]
+        edited = []
+        for item, node in zip(batch, data["nodes"]):
+            if node is None:
+                self.add_history_unread(item, "GitHub no longer shows this text to your login")
+            elif node.get("lastEditedAt"):
+                edited.append(item)
         for start in range(0, len(edited), EDIT_BATCH):
             self.check_revisions(edited[start:start + EDIT_BATCH])
 
@@ -222,17 +235,26 @@ class Sweep:
         for item, node in zip(chunk, data["nodes"]):
             if node and node.get("userContentEdits"):
                 self.check_earlier(item, node["userContentEdits"])
+            else:
+                self.add_history_unread(item, "GitHub gave no history for this edited text")
 
     def check_earlier(self, item, edits):
         """Checks one text's earlier versions; the newest is the live text, checked already."""
         _, kind, url = item
         if edits["pageInfo"]["hasNextPage"]:
-            self.add_unread(f"earlier versions of a {kind}", "more than 100 revisions", url)
-        for edit in edits["nodes"][1:]:
-            if edit["deletedAt"] or edit["diff"] is None:
+            self.add_history_unread(item, "more than 100 revisions")
+        kept = [edit for edit in edits["nodes"][1:] if not edit["deletedAt"]]
+        if any(edit["diff"] is None for edit in kept):
+            self.add_history_unread(item, "GitHub gave no text for one or more of them")
+        for edit in kept:
+            if edit["diff"] is None:
                 continue
             self.revisions += 1
             self.report(kind, "old revision", edit["diff"], url, edit["editedAt"])
+
+    def add_history_unread(self, item, why):
+        _, kind, url = item
+        self.add_unread(f"earlier versions of a {kind}", why, url)
 
     def add_batch_unread(self, batch, why):
         """A batch whose edit history cannot be read; it names its url only if it holds one text."""
@@ -248,11 +270,10 @@ class Sweep:
             self.found.append(entry)
 
     def words_in(self, text):
-        """The listed words in a text, each once, as the text first spells it (case aside)."""
-        first = {}
-        for match in self.words.matches(text):
-            first.setdefault(match.group(0).casefold(), match.group(0))
-        return list(first.values())
+        """Each listed word a text holds, once, as the list spells it."""
+        if self.words.search(text) is None:
+            return []
+        return [entry for entry, alone in self.each.values() if alone.search(text)]
 
     def add_unread(self, what, why, url=None):
         entry = {"what": what, "why": why or "gh gave no reason"}

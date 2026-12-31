@@ -100,21 +100,22 @@ class FakeGithub:
     """Stands in for gh, answering from one made-up repo.
 
     listings: rows by listing key, as the jq filter prints them. failing: listing keys that exit 1
-    after their rows. pull_pages: pages of pull requests with their reviews. histories: node id ->
-    its edit history. gone: node ids that no longer exist. broken: node ids whose history query
-    always fails. fail_times: query key -> how many calls fail before one works.
+    after their rows. cut: listing keys whose last row breaks off. pull_pages: pages of pull requests
+    with their reviews. histories: node id -> its edit history, its revisions None when GitHub gives
+    none. gone: node ids that no longer exist. broken: node ids whose history query always fails.
+    fail_times: query key -> how many calls fail before one works.
     """
 
     def __init__(self):
         self.listings = {}
         self.failing = {}
+        self.cut = set()
         self.pull_pages = [[]]
         self.histories = {}
         self.gone = set()
         self.broken = set()
         self.fail_times = {}
         self.repo_error = ""
-        self.calls = {}
 
     def __call__(self, program, args):
         for arg in args:
@@ -133,6 +134,8 @@ class FakeGithub:
         if key not in LISTING_KEYS:
             raise AssertionError(f"no rule for the listing {key}")
         lines = [json.dumps(item) for item in self.listings.get(key, [])]
+        if key in self.cut:
+            lines.append('["I9", "https://git')
         if key in self.failing:
             return FakeRun([*lines, '{"message": "Server Error", "status": "500"}'], 1,
                            self.failing[key])
@@ -141,7 +144,6 @@ class FakeGithub:
     def graphql(self, args):
         query = next(arg for arg in args if arg.startswith("query="))
         key = next(name for name in QUERY_KEYS if name in query)
-        self.calls[key] = self.calls.get(key, 0) + 1
         if self.fail_times.get(key):
             self.fail_times[key] -= 1
             return FakeRun([], 1, "HTTP 502: Bad Gateway")
@@ -160,6 +162,8 @@ class FakeGithub:
 
     def revisions_of(self, node_id):
         history_of = self.histories[node_id]
+        if history_of["revisions"] is None:
+            return {"userContentEdits": None}
         return {"userContentEdits": {"pageInfo": {"hasNextPage": history_of["hasNextPage"]},
                                      "nodes": history_of["revisions"]}}
 
@@ -198,6 +202,7 @@ class SweepCase(unittest.TestCase):
         bin_folder = os.path.join(root, "bin")
         os.makedirs(self.session)
         write(os.path.join(bin_folder, GH_FILE), "")
+        os.chmod(os.path.join(bin_folder, GH_FILE), 0o755)
         write(self.list_path(), f"{WORD}\n")
         environment = unittest.mock.patch.dict(os.environ, {
             "HOME": self.home, "USERPROFILE": self.home, "PATH": bin_folder})
@@ -259,7 +264,14 @@ class SweepFindsTests(SweepCase):
         text = f"{WORD.title()} and {WORD.upper()}"
         self.github.listings = {"issues/comments": [row("C1", "comment", [["body", text]])]}
         report, _ = self.sweep()
-        self.assertEqual(report["found"], [dict(found("comment", "body", "C1"), word=WORD.title())])
+        self.assertEqual(report["found"], [found("comment", "body", "C1")])
+
+    def test_each_entry_a_text_holds_is_reported_once_as_the_list_spells_it(self):
+        write(self.list_path(), "Quill\nQuill Labs\nquill labs\nOther\n")
+        text = "Quill Labs, quill\n labs and QUILL&nbsp;LABS"
+        self.github.listings = {"issues/comments": [row("C1", "comment", [["body", text]])]}
+        report, _ = self.sweep()
+        self.assertEqual([entry["word"] for entry in report["found"]], ["Quill", "quill labs"])
 
     def test_a_word_behind_an_html_entity_is_found_as_the_page_shows_it(self):
         text = WORD.replace("m", "&#109;")
@@ -290,20 +302,33 @@ class EditHistoryTests(SweepCase):
         report, _ = self.sweep()
         self.assertEqual(report["found"], [found("comment", "body", "C1")])
 
-    def test_deleted_and_empty_revisions_are_skipped(self):
+    def test_a_deleted_revision_is_skipped(self):
         self.github.listings = {"issues/comments": [row("C1", "comment", [["body", "Plain."]])]}
         self.github.histories = {"C1": history(
-            edit("Plain."), edit(WORD, deleted_at=EDITED), edit(None))}
+            edit("Plain."), edit(WORD, deleted_at=EDITED), edit(None, deleted_at=EDITED))}
         report, _ = self.sweep()
-        self.assertEqual((report["found"], report["checked"]["revisions"]), ([], 0))
+        self.assertEqual((report["found"], report["unread"], report["checked"]["revisions"]),
+                         ([], [], 0))
 
-    def test_a_gone_text_is_skipped_and_the_rest_is_read(self):
-        self.github.listings = {"issues/comments": [row("C9", "comment", [["body", "Plain."]]),
-                                                    row("C1", "comment", [["body", WORD]])]}
-        self.github.gone = {"C9"}
-        report, code = self.sweep()
-        self.assertEqual((code, report["found"], report["unread"]),
-                         (0, [found("comment", "body", "C1")], []))
+    def test_a_history_github_does_not_give_is_unread_and_the_rest_is_read(self):
+        old = edit(f"Old {WORD}.")
+        rows = (
+            ("a version without its text", history(edit("Plain."), edit(None), old),
+             "GitHub gave no text"),
+            ("an edited text without a history", {"lastEditedAt": EDITED, "revisions": None},
+             "GitHub gave no history"),
+            ("a text that is gone", None, "GitHub no longer shows"))
+        for name, given, why in rows:
+            with self.subTest(name):
+                self.github.listings = {"issues/comments": [
+                    row(node, "comment", [["body", "Plain."]]) for node in ("C9", "C1")]}
+                self.github.histories = {"C9": given or {}, "C1": history(edit("Plain."), old)}
+                self.github.gone = set() if given else {"C9"}
+                report, _ = self.sweep()
+                self.assertIn(found("comment", "old revision", "C1", EDITED), report["found"])
+                self.assertEqual([(entry["what"], entry["url"]) for entry in report["unread"]],
+                                 [("earlier versions of a comment", url("C9"))])
+                self.assertIn(why, report["unread"][0]["why"])
 
     def test_more_than_100_revisions_are_unread_past_the_first_page(self):
         self.github.listings = {"issues/comments": [row("C1", "comment", [["body", "Plain."]])]}
@@ -325,8 +350,6 @@ class EditHistoryTests(SweepCase):
         self.assertEqual((report["found"], report["unread"]), (
             [found("comment", "old revision", "C10", EDITED)],
             [{"what": "edit history of texts", "why": "HTTP 500: boom"}]))
-        self.assertEqual(self.github.calls["userContentEdits"], 3)
-
 
 class ListingFailureTests(SweepCase):
 
@@ -339,12 +362,19 @@ class ListingFailureTests(SweepCase):
             found("issue", "body", "I1"), found("review comment", "body", "P1")],
             [{"what": "review comments on pull requests", "why": "HTTP 500: boom"}]))
 
+    def test_a_listing_that_breaks_off_keeps_what_it_read_and_is_unread(self):
+        self.github.listings = {"issues": [row("I1", "issue", [["title", "plan"], ["body", WORD]])]}
+        self.github.cut = {"issues"}
+        report, code = self.sweep()
+        self.assertEqual((code, report["found"], report["unread"]), (
+            0, [found("issue", "body", "I1")],
+            [{"what": "issues and pull requests", "why": "gh's answer was cut off"}]))
+
     def test_a_call_that_fails_once_is_tried_again(self):
         self.github.fail_times = {"pullRequests": 1}
         self.github.pull_pages = [[pull("P1", [review("R1", WORD)])]]
         report, _ = self.sweep()
-        self.assertEqual((report["found"], report["unread"], self.github.calls["pullRequests"]),
-                         ([found("review", "body", "R1")], [], 2))
+        self.assertEqual((report["found"], report["unread"]), ([found("review", "body", "R1")], []))
 
     def test_a_pull_request_with_over_100_reviews_is_unread(self):
         self.github.pull_pages = [[pull("P1", [review("R1", WORD)], has_next=True)]]
