@@ -25,8 +25,12 @@ SESSION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 GITHUB_OWNERS = frozenset(
     "orgs users settings notifications search marketplace sponsors topics collections login "
     "features about explore apps enterprise codespaces new organizations".split())
-UNCLEAR = (", and it is not clear which repo it goes to: write the repo in the command, with --repo or in"
-           " the address, or run the write from its folder.")
+UNCLEAR = (", and it is not clear which repo it goes to. Run it from its repo's folder, or name the repo as"
+           " plain text, with gh's --repo or in the address. Then write the command out: the action, the name of"
+           " each option and the start of each word before git or gh in plain text, no braces outside quotes,"
+           " $'...' only as the value of an option, and anything else the shell works out, such as a number, set"
+           " as a variable first and given in quotes, \"$NAME\". A gh issue develop also needs its issue in plain"
+           " text, each variable right after its option, and only the options its --help lists.")
 UNSEEN = "BLOCKED (private words): a listed word would go unseen in {}"
 PLAINLY = (" Write it as plain commands, with each file made first, as UTF-8 text of at most a million bytes,"
            " and named by its whole path.")

@@ -10,8 +10,9 @@
 // text with a NUL for each expansion>,
 // "canBeEmpty": <it can leave no word>, "canBeMany": <it can become several words>} when the
 // shell builds it at run time (a variable, a
-// substitution, a glob), so its value cannot be known before it runs. A bash command word whose
-// braces hold only plain text also carries "braces": [<each word bash's brace expansion makes>].
+// substitution, a glob), so its value cannot be known before it runs. A bash command word with
+// braces that expand also carries "hasBraces": true, and one whose braces hold only plain text
+// "braces": [<each word bash's brace expansion makes>].
 // The attribution guard reads body files from these words. Exits 1 when the parser fails.
 import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
