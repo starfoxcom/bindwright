@@ -970,6 +970,8 @@ class UnsettledWrites(TwoRepos):
             ("file the line writes with the word", "Bash",
              f'F=$(mktemp); cat > "$F" <<EOF\n{WORD}\nEOF\ngh pr create --title t --body-file "$F"', True),
             ("curl file joined to several switches", "Bash", f'curl -sSd@"$F" {api}', True),
+            ("curl upload joined to its option", "Bash", f'curl -T"$F" {api}', True),
+            ("curl upload that is not there yet", "Bash", f"npm run notes; curl -sTnotes.json {api}", True),
             ("wget file joined to its option", "Bash", f'wget --post-file="$F" {api}', True),
             ("API read that writes its answer", "Bash", 'gh api repos/o/public-tool/issues > "$F"', False),
             ("curl user name and wget time limit", "Bash",
@@ -1016,7 +1018,22 @@ class UnsettledWrites(TwoRepos):
              f'mkdir -p "{self.home}"; cd "{self.home}" && git clone https://github.com/o/public-tool api '
              f"&& cd api && git commit -m {WORD}", True)))
 
+    def test_a_word_with_a_quote_in_it_is_found_as_the_program_gets_it(self):
+        self.set_words("O'Brien\n")
+        self.check(self.repo, (
+            ("program in a variable", "Bash", "\"$GH\" pr create --title t --body 'Work for O'\\''Brien'", True),
+            ("text in a variable", "Bash",
+             "BODY='Work for O'\\''Brien'; gh pr create --title t --body \"$BODY\"", True),
+            ("PowerShell", "PowerShell", "& $gh pr create --title t --body 'Work for O''Brien'", True)))
+
+    def test_a_program_in_a_variable_is_named_as_the_cause(self):
+        event = {**self.shell(f'"$GH" pr create --title t --body {WORD}'), "cwd": self.private}
+        reason = self.refused(event)
+        self.assertIn("write the program's name out", reason)
+        self.assertNotIn("--repo", reason)
+
     def test_a_write_by_a_program_in_a_variable_goes_to_an_unknown_repo(self):
+        write(os.path.join(self.repo, "my docs", "body.md"), f"Notes on {WORD}.\n")
         self.check(self.repo, (
             ("gh by its path", "Bash", f'GH="/c/Program Files/GitHub CLI/gh.exe"; "$GH" pr create --body {WORD}', True),
             ("gh in PowerShell", "PowerShell", f"$gh = 'gh.exe'; & $gh pr create --title t --body {WORD}", True),
@@ -1043,6 +1060,22 @@ class UnsettledWrites(TwoRepos):
              f"$git = (Get-Command git -ErrorAction Stop).Source; & $git commit -m {WORD}", True),
             ("path of two variables", "Bash",
              f'BIN=/usr/local/bin; TOOL=gh; "$BIN/$TOOL" pr create --title t --body {WORD}', True),
+            ("message file joined to its option", "Bash", "$SUDO git commit -Fmsg.md", True),
+            ("body file joined to its option inside the value", "Bash", 'CMD="gh pr create -Fmsg.md"; $CMD', True),
+            ("body file with a space in its path", "Bash",
+             '"$GH" pr create --title t --body-file="my docs/body.md"', True),
+            ("web text joined to its option", "Bash",
+             f"\"$WGET\" --post-data='{{\"title\": \"{WORD} x\"}}' "
+             "https://api.github.com/repos/o/public-tool/issues", True),
+            ("API field joined to its option", "Bash",
+             f'"$GH" api repos/o/public-tool/issues -f"body=see {WORD}"', True),
+            ("address read with gh api", "Bash",
+             f'URL=$(gh api repos/o/public-tool/issues/5 --jq .comments_url); "$CURL" -d "body={WORD}" "$URL"', True),
+            ("command in the default of a variable", "Bash",
+             f"${{CMD:-gh pr create}} --title t --body {WORD}", True),
+            ("person assigned beside a web read", "Bash",
+             '"$GH" pr create --title t --body clean --assignee @me && curl -s https://api.github.com/repos/o/r/pulls',
+             False),
             ("gh.cmd", "Bash", f'GH=gh.cmd; "$GH" pr create --title t --body {WORD}', True),
             ("folder with git and a space in its name", "Bash",
              f'GH="/opt/git tools/bin/gh"; "$GH" pr create --title t --body {WORD}', True),
@@ -1091,6 +1124,8 @@ class UnsettledWrites(TwoRepos):
             ("API read", "Bash", 'A=(--paginate); gh api repos/o/public-tool/issues "${A[@]}"', False),
             ("web read with its method", "Bash",
              'A=(-H x); curl -X GET "${A[@]}" https://api.github.com/repos/o/public-tool', False),
+            ("web read with its method last", "Bash",
+             'A=(-H x); R=$(curl "${A[@]}" https://api.github.com/repos/o/r -X GET); echo "$R"', False),
             ("API read with its method", "Bash",
              'A=(--paginate); gh api -X GET repos/o/public-tool/issues "${A[@]}"', False),
             ("PowerShell web read", "PowerShell",
@@ -1251,8 +1286,6 @@ class LookupNames(GuardCase):
             self.git("-C", client, "remote", "add", "origin", f"https://github.com/clients/{WORD}")
             for name, command in (
                     ("GH_REPO of another command", f"GH_REPO=clients/{WORD} gh pr list; gh pr create --body {WORD}"),
-                    ("repo in one value of a variable",
-                     f'if [ -n "$X" ]; then GH="gh -R clients/{WORD}"; else GH=gh; fi; $GH pr create --body {WORD}'),
                     ("folder of a subshell", f'(cd "{client}" && git log); gh issue create --body {WORD}')):
                 with self.subTest(name):
                     look = hook.repos.Lookups(self.repo, time.monotonic() + 25, words)
@@ -1260,6 +1293,10 @@ class LookupNames(GuardCase):
             with self.subTest("folder of a subshell, from a folder without a repo on GitHub"):
                 look = hook.repos.Lookups(self.home, time.monotonic() + 25, words)
                 self.assertIn("not clear which repo", hook.plans.refusal(words, self.shell(command), look))
+            with self.subTest("repo in one value of a variable"):
+                look = hook.repos.Lookups(self.repo, time.monotonic() + 25, words)
+                command = f'if [ -n "$X" ]; then GH="gh -R clients/{WORD}"; else GH=gh; fi; $GH pr create --body {WORD}'
+                self.assertIn("program is in a variable", hook.plans.refusal(words, self.shell(command), look))
             with self.subTest("a command nobody could read"):
                 look = hook.repos.Lookups(client, time.monotonic() + 25, words)
                 command = 'A=(x); git -C ../other commit "${A[@]}" -m ok'

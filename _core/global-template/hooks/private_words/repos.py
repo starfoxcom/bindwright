@@ -21,6 +21,8 @@ API_HOST = "api.github.com"
 API_URL = "https://" + API_HOST + "/repos/{owner}/{name}"
 NAME = r"[A-Za-z0-9_.-]+"
 CACHED_STATES = ("public", "hidden")
+# What stands for the repo of a write whose program is in a variable.
+UNNAMED = "unnamed"
 OWNER_NAME = re.compile(r"(" + NAME + r")/(" + NAME + r")")
 GITHUB_HOST = re.compile(r"(?:.*[^a-z0-9])?github\.com(?![a-z0-9]).*")
 
@@ -300,6 +302,10 @@ def union(*resolvers):
 
 def unknown_repo(_look):
     return [None]
+
+
+def unnamed_repo(_look):
+    return [UNNAMED]
 
 
 def fixed(repo):

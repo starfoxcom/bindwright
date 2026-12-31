@@ -5,7 +5,8 @@ import re
 from collections import namedtuple
 
 from private_words.repos import (
-    API_HOST, folder_repos, NAME, named_repo, possible, union, unknown_repo)
+    API_HOST, folder_repos, NAME, named_repo, possible, union, unknown_repo,
+    unnamed_repo)
 from private_words.words import (
     after_mark, change_folder, CMDLETS, command_name, contents, elsewhere, flag_values, FOLDER_COMMANDS,
     Folders, is_built, is_many, is_option, line_values, may_be_anything,
@@ -54,9 +55,12 @@ HTTP_SENDS = re.compile(r"-[A-Za-z]*[dFTXK]|--(?:config|data|json|form|upload-fi
                         r"-(?i:me|b|inf|form)")
 HTTP_METHOD = re.compile(r"-[A-Za-z]*X|--request|--method")
 CMDLET_SENDS = re.compile(r"-(?i:me|b|inf|form|cu)")
-HTTP_READS = re.compile(r"(?i:-[a-z]*X|--request|--method|-Method)[ =:]?[\"']?(?i:GET|HEAD)[\"']?(?!\S)")
+HTTP_READS = re.compile(r"(?i:-[a-z]*X|--request|--method|-Method)[ =:]?[\"']?(?i:GET|HEAD)"
+                        r"(?=[\s\"'()<>|;&,{}\x60]|\Z)")
 # A curl or wget word that names a file to send, after @ or <, and an option whose value is one.
 HTTP_FILE = re.compile(r"(?:-[A-Za-z]+|[\w\[\].-]+=)?[@<]")
+# A curl file joined to its option, after switches that take no value.
+HTTP_FILE_JOINED = re.compile(r"-[0-9aBfgGiIjJklLnNOpqRsSvZ]*[TK](?=\D)")
 HTTP_FILE_OPTION = re.compile(r"--(?:[\w-]*-file|config)|-[A-Za-z]*[TK]|-(?i:inf\w*)")
 # The git subcommands that may write, and an option a gh api call sends something with.
 GIT_WRITES = frozenset({"commit", "merge", "tag", "notes"})
@@ -340,6 +344,8 @@ def http_files(words):
         elif command_name(words) not in CMDLETS and (HTTP_FILE.match(shape(word)) or re.match(
                 r"--data-urlencode [^=@]+@", f"{shape(words[index - 1])} {shape(word)}")):
             found.append((after_mark(word), index))
+        elif command_name(words) not in CMDLETS and HTTP_FILE_JOINED.match(shape(word)):
+            found.append((after_mark(word, HTTP_FILE_JOINED), index))
         elif HTTP_FILE_OPTION.fullmatch(shape(words[index - 1])) and not shape(word).isdigit():
             found.append((word, index))
     return found
@@ -403,19 +409,22 @@ def built_write(words, folders, line):
     """The Write of a command whose program is built at run time, when its words or the values the line
     gives its variables name a write. Which program that is stays open, so its repo is unknown, and
     so is the folder of its files when a -C may move it."""
-    values = [value for name in VARIABLE.findall(source(words[0]))
-              for value in line.values.get(name.upper(), [])]
+    values = [words[0]] + [value for name in VARIABLE.findall(source(words[0]))
+                           for value in line.values.get(name.upper(), [])]
     args = [word for value in values for word in value_words(value)] + words[1:]
-    # A word with a space in it is text, such as a message or a script.
-    plain = " ".join(source(word) for word in args if not re.search(r"\s", source(word)))
-    reaches_api = API_HOST in line.raw.lower()
-    if not names_write(plain + (" " + API_HOST if reaches_api else ""), ("git", "gh")):
+    # A word with a space in it is text, such as a message, past the option it may be joined to.
+    plain = " ".join(re.match(r"-[\w-]*|", text).group() if re.search(r"\s", text) else text
+                     for text in map(source, args))
+    if names_write(plain, ("git", "gh")):
+        files = [(path, index) for path, index in flag_values(
+            args, "F", ("--file", "--body-file", "--notes-file", "--input"))
+                 if path is not None and "=" not in shape(path)] + field_files(args)
+    elif may_reach_api(words, line) and names_write(plain + " " + API_HOST):
+        files = http_files(args)
+    else:
         return None
-    files = flag_values(args, "F", ("--file", "--body-file", "--notes-file", "--input"))
-    given = [path for path, _ in files if path is not None and "=" not in shape(path)]
-    given += [path for path, _ in field_files(args) + (http_files([words[0], *args]) if reaches_api else [])]
     sources = (None,) if any(shape(word).startswith("-C") for word in args) else folders
-    return Write("", unknown_repo, [], [], given, True, sources)
+    return build_write(args, set(), files, sources, folders, unnamed_repo)._replace(doubt=True)
 
 
 def unseen_file(write):
@@ -428,13 +437,15 @@ def unseen_file(write):
 def line_text(write, line, folders, cleared):
     """All a line could publish: the command without the paths it only visits, and every file it
     names. A bare name stays in, since the text may hold it."""
-    raw = line.raw
-    for word in write.blank + cleared:
-        if "/" in word or "\\" in word:
-            raw = raw.replace(word, " ", 1)
-    names = TOKEN_ENDS.split(HEREDOC.sub("", line.raw))
-    names += [word for words in line.commands for word in words if isinstance(word, str)]
-    return "\n".join([raw, *contents(names, folders)])
+    raw, visited = line.raw, [word for word in write.blank + cleared if "/" in word or "\\" in word]
+    for word in visited:
+        raw = raw.replace(word, " ", 1)
+    words = [word for words in line.commands for word in words if isinstance(word, str)]
+    values = [source(value) for given in line.values.values() for value in given]
+    names = TOKEN_ENDS.split(HEREDOC.sub("", line.raw)) + words
+    # The words as a program gets them, since a quote inside one hides a listed word in the raw line.
+    received = [word for word in words + values if word not in visited]
+    return "\n".join([raw, *received, *contents(names, folders)])
 
 
 def is_named_twice(name, line):
@@ -461,7 +472,8 @@ def write_of(words, folders, line):
 
 def write_checks(write, line, folders, cleared):
     """The checks of one write that may run in the given folders."""
-    checks = [(write.text, write.resolve, UNSURE_FOLDER if len(folders) > 1 else "")]
+    checks = [(write.text, write.resolve, UNSURE_FOLDER if len(folders) > 1 and
+               write.resolve is not unnamed_repo else "")]
     if is_doubtful(write, line):
         checks.append((line_text(write, line, folders, cleared), write.resolve, IN_DOUBT))
     unseen = unseen_file(write)

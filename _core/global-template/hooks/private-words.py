@@ -14,10 +14,11 @@ of two ways:
 - Plain: its text is every word it holds, except a commit's paths, and every file it publishes. Its
   repo is the one it names, else the one git or gh picks in its folder.
 - In doubt: a word is built at run time, a body comes from another program, or the line names a file
-  of the write twice. The whole command and every file it names are then checked too, for every
-  repo the write could go to. A repo, address, folder or method given at run time counts as
-  unknown, never as the harmless one. A cd is sure to hold only when it opens the command; after
-  any other, every folder reached counts, one that is not there yet is unknown, and so is any past
+  of the write twice. The whole command, as written and as its programs get its words, and every file
+  it names are then checked too, for every repo the write could go to. A repo, address, folder or
+  method given at run time counts as unknown, never as the harmless one. A cd is sure to hold only
+  when it opens the command; after any other, every folder reached counts, one that is not there yet
+  is unknown, and so is any past
   the first 16. A command whose program is in a variable is a write when its words, or the values the
   line gives that variable, hold a word for one, as below. No value is worked out, so its repo is
   unknown. A number in a variable, as in gh issue comment "$N", is judged by the folder's repo and by
@@ -63,7 +64,7 @@ import sys
 
 LIST_PARTS = (".bindwright", "private-words.txt")
 # A shell command is read when it names one of the first and holds one of the second.
-GITHUB_NAMES = re.compile(r"(?<![\w-])(?:git|gh|api\.github\.com)(?![\w-])", re.IGNORECASE)
+GITHUB_NAMES = re.compile(r"(?<!\w)(?<!\w-)(?:git|gh|api\.github\.com)(?![\w-])", re.IGNORECASE)
 WRITE_WORDS = ("commit", "merge", "tag", "notes", "pr", "issue", "release", "api")
 BROWSER = "mcp__claude-in-chrome__"
 BROWSER_TEXTS = ("browser_batch", "form_input", "javascript_tool")

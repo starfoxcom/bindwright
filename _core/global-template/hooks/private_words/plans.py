@@ -5,7 +5,7 @@ import re
 import time
 
 from private_words.repos import (
-    fixed, home_path, Lookups, NAME, read_json, save, STATE_PARTS, unknown_repo)
+    fixed, home_path, Lookups, NAME, read_json, save, STATE_PARTS, UNNAMED, unknown_repo)
 from private_words.writes import shell_plan
 
 TABS_KEEP_SECONDS = 3 * 86400
@@ -24,6 +24,8 @@ GITHUB_OWNERS = frozenset(
 ESCAPED_BREAK = re.compile(r"[\\\x60][nrt]")
 UNCLEAR = (", and it is not clear which repo it goes to: write the repo in the command, with --repo or in"
            " the address, or run the write from its folder.")
+IN_VARIABLE = (", and its program is in a variable, so the repo it goes to is never clear: write the program's name"
+               " out, such as gh or git.")
 UNSEEN = "BLOCKED (private words): a listed word would go unseen in {}"
 PLAINLY = " Write it as plain commands, with each file made first and named by its whole path."
 PUBLIC = " and {} is a public repo."
@@ -93,8 +95,8 @@ def prune_folder(folder):
 
 def repo_reason(repo, look):
     """Why a write to repo is refused when it holds, or may hold, a listed word; None when it may run."""
-    if repo is None:
-        return UNCLEAR
+    if repo in (None, UNNAMED):
+        return IN_VARIABLE if repo else UNCLEAR
     if not all(re.fullmatch(NAME, part) for part in repo):
         return None
     reason = {"public": PUBLIC, None: NO_ANSWER}.get(look.state(repo))
