@@ -1,3 +1,0 @@
-### Fixed
-
-- **An update follows a section you moved.** When you had moved a section of a Markdown file elsewhere in the same file, and a release changed that section, `/bindwright:update` reported a clash at its old place. The new text now goes where you moved the section when you moved all of it, its heading and subsections included, changed nothing in it and wrote nothing at its old place. The clash still comes back when the section's heading stands in the file more than once, when you marked the section to keep, and when the file's keep markers do not pair up. It can also come back in less clear cases, such as a release that changed the section's headings or the text right beside it, or an extra blank line you left at the old place.

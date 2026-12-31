@@ -7,6 +7,7 @@ with a fake. Run from the repo root: python tools/test_guard_private_words.py
 """
 
 import importlib.util
+import itertools
 import json
 import os
 import random
@@ -62,6 +63,9 @@ def bash_path(path):
         return path
     drive, rest = os.path.splitdrive(path)
     return "/" + drive[0].lower() + rest.replace("\\", "/")
+
+
+PRIVATE_ISSUE = "https://github.com/o/private-tool/issues/5"
 
 
 class GuardCase(unittest.TestCase):
@@ -192,7 +196,21 @@ class ShellWrites(GuardCase):
             ("heredoc message", "Bash",
              f"gh pr create -R o/public-tool --body \"$(cat <<'EOF'\nsee /srv/{WORD}/app\nEOF\n)\""),
             ("label of a release file", "Bash", f'gh release upload v1 "app.zip#{WORD} build" -R o/public-tool'),
+            ("body that starts like an option", "Bash", f'gh pr comment 5 --body "-Removed {WORD} support"'),
+            ("title that starts like an option", "Bash",
+             f'gh issue create -R o/public-tool -t "-Refactored {WORD}" -b clean'),
+            ("body that is an option, before the repo", "Bash",
+             f'gh pr create --body -b -R o/public-tool --title {WORD}'),
+            ("notes joined to -n that start like a repo", "Bash",
+             f'gh release create v1 -R o/public-tool -n"Rebuilt for {WORD}"'),
+            ("body after a joined title that ends like a repo option", "Bash",
+             f'gh issue create -R o/public-tool -tOCR -b"{WORD} scans fail"'),
+            ("project joined to -p that starts like a repo", "Bash",
+             f'gh pr create -R o/public-tool -t clean -b clean -p"Roadmap {WORD}"'),
+            ("repo joined to a switch", "Bash", f"gh pr create -dRo/public-tool -t clean -b {WORD}"),
             ("branch of an issue", "Bash", f"gh issue develop 5 --name {WORD}-fix"),
+            ("branch of an issue given by its address in another repo", "Bash",
+             f"gh issue develop {PRIVATE_ISSUE} --branch-repo o/public-tool --name {WORD}-fix"),
             ("branch of an issue in another repo", "Bash",
              f"gh issue develop 5 -R o/private-tool --branch-repo o/public-tool --name {WORD}-fix"),
             ("cd from a run-time folder", "Bash", f'cd "$DIR" && git commit -m {WORD}'),
@@ -219,6 +237,16 @@ class ShellWrites(GuardCase):
             ("clean body file with errors silenced", "Bash",
              f"cp -R clients/{WORD} out 2>/dev/null && gh pr create --body-file {WORD}/clean.md 2>&1"),
             ("clean body from a clean folder", "Bash", "cd pkg && gh pr create --body clean"),
+            ("message that starts like an option", "Bash", 'git commit -m "-Fix typo"'),
+            ("message that starts like an option after -am", "Bash", 'git commit -am "-Fix typo"'),
+            ("tag message that starts like an option", "Bash", 'git tag -a v1 -m "-Fix typo"'),
+            ("body that starts like a file option", "Bash", 'gh pr create -R o/public-tool --body "-Fix typo"'),
+            ("closing comment that starts like an option", "Bash", 'gh pr close 5 -c "-Fix typo"'),
+            ("notes joined to -n that start like a file option", "Bash",
+             'gh release create v1 -R o/public-tool -n"First release"'),
+            ("signed commit", "Bash", 'git commit -S -m "-Fix typo"'),
+            ("repo after a switch that is a comment elsewhere", "Bash",
+             f"gh issue develop 5 -c -R o/private-tool --name {WORD}-fix"),
             ("not a write", "Bash", f"echo {WORD} > notes.txt"),
             ("PowerShell read", "PowerShell", f"gh pr list --search {WORD}"),
             ("cp of a folder named for the word", "Bash",
@@ -417,9 +445,6 @@ class OtherTools(GuardCase):
             ("batch opens the public page over http", "browser_batch", {"actions": [
                 {"name": "navigate", "input": {"url": "http://www.github.com/o/public-tool", "tabId": 22}},
                 {"name": "computer", "input": type_on(22)}]}, True),
-            ("batch goes back to a page nobody listed", "browser_batch", {"actions": [
-                {"name": "navigate", "input": {"url": "back", "tabId": 22}},
-                {"name": "computer", "input": type_on(22)}]}, True),
             ("batch in a private tab", "browser_batch", {"actions": [
                 {"name": "computer", "input": type_on(22)}]}, False),
             ("batch in an unknown tab", "browser_batch", {"actions": [
@@ -429,6 +454,16 @@ class OtherTools(GuardCase):
             with self.subTest(name):
                 event = self.browser_event("PreToolUse", tool, tool_input)
                 self.assertEqual(self.refused(event) is not None, expected)
+
+    def test_text_after_a_step_back_is_refused_until_the_page_is_opened_by_its_address(self):
+        self.remember_listing()
+        for url, is_refused in (("back", True), ("https://github.com/o/private-tool/issues", False)):
+            with self.subTest(url):
+                reason = self.refused(self.browser_event("PreToolUse", "browser_batch", {"actions": [
+                    {"name": "navigate", "input": {"url": url, "tabId": 22}},
+                    {"name": "computer", "input": {"tabId": 22, "action": "type", "text": WORD}}]}))
+                self.assertEqual("Open the page by its address" in (reason or ""), is_refused)
+                self.assertEqual(reason is not None, is_refused)
 
     def test_text_of_a_page_names_no_tab(self):
         typed = {"tabId": 11, "action": "type", "text": WORD}
@@ -578,6 +613,22 @@ class WritesInDoubt(TwoRepos):
              f'ARGS="-f body={WORD}"; gh api repos/o/public-tool/issues $ARGS'),
             ("fields in a variable after a switch", "Bash",
              f'ARGS="-f body={WORD}"; gh api repos/o/public-tool/issues --silent $ARGS'),
+            ("file option in braces", "Bash", "git commit {-F,msg.md}"),
+            ("file joined to its option in braces", "Bash", "git commit {-Fmsg.md,-q}"),
+            ("file joined to its option in a variable", "Bash", 'ARGS="-Fmsg.md"; git commit $ARGS'),
+            ("word joined to its option inside a variable's default", "Bash", f'git commit "${{M:--m{WORD}}}"'),
+            ("API field in a variable's default before the address", "Bash",
+             f'gh api -i "${{F:--fbody={WORD}}}" repos/o/public-tool/issues'),
+            ("API address after an option letter in $'...'", "Bash",
+             f"gh api -$'f' body={WORD} repos/o/public-tool/issues"),
+            ("API file field in $'...'", "Bash", "gh api repos/o/public-tool/issues -F $'body=@msg.md'"),
+            ("API address in the braces of a field", "Bash",
+             f"gh api -f {{body={WORD},repos/o/public-tool/issues}}"),
+            ("file option in $'...'", "Bash", "git commit $'-F' msg.md"),
+            ("file option of a pull request in $'...'", "Bash", "gh pr create --title t $'-F' msg.md"),
+            ("file option in a PowerShell list", "PowerShell", "gh pr create --title t '-F','msg.md'"),
+            ("API field in $'...'", "Bash", f"gh api repos/o/public-tool/issues $'-fbody={WORD}'"),
+            ("word that braces put together", "Bash", f"git commit -m {WORD[:5]}{{{WORD[5:]},}}"),
             ("body that names the folder it is written in", "Bash",
              f"cd {self.public}/{WORD} && cat > body.md <<'EOF'\nRun it from {self.public}/{WORD}\nEOF\n"
              "gh pr create -F body.md"),
@@ -638,6 +689,12 @@ class WritesInDoubt(TwoRepos):
              f'ROOT="$(git rev-parse HEAD)"; (cd "{self.private}" && git log); git commit -m {WORD}'),
             ("cd in backticks", "Bash", f"ROOT=`cd {self.private} && pwd`; git commit -m {WORD}"),
             ("sudo as a user named git", "Bash", f"sudo -u git git commit -m {WORD}"),
+            ("text of an action in a variable that starts like a repo", "Bash",
+             f'gh pr "$ACTION" 5 -b"Removed {WORD} from docs/o/private-tool"'),
+            ("file joined to a switch beside one in a variable", "Bash", "gh pr merge 5 -$METHOD -dFmsg.md"),
+            ("file joined to a switch of an action in a variable", "Bash", 'gh pr "$ACTION" 5 -aFmsg.md'),
+            ("file not there yet joined to a switch beside one in a variable", "Bash",
+             "gh pr merge 5 -$METHOD -dF none.md"),
             ("GraphQL change with a variable", "Bash",
              f'gh api graphql -f query="mutation {{ add(body: \\"{WORD}\\", id: \\"$ID\\") }}"'),
             ("GH_REPO of another command", "Bash",
@@ -670,6 +727,19 @@ class WritesInDoubt(TwoRepos):
             ("repo after a switch", "Bash", f"gh pr merge 5 -s -R o/public-tool -b {WORD}"),
             ("address after a switch", "Bash",
              f"gh pr merge -s https://github.com/o/public-tool/pull/5 -b {WORD}"),
+            ("repo after a switch in a variable", "Bash",
+             f'gh pr merge 5 -$METHOD -R o/public-tool -b "{WORD} cleanup"'),
+            ("address after a switch in a variable", "Bash",
+             f'gh pr merge -$METHOD https://github.com/o/public-tool/pull/5 -b "{WORD} cleanup"'),
+            ("repo after an action in a variable and a switch", "Bash",
+             f'gh pr "$ACTION" 5 --comment -R o/public-tool -b "{WORD} note"'),
+            ("repo after joined text that ends in a capital", "Bash",
+             f'gh pr merge 5 -$METHOD -tA -R o/public-tool -b "{WORD} cleanup"'),
+            ("page address after an action behind the address of another repo", "Bash",
+             "gh pr -R https://github.com/o/private-tool comment https://github.com/o/public-tool/pull/5 "
+             f"--body {WORD}"),
+            ("repo in front of an action in a variable", "Bash",
+             f'gh pr -R o/public-tool "$ACTION" 5 -b "{WORD} note"'),
             ("repo joined to a variable", "Bash", f'gh issue create --repo="$REPO" --body {WORD}'),
             ("git folder joined to a variable", "Bash", f'git --git-dir="$PUB/.git" commit -m {WORD}'),
             ("GH_REPO that env sets", "Bash", f'env GH_REPO="$REPO" gh pr create --body {WORD}'),
@@ -748,6 +818,70 @@ class WritesInDoubt(TwoRepos):
             *self.private_powershell_rows(),
         )
 
+    def develop_rows(self):
+        """(name, tool, command) of branches made for an issue of the private repo whose own repo the
+        command does not show for sure."""
+        return (
+            ("branch repo in a variable", "Bash",
+             f'B="--branch-repo o/public-tool"; gh issue develop 5 --name {WORD} $B'),
+            ("branch repo in a quoted variable", "Bash",
+             f'B="--branch-repo=o/public-tool"; gh issue develop 5 --name {WORD} "$B"'),
+            ("branch repo in a quoted variable after an address", "Bash",
+             f'B="--branch-repo=o/public-tool"; gh issue develop {PRIVATE_ISSUE} --name {WORD} "$B"'),
+            ("branch repo in a quoted variable after a switch", "Bash",
+             f'B="--branch-repo=o/public-tool"; gh issue develop 5 --name {WORD} -c "$B"'),
+            ("branch repo in a PowerShell variable", "PowerShell",
+             f"$b = '--branch-repo=o/public-tool'; gh issue develop 5 --name {WORD} $b"),
+            ("branch repo in braces", "Bash",
+             f"gh issue develop 5 --name {WORD} {{--checkout,--branch-repo=o/public-tool}}"),
+            ("branch repo in the braces of an option's value", "Bash",
+             f"gh issue develop 5 --name {{{WORD},--branch-repo=o/public-tool}}"),
+            ("branch repo in $'...'", "Bash",
+             f"gh issue develop 5 --name {WORD} $'--branch-repo=o/public-tool'"),
+            ("old short option for the issue's repo", "Bash",
+             f"gh issue develop 5 -i o/public-tool --name {WORD}"),
+            ("old short option joined to a switch", "Bash",
+             f"gh issue develop 5 -cio/public-tool --name {WORD}"),
+            ("old long option for the issue's repo", "Bash",
+             f"gh issue develop 5 --issue-repo o/public-tool --name {WORD}"),
+            ("old long option with its value joined", "Bash",
+             f"gh issue develop 5 --issue-repo=o/public-tool --name {WORD}"),
+        )
+
+    def marked_rows(self):
+        """(name, tool, command) of writes that leave the private repo by a word bash still changes."""
+        return (
+            ("repo option in $'...'", "Bash", f"gh issue comment 5 --body {WORD} $'--repo=o/public-tool'"),
+            ("repo option in $'...' with an escape", "Bash",
+             f"gh issue comment 5 --body {WORD} $'\\x2d-repo=o/public-tool'"),
+            ("repo option behind an empty variable", "Bash",
+             f"R=o/public-tool; gh pr merge 5 --body {WORD} ${{E}}-R $R"),
+            ("repo option in braces", "Bash", f"gh pr create --body {WORD} {{--repo=o/public-tool,--draft}}"),
+            ("repo option braces put together", "Bash", f"gh pr create --body {WORD} --{{repo=o/public-tool,draft}}"),
+            ("repo option in braces with a variable", "Bash",
+             f'gh pr create --body {WORD} {{--draft,"--repo=$R"}}'),
+            ("repo option in the braces of an option's value", "Bash",
+             f"gh pr create --body {{{WORD},--repo=o/public-tool}}"),
+            ("git folder in braces", "Bash", f"git {{-C,{self.public}}} commit -m {WORD}"),
+            ("git folder in the braces of a setting", "Bash",
+             f"git -c {{user.name=x,--git-dir={self.public}/.git}} commit -m {WORD}"),
+            ("git folder option in the braces of a setting", "Bash",
+             f"git -c {{user.name=x,-C}} {self.public} commit -m {WORD}"),
+            ("git subcommand in a variable after a folder", "Bash",
+             f'X="{self.public} commit"; git -C $X -m {WORD}'),
+            ("git subcommand and message in braces", "Bash", f"git -C {self.public} {{commit,-m{WORD}}}"),
+            ("git folder option in $'...'", "Bash", f"git -$'C' {self.public} commit -m {WORD}"),
+            ("folder env sets in braces", "Bash", f"env {{-C,{self.public}}} git commit -m {WORD}"),
+            ("folder env sets in $'...'", "Bash", f"env $'-C' {self.public} git commit -m {WORD}"),
+            ("folder env sets behind a switch", "Bash", f"env -iC {self.public} git commit -m {WORD}"),
+            ("GH_REPO env sets in $'...'", "Bash", f"env $'GH_REPO=o/public-tool' gh issue comment 5 --body {WORD}"),
+            ("repo option in $'...' beside a variable", "Bash",
+             f"gh issue comment 5 --body {WORD} $'\\x2d-repo=o/public-tool'\"$E\""),
+            ("API method in $'...'", "Bash",
+             f"gh api repos/o/public-tool/issues -X GET -f body={WORD} --$'method' POST"),
+            ("API call in braces", "Bash", f"gh api {{repos/o/public-tool/issues,-fbody={WORD}}}"),
+        )
+
     def private_powershell_rows(self):
         """The PowerShell rows of private_rows."""
         return (
@@ -772,6 +906,49 @@ class WritesInDoubt(TwoRepos):
         message = "\"$(cat <<'EOF'\nclean\nEOF\n)\""
         return (
             ("file a release adds", "Bash", "gh release create v1 file.txt --notes clean"),
+            ("number in a variable in a private repo named for the word", "Bash",
+             f'gh issue comment "$N" --repo {WORD}/private-tool --body "{WORD} note"'),
+            ("branch of a private issue with variables as option values", "Bash",
+             f'gh issue develop 5 -cR o/private-tool --base "$BASE" --name="{WORD}-$TOPIC"'),
+            ("branch of a private issue by its number in PowerShell", "PowerShell",
+             f"$t = 'fix'; gh issue develop 5 --checkout --repo o/private-tool --name \"{WORD}-$t\""),
+            ("hyphenated word in a command in doubt", "Bash",
+             f'git commit -m "$MSG" && echo re-{WORD[0]}{WORD} x-ab{WORD}'),
+            ("long option that ends like the word", "Bash", f'gh pr create --a{WORD} x --body "$BODY"'),
+            ("message that opens with a dash", "Bash", f"git commit -m '-Q{WORD} it'"),
+            ("PowerShell body in @'...'@ after a path", "PowerShell",
+             f"git add {WORD}/clean.md; git commit -m @'\nclean\n'@"),
+            ("private number a command prints", "Bash",
+             f'gh pr comment "$(gh pr view --json number -q .number)" -R o/private-tool --body {WORD}'),
+            ("private number in a PowerShell property", "PowerShell",
+             f"gh issue comment $pr.number -R o/private-tool --body {WORD}"),
+            ("private write with a token env sets", "Bash",
+             f'cd "{self.private}" && env GH_TOKEN="$(gh auth token)" gh issue comment 5 --body {WORD}'),
+            ("private commit with a setting in a variable", "Bash",
+             f'cd "{self.private}" && git -c user.name="$NAME" commit -m {WORD}'),
+            ("private write behind a runner's number", "PowerShell",
+             f"timeout 60 gh issue comment 5 -R o/private-tool --body {WORD}"),
+            ("log of a folder in a variable", "Bash", f"git -C $DIR log --grep {WORD}"),
+            ("API read with a date in its address", "Bash",
+             f'gh api "repos/o/public-tool/issues?since=$(date -I)&q={WORD}"'),
+            ("files of a private release by a pattern", "Bash",
+             f"gh release create v1 dist/*.zip -R o/private-tool --notes {WORD}"),
+            ("API read with a ? that is no pattern", "Bash",
+             f"gh api repos/o/private-tool/issues?state=open -f body={WORD}"),
+            ("tag of a private release that opens with a variable", "Bash",
+             f'gh release edit "$TAG-rc1" -R o/private-tool --notes {WORD}'),
+            ("files of a private commit in braces", "Bash",
+             f'cd "{self.private}" && git commit -m {WORD} src/{{a,b}}.js'),
+            ("body in $'...' after a path", "Bash", f"git add {WORD}/clean.md && git commit -m $'clean\\ntext'"),
+            ("private body in $'...'", "Bash", f"gh issue comment 5 -R o/private-tool --body $'{WORD}\\ntext'"),
+            ("address of a private repo named for the word", "Bash",
+             f"gh pr comment 5 -R https://github.com/{WORD}/private-tool --body {WORD}"),
+            ("page address of a private repo after a text and a public repo", "Bash",
+             f"gh pr comment -R o/public-tool -b {WORD} https://github.com/o/private-tool/pull/5"),
+            ("joined text that starts like a repo beside a number in a variable", "Bash",
+             f'gh issue comment "$N" -R o/private-tool -b"Removed {WORD}"'),
+            ("text of an action in a variable that starts like a file option", "Bash",
+             'gh pr "$ACTION" 5 -b"Fixed typo"'),
             ("number in a variable in the private repo", "Bash",
              f'cd "{self.private}" && for N in 5 6; do gh issue comment "$N" --body {WORD}; done'),
             ("private API address with a number in a variable", "Bash",
@@ -824,6 +1001,40 @@ class WritesInDoubt(TwoRepos):
             ("read behind a runner", "Bash", f"timeout 60 gh issue list --search {WORD}"),
         )
 
+    def rewritten_rows(self):
+        """(tool, a write to the private repo whose repo is not clear, the same one as the reason says to
+        write it)."""
+        bash, private = "Bash", f"-R o/private-tool --body {WORD}"
+        return (
+            (bash, f'gh pr comment "${{URL##*/}}" {private}', f'N="${{URL##*/}}"; gh pr comment "$N" {private}'),
+            (bash, f'gh issue comment "${{N:-5}}" {private}', f'N="${{N:-5}}"; gh issue comment "$N" {private}'),
+            (bash, f"gh issue comment $((N+1)) {private}", f'N=$((N+1)); gh issue comment "$N" {private}'),
+            ("PowerShell", f"gh pr comment (gh pr view --json number -q .number) {private}",
+             f'$n = gh pr view --json number -q .number; gh pr comment "$n" {private}'),
+            (bash, f"gh issue comment $'5' {private}", f"gh issue comment 5 {private}"),
+            (bash, f'gh pr "$ACTION" 5 {private}', f"gh pr comment 5 {private}"),
+            (bash, f"gh pr merge 5 -$METHOD {private}", f"gh pr merge 5 -s {private}"),
+            (bash, f"gh pr create {{--draft,--fill}} {private}", f"gh pr create --draft --fill {private}"),
+            (bash, f'gh issue create -R "$REPO" --body {WORD}', f"gh issue create {private}"),
+            (bash, f'gh api "$URL" -f body={WORD}', f"gh api repos/o/private-tool/issues -f body={WORD}"),
+            (bash, f"git -c user.name=$NAME commit -m {WORD}", f'git -c user.name="$NAME" commit -m {WORD}'),
+            (bash, f'git -C "$DIR" commit -m {WORD}', f"git commit -m {WORD}"),
+            (bash, f"env GIT_COMMITTER_DATE=$D git commit -m {WORD}",
+             f'env GIT_COMMITTER_DATE="$D" git commit -m {WORD}'),
+            (bash, f'env "$FLAG=1" gh issue comment 5 --body {WORD}', f"env CI=1 gh issue comment 5 --body {WORD}"),
+            (bash, f"gh issue develop $N --name {WORD}", f"gh issue develop 5 --name {WORD}"),
+            (bash, f"gh issue develop 5 --base $B --name {WORD}", f'gh issue develop 5 --base "$B" --name {WORD}'),
+            (bash, f"gh issue develop 5 -i o/private-tool --name {WORD}",
+             f"gh issue develop 5 -R o/private-tool --name {WORD}"),
+        )
+
+    def test_a_write_whose_repo_is_not_clear_runs_once_written_as_the_reason_says(self):
+        for tool, unclear, rewritten in self.rewritten_rows():
+            with self.subTest(unclear):
+                self.assertIn("not clear which repo", self.refused(
+                    {**self.shell(unclear, tool), "cwd": self.private}) or "")
+                self.assertIsNone(self.refused({**self.shell(rewritten, tool), "cwd": self.private}))
+
     def test_text_a_command_hides_is_checked(self):
         for name, tool, command in self.text_rows():
             with self.subTest(name):
@@ -835,7 +1046,7 @@ class WritesInDoubt(TwoRepos):
                 self.assertIsNotNone(self.refused(self.shell(command, tool)))
 
     def test_writes_that_leave_the_private_repo_are_checked(self):
-        for name, tool, command in self.private_rows():
+        for name, tool, command in self.private_rows() + self.develop_rows() + self.marked_rows():
             with self.subTest(name):
                 self.assertIsNotNone(self.refused({**self.shell(command, tool), "cwd": self.private}))
 
@@ -1169,9 +1380,10 @@ class CutCommands(HookInProcess):
     )
 
     def test_no_cut_command_makes_the_hook_raise(self):
-        built = {"dynamic": '"$X"', "shape": "\0", "canBeEmpty": True, "canBeMany": True}
+        words_met = ({"dynamic": '"$X"', "shape": "\0", "canBeEmpty": True, "canBeMany": True},
+                     {"dynamic": '"~$X left"', "shape": "~\0 left"}, "~" + chr(0xD83D))
         look = self.hook.repos.Lookups(self.home, time.monotonic() + 60, re.compile(WORD))
-        for command in self.COMMANDS:
+        for command, built in itertools.product(self.COMMANDS, words_met):
             for end in range(len(command) + 1):
                 for words in ([*command[:end]], [*command[:end], built], [built, *command[1:end]]):
                     with self.subTest(words=words), unittest.mock.patch.object(
@@ -1236,10 +1448,13 @@ class LookupNames(GuardCase):
                 with self.subTest(command):
                     look = hook.repos.Lookups(self.repo, time.monotonic() + 25, words)
                     self.assertIsNone(hook.plans.refusal(words, self.shell(command), look))
-            with self.subTest("a page address the write may go to"):
-                look = hook.repos.Lookups(self.repo, time.monotonic() + 25, words)
-                command = f"gh pr merge -s https://github.com/clients/{WORD}/pull/5 -b {WORD}"
-                self.assertIn("not clear which repo", hook.plans.refusal(words, self.shell(command), look))
+            for command in (f"gh pr merge $HOW https://github.com/clients/{WORD}/pull/5 -b {WORD}",
+                            f'gh pr "$ACTION" 5 -b"Removed docs/{WORD}/parser"',
+                            f"gh pr merge 5 -$METHOD -R o/private-tool -b {WORD}",
+                            "gh pr merge 5 -$METHOD -R o/private-tool -dF none.md"):
+                with self.subTest("a repo, an action or an option in a variable", command=command):
+                    look = hook.repos.Lookups(self.repo, time.monotonic() + 25, words)
+                    self.assertIn("not clear which repo", hook.plans.refusal(words, self.shell(command), look))
             client = os.path.join(self.home, "client").replace("\\", "/")
             self.git("init", "-q", client)
             self.git("-C", client, "remote", "add", "origin", f"https://github.com/clients/{WORD}")

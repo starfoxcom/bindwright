@@ -25,8 +25,14 @@ SESSION_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 GITHUB_OWNERS = frozenset(
     "orgs users settings notifications search marketplace sponsors topics collections login "
     "features about explore apps enterprise codespaces new organizations".split())
-UNCLEAR = (", and it is not clear which repo it goes to: write the repo in the command, with --repo or in"
-           " the address, or run the write from its folder.")
+UNCLEAR = (", and it is not clear which repo it goes to. Run it from its repo's folder, or name the repo as"
+           " plain text, with gh's --repo or in the address. Then write the command out: the action, the name of"
+           " each option and the start of each word before git or gh in plain text, no braces outside quotes,"
+           " $'...' only as the value of an option, and anything else the shell works out, such as a number, set"
+           " as a variable first and given in quotes, \"$NAME\". A gh issue develop also needs its issue in plain"
+           " text, each variable right after its option, and only the options its --help lists.")
+UNKNOWN_PAGE = (", and it is not clear which page the tab is on after a step back or forward. Open the page by"
+                " its address, then type again.")
 UNSEEN = "BLOCKED (private words): a listed word would go unseen in {}"
 PLAINLY = (" Write it as plain commands, with each file made first, as UTF-8 text of at most a million bytes,"
            " and named by its whole path.")
@@ -105,10 +111,11 @@ def prune_folder(folder):
         pass
 
 
-def repo_reason(repo, look):
-    """Why a write to repo is refused when it holds, or may hold, a listed word; None when it may run."""
+def repo_reason(repo, look, unclear):
+    """Why a write to repo is refused when it holds, or may hold, a listed word; None when it may run.
+    unclear is the reason for one whose repo cannot be told."""
     if repo is None:
-        return UNCLEAR
+        return unclear
     if not all(re.fullmatch(NAME, part) for part in repo):
         return None
     reason = {"public": PUBLIC, None: NO_ANSWER}.get(look.state(repo))
@@ -164,12 +171,13 @@ def plan_for(event, look):
 
 def refusal(words, event, look):
     """The reason a tool call is refused, or None when it may run."""
+    unclear = UNKNOWN_PAGE if event["tool_name"].startswith(BROWSER) else UNCLEAR
     for text, resolve, note in plan_for(event, look):
         if resolve is None:
             return UNSEEN.format(note) + "." + PLAINLY
         found = None if text is None else words.search(text)
         for repo in (resolve(look) if found or text is None else []):
-            reason = repo_reason(repo, look)
+            reason = repo_reason(repo, look, unclear)
             if reason and text is None:
                 return UNSEEN.format(note) + reason + PLAINLY
             if reason:

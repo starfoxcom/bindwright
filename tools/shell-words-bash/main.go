@@ -7,7 +7,8 @@
 // A word is a string, or {"dynamic": <source text>, "prefix": <literal start>, "shape": <literal
 // text, NUL for each run-time part>, "canBeEmpty": bool, "canBeMany": bool} when the shell builds it
 // at run time;
-// a command word whose braces hold only plain text also has "braces": [string, ...], bash's words.
+// a command word with braces bash expands also has "hasBraces": true, and one whose braces hold only
+// plain text "braces": [string, ...], bash's words.
 package main
 
 import (
@@ -48,6 +49,9 @@ type dynamic struct {
 	// CanBeMany is whether the word can expand to more than one word, a literal part or not
 	// (`--git-dir=$X`, `"--namespace=$@"`).
 	CanBeMany bool `json:"canBeMany"`
+	// HasBraces is whether bash's brace expansion makes words of a command word, whatever its braces
+	// hold. CanBeMany does not count them.
+	HasBraces bool `json:"hasBraces,omitempty"`
 	// Braces, for a command word whose braces hold only plain text, is the words bash's brace
 	// expansion makes of it (`{-F,msg.txt}` is "-F", "msg.txt"). The word stays built at run time,
 	// since a shell that does not expand braces (dash, `set +B`) gives it as written.
@@ -210,15 +214,7 @@ func isList(part syntax.WordPart) bool {
 // expanded at run time: a parameter, a substitution, a glob, a brace expansion, or an ANSI-C or
 // locale string.
 func (r reader) word(word *syntax.Word) any {
-	// Bash's own rule: only a brace holding a comma or a range expands (`{a,b}`, `{1..3}`), never
-	// `{}` or `stash@{0}`. The parser splits a copy, since it rewrites the parts it is given, and
-	// turns a brace that does not expand back into plain text.
-	split := &syntax.Word{Parts: slices.Clone(word.Parts)}
-	syntax.SplitBraces(split)
-	if slices.ContainsFunc(split.Parts, func(part syntax.WordPart) bool {
-		_, expands := part.(*syntax.BraceExp)
-		return expands
-	}) || isGlob(word) {
+	if _, expands := splitBraces(word); expands || isGlob(word) {
 		return r.dynamicWord(word)
 	}
 	var value strings.Builder
@@ -232,17 +228,26 @@ func (r reader) word(word *syntax.Word) any {
 	return value.String()
 }
 
+// splitBraces gives a copy of the word with its braces split, and whether any of them expands. Bash's
+// own rule: only a brace holding a comma or a range does (`{a,b}`, `{1..3}`), never `{}` or
+// `stash@{0}`. The parser splits a copy, since it rewrites the parts it is given, and turns a brace
+// that does not expand back into plain text.
+func splitBraces(word *syntax.Word) (*syntax.Word, bool) {
+	split := &syntax.Word{Parts: slices.Clone(word.Parts)}
+	syntax.SplitBraces(split)
+	return split, slices.ContainsFunc(split.Parts, func(part syntax.WordPart) bool {
+		_, expands := part.(*syntax.BraceExp)
+		return expands
+	})
+}
+
 // braceWords is the words bash's brace expansion makes of a word whose braces hold only plain
 // text, dropping the empty unquoted ones as bash does, so `{,}` makes an empty list; nil for any
 // other word, or one past maxBraceWords. A word made with `$` or a backtick (`{$,x}HOME` makes
 // `$HOME`) has none, since bash expands it again.
 func (r reader) braceWords(word *syntax.Word) *[]string {
-	split := &syntax.Word{Parts: slices.Clone(word.Parts)}
-	syntax.SplitBraces(split)
-	if !slices.ContainsFunc(split.Parts, func(part syntax.WordPart) bool {
-		_, expands := part.(*syntax.BraceExp)
-		return expands
-	}) || isGlob(word) || !rangesMakeOnlyAlphanumerics(split) {
+	split, expands := splitBraces(word)
+	if !expands || isGlob(word) || !rangesMakeOnlyAlphanumerics(split) {
 		return nil
 	}
 	values, made := []string{}, 0
@@ -418,6 +423,7 @@ func shellWords(source string) result {
 				for i, arg := range node.Args {
 					words[i] = r.word(arg)
 					if word, built := words[i].(dynamic); built {
+						_, word.HasBraces = splitBraces(arg)
 						word.Braces = r.braceWords(arg)
 						words[i] = word
 					}

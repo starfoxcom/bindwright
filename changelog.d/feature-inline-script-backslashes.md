@@ -1,3 +1,0 @@
-### Changed
-
-- **The tool-rules guard refuses fewer inline scripts.** It used to refuse any `python -c`, `node -e` or script fed to an interpreter as a here-document or here-string that held a backslash. Now it refuses only two backslashes in a row that Bash would pass on as one: inside double quotes, or in a here-document whose word has no quotes. A lone backslash runs, and so does any inline script in PowerShell. On Windows, a Claude Code older than 2.1.340 drops one of every two backslashes in any quotes, so there the guard refuses two in a row in single quotes and quoted here-documents too. Own docs to check: `inline script holding a backslash`, `inline script holding backslashes`.
