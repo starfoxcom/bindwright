@@ -17,7 +17,7 @@ pr, issue or release change, or a gh api call that changes. Each write is checke
   of the write twice. The whole command, as written and as its programs get its words, and every file
   it names are then checked too, for every repo the write could go to. A repo, address, folder or
   method given at run time counts as unknown, never as the harmless one. So does the repo of a gh
-  pr, issue or release command whose action or an option's name is given so. A cd is sure to hold only
+  pr, issue or release change whose action or an option's name is given so. A cd is sure to hold only
   when it opens the command and no & in it may start a background job; after any other, every folder
   reached counts, one that is not there yet is unknown, and so is any past the first 16. A number in a
   variable, as in gh issue comment "$N", is judged by the folder's repo and by every repo the rest of

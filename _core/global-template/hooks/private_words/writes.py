@@ -6,10 +6,10 @@ from collections import namedtuple
 from string import ascii_lowercase, ascii_uppercase
 
 from private_words.repos import (
-    folder_repos, NAME, named_repo, possible, union, unknown_repo)
+    folder_repos, NAME, named_repo, possible, union, unknown_repo, unread_options)
 from private_words.words import (
     after_mark, change_folder, command_name, contents, elsewhere, flag_values, FOLDER_COMMANDS,
-    Folders, is_built, is_many, is_option, line_values, may_be_anything, option_in, option_values,
+    Folders, is_built, is_many, is_option, line_values, may_be_anything, may_split, option_in, option_values,
     Options, parse_shell, read_file, readings, shape, source, unwrap)
 
 # What xargs adds to the command it runs.
@@ -44,7 +44,7 @@ GH_REPO_OPTIONS = ("-R", "--repo")
 # How the files of a gh command are found when its options are not sure: a letter that is a switch in
 # any write is one.
 GH_GUESS = Options("".join(GH_SWITCHES.values()), "", GH_LONGS)
-# How the repos of any gh command of a line are found: only -R and --repo take the next word.
+# How the repos of a gh command that is no sure write are found: only -R and --repo take the next word.
 GH_ANY_REPO = Options(ascii_lowercase, ascii_uppercase.replace("R", ""), frozenset({"--repo"}))
 GH_FILE_OPTIONS = ("-F", "--body-file", "--notes-file")
 # The long git options that take a value. --squash is a switch in a merge.
@@ -191,18 +191,20 @@ def gh_options(args):
 
 
 def gh_target(args, options, folders, line):
-    """(resolver, indexes of the words that name the repo): the page address after the action, else
+    """(resolver, indexes of the words that name the repo): the page address the action is given, else
     every --repo value, else the repo gh picks, each with any page address the command names and any
     repo a word built at run time may hold."""
-    held = {index for name, _, index in option_values(args, options)
-            if name not in (*GH_REPO_OPTIONS, "--branch-repo")}
+    taken = option_values(args, options)
+    held = {index for name, _, index in taken if name not in (*GH_REPO_OPTIONS, "--branch-repo")}
     pages = [index for index, word in enumerate(args) if REPO_PAGE.fullmatch(shape(word)) and index not in held]
-    if 2 in pages:
-        return named_repo(shape(args[2])), {2}
-    flagged = flag_values(args, GH_REPO_OPTIONS, options)
-    picked = [named_repo(value) for value, _ in flagged] or [gh_folder(folders, line)]
     # gh issue develop makes its branch in the repo this option names.
-    picked += [named_repo(value) for value, _ in flag_values(args, ("--branch-repo",), options)]
+    branch = [named_repo(value) for value, _ in flag_values(args, ("--branch-repo",), options)]
+    given = {index for _, _, index in taken}
+    target = [index for index, word in enumerate(args) if not is_option(word) and index not in given][2:3]
+    if target and target[0] in pages and not any(may_split(word, line) for word in args[:target[0]]):
+        return union(named_repo(shape(args[target[0]])), *branch), set(target)
+    flagged = flag_values(args, GH_REPO_OPTIONS, options)
+    picked = ([named_repo(value) for value, _ in flagged] or [gh_folder(folders, line)]) + branch
     picked += [possible(named_repo(shape(args[index]))) for index in pages]
     if may_be_anything(args, held, line):
         picked += other_repos(line, args)
@@ -218,7 +220,7 @@ def other_repos(line, own):
         options += repo_option_words(words)
         if command_name(words) == "gh":
             named += [named_repo(value) for value, _ in flag_values(
-                words, GH_REPO_OPTIONS, GH_ANY_REPO)]
+                words, GH_REPO_OPTIONS, gh_options(words[1:]) or GH_ANY_REPO)]
             named.append(api_repo(words[1:]))
     return [possible(resolve) for resolve in named if resolve] + (
         [unknown_repo] if elsewhere(REPO_OPTION, line, options) else [])
@@ -267,7 +269,7 @@ def gh_write(args, folders, line):
         return None
     options = gh_options(args)
     if options is None:
-        return build_write(args, set(), flag_values(args, GH_FILE_OPTIONS, GH_GUESS), folders, (), unknown_repo)
+        return build_write(args, set(), flag_values(args, GH_FILE_OPTIONS, GH_GUESS), folders, (), unread_options)
     resolve, named = gh_target(args, options, folders, line)
     # No folder: the files a release adds are left out, as those of a commit are.
     return build_write(args, named, flag_values(args, GH_FILE_OPTIONS, options), folders, (), resolve)

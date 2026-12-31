@@ -14,6 +14,8 @@ import urllib.request
 
 STATE_PARTS = (".bindwright", "private-words")
 MAX_READ = 1_000_000
+# Stands in for the repo of a gh write whose options cannot be read.
+UNREAD_OPTIONS = "unread options"
 ANSWER_SECONDS = 3600
 LOOKUP_SECONDS = 4
 API_TIMEOUT_SECONDS = 5
@@ -301,6 +303,11 @@ def union(*resolvers):
 
 def unknown_repo(_look):
     return [None]
+
+
+def unread_options(_look):
+    """The resolver of a gh write whose repo cannot be told, since its options cannot be read."""
+    return [UNREAD_OPTIONS]
 
 
 def fixed(repo):

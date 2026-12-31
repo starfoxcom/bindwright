@@ -205,6 +205,9 @@ class ShellWrites(GuardCase):
              f'gh pr create -R o/public-tool -t clean -b clean -p"Roadmap {WORD}"'),
             ("repo joined to a switch", "Bash", f"gh pr create -dRo/public-tool -t clean -b {WORD}"),
             ("branch of an issue", "Bash", f"gh issue develop 5 --name {WORD}-fix"),
+            ("branch of an issue given by its address in another repo", "Bash",
+             "gh issue develop https://github.com/o/private-tool/issues/5 --branch-repo o/public-tool "
+             f"--name {WORD}-fix"),
             ("branch of an issue in another repo", "Bash",
              f"gh issue develop 5 -R o/private-tool --branch-repo o/public-tool --name {WORD}-fix"),
             ("cd from a run-time folder", "Bash", f'cd "$DIR" && git commit -m {WORD}'),
@@ -706,6 +709,9 @@ class WritesInDoubt(TwoRepos):
              f'gh pr "$ACTION" 5 --comment -R o/public-tool -b "{WORD} note"'),
             ("repo after joined text that ends in a capital", "Bash",
              f'gh pr merge 5 -$METHOD -tA -R o/public-tool -b "{WORD} cleanup"'),
+            ("page address after an action behind the address of another repo", "Bash",
+             "gh pr -R https://github.com/o/private-tool comment https://github.com/o/public-tool/pull/5 "
+             f"--body {WORD}"),
             ("repo in front of an action in a variable", "Bash",
              f'gh pr -R o/public-tool "$ACTION" 5 -b "{WORD} note"'),
             ("repo joined to a variable", "Bash", f'gh issue create --repo="$REPO" --body {WORD}'),
@@ -810,6 +816,10 @@ class WritesInDoubt(TwoRepos):
         message = "\"$(cat <<'EOF'\nclean\nEOF\n)\""
         return (
             ("file a release adds", "Bash", "gh release create v1 file.txt --notes clean"),
+            ("page address of a private repo after a text and a public repo", "Bash",
+             f"gh pr comment -R o/public-tool -b {WORD} https://github.com/o/private-tool/pull/5"),
+            ("joined text that starts like a repo beside a number in a variable", "Bash",
+             f'gh issue comment "$N" -R o/private-tool -b"Removed {WORD}"'),
             ("text of an action in a variable that starts like a file option", "Bash",
              'gh pr "$ACTION" 5 -b"Fixed typo"'),
             ("number in a variable in the private repo", "Bash",
@@ -1278,12 +1288,14 @@ class LookupNames(GuardCase):
                     self.assertIsNone(hook.plans.refusal(words, self.shell(command), look))
             with self.subTest("a page address the write may go to"):
                 look = hook.repos.Lookups(self.repo, time.monotonic() + 25, words)
-                command = f"gh pr merge -s https://github.com/clients/{WORD}/pull/5 -b {WORD}"
+                command = f"gh pr merge $HOW https://github.com/clients/{WORD}/pull/5 -b {WORD}"
                 self.assertIn("not clear which repo", hook.plans.refusal(words, self.shell(command), look))
-            with self.subTest("a text that looks like a repo beside an action in a variable"):
-                look = hook.repos.Lookups(self.repo, time.monotonic() + 25, words)
-                command = f'gh pr "$ACTION" 5 -b"Removed docs/{WORD}/parser"'
-                self.assertIn("not clear which repo", hook.plans.refusal(words, self.shell(command), look))
+            for command in (f'gh pr "$ACTION" 5 -b"Removed docs/{WORD}/parser"',
+                            f"gh pr merge 5 -$METHOD -R o/private-tool -b {WORD}",
+                            "gh pr merge 5 -$METHOD -R o/private-tool -dF none.md"):
+                with self.subTest("an action or an option in a variable", command=command):
+                    look = hook.repos.Lookups(self.repo, time.monotonic() + 25, words)
+                    self.assertIn("write each of them in full", hook.plans.refusal(words, self.shell(command), look))
             client = os.path.join(self.home, "client").replace("\\", "/")
             self.git("init", "-q", client)
             self.git("-C", client, "remote", "add", "origin", f"https://github.com/clients/{WORD}")

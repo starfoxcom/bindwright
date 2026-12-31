@@ -5,7 +5,7 @@ import re
 import time
 
 from private_words.repos import (
-    fixed, home_path, Lookups, NAME, read_json, save, STATE_PARTS, unknown_repo)
+    fixed, home_path, Lookups, NAME, read_json, save, STATE_PARTS, unknown_repo, UNREAD_OPTIONS)
 from private_words.writes import shell_plan
 
 TABS_KEEP_SECONDS = 3 * 86400
@@ -27,6 +27,8 @@ GITHUB_OWNERS = frozenset(
     "features about explore apps enterprise codespaces new organizations".split())
 UNCLEAR = (", and it is not clear which repo it goes to: write the repo in the command, with --repo or in"
            " the address, or run the write from its folder.")
+NOT_IN_FULL = (", and the action or an option of the gh command is not written out, so its repo cannot be told:"
+               " write each of them in full.")
 UNSEEN = "BLOCKED (private words): a listed word would go unseen in {}"
 PLAINLY = (" Write it as plain commands, with each file made first, as UTF-8 text of at most a million bytes,"
            " and named by its whole path.")
@@ -107,8 +109,8 @@ def prune_folder(folder):
 
 def repo_reason(repo, look):
     """Why a write to repo is refused when it holds, or may hold, a listed word; None when it may run."""
-    if repo is None:
-        return UNCLEAR
+    if repo is None or repo == UNREAD_OPTIONS:
+        return NOT_IN_FULL if repo else UNCLEAR
     if not all(re.fullmatch(NAME, part) for part in repo):
         return None
     reason = {"public": PUBLIC, None: NO_ANSWER}.get(look.state(repo))
