@@ -16,8 +16,10 @@ of two ways:
 - In doubt: a word is built at run time, a body comes from another program, or the line names a file
   of the write twice. The whole command and every file it names are then checked too, for every
   repo the write could go to. A repo, address, folder or method given at run time counts as
-  unknown, never as the harmless one, a program given so counts as each it may be, and after a cd
-  that may not hold every folder reached counts. A number in a variable, as in gh issue comment "$N", is
+  unknown, never as the harmless one. A cd is sure to hold only when it opens the command; after
+  any other, every folder reached counts. A program in a variable is known by the plain word after
+  it, or by a git, gh or web command the line gives the variable. A number in a variable, as in gh
+  issue comment "$N", is
   judged by the folder's repo and by every repo the rest of the line names, since the variable may
   hold it: each github.com or API address outside the write's own literal words, and each --repo or
   API address of another gh command. A --repo that is no command's option counts as unknown, and so
@@ -26,8 +28,9 @@ of two ways:
   judged by the API address written in it, and in the same way when a variable in it may hold
   another.
 
-A file a write publishes that cannot be found before the command runs, as with a variable in its
-path, refuses the write unless its repo is one a visitor cannot see.
+A file a write publishes that cannot be read before the command runs, as with a variable in its path
+or one not there yet, refuses the write unless its repo is one a visitor cannot see, or the line
+writes all of it with echo, printf or a heredoc.
 
 A command the parser cannot read is checked as its raw text and the files it names against the
 session folder's repos, and an unknown one when it names a repo or a folder itself.

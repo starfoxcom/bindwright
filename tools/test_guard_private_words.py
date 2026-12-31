@@ -945,6 +945,17 @@ class UnsettledWrites(TwoRepos):
             ("standard input", "Bash", 'gh pr create --title t -F - < "$D/msg.md"', True),
             ("plain name in an unknown folder", "Bash",
              'cd "$DIR" && gh pr create -R o/public-tool --body-file body.md', True),
+            ("file that is not there yet", "Bash",
+             "npm run notes && gh release create v1 --notes-file dist/notes.md", True),
+            ("file a later command of the line writes", "Bash",
+             'make | tee build.log && gh pr create --title t --body-file "$F"', True),
+            ("file beside the one the line writes", "Bash",
+             'echo a > "$F.log"; gh pr create --title t --body-file "$F"', True),
+            ("file the line adds to", "Bash", 'echo a >> "$F"; gh pr create --title t --body-file "$F"', True),
+            ("folder git is given in a variable", "Bash", 'git -C "$DIR" commit -F msg.md', True),
+            ("file printed into the body", "Bash", 'gh pr create --title t --body "$(cat "$DIR/notes.md")"', True),
+            ("file read into the body", "Bash", 'gh pr create --title t --body "$(<"$F")"', True),
+            ("file printed for a person", "Bash", 'cat "$LOG"; gh pr create --title t --body "$(date)"', False),
             ("private repo by name", "Bash", 'gh pr create -R o/private-tool --body-file "$F"', False),
             ("clean file the line writes", "Bash",
              'F=$(mktemp); cat > "$F" <<EOF\nClean.\nEOF\ngh pr create --title t --body-file "$F"', False),
@@ -954,6 +965,8 @@ class UnsettledWrites(TwoRepos):
              'F=$(mktemp); echo clean > "$F"; gh pr create --title t --body-file="$F"', False),
             ("wget file joined to its option", "Bash", f'wget --post-file="$F" {api}', True),
             ("API read that writes its answer", "Bash", 'gh api repos/o/public-tool/issues > "$F"', False),
+            ("curl user name and wget time limit", "Bash",
+             f"curl -u me@example.com -d t=1 {api}; wget -T 30 --post-data=t=1 {api}", False),
             ("PowerShell body without a file", "PowerShell", f"irm -Method Post -Body @{{t = 1}} {api}", False)))
         self.check(self.private, (
             ("commit in a private repo", "Bash", 'git commit -F "$F"', False),
@@ -970,11 +983,25 @@ class UnsettledWrites(TwoRepos):
              f'if [ -n "$X" ]\nthen\n  cd "{self.private}"\nfi\ngit commit -m {WORD}', True),
             ("cd after a test", "Bash", f'[ -f x ] && cd "{self.private}"; git commit -m {WORD}', True),
             ("cd after a failure", "Bash", f'make || cd "{self.private}"; git commit -m {WORD}', True),
+            ("cd before an or", "Bash",
+             f'test -d x && cd "{self.private}" || git commit -m {WORD}', True),
+            ("cd in a list sent to the background", "Bash",
+             f'cd "{self.private}" && sleep 1 &\ngit commit -m {WORD}', True),
+            ("cd on the line after an and", "Bash",
+             f'[ -d x ] && \\\ncd "{self.private}"\ngit commit -m {WORD}', True),
+            ("cd that leaves when it fails", "Bash",
+             f'set -e\ncd "{self.private}" || exit 1\ngit commit -m {WORD}', False),
+            ("cd in a comment before one in an if", "Bash",
+             f'# cd there\nif [ -d x ]; then cd "{self.private}"; fi; git commit -m {WORD}', True),
             ("cd in a pipe", "Bash", f'cd "{self.private}" | cat; git commit -m {WORD}', True),
             ("cd with its errors hidden", "Bash", f'cd "{self.private}" 2>&1; git commit -m {WORD}', False),
-            ("cd in one list with the commit", "Bash",
-             f'git status && cd "{self.private}" && git commit -m {WORD}', False),
-            ("cd on a line of its own", "Bash", f'make || true\ncd "{self.private}"\ngit commit -m {WORD}', False)))
+            ("cd that opens a list with the commit", "Bash",
+             f'cd "{self.private}" && git add . && git commit -m {WORD}', False)))
+        for name in ("api", "web"):
+            os.makedirs(os.path.join(self.private, name))
+        self.check(self.private, (
+            ("two subshells of a private repo", "Bash",
+             f"(cd api && npm test); (cd web && npm test); git commit -m {WORD}", False),))
 
     def test_a_program_in_a_variable_counts_as_each_it_may_be(self):
         self.check(self.repo, (
@@ -983,10 +1010,12 @@ class UnsettledWrites(TwoRepos):
             ("gh a command finds", "Bash", f"$(command -v gh) issue create --title t --body {WORD}", True),
             ("git behind a runner", "Bash", f'GIT=git; timeout 60 "$GIT" commit -m {WORD}', True),
             ("whole command", "Bash", f'CMD="gh pr create --title t --body {WORD}"; $CMD', True),
+            ("command in front of its options", "Bash", f'GC="git commit"; $GC -m {WORD}', True),
             ("read", "Bash", f'"$GH" pr list --search {WORD}', False),
             ("another program", "Bash", f'"$PY" build.py {WORD}; git merge-base a b', False)))
         self.check(self.private, (
-            ("private repo", "Bash", f'"$GH" pr create --title t --body {WORD}', False),))
+            ("private repo", "Bash", f'"$GH" pr create --title t --body {WORD}', False),
+            ("script beside a private commit", "Bash", f'"$PY" "$SCRIPT" build; git commit -m {WORD}', False)))
 
     def test_a_repo_the_session_gives_gh_counts(self):
         with unittest.mock.patch.dict(os.environ, {"GH_REPO": "o/public-tool"}):
@@ -1001,6 +1030,7 @@ class UnsettledWrites(TwoRepos):
             ("message file", "Bash", "git commit -F msg.md", True),
             ("clean message file", "Bash", "git commit -F body.md", False),
             ("file in a variable", "Bash", 'gh pr create --title t --body-file "$F"', True),
+            ("file on the next line", "Bash", 'gh pr create --title t \\\n  --body-file "$F"', True),
             ("clean API field", "Bash", "gh api repos/o/public-tool/issues -F title=clean", False)),
             helper=os.path.join(self.home, "none"))
         self.check(self.private, (
@@ -1157,6 +1187,9 @@ class LookupNames(GuardCase):
                 with self.subTest(name):
                     look = hook.repos.Lookups(self.repo, time.monotonic() + 25, words)
                     self.assertIn("not clear which repo", hook.plans.refusal(words, self.shell(command), look))
+            with self.subTest("folder of a subshell, from a folder without a repo on GitHub"):
+                look = hook.repos.Lookups(self.home, time.monotonic() + 25, words)
+                self.assertIn("not clear which repo", hook.plans.refusal(words, self.shell(command), look))
         self.assertEqual(asked, [])
 
 

@@ -8,8 +8,9 @@ from private_words.repos import (
     API_HOST, folder_repos, NAME, named_repo, possible, union, unknown_repo)
 from private_words.words import (
     after_mark, change_folder, CMDLETS, command_name, contents, elsewhere, flag_values, FOLDER_COMMANDS,
-    FOLDER_WORD, Folders, is_built, is_many, is_option, is_placed, is_written, line_values, may_be_anything,
-    parse_shell, PROGRAMS, read_file, shape, source, SWITCHES, unwrap)
+    FOLDER_WORD, Folders, is_built, is_many, is_option, is_written, line_values, may_be_anything,
+    parse_shell, printed_files, PROGRAMS, read_file, shape, source, SWITCHES, unwrap,
+    VARIABLE)
 
 # What xargs adds to the command it runs.
 XARGS_WORDS = [{"dynamic": "$@", "shape": "\0", "canBeMany": True}]
@@ -55,14 +56,16 @@ HTTP_METHOD = re.compile(r"-[A-Za-z]*X|--request|--method")
 CMDLET_SENDS = re.compile(r"-(?i:me|b|inf|form|cu)")
 HTTP_READS = re.compile(r"(?i:-[a-z]*X|--request|--method|-Method)[ =:]?(?i:GET|HEAD)(?: |\Z)")
 # A curl or wget word that names a file to send, after @ or <, and an option whose value is one.
-HTTP_FILE = re.compile(r"(?:-[A-Za-z]|--[\w-]+=)?[\w\[\].-]*=?[@<]")
+HTTP_FILE = re.compile(r"(?:-[A-Za-z]|[\w\[\].-]+=)?[@<]")
 HTTP_FILE_OPTION = re.compile(r"--(?:[\w-]*-file|config)|-[A-Za-z]*[TK]|-(?i:inf\w*)")
-# A file a program reads as its input, when a variable holds part of its path.
-BUILT_INPUT = re.compile(r"(?<!<)<\s*([\"']?[^\s<>\"'()]*\$[^\s\"')]*[\"']?)")
+# A file a program reads as its input.
+INPUT = re.compile(r"(?<!<)<\s*([\"']?[^\s<>\"'()&]+[\"']?)")
 # In a command nobody could read: a word that may move a write, and a file it may publish.
 MAY_MOVE = re.compile(r"(?<![\w-])(?:-C|--git-dir|--work-tree)\b|\b(?:GIT_DIR|GH_REPO)\b")
-RAW_FILE = re.compile(r"\b(?:git|gh)\b[^|;\n]*?\s(?:-F|--file|--body-file|--notes-file|--input)(?:\s+|=)[\"']?"
-                      r"(?:[\w\[\]]+=@)?(?![\w\[\]]+=)([^\s\"']+)")
+RAW_FILE = re.compile(r"(?<!\S)(?:-[A-Za-z]*F|--(?:[\w-]*-)?file|--input)(?:\s+|=)[\"']?(?:[\w\[\]]+=@)?(?![\w\[\]]+=)"
+                      r"([^\s\"']+)|(?<=[\s=])@[\"']?([^\s\"']*\$[^\s\"']*)")
+# A program a write uses, by its name in a variable's value.
+PROGRAM_WORD = re.compile(r"(?<![\w-])(?:git|gh|curl|wget)(?![\w-])", re.IGNORECASE)
 FILE_NAME = re.compile(r"[^\s\"'|&<>()]*\.\w+")
 HEREDOC = re.compile(r"<<-?\s*[\"']?(\w+)[\"']?[^\n]*\n.*?\n?\s*\1\b", re.DOTALL)
 TOKEN_ENDS = re.compile(r"[\s\"'()<>|;&=@,{}\x60]+")
@@ -76,8 +79,8 @@ IN_DOUBT = (" Part of this write's text is only known when it runs, so the whole
 Line = namedtuple("Line", "raw shell commands values own")
 # text: what the write publishes. resolve: gives its repos. blank: the words that name its files and
 # repo. names: the files among its words. given: the files its options publish, as words. doubt: its text
-# may hold more than its words show.
-Write = namedtuple("Write", "text resolve blank names given doubt")
+# may hold more than its words show. sources: the folders its files are read from.
+Write = namedtuple("Write", "text resolve blank names given doubt sources")
 
 
 def build_write(args, skipped, files, sources, folders, resolve):
@@ -96,7 +99,7 @@ def build_write(args, skipped, files, sources, folders, resolve):
     texts = words + [text for _, text in given if text is not None] + contents(pieces, folders)
     blank = [args[index] for index in skipped if index < len(args) and isinstance(args[index], str)]
     return Write("\n".join(texts), resolve, blank, names, [path for path, _ in given if path is not None],
-                 any(map(is_built, args)) or "-" in pieces or None in [text for _, text in given])
+                 any(map(is_built, args)) or "-" in pieces or None in [text for _, text in given], sources)
 
 
 def git_write(args, folders, line):
@@ -338,9 +341,10 @@ def http_files(words):
     for index, word in enumerate(words[1:], 1):
         if HTTP_FILE_OPTION.fullmatch(shape(word).partition("=")[0]) and "=" in shape(word):
             found.append((after_mark(word, "="), index))
-        elif HTTP_FILE.match(shape(word)) and command_name(words) not in CMDLETS:
+        elif command_name(words) not in CMDLETS and (HTTP_FILE.match(shape(word)) or re.match(
+                r"--data-urlencode [^=@]+@", f"{shape(words[index - 1])} {shape(word)}")):
             found.append((after_mark(word), index))
-        elif HTTP_FILE_OPTION.fullmatch(shape(words[index - 1])):
+        elif HTTP_FILE_OPTION.fullmatch(shape(words[index - 1])) and not shape(word).isdigit():
             found.append((word, index))
     return found
 
@@ -379,23 +383,28 @@ def http_write(words, folders, line):
 
 
 def built_write(words, folders, line):
-    """The Write of a command whose program a variable holds: the one it is with each program its
-    words fit. Without a plain word after it the variable may hold a whole command, so all of the
-    line counts, for every repo it could reach."""
-    if any(isinstance(word, str) and not is_option(word) for word in words[1:]):
-        found = (write(words[1:], folders, line) for write in (gh_write, git_write))
-        return next(filter(None, found), None) or http_write(words, folders, line)
-    resolve = union(folder_repos(folders), gh_folder(folders, line), *other_repos(line, []))
-    return Write("", resolve, [], [], [], True)
+    """The Write of a command whose program a variable holds: the one its first word names, or, when
+    that is no plain word, all of a line that gives the variable a git, gh or web command."""
+    first = words[1] if len(words) > 1 else None
+    if isinstance(first, str) and not is_option(first):
+        write = gh_write if first in (*GH_ACTIONS, "api") else git_write
+        return write(words[1:], folders, line) or http_write(words, folders, line)
+    name = VARIABLE.search(source(words[0]))
+    values = line.values.get(name.group(1).upper(), []) if name else []
+    may_write = PROGRAM_WORD.search(" ".join([source(words[0]), *map(source, values)]))
+    return Write("", unknown_repo, [], [], [], True, folders) if may_write else None
 
 
 def unseen_file(write, line, folders):
-    """The name of a file a write publishes that nobody can find before the line runs, or None. One
+    """The name of a file a write publishes that cannot be read before the line runs, or None. One
     the line writes itself is in the line's text."""
-    reads_input = "-" in write.given
-    given = write.given + ([{"dynamic": path} for path in BUILT_INPUT.findall(line.raw)] if reads_input else [])
-    return next((source(path).strip("\"'").replace("\0", "...") for path in given
-                 if path != "-" and not is_placed(folders, path) and not is_written(path, line)), None)
+    given = [(path, write.sources) for path in write.given if path != "-"]
+    if write.doubt:
+        given += [(path, folders) for path in printed_files(line, write.text)]
+    if "-" in write.given:
+        given += [(path if "$" in path else path.strip("\"'"), folders) for path in INPUT.findall(line.raw)]
+    return next((source(path).strip("\"'").replace("\0", "...") for path, places in given
+                 if read_file(places, path) is None and not is_written(path, line)), None)
 
 
 def line_text(write, line, folders, cleared):
@@ -429,7 +438,8 @@ def raw_plan(line, look, note):
     moves = any(pattern.search(line.raw) for pattern in (REPO_OPTION, REPO_LINK, FOLDER_WORD, MAY_MOVE))
     resolve = union(gh_folder(here, line), *([unknown_repo] if moves else []))
     text = "\n".join([line.raw, *contents(TOKEN_ENDS.split(line.raw), here)])
-    unseen = [name for name in RAW_FILE.findall(line.raw) if name != "-" and read_file(here, name) is None]
+    names = ["".join(found) for found in RAW_FILE.findall(line.raw)]
+    unseen = [name for name in names if name != "-" and read_file(here, name) is None]
     return [(text, resolve, NOT_READ.format(note))] + [(None, resolve, name) for name in unseen]
 
 

@@ -26,12 +26,20 @@ VARIABLE = re.compile(r"\$\{?(?:\w+:)?(\w+)")
 QUOTED_HEREDOC = re.compile(r"\$\(\s*cat <<-?\s*([\"'])(\w+)\1\n.*?\n?\s*\2\s*\)", re.DOTALL)
 FOLDER_WORD = re.compile(r"(?<![\w.-])(?:" + "|".join(sorted(FOLDER_COMMANDS)) + r")(?![\w.-])",
                          re.IGNORECASE)
-# A place in a line where a folder command may not run, or runs in a shell of its own.
-BLOCK_START = re.compile(r"[(\x60]|(?:^|[;&|\n]|\b(?:then|do|else)\b)\s*"
-                         r"(?:if|for|while|until|select|case|function|\{)(?=\s)|"
-                         r"\b(?:try|else|finally|do)\s*\{")
-# A command up to an end that keeps it in the line's own shell.
-SURE_END = re.compile(r"(?:[^;&|\n]|(?<=[<>])&|&(?=>))*(?:;|\n|&&|\|\||\Z)")
+# The start of a line whose folder commands are sure to have run, in the line's own shell: after
+# comments and set options, one after another, each before && or ; or a line break.
+SURE_FOLDERS = re.compile(
+    r"(?:[ \t\r\n]*(?:\#[^\n]*\n|set[ \t]+-[^\n;&|]*[;\n]|"
+    r"(?:" + "|".join(sorted(FOLDER_COMMANDS)) + r")(?:[ \t]+(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s;&|<>()\"'#]+))*"
+    r"(?:[ \t]*\d?>[ \t]*(?:&\d|[^\s;&|<>()]+))*[ \t]*(?:&&|;|\r?\n|\|\|[ \t]*(?:exit|return)[ \t\d]*[;\n])))*",
+    re.IGNORECASE)
+# A folder command that opens a statement.
+FOLDER_START = re.compile(r"(?:^|[;\n]|&&)\s*(?:" + "|".join(sorted(FOLDER_COMMANDS)) + r")(?![\w.-])", re.IGNORECASE)
+# An & that sends a list to the background, where its cd changes no folder of the line.
+BACKGROUND = re.compile(r"(?<![&<>|])&(?![&>\d])")
+# A file bash reads in place, as in $(<notes.md), and the programs that print a file as it is.
+INPUT_FILE = re.compile(r"\$\(<\s*([^)]+)\)")
+PRINTERS = frozenset({"cat", "type", "gc", "get-content"})
 NO_NODE = "Node 18 or later is not on PATH: install Node, then run /bindwright:update"
 NO_PARSER = "Bindwright's helper is missing: run /bindwright:update to install it"
 BROKEN = "the parser gave no reading"
@@ -204,44 +212,36 @@ def change_folder(folder, args):
     return os.path.normpath(os.path.join(folder, expand_path(target)))
 
 
-def is_sure(raw, start):
-    """Whether the folder command at start has run, in the line's own shell, before any later command
-    does: it opens the line or follows a ; or a line break, or a && in a list that is the rest of the
-    line, and no pipe or & ends it."""
-    before = raw[:start].rstrip(" \t\r")
-    if not SURE_END.match(raw, start):
-        return False
-    return before[-1:] in ("", ";", "\n") or before.endswith("&&") and not re.search(r"[;\n]", raw[start:])
-
-
 class Folders:
-    """The folder each command of a line runs in. A line that changes folder in a subshell, a block
-    or a list that may stop before it leaves it unknown which change holds, so there every folder
-    reached so far counts."""
+    """The folder each command of a line runs in. Only folder commands that open the line are sure to
+    hold. From any other one on, every folder reached so far counts, and the next one may start from
+    each of them."""
 
     def __init__(self, session, line):
-        self.current = session
-        self.pushed = []
         self.reached = [session]
-        changes = any(command_name(words) in FOLDER_COMMANDS for words in line.commands)
-        starts = [match.start() for match in FOLDER_WORD.finditer(line.raw)]
-        self.is_doubtful = changes and bool(starts) and (
-            bool(BLOCK_START.search(line.raw[:starts[-1]]))
-            or not all(is_sure(line.raw, start) for start in starts))
+        self.pushed = []
+        is_plain = line.shell == "powershell" or not BACKGROUND.search(line.raw)
+        opening = re.sub(r"#[^\n]*", "", SURE_FOLDERS.match(line.raw).group())
+        self.sure = len(FOLDER_START.findall(opening)) if is_plain else 0
 
     def follow(self, name, args):
-        """Moves to the folder a folder command gives."""
+        """Moves to the folders a folder command gives. One that is not there counts as unknown, or
+        not at all beside others that are."""
+        if name in PUSH_COMMANDS:
+            self.pushed.append(self.reached)
         if name in POP_COMMANDS:
-            self.current = self.pushed.pop() if self.pushed else None
+            moved = self.pushed.pop() if self.pushed else [None]
         else:
-            if name in PUSH_COMMANDS:
-                self.pushed.append(self.current)
-            self.current = change_folder(self.current, args)
-        self.reached.append(self.current)
+            moved = [change_folder(folder, args) for folder in self.reached]
+        self.sure -= 1
+        if self.sure < 0:
+            moved = self.reached + moved
+            moved = [folder for folder in moved if folder is None or os.path.isdir(folder)] or moved
+        self.reached = list(dict.fromkeys(moved))
 
     def now(self):
         """The folders a command here may run in; None among them is one that cannot be known."""
-        return tuple(dict.fromkeys(self.reached)) if self.is_doubtful else (self.current,)
+        return tuple(self.reached)
 
 
 def flag_values(args, short, longs):
@@ -296,10 +296,19 @@ def after_mark(word, mark="[@<]"):
 
 
 def is_written(path, line):
-    """Whether a line writes a file itself, by the same spelling, so its text is in the line."""
-    name = re.escape(source(path).strip("\"'"))
-    return bool(re.search(r"(?:>\|?|\b(?:tee|out-file|set-content)\b[^|;\n]*?)\s*[\"']?" + name,
-                          line.raw, re.IGNORECASE))
+    """Whether a line writes all of a file itself with echo, printf or a heredoc, so its text is in the line."""
+    name = "[\"']?" + re.escape(source(path).strip("\"'")) + "[\"']?(?=[\\s;&|)]|\\Z)"
+    return bool(re.search(r"(?:^|[;&|\n])\s*(?:(?:echo|printf)\b[^;&|<>\n]*(?<!>)>\s*" + name
+                          + r"|cat\s*(?:<<[^\n<>]*(?<!>)>\s*" + name + r"|>\s*" + name + r"\s*<<))", line.raw))
+
+
+def printed_files(line, text):
+    """The files a write's text, or a value the line gives a variable, prints with cat or
+    Get-Content, or reads with $(<)."""
+    text = "\n".join([text, *(source(value) for values in line.values.values() for value in values)])
+    words = [word for command in line.commands if command_name(command) in PRINTERS
+             for word in command[1:] if not is_option(word) and source(word) in text]
+    return words + [path if "$" in path else path.strip("\"'") for path in INPUT_FILE.findall(text)]
 
 
 def contents(names, folders):

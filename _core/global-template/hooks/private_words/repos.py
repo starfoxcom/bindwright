@@ -327,4 +327,4 @@ def folder_repos(folders, for_gh=False):
     """The resolver of the repos a write from any of the folders may go to. Of several, each is one
     it only may go to."""
     found = union(*[lambda look, folder=folder: look.repos(folder, for_gh) for folder in folders])
-    return lambda look: (possible(found) if len(found(look)) > 1 else found)(look)
+    return lambda look: (possible(found) if len(folders) > 1 or len(found(look)) > 1 else found)(look)
