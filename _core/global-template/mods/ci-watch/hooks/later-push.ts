@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Watch } from '../types'
-import { gitIn, isSessionFolder } from './branch'
+import { gitIn, isSessionFolder, readCommits } from './branch'
 import { systemPath } from './command'
 import { ghApi, tipOf } from './nothing-new'
 import { plainPushNames } from './plain'
@@ -10,21 +10,22 @@ import { pushLandsUpdate } from './update-pr'
 
 type PlainPush = NonNullable<ReturnType<typeof plainPushNames>>
 
-// Which open PRs of this session a push changes. git itself says which refs the push would update and where, through
-// a dry run of the same push; for a push from another folder, that clone's config says only where it sends, so one
-// that may reach a PR's repo changes it. A PR is changed when one of those updates lands on its branch in its repo and
-// carries other own work than its head on GitHub: its diff from where it leaves its base branch, at the tip GitHub
-// shows now, read as git's patch ID of each file. Line numbers do not count, so a push that only merges the base in
-// leaves it as it was, while whitespace and the context lines keep what each change holds and where it sits; only in
-// a file the base changed too may the context lines differ. A push after which the PR holds only what a Bindwright
-// update wrote (update-pr.ts) brings no work of its own either. Any answer that is not a clean yes counts as a
-// change.
+// Which open PRs of this session a push changes. git itself says which refs the push would update and where,
+// through a dry run of the same push; for a push from another folder, that clone's config says only where it sends,
+// so one that may reach a PR's repo changes it, unless pushLandsUpdate (update-pr.ts) passes the one branch it
+// names. A PR is changed when one of those updates lands on its branch in its repo and carries other own work than
+// its head on GitHub: its diff from where it leaves its base branch, at the tip GitHub shows now, read as git's patch
+// ID of each file. Line numbers do not count, so a push that only merges the base in leaves it as it was, while
+// whitespace and the context lines keep what each change holds and where it sits; only in a file the base changed
+// too may the context lines differ. A push that pushLandsUpdate passes brings no work of its own either. Any answer
+// that is not a clean yes counts as a change.
 
 /**
  * One ref a push would update: the remote's address, the local source and remote destination, and git's flag. A push
- * from another folder updates refs this clone cannot name, so its source and destination are empty.
+ * from another folder names its `clone`; its destination is empty, since that clone's config may send the branch
+ * under another name, and so is its source unless it is the commit of the one branch the push names.
  */
-type Update = { remote: string; from: string; to: string; flag: string }
+type Update = { remote: string; from: string; to: string; flag: string; clone?: string }
 
 // `--porcelain` prints `To <address>`, then a `<flag>\t<from>:<to>\t<summary>` line per ref, then `Done`. The flag is
 // `=` for a ref already up to date and `!` for one the remote would reject; neither changes the remote.
@@ -73,12 +74,7 @@ async function remotesOf($: EngineInterface, folder: string, named?: string): Pr
  * config, which contacts no remote and runs nothing the clone configures before the command is approved. Undefined
  * when git cannot say for any of them.
  */
-async function pushAddressesOf($: EngineInterface, { names, folder = '' }: PlainPush): Promise<string[] | undefined> {
-  const isWindows = (await $.env.get('OS')) === 'Windows_NT'
-  // On Windows only a Git Bash drive path (/c/...) has a Windows form here: a mount such as /tmp has none, and a bare
-  // `C:` would be that drive's current folder, not its root.
-  if (isWindows && /^\/(?![A-Za-z]\/)/.test(folder)) return undefined
-  const clone = systemPath(folder, isWindows)
+async function pushAddressesOf($: EngineInterface, names: string[], clone: string): Promise<string[] | undefined> {
   const addresses: string[] = []
   for (const remote of (await remotesOf($, clone, names[0])) ?? []) {
     const run = await gitIn($, clone, ['remote', 'get-url', '--push', '--all', remote])
@@ -89,10 +85,27 @@ async function pushAddressesOf($: EngineInterface, { names, folder = '' }: Plain
   return addresses.length > 0 ? addresses : undefined
 }
 
-// The updates of a push from another folder: a ref this clone cannot name at each address it sends to.
+// The commit a push from `clone` sends when it names one branch of it and deletes nothing, else ''.
+async function branchTip($: EngineInterface, { names, isDelete }: PlainPush, clone: string): Promise<string> {
+  const [, branch = '', ...others] = names
+  if (isDelete || others.length > 0 || !/^\w[\w./-]*$/.test(branch)) return ''
+  const args = ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${branch}^{commit}`]
+  const run = await readCommits($, clone, args)
+  return run.exitCode === 0 && /^[0-9a-f]{40,64}$/.test(run.out) ? run.out : ''
+}
+
+// The updates of a push from another folder, one for each address it sends to.
 async function elsewhere($: EngineInterface, push: PlainPush): Promise<Update[] | undefined> {
-  const addresses = await pushAddressesOf($, push)
-  return addresses?.map(remote => ({ remote, from: '', to: '', flag: '' }))
+  const { names, folder = '' } = push
+  const isWindows = (await $.env.get('OS')) === 'Windows_NT'
+  // On Windows only a Git Bash drive path (/c/...) has a Windows form here: a mount such as /tmp has none, and a bare
+  // `C:` would be that drive's current folder, not its root.
+  if (isWindows && /^\/(?![A-Za-z]\/)/.test(folder)) return undefined
+  const clone = systemPath(folder, isWindows)
+  const addresses = await pushAddressesOf($, names, clone)
+  if (addresses === undefined) return undefined
+  const from = await branchTip($, push, clone)
+  return addresses.map(remote => ({ remote, from, to: '', flag: '', clone }))
 }
 
 // Whether a remote's address may be the PR's head repo (`owner/name`): its last two path parts name it, `.git`
@@ -195,10 +208,10 @@ async function isSameWork(
 }
 
 // Whether the updates leave the PR's own work as GitHub shows it: none lands on its branch in its head repo, or each
-// one that does carries the same patch ID as its head or leaves the PR only a Bindwright update's own files. Deleting
+// one that does carries the same patch ID as its head or is one pushLandsUpdate passes. Deleting
 // the branch changes it, and so does a push after a commit in the same command, whose work the branch does not hold
-// yet, or a push from another folder to its head repo, whose refs the shell's clone does not read. The base branch
-// lives in `baseRepo`.
+// yet. A push from another folder to its head repo is read in that clone, by pushLandsUpdate alone. The base
+// branch lives in `baseRepo`.
 async function leavesWork(
   $: EngineInterface, baseRepo: string, pr: PrRefs, updates: readonly Update[], push: PlainPush,
 ) {
@@ -211,12 +224,15 @@ async function leavesWork(
   if (onPr.length === 0) return true
   if (push.commitsFirst || !pr.base || !pr.head || onPr.some(u => u.flag === '-' || !u.from)) return false
   const baseTip = await tipOf($, baseRepo, pr.base)
-  const theirs = baseTip === undefined ? undefined : await fileWork($, baseTip, pr.head, CONTEXT)
-  if (baseTip === undefined || theirs === undefined) return false
+  if (baseTip === undefined) return false
   const refs = { base: pr.base, baseTip, head: pr.branch }
-  for (const { from } of onPr) {
-    const isSame = await isSameWork($, baseTip, pr.head, theirs, from)
-    if (!isSame && !(await pushLandsUpdate($, baseRepo, refs, { prHead: pr.head, tip: from }))) return false
+  for (const { from, clone } of onPr) {
+    if (clone === undefined) {
+      const theirs = await fileWork($, baseTip, pr.head, CONTEXT)
+      if (theirs === undefined) return false
+      if (await isSameWork($, baseTip, pr.head, theirs, from)) continue
+    }
+    if (!(await pushLandsUpdate($, baseRepo, refs, { prHead: pr.head, tip: from, clone }))) return false
   }
   return true
 }

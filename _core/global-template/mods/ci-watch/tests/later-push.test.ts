@@ -349,6 +349,36 @@ for (const row of HELD_ROWS) {
   })
 }
 
+// A push from another clone that names one of its branches is read in that clone, by pushLandsUpdate alone.
+const OTHER = '/p/other'
+const FROM_OTHER = `git -C ${OTHER} push origin`
+const OTHER_ROWS: { name: string; command: string; state?: Partial<Seen>; refused: boolean }[] = [
+  { name: 'only the held file goes on', command: `${FROM_OTHER} feature/x`, refused: false },
+  {
+    name: 'other work too is refused',
+    command: `${FROM_OTHER} feature/x`,
+    state: { pushedFiles: [HELD_FILE, { path: 'src/x.ts', status: 'M', text: 'x' }] },
+    refused: true,
+  },
+  { name: 'a branch that clone lacks is refused', command: `${FROM_OTHER} feature/y`, refused: true },
+  { name: 'no named branch is refused', command: `git -C ${OTHER} push`, refused: true },
+  { name: 'a deleted branch is refused', command: `${FROM_OTHER} --delete feature/x`, refused: true },
+]
+for (const row of OTHER_ROWS) {
+  test(`a push from another clone to the PR's repo with ${row.name}`, async ($, on) => {
+    const { seen } = await openPr($, on)
+    const base = { branchTips: { develop: DEVELOP_SHA }, held: { [DEVELOP_SHA]: { [HELD]: HELD_TEXT } } }
+    const clone = {
+      pushUrls: { [OTHER]: { origin: ['https://github.com/o/r.git'] } },
+      cloneTips: { [OTHER]: { 'feature/x': HEAD_SHA } },
+      pushedFiles: [HELD_FILE],
+    }
+    Object.assign(seen, { ...NEW_WORK, ...base, ...clone, ...row.state })
+    const answer = (await $.tool.call({ tool: 'Bash', command: row.command } as never)) as { deny?: string }
+    expect(answer.deny !== undefined).toBe(row.refused)
+  })
+}
+
 // An open PR with the rest of an update at 8.28.0 moves to 8.28.1: the base's pin already names it, and the push brings
 // the head's record and the files it names to that release.
 const RULE = '.claude/rules/git.md'

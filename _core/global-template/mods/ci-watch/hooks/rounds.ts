@@ -195,13 +195,17 @@ export function laterPushText(prs: readonly string[], topics: readonly string[],
     "spends them. A push that leaves each PR's own diff as it was, such as a merge of its base, needs none, " +
     'nor does one that leaves the PR only what a Bindwright update wrote (for the rest of an update after its helper ' +
     'pin, only as it moves to a later release or fills blank or "not known yet" cells of ' +
-    "`docs/security-posture.md`) on a branch that holds its base's tip, " +
+    '`docs/security-posture.md`) or only a marketplace pin of one plugin moved to a later release, on a branch that ' +
+    "holds its base's tip, " +
     "and neither does one git's dry run shows sends nothing to the PR's branch, such as a tag push. When the base of " +
     'an update PR has moved on, merge it into the branch and push again. Only a plain ' +
     '`git push` on the Bash tool, run on its own after the commit (a `cd <absolute path> &&` before it or a ' +
     '`-C <absolute path>` on it, naming the folder the shell is in already, changes nothing), is dry-run and ' +
     'compared, from a clone that holds the PR\'s ' +
-    'base branch tip (`git fetch` brings it); any other push, or any GitHub or git read that fails, counts ' +
+    'base branch tip (`git fetch` brings it). A plain push from another folder that may reach the PR\'s repo is read ' +
+    'in that folder\'s clone instead, and passes only when it names its remote and one branch, deletes nothing, ' +
+    'follows no commit in the same command and leaves the PR only what such an update or pin move wrote, in a clone ' +
+    'that holds the base\'s tip. Any other push, or any GitHub or git read that fails, counts ' +
     'as new work. Where web tools cannot run in this session, the user pushes it.'
   )
 }
