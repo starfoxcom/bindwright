@@ -75,7 +75,7 @@ class ToolRulesObserveRowsTest(unittest.TestCase):
     RERUN = "`gh run rerun --failed` or `--job`"
     INTERACTIVE = "an interactive git command (`-i`, `-p`)"
     BODY = "an inline body for `gh pr` or `gh issue`"
-    SCRATCH = "a scratch file in a fixed folder (`/tmp`, `C:/tmp`)"
+    SCRATCH = "a scratch file written to a fixed folder (`/tmp`, `C:/tmp`)"
     JQ = "`jq` in Git Bash"
     SWITCH = "a branch switch chained with other commands"
     ROWS = (("git checkout develop && git pull", "bash", SWITCH),
@@ -92,9 +92,15 @@ class ToolRulesObserveRowsTest(unittest.TestCase):
             ('GIT_SEQUENCE_EDITOR="sed -i s/pick/fixup/" git rebase -i HEAD~3', "bash", None),
             ("gh pr create --title t --body b", "bash", BODY), ("gh issue comment 5 -b hi", "powershell", BODY),
             ("gh pr create -B develop --body-file x.md", "bash", None),
-            ("echo hi > /tmp/x", "bash", SCRATCH), ("ls C:/tmp", "powershell", SCRATCH),
-            ("ls /var/tmp/x", "bash", None), ("cat > /tmp/claude-1000/-home-x/abc/scratchpad/x", "bash", None),
-            ("ls C:/tmpfiles", "powershell", None),
+            ("echo hi > /tmp/x", "bash", SCRATCH), ("ls > C:\\tmp\\x", "powershell", SCRATCH),
+            ("make 2>>/tmp/x.log", "bash", SCRATCH), ("make >& /tmp/x", "bash", SCRATCH),
+            ("make >| /tmp/x", "bash", SCRATCH), ("make &> /tmp/x", "bash", SCRATCH),
+            ("echo hi > /tmp/tmp.log", "bash", SCRATCH),
+            ("cp /tmp/x .", "bash", None), ("ls C:/tmp", "powershell", None), ("find /tmp -name x", "bash", None),
+            ("cat /tmp/x > a.txt", "bash", None), ("rm -rf /tmp/x", "bash", None),
+            ("echo hi > /tmp/tmp.Ab3dE9fGh1/x", "bash", None), ("echo hi > /var/tmp/x", "bash", None),
+            ("cat > /tmp/claude-1000/-home-x/abc/scratchpad/x", "bash", None),
+            ("ls > C:/tmpfiles", "powershell", None),
             ("gh pr list | jq .", "bash", JQ), ("gh pr list --jq .", "bash", None),
             ("gh pr list | jq .", "powershell", None),
             ('git commit -m "gh run rerun 5 --failed; echo > /tmp/x"', "bash", None))
@@ -116,8 +122,8 @@ class ToolRulesObserveRowsTest(unittest.TestCase):
 
     def test_a_here_string_header_may_end_in_blanks_and_its_body_may_be_empty(self):
         # Each reading is the one PowerShell's own parser gives.
-        script = "@'  \nprint('C:\\x')\n'@ | python -"
-        self.assertEqual(self.hook.refusal(script, "powershell")[0], "an inline script holding a backslash")
+        merge = "$m = @'  \nit's done\n'@; gh pr merge 5 --admin"
+        self.assertEqual(self.hook.refusal(merge, "powershell")[0], "`gh pr merge --admin`")
         merge = "$m = @'\n'@\ngh pr merge 5 --admin\n'@"
         self.assertEqual(self.hook.refusal(merge, "powershell")[0], "`gh pr merge --admin`")
         self.assertIsNone(self.hook.refusal("$m = @'\n'@\n'@ gh pr merge 5 --admin\n'@", "powershell"))
@@ -128,6 +134,66 @@ class ToolRulesObserveRowsTest(unittest.TestCase):
                 before = len(observed(self.hook))
                 self.assertIsNone(self.hook.refusal(command, shell))
                 self.assertEqual([entry["rule"] for entry in observed(self.hook)[before:]], [want] if want else [])
+
+
+class InlineScriptRowTest(unittest.TestCase):
+    """Bash turns two backslashes into one inside double quotes and a here-document with a bare word,
+    and PowerShell nowhere. On Windows, Claude Code before 2.1.340 did it in every Bash command."""
+
+    ROW = "an inline script with two backslashes in a row"
+    # (name, command, shell, refused on every version, refused where Git Bash gets half of each run)
+    SHAPES = (
+        ("python -c in double quotes", "python -c \"print(r'a\\\\b')\"", "bash", True, True),
+        ("node -e in double quotes", "node -e \"f(/\\\\d/)\"", "bash", True, True),
+        ("an unquoted here-document", "python - <<EOF\nprint(r'a\\\\b')\nEOF", "bash", True, True),
+        ("node -e right after a quoted mention of node",
+         "echo 'run node -x';node -e \"f(/\\\\d/)\"", "bash", True, True),
+        ("node -e after an option with a quoted value",
+         "node --require=\"./x.js\" -e \"f(/\\\\d/)\"", "bash", True, True),
+        ("node -e after an option whose quoted value holds a space",
+         "node --title=\"my app\" -e \"f(/\\\\d/)\"", "bash", True, True),
+        ("node -e right after a node command with a quoted value",
+         "node --title=\"my app\" --test;node -e \"f(/\\\\d/)\"", "bash", True, True),
+        ("echo -e right after a node command", "node -v;echo -e \"x\\\\y\"", "bash", False, False),
+        ("echo -e after a node command in a substitution",
+         "echo $(node -v) -e \"x\\\\y\"", "bash", False, False),
+        ("echo -e after a quoted value that mentions -e",
+         "node --title=\"a -e 'b\" -v;echo -e \"x\\\\y\"", "bash", False, False),
+        ("python -c in single quotes", "python -c 'print(r\"a\\\\b\")'", "bash", False, True),
+        ("node -e in single quotes", "node -e 'f(/\\\\d/)'", "bash", False, True),
+        ("a here-document quoted with '", "python - <<'EOF'\nprint(r'a\\\\b')\nEOF", "bash", False, True),
+        ("a here-document quoted with \"", "python - <<\"EOF\"\nprint(r'a\\\\b')\nEOF", "bash", False, True),
+        ("a here-document quoted with a backslash", "python - <<\\EOF\nprint(r'a\\\\b')\nEOF", "bash", False, True),
+        ("python -c with an escaped quote first", "python -c \"print(\\\"a\\\\b\\\")\"", "bash", True, True),
+        ("node -e with an escaped quote first", "node -e \"console.log(\\\"a\\\\b\\\")\"", "bash", True, True),
+        ("double quotes right after single quotes", "python -c 'x = 1;'\"print('a\\\\b')\"", "bash", True, True),
+        ("a pair in the argument after the script", "python -c \"print(1)\" \"a\\\\b\"", "bash", False, False),
+        ("a pair in a command the script holds", "python -c \"print($(echo 'a\\\\b'))\"", "bash", False, False),
+        ("a script whose quote never closes", "python -c \"print('a\\\\b')", "bash", False, False),
+        ("a here-document word quoted in part", "python - <<EO'F'\nprint(r'a\\\\b')\nEOF", "bash", False, False),
+        ("a lone backslash in double quotes", "python -c \"print('a\\nb')\"", "bash", False, False),
+        ("a lone backslash in an unquoted here-document", "python - <<EOF\nprint('a\\nb')\nEOF", "bash", False, False),
+        ("a here-document a script file reads", "python x.py <<EOF\na\\\\b\nEOF", "bash", False, False),
+        ("python -c in PowerShell", "python -c \"print(r'a\\\\b')\"", "powershell", False, False),
+        ("a here-string in PowerShell", "@'\nprint(r'a\\\\b')\n'@ | python -", "powershell", False, False),
+    )
+    # (name, AI_AGENT, whether this is Git Bash, whether each run arrives at half its length)
+    SESSIONS = (
+        ("the last version that halves", "claude-code_2-1-339_harness", True, True),
+        ("the first version that does not", "claude-code_2-1-340_harness", True, False),
+        ("an old version off Windows", "claude-code_2-1-339_harness", False, False),
+        ("a version nobody can read", "", True, False),
+    )
+
+    def test_only_a_shape_whose_backslashes_change_is_refused(self):
+        hook = load_tool_rules()
+        for session, agent, git_bash, halves in self.SESSIONS:
+            hook.GIT_BASH = git_bash
+            for name, command, shell, always, when_halved in self.SHAPES:
+                with self.subTest(session=session, shape=name), \
+                        unittest.mock.patch.dict(os.environ, {"AI_AGENT": agent}):
+                    refused = hook.refusal(command, shell)
+                    self.assertEqual(refused and refused[0], self.ROW if always or (halves and when_halved) else None)
 
 
 def quoted_commands(folder):
@@ -496,9 +562,8 @@ class ToolRulesSweepTest(unittest.TestCase):
                 ("gh pr merge 5 --admin", "both"), ("gh run rerun 5 --failed", "both"),
                 ("gh secret set TOKEN -R o/r", "both"),
                 ("git rebase -i HEAD~3", "both"), ("gh pr create --body x", "both"),
-                ("node -e \"console.log('a\\\\b')\"", "both"),
-                ("@'\nprint('C:\\\\x')\n'@ | python -", "powershell"),
-                ("cat <<'EOF' | python -\nprint('C:\\\\x')\nEOF", "bash"))
+                ("node -e \"console.log('a\\\\b')\"", "bash"),
+                ("cat <<EOF | python -\nprint('C:\\\\x')\nEOF", "bash"))
     # Each shape lists the text that would end it early: a trigger holding one would run, not be mentioned.
     MENTIONS = {"bash": (("git commit -m \"docs: {t}\"", ('"',)), ("echo ok # {t}", ("\n",)),
                          ("git commit -F - <<'EOF'\ndocs: {t}\nEOF", ("\nEOF",)),

@@ -7,7 +7,7 @@
 // when nothing is behind, or on any error. Node 18+.
 
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -15,6 +15,7 @@ import { writeFileAtomic } from "./write-file.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readState, repoKey, stateFileIn } from "./counts.mjs";
 import { isDue, savedUsage, scratchLine } from "./scratch-size.mjs";
+import { isEntry } from "./is-entry.mjs";
 
 // The version users can install: the wrights marketplace's pin, which moves only after a release's
 // files are built, so a tagged release whose pin has not landed is never announced.
@@ -302,16 +303,6 @@ async function main() {
   if (text) process.stdout.write(`${text}\n`);
 }
 
-// Run as a script, not when a test imports it. The loader names this module
-// by its real path, so the command's path is compared after following links.
-function isEntry() {
-  try {
-    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-  } catch {
-    return false;
-  }
-}
-
-if (process.argv[1] && isEntry()) {
+if (isEntry(import.meta.url)) {
   main().catch(() => {});
 }

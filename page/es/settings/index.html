@@ -58,6 +58,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
     <h2 id="computer-title" data-t="settings.computer.title">Una vez en tu computadora</h2>
     <p class="where" data-t="settings.computer.where">Se pregunta la primera vez. Cámbialo con <code>/bindwright:setup global</code>.</p>
     <!-- settings:computer -->
+    <div class="settings-head" aria-hidden="true"><span data-t="settings.default">Por defecto</span></div>
     <ul class="settings-list">
       <li class="setting" id="s-code-research">
         <h3 data-t="settings.code-research.title">Búsqueda de código</h3>
@@ -88,6 +89,11 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
         <h3 data-t="settings.browser-leftovers.title">Navegadores que se quedaron</h3>
         <p data-t="settings.browser-leftovers.text">Una vez al día, ofrece borrar los perfiles de navegador que dejaron los scripts de sesiones anteriores.</p>
         <span class="setting-value"><span class="setting-label" data-t="settings.default">Por defecto</span> <b data-t="settings.browser-leftovers.value">Sí</b></span>
+      </li>
+      <li class="setting" id="s-private-words">
+        <h3 data-t="settings.private-words.title">Guardia de palabras privadas</h3>
+        <p data-t="settings.private-words.text">Rechaza commits, pull requests y comentarios en repos públicos que tengan una palabra de tu lista.</p>
+        <span class="setting-value"><span class="setting-label" data-t="settings.default">Por defecto</span> <b data-t="settings.private-words.value">No</b></span>
       </li>
       <li class="setting" id="s-update-notice">
         <h3 data-t="settings.update-notice.title">Aviso de actualización</h3>
@@ -124,6 +130,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
     <!-- settings:mods -->
     <h3 id="mods" data-t="settings.mods-group.title">Mods</h3>
     <p data-t="settings.mods-group.text">Complementos que muestran el estado en vivo en Claude Code. Necesitan CLI 2.1.287 o más reciente y Node.</p>
+    <div class="settings-head" aria-hidden="true"><span data-t="settings.default">Por defecto</span></div>
     <ul class="settings-list">
       <li class="setting" id="s-ci-watch">
         <h3 data-t="mods.ci-watch.title"><code>ci-watch</code></h3>
@@ -188,6 +195,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
     <h2 id="project-title" data-t="settings.project.title">En cada proyecto</h2>
     <p class="where" data-t="settings.project.where">Se pregunta en cada proyecto. Cámbialo con <code>/bindwright:setup</code> ahí.</p>
     <!-- settings:project -->
+    <div class="settings-head" aria-hidden="true"><span data-t="settings.default">Por defecto</span></div>
     <ul class="settings-list">
       <li class="setting" id="s-who-works">
         <h3 data-t="settings.who-works.title">Quién trabaja en él</h3>
@@ -302,6 +310,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
     <h2 id="fixed-title" data-t="settings.fixed.title">Ya puestos por ti</h2>
     <p class="where" data-t="settings.fixed.where">No se preguntan. Cámbialos en <code>.bindwright/project.json</code> y luego corre <code>/bindwright:update</code>.</p>
     <!-- settings:fixed -->
+    <div class="settings-head" aria-hidden="true"><span data-t="settings.default">Por defecto</span></div>
     <ul class="settings-list">
       <li class="setting" id="s-name-and-repo">
         <h3 data-t="settings.name-and-repo.title">Nombre, repo y titular de la licencia</h3>
@@ -359,7 +368,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
 </main>
 <footer>
   <p data-t="footer.note">Bindwright funciona con Claude Code. No está hecho ni respaldado por Anthropic, ni afiliado a ella.</p>
-  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.33.0" data-version>8.33.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
+  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.34.0" data-version>8.34.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
 </footer>
 </body>
 </html>

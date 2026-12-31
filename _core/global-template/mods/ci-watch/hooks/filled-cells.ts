@@ -23,9 +23,9 @@ function onlyFillsCells(old: string, next: string): boolean {
 
 /** Whether the local commit `tip`, about to be pushed over `prHead`, changes nothing but open inventory cells. */
 export async function fillsOpenCells(
-  $: EngineInterface, { prHead, tip }: { prHead: string; tip: string },
+  $: EngineInterface, { prHead, tip, clone }: { prHead: string; tip: string; clone?: string },
 ): Promise<boolean> {
-  const commits = { baseTip: prHead, tip }
+  const commits = { baseTip: prHead, tip, clone }
   const [file, ...others] = (await filesPast($, commits)) ?? []
   if (file?.status !== 'modified' || file.paths[0] !== INVENTORY || others.length > 0) return false
   const patch = (await cloneHead($, commits).patchesOf([INVENTORY]))?.get(INVENTORY)

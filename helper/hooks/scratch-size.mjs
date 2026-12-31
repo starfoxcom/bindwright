@@ -5,10 +5,10 @@
 //   node scratch-size.mjs              prints the measurement as JSON, for /bindwright:doctor
 //   node scratch-size.mjs --save FILE  writes it to FILE, for the next start-session notice
 
-import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isEntry } from "./is-entry.mjs";
 import { writeFileAtomic } from "./write-file.mjs";
 
 /** The total past which the folders count as grown huge, in bytes. */
@@ -81,10 +81,11 @@ function sessionFolders(roots) {
 /**
  * Each session folder with its size, biggest first, and the total. A walk that runs past
  * `budgetMs` stops: `isPartial` then says the sizes are lower bounds and some folders may be
- * missing.
+ * missing. `measuredAt` is when the walk started, in milliseconds since 1970.
  */
 export function scratchUsage({ roots = scratchRoots(), budgetMs = 60000, now = Date.now, limit = LIMIT_BYTES } = {}) {
-  const deadline = now() + budgetMs;
+  const measuredAt = now();
+  const deadline = measuredAt + budgetMs;
   const sessions = [];
   let isPartial = false;
   for (const folder of sessionFolders(roots)) {
@@ -97,18 +98,29 @@ export function scratchUsage({ roots = scratchRoots(), budgetMs = 60000, now = D
   }
   sessions.sort((a, b) => b.bytes - a.bytes);
   const total = sessions.reduce((sum, s) => sum + s.bytes, 0);
-  return { roots, total, limit, isOver: total >= limit, isPartial, sessions: sessions.slice(0, 5) };
+  return { measuredAt, roots, total, limit, isOver: total >= limit, isPartial, sessions: sessions.slice(0, 5) };
 }
 
 /** A size in gigabytes, one decimal, as file managers show it. */
 export const gigabytes = (bytes) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 
-/** The start-session line when a measurement is past its limit, else null. */
+// A time as "2026-12-28 at 14:05" on this computer's clock.
+function dateAndTime(time) {
+  const at = new Date(time);
+  const twoDigits = (n) => String(n).padStart(2, "0");
+  const date = [at.getFullYear(), twoDigits(at.getMonth() + 1), twoDigits(at.getDate())].join("-");
+  return `${date} at ${twoDigits(at.getHours())}:${twoDigits(at.getMinutes())}`;
+}
+
+/**
+ * The start-session line when a measurement is past its limit, else null. It dates the measurement,
+ * since the folders may have been cleaned up since; one saved with no time gives no line.
+ */
 export function scratchLine(usage) {
-  if (!usage?.isOver || !Number.isFinite(usage.total)) return null;
+  if (!usage?.isOver || !Number.isFinite(usage.total) || !Number.isFinite(usage.measuredAt)) return null;
   const amount = usage.isPartial ? `over ${gigabytes(usage.total)}` : gigabytes(usage.total);
-  return `Claude Code's session scratch folders hold ${amount}: /bindwright:doctor names the biggest. `
-    + "Nothing was deleted.";
+  return `Claude Code's session scratch folders held ${amount} on `
+    + `${dateAndTime(usage.measuredAt)}: /bindwright:doctor measures again and names the biggest. Nothing was deleted.`;
 }
 
 /** The saved measurement in `file`, or null when there is none or it cannot be read. */
@@ -129,15 +141,7 @@ export function isDue(file, now = Date.now()) {
   }
 }
 
-function isEntry() {
-  try {
-    return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-  } catch {
-    return false;
-  }
-}
-
-if (process.argv[1] && isEntry()) {
+if (isEntry(import.meta.url)) {
   const text = `${JSON.stringify(scratchUsage())}\n`;
   const save = process.argv.indexOf("--save");
   if (save !== -1 && process.argv[save + 1]) writeFileAtomic(process.argv[save + 1], text);

@@ -50,8 +50,6 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
 <script type="module" src="../lands.js"></script>
 <script type="module" src="../mods.js"></script>
 <script type="module" src="../evidence.js"></script>
-<script type="module" src="../reveal.js"></script>
-<script>if (!matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("reveal");</script>
 <script>try { document.documentElement.dataset.view = localStorage.getItem("bindwright.view") === "terminal" ? "terminal" : "desktop"; } catch { document.documentElement.dataset.view = "desktop"; }</script>
 </head>
 <body>
@@ -217,39 +215,39 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
     <p class="preview-note" id="evidence-note"></p>
     <div class="stats">
       <div class="stat">
-        <span class="stat-num" data-total="merged" data-count="0">0</span>
+        <span class="stat-num" data-total="merged">0</span>
         <p class="stat-label" data-t="evidence.merged.label">pull requests integrados, todos pasaron por el filtro de revisión de la IA</p>
       </div>
       <div class="stat">
-        <span class="stat-num stat-info" data-total="skipped" data-count="0">0</span>
+        <span class="stat-num stat-info" data-total="skipped">0</span>
         <p class="stat-label" data-t="evidence.skipped.label">no necesitaron revisión, casi todos solo de documentación, sin código que revisar</p>
       </div>
       <div class="stat">
-        <span class="stat-num stat-accent" data-total="firstTry" data-count="0">0</span>
+        <span class="stat-num stat-accent" data-total="firstTry">0</span>
         <p class="stat-label" data-t="evidence.firstTry.label">pasaron a la primera, incluida la revisión a fondo, sin nada que corregir</p>
       </div>
       <div class="stat">
-        <span class="stat-num stat-warn" data-total="fixed" data-count="0">0</span>
+        <span class="stat-num stat-warn" data-total="fixed">0</span>
         <p class="stat-label" data-t="evidence.fixed.label">se detuvieron 1 o 2 rondas hasta corregir el problema</p>
       </div>
       <div class="stat">
-        <span class="stat-num stat-orange" data-total="stalled" data-count="0">0</span>
+        <span class="stat-num stat-orange" data-total="stalled">0</span>
         <p class="stat-label" data-t="evidence.stalled.label">tomaron 3 rondas o más, con investigación antes de cada corrección</p>
       </div>
       <div class="stat">
-        <span class="stat-num stat-purple" data-total="rebuilt" data-count="0">0</span>
+        <span class="stat-num stat-purple" data-total="rebuilt">0</span>
         <p class="stat-label" data-t="evidence.rebuilt.label">se reconstruyeron desde cero tras 10 rondas en rojo y se integraron con 2 rondas en rojo o menos</p>
       </div>
       <div class="stat">
-        <span class="stat-num stat-indigo" data-total="rebuiltStalled" data-count="0">0</span>
+        <span class="stat-num stat-indigo" data-total="rebuiltStalled">0</span>
         <p class="stat-label" data-t="evidence.rebuiltStalled.label">se reconstruyeron, volvieron a tomar 3 rondas o más y aun así se integraron</p>
       </div>
       <div class="stat">
-        <span class="stat-num stat-red" data-total="dropped" data-count="0">0</span>
+        <span class="stat-num stat-red" data-total="dropped">0</span>
         <p class="stat-label" data-t="evidence.dropped.label">se descartaron porque no se encontró arreglo</p>
       </div>
       <div class="stat">
-        <span class="stat-num stat-gray" data-total="retired" data-count="0">0</span>
+        <span class="stat-num stat-gray" data-total="retired">0</span>
         <p class="stat-label" data-t="evidence.retired.label">se descartaron porque ya no hacían falta</p>
       </div>
     </div>
@@ -473,7 +471,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
 </main>
 <footer>
   <p data-t="footer.note">Bindwright funciona con Claude Code. No está hecho ni respaldado por Anthropic, ni afiliado a ella.</p>
-  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.33.0" data-version>8.33.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
+  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.34.0" data-version>8.34.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
 </footer>
 </body>
 </html>

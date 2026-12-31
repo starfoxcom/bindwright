@@ -39,6 +39,18 @@ export async function gitIn(
 }
 
 /**
+ * What git reads of commits in the shell's folder, or in another `clone` when given. No hold has let the command that
+ * names that clone run yet, so git starts no file system monitor there and fetches no object the clone lacks.
+ */
+export function readCommits(
+  $: EngineInterface, clone: string | undefined, args: readonly string[], options: GitOptions = {},
+): Promise<GitAnswer> {
+  if (clone === undefined) return gitIn($, undefined, args, options)
+  const env = { GIT_ALLOW_PROTOCOL: 'none', GIT_NO_LAZY_FETCH: '1' }
+  return gitIn($, clone, args, { ...options, globals: ['-c', 'core.fsmonitor=false'], env })
+}
+
+/**
  * Whether `folder`, an absolute path a `cd` or `git -C` names, is the shell's folder already, so it moves nowhere. Only
  * the system's own separators count, as git's `is_dir_sep` reads them: `/` everywhere, and `\` on Windows alone,
  * since elsewhere it is a character of the name. On Windows a Git Bash drive path (/c/...) reads as its drive and

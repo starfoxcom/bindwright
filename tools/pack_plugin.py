@@ -1,7 +1,7 @@
 """Assembles the Bindwright plugin and its helper package.
 
-The plugin holds only what the plugin directory accepts from an organization
-that is not Verified: `plugin/` (manifest, icon, README, skills) and helper.json.
+The plugin starts nothing by itself: `plugin/` (manifest, icon, README, skills)
+and helper.json.
 Everything that runs on the user's computer ships as the helper
 package, attached to each GitHub release as `bindwright-X.Y.Z.tgz` (npm
 installs it) and `bindwright-X.Y.Z-py3-none-any.whl` (pip installs it): both
@@ -23,8 +23,8 @@ only the exact helper the plugin was packed with.
 The zip, the tarball and the wheel are read from git, not from the working
 tree, so every machine builds the same bytes whatever its line endings; the
 release workflow rebuilds them and refuses to publish a zip whose SHA-256
-differs from the pin in the starfoxcom/wrights marketplace. Every plugin pack is checked against the
-directory's rules (tools/directory_check.py). Try a pack with
+differs from the pin in the starfoxcom/wrights marketplace. Every plugin pack is checked to hold only
+the parts it may (tools/plugin_text_check.py). Try a pack with
 `claude --plugin-dir dist/bindwright`. Standard library only.
 """
 
@@ -42,7 +42,7 @@ import zipfile
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import directory_check  # noqa: E402
+import plugin_text_check  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "engine"))
@@ -52,14 +52,14 @@ from findwright_range import check as check_findwright  # noqa: E402
 # package.json, which tells Node the .js files are ES modules.
 ENGINE_FILES = [
     "package.json", "core-files.json", "cli.js",
-    "bind.js", "model.js", "render.js", "setupcode.js", "apply.js", "keep.js", "update.js", "missing.js",
+    "bind.js", "model.js", "render.js", "setupcode.js", "apply.js", "keep.js", "moved.js", "update.js", "missing.js",
     "layers.js", "share.js", "doctor.js", "report.js", "audit.js", "remove.js", "staging.js", "releases.js",
     "exclude.js", "propose.js", "shipped.js", "review-models.js", "review-status.js",
-    "bind.py", "model.py", "render.py", "setupcode.py", "apply.py", "keep.py", "update.py", "missing.py",
+    "bind.py", "model.py", "render.py", "setupcode.py", "apply.py", "keep.py", "moved.py", "update.py", "missing.py",
     "layers.py", "share.py", "doctor.py", "report.py", "audit.py", "remove.py", "staging.py", "releases.py",
     "exclude.py", "propose.py", "shipped.py", "review_models.py", "review_status.py",
     "home.py", "home_files.py", "mod_update.py", "helper_install.py", "hook_refresh.py", "authored.py",
-    "skill_contracts.py", "findwright_range.py",
+    "skill_contracts.py", "findwright_range.py", "private_words_sweep.py",
 ]
 # The ~/.claude templates bind.js and bind.py read (globalFiles), and beside the reply style the
 # fingerprints of its earlier shipped copies, which home.py's style-status reads.
@@ -67,13 +67,14 @@ GLOBAL_FILES = [
     "CLAUDE.md.additions", "memory-template/MEMORY.md",
     "hooks/push-guard.py", "hooks/tool-rules.py",
     "hooks/no-ai-attribution.py", "hooks/session-title.py", "hooks/browser-leftovers.py",
-    "hooks/reply-style.py", "hooks/update-notice.py",
+    "hooks/private-words.py", "hooks/reply-style.py", "hooks/update-notice.py",
     *(f"hooks/no_ai_attribution/{m}.py" for m in ("__init__", "files", "routes", "shell")),
+    *(f"hooks/private_words/{m}.py" for m in ("__init__", "plans", "repos", "words", "writes")),
     "hooks/code-research-profiles.json", "hooks/code-research-first.py.template",
     "agents/builder.md", "output-styles/straight-talk.md", "output-styles/straight-talk.retired.json",
 ]
 # Marks a folder as a pack, so --out never replaces anything else.
-MARKER = ".bindwright-pack.txt"
+MARKER = plugin_text_check.FOLDER_MARKER
 
 # Where releases are published.
 REPO = "starfoxcom/bindwright"
@@ -152,17 +153,17 @@ def _json_bytes(data):
 
 
 def contents(source):
-    """Every file of the plugin as {path in the plugin: bytes}; refuses what the directory would."""
+    """Every file of the plugin as {path in the plugin: bytes}; refuses one with a part it may not hold."""
     out = {rel[len("plugin/"):]: source.read(rel) for rel in source.files_under("plugin")}
     # The manifest's version is the one the skills ask the helper to match; helper.json says
-    # where to get it. A VERSION file would be refused: it has no allowed extension.
+    # where to get it. A VERSION file would be refused: the check does not list it.
     out["helper.json"] = helper_pins(source)
     manifest = json.loads(out[".claude-plugin/plugin.json"])
     manifest["version"] = version_of(source)
     out[".claude-plugin/plugin.json"] = _json_bytes(manifest)
-    problems = directory_check.problems_in(out)
+    problems = plugin_text_check.problems_in(out)
     if problems:
-        raise SystemExit("The plugin breaks the directory's rules:\n  " + "\n  ".join(problems))
+        raise SystemExit("The plugin holds what it may not:\n  " + "\n  ".join(problems))
     return out
 
 
