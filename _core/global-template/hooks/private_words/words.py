@@ -263,7 +263,8 @@ class Folders:
 
 def option_in(word, options):
     """(the option a word holds that may take a value, the value joined to it or None, whether it takes
-    the next word). Letters are read one by one, and the first that is no switch takes the rest."""
+    the next word). Letters are read one by one, and the first that is no switch takes the rest. One
+    built at run time is never taken to have the next word, so it hides no option or address."""
     text = shape(word)
     if text.startswith("--"):
         name, equals, _ = text.partition("=")
@@ -272,13 +273,13 @@ def option_in(word, options):
     name, rest = letters[:1], letters[1:]
     if rest:
         return "-" + name, part_of(rest[1:] if rest[0] == "=" and len(rest) > 1 else rest), False
-    return "-" + name, None, bool(name) and name not in options.joined
+    return "-" + name, None, name not in ("", "\0") and name not in options.joined
 
 
 def option_values(args, options):
-    """(option, its value, index of the word holding it) of each option that has one, read as git and
-    gh read them: the word an option takes is its value whatever it starts with, and none follows a
-    --. The value is None when no word follows."""
+    """(option, its value, index of the word holding it) of each option that has one or whose name is
+    built at run time, read as git and gh read them: the word an option takes is its value whatever it
+    starts with, and none follows a --. The value is None when no word follows."""
     found, index = [], 0
     while index < len(args) and shape(args[index]) != "--":
         if is_option(args[index]):
@@ -286,7 +287,7 @@ def option_values(args, options):
             if takes_next:
                 index += 1
                 value = args[index] if index < len(args) else None
-            if takes_next or value is not None:
+            if takes_next or value is not None or "\0" in name:
                 found.append((name, value, index))
         index += 1
     return found
