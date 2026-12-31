@@ -267,11 +267,11 @@ class SweepFindsTests(SweepCase):
         self.assertEqual(report["found"], [found("comment", "body", "C1")])
 
     def test_each_entry_a_text_holds_is_reported_once_as_the_list_spells_it(self):
-        write(self.list_path(), "Quill\nQuill Labs\nquill labs\nOther\n")
-        text = "Quill Labs, quill\n labs and QUILL&nbsp;LABS"
+        write(self.list_path(), "Quill\nQuill Labs\nOther\nWeiß\nWeiss\nQuill Labs\n")
+        text = "Quill Labs, quill\n labs, QUILL&nbsp;LABS and Weiß"
         self.github.listings = {"issues/comments": [row("C1", "comment", [["body", text]])]}
         report, _ = self.sweep()
-        self.assertEqual([entry["word"] for entry in report["found"]], ["Quill", "quill labs"])
+        self.assertEqual([entry["word"] for entry in report["found"]], ["Quill", "Quill Labs", "Weiß"])
 
     def test_a_word_behind_an_html_entity_is_found_as_the_page_shows_it(self):
         text = WORD.replace("m", "&#109;")

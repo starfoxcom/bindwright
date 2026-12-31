@@ -123,8 +123,7 @@ class Sweep:
         owner, _, name = repo.partition("/")
         self.repo_fields = ["-f", f"o={owner}", "-f", f"r={name}"]
         self.words = words
-        # Two entries that differ in case alone are one word.
-        self.each = {entry.casefold(): (entry, guard.Words([entry])) for entry in words.entries}
+        self.word_matchers = [(entry, guard.Words([entry])) for entry in dict.fromkeys(words.entries)]
         self.found = []
         self.unread = []
         self.texts = 0
@@ -270,10 +269,10 @@ class Sweep:
             self.found.append(entry)
 
     def words_in(self, text):
-        """Each listed word a text holds, once, as the list spells it."""
+        """Each entry of the list a text holds, once, as the list spells it."""
         if self.words.search(text) is None:
             return []
-        return [entry for entry, alone in self.each.values() if alone.search(text)]
+        return [entry for entry, matcher in self.word_matchers if matcher.search(text)]
 
     def add_unread(self, what, why, url=None):
         entry = {"what": what, "why": why or "gh gave no reason"}
