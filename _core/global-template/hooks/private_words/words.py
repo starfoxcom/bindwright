@@ -279,17 +279,35 @@ def flag_values(args, short, longs):
 
 
 def copies(folders, path):
-    """The start of the file a path names in each of the folders that holds one."""
-    texts = []
+    """The bytes of the file a path names in each of the folders that holds one, cut just past the
+    limit."""
+    found = []
     for folder in dict.fromkeys(folders) if isinstance(path, str) and path != "-" else ():
         place = os.path.join(folder or "", expand_path(path))
         try:
             if os.path.isfile(place):
                 with open(place, "rb") as handle:
-                    texts.append(handle.read(MAX_READ).decode("utf-8", "replace"))
+                    found.append(handle.read(MAX_READ + 1))
         except OSError:
             continue
-    return texts
+    return found
+
+
+def plain_text(data):
+    """The text of a file's bytes, or None when they are not UTF-8 text or pass the limit."""
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None
+    return None if "\0" in text or len(data) > MAX_READ else text
+
+
+def likely_text(data):
+    """The start of a file as each program may read it: as UTF-8, or when it is not that, also as
+    UTF-16 and in Windows's western code page."""
+    text = plain_text(data)
+    return text if text is not None else "\n".join(
+        data[:MAX_READ].decode(encoding, "replace") for encoding in ("utf-8", "utf-16", "cp1252"))
 
 
 def is_placed(folders, path):
@@ -299,9 +317,9 @@ def is_placed(folders, path):
 
 def read_file(folders, path):
     """The text of a file, with the copy of each folder a write may run in; None unless every one of
-    them is known and holds it."""
-    texts = copies(folders, path) if is_placed(folders, path) else []
-    return "\n".join(texts) if texts and len(texts) == len(set(folders)) else None
+    them is known and holds it as plain text."""
+    texts = list(map(plain_text, copies(folders, path))) if is_placed(folders, path) else []
+    return "\n".join(texts) if texts and None not in texts and len(texts) == len(set(folders)) else None
 
 
 def after_mark(word, mark="[@<]"):
@@ -313,4 +331,4 @@ def after_mark(word, mark="[@<]"):
 def contents(names, folders):
     """The text of every name that is a file in one of the folders."""
     short = [name for name in dict.fromkeys(names) if 0 < len(name) <= MAX_PATH]
-    return [text for name in short for text in copies(folders, name)]
+    return [likely_text(data) for name in short for data in copies(folders, name)]

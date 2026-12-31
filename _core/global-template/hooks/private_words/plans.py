@@ -1,5 +1,7 @@
 """What each tool call would publish and where, and why it is refused."""
 
+import html
+import json
 import os
 import re
 import time
@@ -26,10 +28,12 @@ GITHUB_OWNERS = frozenset(
     "orgs users settings notifications search marketplace sponsors topics collections login "
     "features about explore apps enterprise codespaces new organizations".split())
 ESCAPED_BREAK = re.compile(r"[\\\x60][nrt]")
+# A character as JSON may write it, by its number or behind a backslash.
+JSON_CHARACTER = re.compile(r"((?:\\u[0-9a-fA-F]{4})+)|\\([\"\\/])")
 UNCLEAR = (", and it is not clear which repo it goes to: write the repo in the command, with --repo or in"
            " the address, or run the write from its folder.")
 UNSEEN = "BLOCKED (private words): a listed word would go unseen in {}"
-PLAINLY = " Write it as plain commands, with each file made first and named by its whole path."
+PLAINLY = " Write it as plain commands, with each file made first, as UTF-8, and named by its whole path."
 PUBLIC = " and {} is a public repo."
 BY_ROLE = " Describe it by role instead, such as `a downstream project`."
 NO_ANSWER = ", and GitHub could not be asked whether {} is public. Try again once it answers."
@@ -105,6 +109,16 @@ def prune_folder(folder):
         pass
 
 
+def find_word(words, text):
+    """The first listed word a text holds, as written or as a reader gets it, else None. A JSON escape or
+    an HTML entity may stand for a character of a word, and an escaped line break or tab ends in a letter,
+    which would hide a word right after it."""
+    decoded = html.unescape(JSON_CHARACTER.sub(
+        lambda match: json.loads(f'"{match.group(1)}"') if match.group(1) else match.group(2), text))
+    forms = (text, ESCAPED_BREAK.sub(" ", text), ESCAPED_BREAK.sub(" ", decoded))
+    return next((found for found in map(words.search, forms) if found), None)
+
+
 def repo_reason(repo, look):
     """Why a write to repo is refused when it holds, or may hold, a listed word; None when it may run."""
     if repo is None:
@@ -167,8 +181,7 @@ def refusal(words, event, look):
     for text, resolve, note in plan_for(event, look):
         if resolve is None:
             return UNSEEN.format(note) + "." + PLAINLY
-        # An escaped line break or tab ends in a letter, which would hide a word right after it.
-        found = text is not None and (words.search(text) or words.search(ESCAPED_BREAK.sub(" ", text)))
+        found = None if text is None else find_word(words, text)
         for repo in (resolve(look) if found or text is None else []):
             reason = repo_reason(repo, look)
             if reason and text is None:

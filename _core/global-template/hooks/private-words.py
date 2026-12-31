@@ -24,9 +24,11 @@ pr, issue or release change, or a gh api call that changes. Each write is checke
   command's option counts as unknown, and so does a repo the write only may go to whose own name holds
   a listed word, which is never asked about.
 
-A file a write publishes that cannot be read before the command runs, as with a variable in its path
-or one not there yet, refuses the write unless its repo is one a visitor cannot see. Only files an
-option names count.
+A file a write publishes that cannot be read before the command runs, as with a variable in its path,
+one not there yet, one that is not UTF-8 text or one of more than a million bytes, refuses the write
+unless its repo is one a visitor cannot see. Only files an option names count. Any other file a write
+in doubt names is searched as UTF-8, UTF-16 and Windows-1252, its first million bytes alone. A listed
+word is also found behind a JSON escape or an HTML entity, but not in any other spelling.
 
 A command the parser cannot read is refused in any repo, with no lookup, when its words name git
 beside commit, merge, tag or notes, gh beside a pr, issue or release change, or gh api beside an

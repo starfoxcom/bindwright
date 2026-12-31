@@ -917,6 +917,41 @@ class UnsettledWrites(TwoRepos):
             ("commit in a private repo", "Bash", 'git commit -F "$F"', False),
             ("pull request in a private repo", "Bash", 'gh pr create --title t --body-file "$F"', False)))
 
+    def test_a_file_in_another_encoding_is_read_or_refused(self):
+        self.set_words(f"{WORD}\nCafé\n")
+        for name, data in (("wide.md", f"Notes on {WORD}.\n".encode("utf-16")),
+                           ("clean-wide.md", "Clean.\n".encode("utf-16")),
+                           ("ansi.md", "Work for Café.\n".encode("cp1252")),
+                           ("long.md", "x " * 500_000 + WORD), ("logo.png", b"\x89PNG\r\n\x00\xff\xfe")):
+            write(os.path.join(self.repo, name), data)
+        self.check(self.repo, (
+            ("UTF-16 body file", "Bash", "gh pr create --title t --body-file wide.md", True),
+            ("clean UTF-16 body file", "Bash", "gh pr create --title t --body-file clean-wide.md", True),
+            ("ANSI message file", "Bash", "git commit -F ansi.md", True),
+            ("file past the limit", "Bash", "gh api repos/o/public-tool/issues --input long.md", True),
+            ("UTF-16 file PowerShell reads", "PowerShell",
+             "gh pr create --title t --body (Get-Content wide.md -Raw)", True),
+            ("ANSI file PowerShell reads", "PowerShell",
+             "gh pr create --title t --body (Get-Content ansi.md -Raw)", True),
+            ("clean UTF-16 file PowerShell reads", "PowerShell",
+             "gh pr create --title t --body (Get-Content clean-wide.md -Raw)", False),
+            ("picture beside a write in doubt", "Bash", 'git add logo.png && git commit -m "$MSG"', False),
+            ("UTF-16 body file to a private repo", "Bash",
+             "gh pr create -R o/private-tool --title t --body-file wide.md", False)))
+
+    def test_a_character_written_as_an_escape_is_read(self):
+        self.set_words("O'Brien\nCafé\n")
+        by_number = "\\u{:04x}".format(ord("'"))
+        write(os.path.join(self.repo, "accent.json"), json.dumps({"title": "t", "body": "Work for Café"}))
+        write(os.path.join(self.repo, "quote.json"), '{"title": "t", "body": "Work for O' + by_number + 'Brien"}')
+        write(os.path.join(self.repo, "clean.json"), json.dumps({"title": "t", "body": 'A "naïve" C:\\users\\x'}))
+        call = "gh api repos/o/public-tool/issues --input "
+        self.check(self.repo, (
+            ("accent in JSON", "Bash", call + "accent.json", True),
+            ("apostrophe in JSON", "Bash", call + "quote.json", True),
+            ("other escapes in JSON", "Bash", call + "clean.json", False),
+            ("HTML entity", "Bash", 'gh pr create --title t --body "Work for O&#39;Brien"', True)))
+
     def test_every_folder_a_write_may_run_in_counts(self):
         self.check(self.repo, (
             ("file in the second folder", "Bash",

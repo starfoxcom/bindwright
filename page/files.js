@@ -25,6 +25,8 @@ const EXTRA_READS = [
   ...["CLAUDE.md.additions", "memory-template/MEMORY.md", "hooks/push-guard.py",
     "hooks/no-ai-attribution.py", "hooks/code-research-profiles.json",
     ...["__init__", "files", "routes", "shell"].map((m) => `hooks/no_ai_attribution/${m}.py`),
+    "hooks/private-words.py",
+    ...["__init__", "plans", "repos", "words", "writes"].map((m) => `hooks/private_words/${m}.py`),
     "hooks/code-research-first.py.template"].map((p) => `_core/global-template/${p}`),
 ];
 

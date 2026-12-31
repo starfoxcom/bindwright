@@ -51,7 +51,7 @@ FILE_NAME = re.compile(r"[^\s\"'|&<>()]*\.\w+")
 HEREDOC = re.compile(r"<<-?\s*[\"']?(\w+)[\"']?[^\n]*\n.*?\n?\s*\1\b", re.DOTALL)
 TOKEN_ENDS = re.compile(r"[\s\"'()<>|;&=@,{}\x60]+")
 NOT_READ = "a command that could not be read ({})"
-UNSEEN = "`{}`, a file that cannot be read before the command runs,"
+UNSEEN = "`{}`, a file that cannot be read as UTF-8 text before the command runs,"
 UNSURE_FOLDER = " It may run in more than one folder here: name the folder with git -C or a plain cd."
 IN_DOUBT = (" Part of this write's text is only known when it runs, so the whole command and its files"
             " were checked: run the write alone, with its text in it or in a file that already exists.")
