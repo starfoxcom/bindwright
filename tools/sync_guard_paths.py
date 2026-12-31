@@ -13,6 +13,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE = "tools/guard_paths.py"
 GUARDS = [
+    "_core/global-template/hooks/private_words/repos.py",
     "_core/global-template/hooks/tool-rules.py",
     "_core/global-template/hooks/no_ai_attribution/shell.py",
     "_core/project-template/.claude/hooks/tool-rules.py",
