@@ -12,8 +12,7 @@ POP_COMMANDS = frozenset({"popd", "pop-location"})
 FOLDER_COMMANDS = frozenset({"cd", "chdir", "set-location", "sl"}) | PUSH_COMMANDS | POP_COMMANDS
 RUNNERS = frozenset({"sudo", "doas", "env", "command", "exec", "time", "timeout", "nohup", "nice",
                      "ionice", "stdbuf", "setsid", "xargs", "winpty"})
-CMDLETS = frozenset({"invoke-restmethod", "irm", "invoke-webrequest", "iwr"})
-PROGRAMS = frozenset({"git", "gh", "curl", "wget"}) | CMDLETS | FOLDER_COMMANDS
+PROGRAMS = frozenset({"git", "gh"}) | FOLDER_COMMANDS
 # The one-letter git and gh options that take no value, so another may be joined to them.
 SWITCHES = "adefinpqrsvwz"
 MAX_PATH = 260

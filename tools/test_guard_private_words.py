@@ -130,7 +130,6 @@ class ShellWrites(GuardCase):
     def refused_rows(self):
         """(name, tool, command) of writes that publish the word to a public repo."""
         msg = os.path.join(self.repo, "msg.md")
-        api = "https://api.github.com/repos/o/public-tool/issues"
         return (
             ("inline body", "Bash", f'gh pr create --title t --body "uses {WORD}" -R o/public-tool'),
             ("body file", "Bash", "gh pr create -R o/public-tool --body-file msg.md"),
@@ -152,7 +151,6 @@ class ShellWrites(GuardCase):
             ("message joined to -m", "Bash", f'git commit -m"{WORD} fix"'),
             ("message joined to -am", "Bash", f"git commit -am{WORD}"),
             ("body joined to -b", "Bash", f"gh pr create -b{WORD}"),
-            ("curl body joined to -d", "Bash", f"curl -d{WORD} {api}"),
             ("git notes file", "Bash", "git notes add -F msg.md"),
             ("gh issue create on origin", "Bash", f"gh issue create --title t --body {WORD}"),
             ("gh api field", "Bash", f"gh api repos/o/public-tool/issues -f body={WORD}"),
@@ -163,21 +161,9 @@ class ShellWrites(GuardCase):
              "gh api --method POST repos/o/public-tool/issues --input msg.md"),
             ("gh api over two lines", "Bash",
              f"gh api \\\n  repos/o/public-tool/issues \\\n  -f body={WORD}"),
-            ("curl data file", "Bash", f"curl -d @msg.md {api}"),
-            ("curl body with a semicolon", "Bash", f"curl -d '{{\"body\":\"a; {WORD}\"}}' {api}"),
-            ("curl address on the next line", "Bash", f"curl -X POST -d {WORD} \\\n  {api}"),
-            ("PowerShell InFile", "PowerShell",
-             f"Invoke-RestMethod -Method Post -Uri {api} -InFile msg.md"),
-            ("PowerShell RestMethod body", "PowerShell",
-             f"Invoke-RestMethod -Method Post -Uri {api} -Body '{WORD}'"),
-            ("PowerShell Body", "PowerShell",
-             f"Invoke-WebRequest -Method Post -Uri {api} -Body '{WORD}'"),
-            ("PowerShell options in lower case", "PowerShell", f"irm {api} -method post -body '{WORD}'"),
             ("PowerShell body file", "PowerShell", "gh issue create --repo o/public-tool --body-file msg.md"),
             ("PowerShell gh body", "PowerShell", f"gh pr create -R o/public-tool --body '{WORD}'"),
             ("cd into the repo", "Bash", f'cd "{self.repo}" && git commit -m {WORD}'),
-            ("API address with a port", "Bash", f"curl -d {WORD} {api.replace('.com', '.com:443')}"),
-            ("API host with a last dot", "Bash", f"curl -d {WORD} {api.replace('.com', '.com.')}"),
             ("git -C the repo", "Bash", f'git -C "{self.repo}" commit -m {WORD}'),
             ("message starting with a path", "Bash", f'git commit -m "/{WORD} fix"'),
             ("--body value starting with a dot path", "Bash",
@@ -209,10 +195,7 @@ class ShellWrites(GuardCase):
 
     def passed_rows(self):
         """(name, tool, command) of commands that publish nothing to a public repo."""
-        api = "https://api.github.com/repos/o/public-tool/issues"
         return (
-            ("curl to another host beside an API read", "Bash",
-             f"curl -X POST -d {WORD} https://example.com && curl {api}"),
             ("gh issue list -R public", "Bash", f"gh issue list --search {WORD} -R o/public-tool"),
             ("git log grep", "Bash", f"git log --grep {WORD}"),
             ("git tag list", "Bash", f'git tag -l "{WORD}*"'),
@@ -243,7 +226,6 @@ class ShellWrites(GuardCase):
             ("cp into a folder named for the word", "Bash",
              f"cp -R clients/{WORD} out && gh pr create --body clean"),
             ("gh api read with a word", "Bash", f"gh api -X GET search/issues -f q={WORD}"),
-            ("curl search", "Bash", f'curl "https://api.github.com/search/issues?q={WORD}"'),
             ("cd to a folder named for the word", "Bash", f"cd {WORD} && git commit -m clean"),
         )
 
@@ -517,10 +499,7 @@ class WritesInDoubt(TwoRepos):
 
     def text_rows(self):
         """(name, tool, command) of writes from the public repo whose text is easy to miss."""
-        api = "https://api.github.com/repos/o/public-tool/issues"
         return (
-            ("word after an escaped line break in JSON", "Bash",
-             f"curl -d '{{\"body\":\"Summary:\\n{WORD} fails\"}}' {api}"),
             ("word after an escaped line break in a JSON file", "Bash",
              "gh api repos/o/public-tool/issues --input lines.json"),
             ("word after an escaped line break in $'...'", "Bash",
@@ -535,12 +514,7 @@ class WritesInDoubt(TwoRepos):
             ("file after a review switch", "Bash", "gh pr review 5 -r -F msg.md"),
             ("file after a merge switch", "Bash", "gh pr merge 5 -s -F msg.md"),
             ("body in a variable", "Bash", f'BODY="uses {WORD}"; gh pr create --body "$BODY"'),
-            ("body in a PowerShell variable", "PowerShell",
-             f"$body = @{{body='{WORD}'}} | ConvertTo-Json; Invoke-RestMethod -Method Post -Uri {api}"
-             " -Body $body"),
             ("file name in a variable", "Bash", 'F=msg.md; git commit -F "$F"'),
-            ("address in a variable", "Bash",
-             f'API=https://api.github.com/repos/o/public-tool; curl -d {WORD} "$API/issues"'),
             ("quoted file in a substitution", "Bash", 'gh pr create --body "$(cat "msg.md")"'),
             ("file read by the shell", "Bash", 'gh pr create --body "$(<msg.md)"'),
             ("file after other text", "Bash", 'gh pr create --body "Intro $(cat msg.md)"'),
@@ -560,29 +534,13 @@ class WritesInDoubt(TwoRepos):
              f'MSG={WORD}; gh api repos/o/public-tool/issues --raw-field=body="$MSG"'),
             ("fields in a variable", "Bash",
              f'ARGS="-f body={WORD}"; gh api repos/o/public-tool/issues $ARGS'),
-            ("curl options in a variable", "Bash", f'OPTS="-d {WORD}"; curl $OPTS {api}'),
-            ("curl options in a variable after a switch", "Bash",
-             f'OPTS="-d {WORD}"; curl -s $OPTS {api}'),
             ("fields in a variable after a switch", "Bash",
              f'ARGS="-f body={WORD}"; gh api repos/o/public-tool/issues --silent $ARGS'),
-            ("wget option quoted whole", "Bash", f'BODY={WORD}; wget "--post-data=$BODY" {api}'),
-            ("joined curl.exe switches", "PowerShell", f"curl.exe -Ssd '{WORD}' {api}"),
-            ("curl.exe options in a variable", "PowerShell",
-             f"$o = '-d', '{WORD}'; curl.exe $o {api}"),
-            ("API host in capitals", "Bash", f"curl -d {WORD} {api.replace('api.github', 'API.GitHub')}"),
-            ("curl alias in PowerShell", "PowerShell", f"curl {api} -Method Post -Body '{WORD}'"),
             ("body that names the folder it is written in", "Bash",
              f"cd {self.public}/{WORD} && cat > body.md <<'EOF'\nRun it from {self.public}/{WORD}\nEOF\n"
              "gh pr create -F body.md"),
             ("file path in an API address", "Bash",
              f"gh api -X PUT repos/o/public-tool/contents/docs/{WORD}.md -f message=add"),
-            ("file path in a curl address", "Bash", f"curl -X PUT -d x {api}/../contents/{WORD}.md"),
-            ("curl body from a heredoc", "Bash", f"curl {api} -d @- <<EOF\n{WORD}\nEOF"),
-            ("wget body file", "Bash", f"wget --method=POST --body-file=msg.md {api}"),
-            ("curl named file", "Bash", f"curl --data-urlencode body@msg.md {api}"),
-            ("curl form file with a type", "Bash", f"curl -F 'body=<msg.md;type=text/plain' {api}"),
-            ("curl body that names a hidden repo", "Bash",
-             f"curl -d '{WORD}, see https://api.github.com/repos/o/private-tool/x' {api}"),
         )
 
     def command_rows(self):
@@ -601,19 +559,6 @@ class WritesInDoubt(TwoRepos):
             ("whole API call in a variable", "Bash",
              f'ARGS="repos/o/public-tool/issues -f body={WORD}"; gh api $ARGS'),
             ("API option nobody knows", "Bash", f"gh api repos/o/public-tool/issues --new body={WORD}"),
-            ("curl address in a variable beside a proxy", "Bash",
-             "API=https://api.github.com/repos/o/public-tool; "
-             f'curl -x http://proxy:3128 -d {WORD} "$API/issues"'),
-            ("curl address in a variable after a switch", "Bash",
-             f'curl -d {WORD} -e https://example.com -f "$API/issues" # api.github.com'),
-            ("cmdlet address in a variable beside a proxy", "PowerShell",
-             f'$u = "https://api.github.com/$p"; irm $u -Proxy http://proxy:3128 -Method Post -Body {WORD}'),
-            ("curl address in a variable after a joined method", "Bash",
-             f'API=https://api.github.com; curl -XPOST "$API/repos/o/public-tool/issues" -d {WORD}'),
-            ("wget address in a variable after a switch", "Bash",
-             f'U=https://api.github.com/$P; wget -b "$U" --post-data={WORD}'),
-            ("curl address with a login", "Bash",
-             f"curl -d {WORD} https://me:x@api.github.com/repos/o/public-tool/issues"),
             ("API method behind a joined switch", "Bash",
              f'gh api -iX POST "$URL" -f body={WORD}'),
             ("option between group and action", "Bash", f"gh pr -R o/public-tool create --body {WORD}"),
@@ -636,8 +581,6 @@ class WritesInDoubt(TwoRepos):
             ("GraphQL change after a read", "Bash",
              "ID=$(gh api graphql -f query='query{viewer{id}}' --jq .id); "
              f'gh api graphql -F query=@"$DIR/add.graphql" -f id="$ID" -f body={WORD}'),
-            ("GraphQL change by curl", "Bash",
-             f"curl -d '{{\"query\":\"mutation {{ add(body: {WORD}) }}\"}}' https://api.github.com/graphql"),
             ("API address in a variable", "Bash",
              f'URL=repos/o/public-tool/issues; gh api -X POST "$URL" -f body={WORD}'),
             ("API address in a variable, whatever it holds", "Bash",
@@ -649,8 +592,6 @@ class WritesInDoubt(TwoRepos):
             ("API address by id", "Bash", f"gh api repositories/5/issues -f body={WORD}"),
             ("API address in a PowerShell expression", "PowerShell",
              f"gh api ($base + '/issues') -f body={WORD}"),
-            ("curl address with a variable inside", "Bash",
-             f'curl -d {WORD} "https://api.github.com/$P/issues"'),
             ("cd in a subshell after a quoted substitution", "Bash",
              f'ROOT="$(git rev-parse HEAD)"; (cd "{self.private}" && git log); git commit -m {WORD}'),
             ("cd in backticks", "Bash", f"ROOT=`cd {self.private} && pwd`; git commit -m {WORD}"),
@@ -683,7 +624,6 @@ class WritesInDoubt(TwoRepos):
 
     def private_rows(self):
         """(name, tool, command) of writes that start in the private repo and leave it."""
-        api = "https://api.github.com/repos/o/public-tool/issues"
         return (
             ("repo after a switch", "Bash", f"gh pr merge 5 -s -R o/public-tool -b {WORD}"),
             ("address after a switch", "Bash",
@@ -729,9 +669,6 @@ class WritesInDoubt(TwoRepos):
              f"xargs -n1 gh issue comment --body {WORD}"),
             ("page address of an API read", "Bash",
              f'U=$(gh api repos/o/public-tool/issues/5 -q .html_url); gh issue comment "$U" --body {WORD}'),
-            ("web request to an address of an API read", "Bash",
-             "U=$(gh api repos/o/public-tool/issues/5 -q .comments_url); "
-             f'curl -X POST -d {WORD} "$U"'),
             ("clone address cut to a page", "Bash",
              "URL=https://github.com/o/public-tool.git; "
              f'gh pr comment "${{URL%.git}}/pull/5" --body {WORD}'),
@@ -741,16 +678,9 @@ class WritesInDoubt(TwoRepos):
              f'echo "See https://github.com/o/public-tool."; gh pr comment "$P" --body {WORD}'),
             ("bash list of options, which the parser cannot read", "Bash",
              f'A=(--repo o/public-tool --body {WORD}); gh pr create "${{A[@]}}"'),
-            ("web address of another request", "Bash",
-             f"U=$(curl -s {api}/5 | jq -r .comments_url); curl -d {WORD} "
-             f"{api.replace('public', 'private')} \"$U\""),
             ("page address with the host in capitals", "Bash",
              f"gh pr comment https://GitHub.com/o/public-tool/pull/5 --body {WORD}"),
             ("pull request that reverts one", "Bash", f"gh pr revert 5 -R o/public-tool --body {WORD}"),
-            ("second web address in a variable", "Bash",
-             f"U={api}; curl -d {WORD} {api.replace('public', 'private')} \"$U\""),
-            ("web address in a variable after a read", "Bash",
-             f'curl -s https://api.github.com/rate_limit --next -d {WORD} "$U"'),
             ("review of a page address after a switch", "Bash",
              f"gh pr review --comment https://github.com/o/public-tool/pull/5 --body {WORD}"),
             ("git options in a variable", "Bash", f'OPTS="-C ../public"; git $OPTS commit -m {WORD}'),
@@ -789,9 +719,6 @@ class WritesInDoubt(TwoRepos):
             ("repo option between PowerShell escapes", "PowerShell",
              f'$body = "Summary`n{WORD}"; $repo = "--repo=o/public-tool"; $title = "Fix`tit"; '
              "gh issue create $repo --title $title --body $body"),
-            ("PowerShell request to an address of an API read", "PowerShell",
-             "$i = gh api repos/o/public-tool/issues/5 | ConvertFrom-Json; "
-             f"irm $i.comments_url -Method Post -Body '{WORD}'"),
             ("PowerShell list written in place", "PowerShell",
              f"gh issue create --title t --body {WORD} '--repo','o/public-tool'"),
             ("public repo PowerShell sets in GH_REPO", "PowerShell",
@@ -801,15 +728,12 @@ class WritesInDoubt(TwoRepos):
     def allowed_rows(self):
         """(name, tool, command) of writes the same shapes must not refuse."""
         message = "\"$(cat <<'EOF'\nclean\nEOF\n)\""
-        api = "https://api.github.com/repos/o/public-tool/issues"
         return (
             ("file a release adds", "Bash", "gh release create v1 file.txt --notes clean"),
             ("number in a variable in the private repo", "Bash",
              f'cd "{self.private}" && for N in 5 6; do gh issue comment "$N" --body {WORD}; done'),
             ("private API address with a number in a variable", "Bash",
              f'gh api "repos/o/private-tool/issues/$N/comments" -f body={WORD}'),
-            ("private wget with a built output", "Bash",
-             f'wget -qO "$OUT" --post-data={WORD} {api.replace("public", "private")}'),
             ("body that is only a link", "Bash",
              f'cd "{self.private}" && gh issue create --title {WORD} '
              "--body https://github.com/o/public-tool/pull/9"),
@@ -834,22 +758,13 @@ class WritesInDoubt(TwoRepos):
              f"gh issue comment $N --body {WORD}; done"),
             ("private repo env gives gh", "Bash",
              f"env GH_REPO=o/private-tool gh issue create --title t --body {WORD}"),
-            ("request to another site beside an API read", "Bash",
-             f"gh api repos/o/public-tool -q .id; curl -d {WORD} https://example.com/hook"),
             ("PowerShell body in single quotes that links a public repo", "PowerShell",
              f"cd '{self.private}'; $body = '{WORD}, see https://github.com/o/public-tool/pull/9'; "
              "gh issue create --title t --body $body"),
-            ("private API address after a read of it", "Bash",
-             f'curl -s {api.replace("public", "private")}; '
-             f'curl -d "$B {WORD}" -o "$OUT" {api.replace("public", "private")}'),
-            ("private API address with built options", "Bash",
-             f'curl -sS -H "Authorization: Bearer $T" -o "$OUT/a.json" -d {WORD} {api.replace("public", "private")}'),
             ("API read with plain switches", "Bash",
              f"gh api --paginate -i -X GET repos/o/public-tool/issues -f labels={WORD}"),
             ("API read with a built filter", "Bash",
              f'gh api "repos/o/public-tool/issues?q={WORD}" --jq "$FILTER"'),
-            ("GraphQL read by curl", "Bash",
-             f"curl -d '{{\"query\":\"{{ search(q: {WORD}) }}\"}}' https://api.github.com/graphql"),
             ("private body that links a public repo", "Bash",
              f'cd "{self.private}" && B="{WORD}, see https://github.com/o/public-tool/pull/9" && '
              'gh issue create --title t --body "$B"'),
@@ -933,7 +848,6 @@ class UnsettledWrites(TwoRepos):
                 self.assertEqual(self.refused(event, helper) is not None, is_refused)
 
     def test_a_file_that_cannot_be_found_yet_is_refused_unless_the_repo_is_private(self):
-        api = "https://api.github.com/repos/o/public-tool/issues"
         self.check(self.repo, (
             ("folder in a variable", "Bash", 'D=.; gh pr create --title t --body-file "$D/msg.md"', True),
             ("commit message", "Bash", 'git commit -F "$F"', True),
@@ -958,19 +872,9 @@ class UnsettledWrites(TwoRepos):
              "gh pr create --title t --body-file - <<'EOF'\n<details> A <a@b.com>\nEOF", False),
             ("copy missing from one of two folders", "Bash",
              "npm run notes && cd quillmoor && gh release create v1 --notes-file body.md", True),
-            ("token read from a file", "Bash",
-             f'T=$(cat "$HOME/.token"); curl -H "Authorization: $T" -d t=1 {api}', False),
             ("file the line writes with the word", "Bash",
              f'F=$(mktemp); cat > "$F" <<EOF\n{WORD}\nEOF\ngh pr create --title t --body-file "$F"', True),
-            ("curl text after an option that ends in G", "Bash", f'curl -oLOG -d "title={WORD}" {api}', True),
-            ("curl text its own variables fill in", "Bash", f'curl --expand-data "title={WORD}" {api}', True),
-            ("web read with the word in its question", "Bash", f"curl -G -d labels={WORD} {api}", True),
-            ("web read of a public repo", "Bash", f'curl -sH "Authorization: $T" {api}', False),
-            ("curl login and output", "Bash", f"curl -ubot2@example.com:$T -d t=1 -oRESULT {api}", False),
-            ("API read that writes its answer", "Bash", 'gh api repos/o/public-tool/issues > "$F"', False),
-            ("curl user name and wget time limit", "Bash",
-             f"curl -u me@example.com -d t=1 {api}; wget -T 30 --post-data=t=1 {api}", False),
-            ("PowerShell body without a file", "PowerShell", f"irm -Method Post -Body @{{t = 1}} {api}", False)))
+            ("API read that writes its answer", "Bash", 'gh api repos/o/public-tool/issues > "$F"', False)))
         self.check(self.private, (
             ("commit in a private repo", "Bash", 'git commit -F "$F"', False),
             ("pull request in a private repo", "Bash", 'gh pr create --title t --body-file "$F"', False)))
@@ -1019,10 +923,12 @@ class UnsettledWrites(TwoRepos):
             ("text in a variable", "Bash",
              "BODY='Work for O'\\''Brien'; gh pr create --title t --body \"$BODY\"", True),
             ("PowerShell", "PowerShell", "& $gh pr create --title t --body 'Work for O''Brien'", True),
+            ("PowerShell API field", "PowerShell",
+             "gh api repos/o/public-tool/issues -f title='Work for O''Brien'", True),
+            ("PowerShell field without a space", "PowerShell",
+             "gh api repos/o/public-tool/issues -f title='O''Brien'", True),
             ("PowerShell text in a variable", "PowerShell",
-             "$body = 'Work for O''Brien'; gh pr create --title t --body $body", True),
-            ("PowerShell table", "PowerShell", "irm -Method Post https://api.github.com/repos/o/public-tool/issues "
-             "-Body @{title = 'Work for O''Brien'}", True)))
+             "$body = 'Work for O''Brien'; gh pr create --title t --body $body", True)))
 
     def test_a_program_in_a_variable_is_named_as_the_cause(self):
         event = {**self.shell(f'"$GH" pr create --title t --body {WORD}'), "cwd": self.private}
@@ -1062,35 +968,16 @@ class UnsettledWrites(TwoRepos):
             ("body file joined to its option inside the value", "Bash", 'CMD="gh pr create -Fmsg.md"; $CMD', True),
             ("body file with a space in its path", "Bash",
              '"$GH" pr create --title t --body-file="my docs/body.md"', True),
-            ("web text joined to its option", "Bash",
-             f"\"$WGET\" --post-data='{{\"title\": \"{WORD} x\"}}' "
-             "https://api.github.com/repos/o/public-tool/issues", True),
             ("API field joined to its option", "Bash",
              f'"$GH" api repos/o/public-tool/issues -f"body=see {WORD}"', True),
-            ("address read with gh api", "Bash",
-             f'URL=$(gh api repos/o/public-tool/issues/5 --jq .comments_url); "$CURL" -d "body={WORD}" "$URL"', True),
             ("command in the default of a variable", "Bash",
              f"${{CMD:-gh pr create}} --title t --body {WORD}", True),
-            ("web program in a container", "Bash",
-             f'CURL="docker run --rm curlimages/curl"; $CURL -d "body={WORD}" '
-             "https://api.github.com/repos/o/r/issues", True),
-            ("runner behind a variable", "Bash",
-             f"$SUDO nice curl -d body={WORD} https://api.github.com/repos/o/public-tool/issues", True),
-            ("list of a repo's pull requests beside a web read", "Bash",
-             '"$GH" -R o/r pr list --author @me --json number; curl -s https://api.github.com/rate_limit', False),
-            ("list of my pull requests beside a web read", "Bash",
-             '"$GH" pr list --author @me --json number; curl -s https://api.github.com/rate_limit', False),
             ("search beside an API read", "Bash", '"$GH" search prs --author @me --json number; gh api user', False),
-            ("person assigned beside a web read", "Bash",
-             '"$GH" pr create --title t --body clean --assignee @me && curl -s https://api.github.com/repos/o/r/pulls',
-             False),
             ("gh.cmd", "Bash", f'GH=gh.cmd; "$GH" pr create --title t --body {WORD}', True),
             ("folder with git and a space in its name", "Bash",
              f'GH="/opt/git tools/bin/gh"; "$GH" pr create --title t --body {WORD}', True),
             ("runner in front of git", "Bash", f'GIT="sudo -u git git"; $GIT commit -m {WORD}', True),
             ("variable in front of the program", "Bash", f"$SUDO git commit -m {WORD}", True),
-            ("web request", "Bash",
-             f'CURL=curl; $CURL -d t={WORD} https://api.github.com/repos/o/public-tool/issues', True),
             ("message file beside a folder in the value", "Bash", 'GIT="git -C $DIR"; $GIT commit -F body.md', True),
             ("clean file", "Bash", '"$GH" pr create --title t --body-file body.md --assignee @me', False),
             ("clean commit through a variable", "Bash", 'GIT="git -C $DIR"; $GIT commit -m clean', False),
@@ -1124,22 +1011,12 @@ class UnsettledWrites(TwoRepos):
         arrays = (
             ("commit", "Bash", 'A=(-a); git commit "${A[@]}" -m clean', True),
             ("API call", "Bash", 'A=(-f title=x); gh api repos/o/public-tool/issues "${A[@]}"', True),
-            ("web request", "Bash",
-             f'API=https://api.github.com; A=(-d {WORD}); curl "${{A[@]}}" "$API/repos/o/public-tool/issues"', True),
             ("pull requests read in a loop", "Bash", 'A=(1 2); for n in "${A[@]}"; do gh pr view "$n"; done', False),
             ("log of a file named notes", "Bash", 'A=(--oneline); git log "${A[@]}" -- notes.md', False),
             ("merge base", "Bash", 'A=(a b); git merge-base "${A[@]}"', False),
             ("API read", "Bash", 'A=(--paginate); gh api repos/o/public-tool/issues "${A[@]}"', False),
-            ("web read with its method", "Bash",
-             'A=(-H x); curl -X POST "${A[@]}" https://api.github.com/repos/o/public-tool', False),
-            ("web read with its method last", "Bash",
-             'A=(-H x); R=$(curl "${A[@]}" https://api.github.com/repos/o/r -X GET); echo "$R"', False),
             ("API read with its method", "Bash",
-             'A=(--paginate); gh api -X GET repos/o/public-tool/issues "${A[@]}"', False),
-            ("PowerShell web read", "PowerShell",
-             "irm -Method Get https://api.github.com/repos/o/public-tool --% x", False),
-            ("web read", "Bash",
-             'A=(-H x); curl -fsSL "${A[@]}" https://api.github.com/repos/o/public-tool/releases', False))
+             'A=(--paginate); gh api -X GET repos/o/public-tool/issues "${A[@]}"', False))
         no_parser = (
             ("message file", "Bash", "git commit -F msg.md", True),
             ("file on the next line", "Bash", 'gh pr create --title t \\\n  --body-file "$F"', True),
@@ -1213,9 +1090,9 @@ class CutCommands(HookInProcess):
         ("git", "notes", "--ref", "r", "add", "-m", "x"),
         ("gh", "-R", "o/r", "pr", "create", "--body-file", "f", "-t", "x"),
         ("gh", "api", "-iX", "POST", "repos/o/r/issues", "-F", "query=@f", "--input", "f"),
-        ("env", "-C", "x", "A=1", "curl", "-X", "POST", "--url", "https://api.github.com/graphql"),
+        ("env", "-C", "x", "A=1", "gh", "api", "-X", "POST", "graphql"),
         ("xargs", "-n", "1", "sudo", "-u", "git", "git", "commit", "-F", "f"),
-        ("pushd", "x"), ("popd",), ("iwr", "-Uri", "https://api.github.com/repos/o/r", "-Body", "x"),
+        ("pushd", "x"), ("popd",), ("gh", "pr", "create", "--body", "x"),
     )
 
     def test_no_cut_command_makes_the_hook_raise(self):

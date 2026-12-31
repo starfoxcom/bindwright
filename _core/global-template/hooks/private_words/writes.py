@@ -5,12 +5,12 @@ import re
 from collections import namedtuple
 
 from private_words.repos import (
-    API_HOST, folder_repos, NAME, named_repo, possible, union, unknown_repo,
+    folder_repos, NAME, named_repo, possible, union, unknown_repo,
     unnamed_repo)
 from private_words.words import (
     after_mark, change_folder, command_name, contents, elsewhere, flag_values, FOLDER_COMMANDS,
     Folders, is_built, is_many, is_option, line_values, may_be_anything,
-    parse_shell, PROGRAMS, read_file, shape, source, SWITCHES, unwrap,
+    parse_shell, read_file, shape, source, SWITCHES, unwrap,
     VARIABLE)
 
 # What xargs adds to the command it runs.
@@ -43,13 +43,7 @@ REPO_OPTION = re.compile(r"(?<![\w-])(?:--repo\b|-[" + SWITCHES + r"]*R(?![A-Za-
 # The programs whose own -R has nothing to do with a repo's name.
 R_PROGRAMS = frozenset("chgrp chmod chown cp diff grep less ls rm rsync".split())
 API_START = r"(?:https?://)?(?:[^/@]*@)?api\.github\.com\.?(?::\d*)?(?![^/])"
-API_MENTION = re.compile(r"api\.github\.com", re.IGNORECASE)
 ENDPOINT = re.compile("(?:" + API_START + ")?/?(?:repos/|repositories/|graphql\\b)")
-# A word that opens with a part built at run time, so all of it may be an address.
-BUILT_ADDRESS = re.compile(r"(?:--url=|-Uri:)?(?:https?://)?(?:[\w.:@%][\w.:@%-]*)?\0", re.IGNORECASE)
-# A web address whose host is plain text.
-PLAIN_ADDRESS = re.compile(r"(?:--url=|-Uri:)?https?://[^/\0]+(?:/|\Z)", re.IGNORECASE)
-WEB_ADDRESS = re.compile(r"(?:--url=|-Uri:)?(" + API_START + ".*)", re.IGNORECASE)
 ADDRESS_START = re.compile(r"^.*?\brepos/[^/]+/[^/?#\"']+")
 # The git subcommands that may write, and an option a gh api call sends something with.
 GIT_WRITES = frozenset({"commit", "merge", "tag", "notes"})
@@ -306,40 +300,6 @@ def api_reads(args):
     return all(shape(word).partition("=")[0] in API_READS for word in args if is_option(word))
 
 
-def may_reach_api(words, line):
-    """Whether a web request may go to the GitHub API: the line names its host, or reads it with gh
-    api and the request has no plain address of its own, so what was read may hold it."""
-    reads = any(command_name(own) == "gh" and own[1:2] == ["api"]
-                for own, _ in map(unwrap, line.commands))
-    return API_HOST in line.raw.lower() or reads and not any(
-        PLAIN_ADDRESS.match(shape(word)) for word in words)
-
-
-def http_write(words, folders, line):
-    """The Write of a web request to a repo's address in the GitHub API; else None. A read counts too,
-    since the many options that send something are not told apart. It goes to each API address written
-    in it, and to an unknown one when a variable may hold another."""
-    if not may_reach_api(words, line):
-        return None
-    matches = {index: WEB_ADDRESS.match(shape(word)) for index, word in enumerate(words)}
-    addresses = {index: match.group(1) for index, match in matches.items() if match}
-    found = [address_target(address, unknown_repo) for address in addresses.values()]
-    targets = [target for target in found if target]
-    may_hold_another = any(is_many(word) or BUILT_ADDRESS.match(shape(word))
-                           for index, word in enumerate(words) if index not in addresses)
-    if may_hold_another:
-        known = [word for whole in line.commands if command_name(unwrap(whole)[0]) in PROGRAMS
-                 for word in whole]
-        is_unknown = not targets or elsewhere(API_MENTION, line, known)
-        targets += other_repos(line, words) + ([unknown_repo] if is_unknown else [])
-    write = build_write([without_repo(word) if index in addresses else word
-                         for index, word in enumerate(words)], set(), [], folders, folders,
-                        union(*targets))
-    is_graphql = ["graphql"] in map(address_path, addresses.values())
-    queries = re.findall(r'query\\*"\s*:\s*\\*"([^"]*)', write.text)
-    return write if targets and not (is_graphql and only_reads(queries, write.text)) else None
-
-
 def names_write(text, programs=None):
     """Whether a text names git or gh, unless the programs are given, beside a word it writes with,
     wherever in it they stand."""
@@ -361,24 +321,20 @@ def value_words(value):
 
 def built_write(words, folders, line):
     """The Write of a command whose program is built at run time, when its words or the values the line
-    gives its variables name a write, or when it may be a web request to the GitHub API. Which program
-    that is stays open, so its repo is unknown, and so is the folder of its files when a -C may move
-    it."""
+    gives its variables name a write. Which program that is stays open, so its repo is unknown, and
+    so is the folder of its files when a -C may move it."""
     values = [words[0]] + [value for name in VARIABLE.findall(source(words[0]))
                            for value in line.values.get(name.upper(), [])]
     args = [word for value in values for word in value_words(value)] + words[1:]
     # A word with a space in it is text, such as a message, past the option it may be joined to.
     plain = " ".join(re.match(r"-[\w-]*|", text).group() if re.search(r"\s", text) else text
                      for text in map(source, args))
-    files, sources = [], folders
-    if names_write(plain, ("git", "gh")):
-        files = [(path, index) for path, index in flag_values(
-            args, "F", ("--file", "--body-file", "--notes-file", "--input"))
-                 if path is not None and "=" not in shape(path)] + field_files(args)
-        sources = (None,) if any(shape(word).startswith("-C") for word in args) else folders
-    elif not any(API_HOST in source(word).lower() for word in args) and not (
-            may_reach_api(words, line) and any(BUILT_ADDRESS.match(shape(word)) for word in words[1:])):
+    if not names_write(plain, ("git", "gh")):
         return None
+    files = [(path, index) for path, index in flag_values(
+        args, "F", ("--file", "--body-file", "--notes-file", "--input"))
+             if path is not None and "=" not in shape(path)] + field_files(args)
+    sources = (None,) if any(shape(word).startswith("-C") for word in args) else folders
     return build_write(args, set(), files, sources, folders, unnamed_repo)._replace(doubt=True)
 
 
@@ -422,8 +378,6 @@ def write_of(words, folders, line):
     name, args = command_name(words), words[1:]
     if name in ("git", "gh"):
         return (git_write if name == "git" else gh_write)(args, folders, line)
-    if name in PROGRAMS:
-        return http_write(words, folders, line)
     return built_write(words, folders, line) if words and not name else None
 
 
@@ -431,6 +385,8 @@ def write_checks(write, line, folders, cleared):
     """The checks of one write that may run in the given folders."""
     checks = [(write.text, write.resolve, UNSURE_FOLDER if len(folders) > 1 and
                write.resolve is not unnamed_repo else "")]
+    if line.shell == "powershell":
+        checks.append((write.text.replace("''", "'").replace('""', '"'), write.resolve, ""))
     if is_doubtful(write, line):
         checks.append((line_text(write, line, folders, cleared), write.resolve, IN_DOUBT))
     unseen = unseen_file(write)
@@ -441,15 +397,10 @@ def write_checks(write, line, folders, cleared):
 
 def shell_plan(command, shell, look):
     """The (text, resolve, note) checks of a shell command that may write to GitHub. One that nobody
-    could read has neither a text nor a repo when it names a write, and is all text when it names the
-    GitHub API."""
+    could read and that names a write has neither a text nor a repo."""
     commands, assignments, note = parse_shell(command, shell, look)
-    if note is not None and names_write(command):
-        return [(None, None, NOT_READ.format(note))]
     if note is not None:
-        line, here = Line(command, shell, [], {}, {}), (look.session,)
-        write = Write("", unknown_repo, [], [], [], True, here)
-        return write_checks(write, line, here, []) if API_HOST in command.lower() else []
+        return [(None, None, NOT_READ.format(note))] if names_write(command) else []
     line = Line(command, shell, commands, line_values(assignments), {})
     folders, pairs, cleared = Folders(look.session, line), [], []
     for whole in commands:
