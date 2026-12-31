@@ -35,11 +35,8 @@ SURE_FOLDERS = re.compile(
     re.IGNORECASE)
 # A folder command that opens a statement.
 FOLDER_START = re.compile(r"(?:^|[;\n]|&&)\s*(?:" + "|".join(sorted(FOLDER_COMMANDS)) + r")(?![\w.-])", re.IGNORECASE)
-# An & that sends a list to the background, where its cd changes no folder of the line.
-BACKGROUND = re.compile(r"(?<![&<>|])&(?![&>\d])")
-# A file bash reads in place, as in $(<notes.md), and the programs that print a file as it is.
-INPUT_FILE = re.compile(r"\$\(<\s*([^)]+)\)")
-PRINTERS = frozenset({"cat", "type", "gc", "get-content"})
+# An & that may send a list to the background, where its cd changes no folder of the line.
+BACKGROUND = re.compile(r"(?<![&<>|])&(?=\s|\Z)")
 NO_NODE = "Node 18 or later is not on PATH: install Node, then run /bindwright:update"
 NO_PARSER = "Bindwright's helper is missing: run /bindwright:update to install it"
 BROKEN = "the parser gave no reading"
@@ -207,7 +204,7 @@ def expand_path(text):
 def change_folder(folder, args):
     """The folder after cd, pushd, Set-Location or chdir; None when the target is not literal."""
     target = next((word for word in args if not is_option(word)), None)
-    if folder is None or not isinstance(target, str):
+    if folder is None or not isinstance(target, str) or target == "-":
         return None
     return os.path.normpath(os.path.join(folder, expand_path(target)))
 
@@ -225,18 +222,18 @@ class Folders:
         self.sure = len(FOLDER_START.findall(opening)) if is_plain else 0
 
     def follow(self, name, args):
-        """Moves to the folders a folder command gives. One that is not there counts as unknown, or
-        not at all beside others that are."""
+        """Moves to the folders a folder command gives. One that is not there is dropped only when the
+        same command reaches one that is, from another folder."""
         if name in PUSH_COMMANDS:
             self.pushed.append(self.reached)
         if name in POP_COMMANDS:
             moved = self.pushed.pop() if self.pushed else [None]
         else:
             moved = [change_folder(folder, args) for folder in self.reached]
+            moved = [folder for folder in moved if folder and os.path.isdir(folder)] or moved
         self.sure -= 1
         if self.sure < 0:
             moved = self.reached + moved
-            moved = [folder for folder in moved if folder is None or os.path.isdir(folder)] or moved
         self.reached = list(dict.fromkeys(moved))
 
     def now(self):
@@ -283,32 +280,16 @@ def is_placed(folders, path):
 
 
 def read_file(folders, path):
-    """The text of a file, with each copy a write may take when several folders hold one; None when
-    there is none or it is not known which file it is."""
+    """The text of a file, with the copy of each folder a write may run in; None unless every one of
+    them is known and holds it."""
     texts = copies(folders, path) if is_placed(folders, path) else []
-    return "\n".join(texts) if texts else None
+    return "\n".join(texts) if texts and len(texts) == len(set(folders)) else None
 
 
 def after_mark(word, mark="[@<]"):
     """The word for what a word holds after its first mark, such as the file after an @."""
     text, seen = (re.split(mark, form, maxsplit=1)[-1] for form in (source(word), shape(word)))
     return text if isinstance(word, str) else {**word, "dynamic": text, "shape": seen}
-
-
-def is_written(path, line):
-    """Whether a line writes all of a file itself with echo, printf or a heredoc, so its text is in the line."""
-    name = "[\"']?" + re.escape(source(path).strip("\"'")) + "[\"']?(?=[\\s;&|)]|\\Z)"
-    return bool(re.search(r"(?:^|[;&|\n])\s*(?:(?:echo|printf)\b[^;&|<>\n]*(?<!>)>\s*" + name
-                          + r"|cat\s*(?:<<[^\n<>]*(?<!>)>\s*" + name + r"|>\s*" + name + r"\s*<<))", line.raw))
-
-
-def printed_files(line, text):
-    """The files a write's text, or a value the line gives a variable, prints with cat or
-    Get-Content, or reads with $(<)."""
-    text = "\n".join([text, *(source(value) for values in line.values.values() for value in values)])
-    words = [word for command in line.commands if command_name(command) in PRINTERS
-             for word in command[1:] if not is_option(word) and source(word) in text]
-    return words + [path if "$" in path else path.strip("\"'") for path in INPUT_FILE.findall(text)]
 
 
 def contents(names, folders):

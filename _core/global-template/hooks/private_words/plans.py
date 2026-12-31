@@ -24,9 +24,8 @@ GITHUB_OWNERS = frozenset(
 ESCAPED_BREAK = re.compile(r"[\\\x60][nrt]")
 UNCLEAR = (", and it is not clear which repo it goes to: write the repo in the command, with --repo or in"
            " the address, or run the write from its folder.")
-UNSEEN = ("BLOCKED (private words): this publishes `{}`, a file the guard cannot read before the command"
-          " runs, so a listed word in it would go unseen")
-PLAIN_PATH = " Make the file first, and write its whole path as plain text."
+UNSEEN = "BLOCKED (private words): a listed word would go unseen in {}"
+PLAINLY = " Write it as plain commands, with each file made first and named by its whole path."
 PUBLIC = " and {} is a public repo."
 BY_ROLE = " Describe it by role instead, such as `a downstream project`."
 NO_ANSWER = ", and GitHub could not be asked whether {} is public. Try again once it answers."
@@ -139,7 +138,7 @@ def mcp_plan(name, tool_input):
 
 def plan_for(event, look):
     """The (text, resolve, note) checks for the text a tool call the guard has to read publishes. No
-    text means a file that cannot be read yet, which note names."""
+    text means it cannot be read before the call runs; note then says what cannot."""
     name, tool_input = event["tool_name"], event["tool_input"]
     if name in ("Bash", "PowerShell"):
         return shell_plan(tool_input["command"], "powershell" if name == "PowerShell" else "bash", look)
@@ -156,7 +155,7 @@ def refusal(words, event, look):
         for repo in (resolve(look) if found or text is None else []):
             reason = repo_reason(repo, look)
             if reason and text is None:
-                return UNSEEN.format(note) + reason + PLAIN_PATH
+                return UNSEEN.format(note) + reason + PLAINLY
             if reason:
                 by_role = BY_ROLE if "is a public repo" in reason else ""
                 return f"BLOCKED (private words): `{found.group(0)}` is in this text{reason}{by_role}{LISTED}{note}"

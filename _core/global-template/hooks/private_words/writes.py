@@ -8,8 +8,8 @@ from private_words.repos import (
     API_HOST, folder_repos, NAME, named_repo, possible, union, unknown_repo)
 from private_words.words import (
     after_mark, change_folder, CMDLETS, command_name, contents, elsewhere, flag_values, FOLDER_COMMANDS,
-    FOLDER_WORD, Folders, is_built, is_many, is_option, is_written, line_values, may_be_anything,
-    parse_shell, printed_files, PROGRAMS, read_file, shape, source, SWITCHES, unwrap,
+    FOLDER_WORD, Folders, is_built, is_many, is_option, line_values, may_be_anything,
+    parse_shell, PROGRAMS, read_file, shape, source, SWITCHES, unwrap,
     VARIABLE)
 
 # What xargs adds to the command it runs.
@@ -58,19 +58,15 @@ HTTP_READS = re.compile(r"(?i:-[a-z]*X|--request|--method|-Method)[ =:]?(?i:GET|
 # A curl or wget word that names a file to send, after @ or <, and an option whose value is one.
 HTTP_FILE = re.compile(r"(?:-[A-Za-z]|[\w\[\].-]+=)?[@<]")
 HTTP_FILE_OPTION = re.compile(r"--(?:[\w-]*-file|config)|-[A-Za-z]*[TK]|-(?i:inf\w*)")
-# A file a program reads as its input.
-INPUT = re.compile(r"(?<!<)<\s*([\"']?[^\s<>\"'()&]+[\"']?)")
-# In a command nobody could read: a word that may move a write, and a file it may publish.
+# In a command nobody could read: a word that may move a write, and a write.
 MAY_MOVE = re.compile(r"(?<![\w-])(?:-C|--git-dir|--work-tree)\b|\b(?:GIT_DIR|GH_REPO)\b")
-RAW_FILE = re.compile(r"(?<!\S)(?:-[A-Za-z]*F|--(?:[\w-]*-)?file|--input)(?:\s+|=)[\"']?(?:[\w\[\]]+=@)?(?![\w\[\]]+=)"
-                      r"([^\s\"']+)|(?<=[\s=])@[\"']?([^\s\"']*\$[^\s\"']*)")
-# A program a write uses, by its name in a variable's value.
-PROGRAM_WORD = re.compile(r"(?<![\w-])(?:git|gh|curl|wget)(?![\w-])", re.IGNORECASE)
+RAW_WRITE = re.compile(r"\bgit\b.*\b(?:commit|merge|tag|notes)\b|\bgh\b.*\b(?:pr|issue|release|api)\b|api\.github\.com",
+                       re.IGNORECASE | re.DOTALL)
 FILE_NAME = re.compile(r"[^\s\"'|&<>()]*\.\w+")
 HEREDOC = re.compile(r"<<-?\s*[\"']?(\w+)[\"']?[^\n]*\n.*?\n?\s*\1\b", re.DOTALL)
 TOKEN_ENDS = re.compile(r"[\s\"'()<>|;&=@,{}\x60]+")
-NOT_READ = (" The command could not be read ({}), so its text was checked as it is: write it as plain"
-            " commands.")
+NOT_READ = "a command that could not be read ({})"
+UNSEEN = "`{}`, a file that cannot be read before the command runs,"
 UNSURE_FOLDER = " It may run in more than one folder here: name the folder with git -C or a plain cd."
 IN_DOUBT = (" Part of this write's text is only known when it runs, so the whole command and its files"
             " were checked: run the write alone, with its text in it or in a file that already exists.")
@@ -391,20 +387,16 @@ def built_write(words, folders, line):
         return write(words[1:], folders, line) or http_write(words, folders, line)
     name = VARIABLE.search(source(words[0]))
     values = line.values.get(name.group(1).upper(), []) if name else []
-    may_write = PROGRAM_WORD.search(" ".join([source(words[0]), *map(source, values)]))
+    may_write = any(command_name(value.split()) in PROGRAMS - FOLDER_COMMANDS
+                    for value in values if isinstance(value, str))
     return Write("", unknown_repo, [], [], [], True, folders) if may_write else None
 
 
-def unseen_file(write, line, folders):
-    """The name of a file a write publishes that cannot be read before the line runs, or None. One
-    the line writes itself is in the line's text."""
-    given = [(path, write.sources) for path in write.given if path != "-"]
-    if write.doubt:
-        given += [(path, folders) for path in printed_files(line, write.text)]
-    if "-" in write.given:
-        given += [(path if "$" in path else path.strip("\"'"), folders) for path in INPUT.findall(line.raw)]
-    return next((source(path).strip("\"'").replace("\0", "...") for path, places in given
-                 if read_file(places, path) is None and not is_written(path, line)), None)
+def unseen_file(write):
+    """The name of a file an option of a write publishes that cannot be read before the line runs, or
+    None."""
+    return next((source(path).strip("\"'").replace("\0", "...") for path in write.given
+                 if path != "-" and read_file(write.sources, path) is None), None)
 
 
 def line_text(write, line, folders, cleared):
@@ -432,15 +424,13 @@ def is_doubtful(write, line):
 
 
 def raw_plan(line, look, note):
-    """The checks of a command nobody could read: its raw text and the files it names, for the session
-    folder's repos and an unknown one when it names a repo or a folder itself."""
-    here = (look.session,)
+    """The checks of a command nobody could read. A write in it is refused unless its repo is one a
+    visitor cannot see; the repo is unknown when the command names one or a folder itself."""
+    if not RAW_WRITE.search(line.raw):
+        return []
     moves = any(pattern.search(line.raw) for pattern in (REPO_OPTION, REPO_LINK, FOLDER_WORD, MAY_MOVE))
-    resolve = union(gh_folder(here, line), *([unknown_repo] if moves else []))
-    text = "\n".join([line.raw, *contents(TOKEN_ENDS.split(line.raw), here)])
-    names = ["".join(found) for found in RAW_FILE.findall(line.raw)]
-    unseen = [name for name in names if name != "-" and read_file(here, name) is None]
-    return [(text, resolve, NOT_READ.format(note))] + [(None, resolve, name) for name in unseen]
+    return [(None, union(gh_folder((look.session,), line), *([unknown_repo] if moves else [])),
+             NOT_READ.format(note))]
 
 
 def write_of(words, folders, line):
@@ -478,7 +468,7 @@ def shell_plan(command, shell, look):
         pairs.append((write.text, write.resolve, UNSURE_FOLDER if len(here) > 1 else ""))
         if is_doubtful(write, line):
             pairs.append((line_text(write, line, here, cleared), write.resolve, IN_DOUBT))
-        unseen = unseen_file(write, line, here)
+        unseen = unseen_file(write)
         if unseen is not None:
-            pairs.append((None, write.resolve, unseen))
+            pairs.append((None, write.resolve, UNSEEN.format(unseen)))
     return pairs

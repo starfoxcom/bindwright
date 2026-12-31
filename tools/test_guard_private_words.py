@@ -205,7 +205,6 @@ class ShellWrites(GuardCase):
             ("heredoc message", "Bash",
              f"gh pr create -R o/public-tool --body \"$(cat <<'EOF'\nsee /srv/{WORD}/app\nEOF\n)\""),
             ("cd from a run-time folder", "Bash", f'cd "$DIR" && git commit -m {WORD}'),
-            ("a command the parser cannot read", "Bash", f"git commit -m {WORD} $("),
         )
 
     def passed_rows(self):
@@ -942,7 +941,6 @@ class UnsettledWrites(TwoRepos):
             ("API input", "Bash", 'gh api repos/o/public-tool/issues --input "$F"', True),
             ("curl data", "Bash", f'curl -d @"$F" {api}', True),
             ("PowerShell upload", "PowerShell", f"irm -Method Post -InFile $f {api}", True),
-            ("standard input", "Bash", 'gh pr create --title t -F - < "$D/msg.md"', True),
             ("plain name in an unknown folder", "Bash",
              'cd "$DIR" && gh pr create -R o/public-tool --body-file body.md', True),
             ("file that is not there yet", "Bash",
@@ -953,16 +951,18 @@ class UnsettledWrites(TwoRepos):
              'echo a > "$F.log"; gh pr create --title t --body-file "$F"', True),
             ("file the line adds to", "Bash", 'echo a >> "$F"; gh pr create --title t --body-file "$F"', True),
             ("folder git is given in a variable", "Bash", 'git -C "$DIR" commit -F msg.md', True),
-            ("file printed into the body", "Bash", 'gh pr create --title t --body "$(cat "$DIR/notes.md")"', True),
-            ("file read into the body", "Bash", 'gh pr create --title t --body "$(<"$F")"', True),
             ("file printed for a person", "Bash", 'cat "$LOG"; gh pr create --title t --body "$(date)"', False),
             ("private repo by name", "Bash", 'gh pr create -R o/private-tool --body-file "$F"', False),
-            ("clean file the line writes", "Bash",
-             'F=$(mktemp); cat > "$F" <<EOF\nClean.\nEOF\ngh pr create --title t --body-file "$F"', False),
+            ("file the line writes", "Bash",
+             "cat > new.md <<'EOF'\nClean.\nEOF\ngh pr create --title t --body-file new.md", True),
+            ("markup on standard input", "Bash",
+             "gh pr create --title t --body-file - <<'EOF'\n<details> A <a@b.com>\nEOF", False),
+            ("copy missing from one of two folders", "Bash",
+             "npm run notes && cd quillmoor && gh release create v1 --notes-file body.md", True),
+            ("token read from a file", "Bash",
+             f'T=$(cat "$HOME/.token"); curl -H "Authorization: $T" -d t=1 {api}', False),
             ("file the line writes with the word", "Bash",
              f'F=$(mktemp); cat > "$F" <<EOF\n{WORD}\nEOF\ngh pr create --title t --body-file "$F"', True),
-            ("clean file the line writes, joined to its option", "Bash",
-             'F=$(mktemp); echo clean > "$F"; gh pr create --title t --body-file="$F"', False),
             ("wget file joined to its option", "Bash", f'wget --post-file="$F" {api}', True),
             ("API read that writes its answer", "Bash", 'gh api repos/o/public-tool/issues > "$F"', False),
             ("curl user name and wget time limit", "Bash",
@@ -989,6 +989,8 @@ class UnsettledWrites(TwoRepos):
              f'cd "{self.private}" && sleep 1 &\ngit commit -m {WORD}', True),
             ("cd on the line after an and", "Bash",
              f'[ -d x ] && \\\ncd "{self.private}"\ngit commit -m {WORD}', True),
+            ("sign in a message after an opening cd", "Bash",
+             f'cd "{self.private}" && git commit -m "R&D for {WORD}"', False),
             ("cd that leaves when it fails", "Bash",
              f'set -e\ncd "{self.private}" || exit 1\ngit commit -m {WORD}', False),
             ("cd in a comment before one in an if", "Bash",
@@ -1015,6 +1017,11 @@ class UnsettledWrites(TwoRepos):
             ("another program", "Bash", f'"$PY" build.py {WORD}; git merge-base a b', False)))
         self.check(self.private, (
             ("private repo", "Bash", f'"$GH" pr create --title t --body {WORD}', False),
+            ("script in a folder named git", "Bash",
+             f'PY="$HOME/git/bin/python"; "$PY" -m pytest; git commit -m {WORD}', False),
+            ("back to the public folder", "Bash", f'cd "{self.public}"; cd -; git commit -m {WORD}', True),
+            ("folder the line makes", "Bash",
+             f"gh repo clone o/public-tool && cd public-tool && gh issue create --title t --body {WORD}", True),
             ("script beside a private commit", "Bash", f'"$PY" "$SCRIPT" build; git commit -m {WORD}', False)))
 
     def test_a_repo_the_session_gives_gh_counts(self):
@@ -1028,10 +1035,10 @@ class UnsettledWrites(TwoRepos):
     def test_a_command_nobody_could_read_is_checked_by_its_files_and_folders(self):
         self.check(self.repo, (
             ("message file", "Bash", "git commit -F msg.md", True),
-            ("clean message file", "Bash", "git commit -F body.md", False),
+            ("read", "Bash", "git status --porcelain", False),
             ("file in a variable", "Bash", 'gh pr create --title t --body-file "$F"', True),
             ("file on the next line", "Bash", 'gh pr create --title t \\\n  --body-file "$F"', True),
-            ("clean API field", "Bash", "gh api repos/o/public-tool/issues -F title=clean", False)),
+            ("another program", "Bash", "gh auth status; echo print", False)),
             helper=os.path.join(self.home, "none"))
         self.check(self.private, (
             ("another folder", "Bash", f'cd "{self.public}" && git commit -m {WORD}', True),

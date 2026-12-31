@@ -29,17 +29,18 @@ of two ways:
   another.
 
 A file a write publishes that cannot be read before the command runs, as with a variable in its path
-or one not there yet, refuses the write unless its repo is one a visitor cannot see, or the line
-writes all of it with echo, printf or a heredoc.
+or one not there yet, refuses the write unless its repo is one a visitor cannot see. Only files an option names count.
 
-A command the parser cannot read is checked as its raw text and the files it names against the
-session folder's repos, and an unknown one when it names a repo or a folder itself.
+A command the parser cannot read is refused when it holds a write, unless its repo is one a visitor
+cannot see: the session folder's, and an unknown one when it names a repo or a folder itself.
 
-Not read: files a commit or release adds, text another program builds, a variable an earlier call
-set, a commit made before its folder has a GitHub remote, a command given as text to another shell
-(bash -c "..."), gists, wikis, and gh commands other than pr, issue, release and api. A GraphQL
-change names its target by an id, so one gh sends is judged by the repo gh would pick, and one a web
-request sends goes to an unknown repo. MCP tools are checked by their text, browser text by its tab.
+Not read: files a commit or release adds, text another program builds or prints, cat included, and
+text or files given on standard input beyond what the command itself holds, a variable an earlier
+call set, a commit made before its folder has a GitHub remote, a command given as text to another
+shell (bash -c "..."), gists, wikis, and gh commands other than pr, issue, release and api. A
+GraphQL change names its target by an id, so one gh sends is judged by the repo gh would pick, and
+one a web request sends goes to an unknown repo. MCP tools are checked by their text, browser text
+by its tab.
 
 A repo is public when api.github.com says so for its address, asked without a login or the GitHub
 CLI: a 200 with private false is public, and a 404 is hidden (a visitor cannot see it, so the write
