@@ -61,6 +61,13 @@ export const COMPUTER = [
     keys: ["extra:browser-leftovers"],
   },
   {
+    id: "private-words",
+    title: "Private words guard",
+    text: "Refuses commits, pull requests and comments in public repos that hold a word from your own list.",
+    value: "No",
+    keys: ["extra:private-words"],
+  },
+  {
     id: "update-notice",
     title: "Update notice",
     text: "When a session starts, says once a day that a newer Bindwright or FindWright is out.",

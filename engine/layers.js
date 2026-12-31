@@ -26,6 +26,7 @@ const EXTRA_FILES = {
   "builder": "agents/builder.md",
   "code-style": "rules/code-style.md",
   "global-instructions": "CLAUDE.md",
+  "private-words": "hooks/private-words.py",
   "push-guard": "hooks/push-guard.py",
   "reply-style": "output-styles/straight-talk.md",
   "session-title": "hooks/session-title.py",
