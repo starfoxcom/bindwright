@@ -18,14 +18,15 @@ pr, issue or release change, or a gh api call that changes. Each write is checke
   it names are then checked too, for every repo the write could go to. A repo, address, folder or
   method given at run time counts as unknown, never as the harmless one. So does the repo of a gh
   pr, issue or release change whose action or an option's name is given so, and of a gh issue develop
-  with a variable that may hold options. A cd is sure to hold only when it opens
-  the command and no & in it may start a background job; after any other, every folder reached counts,
-  one that is not there yet is unknown, and so is any past the first 16. A number in a variable, as in
-  gh issue comment "$N", is judged by the folder's repo and by every repo the rest of the line names,
-  since the variable may hold it: each github.com or API address outside the write's
-  own literal words, and each --repo or API address of another gh command. A --repo that is no
-  command's option counts as unknown, and so does a repo the write only may go to whose own name holds
-  a listed word, which is never asked about.
+  with an option its help does not list, or with a variable that may be several words or is not the
+  value of an option, since it may hold the option that names the branch's repo. A cd is sure to hold
+  only when it opens the command and no & in it may start a background job; after any other, every
+  folder reached counts, one that is not there yet is unknown, and so is any past the first 16. A
+  number in a variable, as in gh issue comment "$N", is judged by the folder's repo and by every repo
+  the rest of the line names, since the variable may hold it: each github.com or API address outside
+  the write's own literal words, and each --repo or API address of another gh command. A --repo that
+  is no command's option counts as unknown, and so does a repo the write only may go to whose own
+  name holds a listed word, which is never asked about.
 
 A file a write publishes that cannot be read before the command runs, as with a variable in its path,
 one not there yet, one that is not UTF-8 text or one of more than a million bytes, refuses the write

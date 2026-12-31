@@ -711,10 +711,6 @@ class WritesInDoubt(TwoRepos):
              f'gh pr "$ACTION" 5 --comment -R o/public-tool -b "{WORD} note"'),
             ("repo after joined text that ends in a capital", "Bash",
              f'gh pr merge 5 -$METHOD -tA -R o/public-tool -b "{WORD} cleanup"'),
-            ("branch repo in a variable", "Bash",
-             f'B="--branch-repo o/public-tool"; gh issue develop 5 --name {WORD} $B'),
-            ("branch repo in a variable after an address", "Bash",
-             f'B="--branch-repo o/public-tool"; gh issue develop {PRIVATE_ISSUE} --name {WORD} $B'),
             ("page address after an action behind the address of another repo", "Bash",
              "gh pr -R https://github.com/o/private-tool comment https://github.com/o/public-tool/pull/5 "
              f"--body {WORD}"),
@@ -798,6 +794,30 @@ class WritesInDoubt(TwoRepos):
             *self.private_powershell_rows(),
         )
 
+    def develop_rows(self):
+        """(name, tool, command) of branches made for an issue of the private repo whose own repo the
+        command does not show for sure."""
+        return (
+            ("branch repo in a variable", "Bash",
+             f'B="--branch-repo o/public-tool"; gh issue develop 5 --name {WORD} $B'),
+            ("branch repo in a quoted variable", "Bash",
+             f'B="--branch-repo=o/public-tool"; gh issue develop 5 --name {WORD} "$B"'),
+            ("branch repo in a quoted variable after an address", "Bash",
+             f'B="--branch-repo=o/public-tool"; gh issue develop {PRIVATE_ISSUE} --name {WORD} "$B"'),
+            ("branch repo in a quoted variable after a switch", "Bash",
+             f'B="--branch-repo=o/public-tool"; gh issue develop 5 --name {WORD} -c "$B"'),
+            ("branch repo in a PowerShell variable", "PowerShell",
+             f"$b = '--branch-repo=o/public-tool'; gh issue develop 5 --name {WORD} $b"),
+            ("old short option for the issue's repo", "Bash",
+             f"gh issue develop 5 -i o/public-tool --name {WORD}"),
+            ("old short option joined to a switch", "Bash",
+             f"gh issue develop 5 -cio/public-tool --name {WORD}"),
+            ("old long option for the issue's repo", "Bash",
+             f"gh issue develop 5 --issue-repo o/public-tool --name {WORD}"),
+            ("old long option with its value joined", "Bash",
+             f"gh issue develop 5 --issue-repo=o/public-tool --name {WORD}"),
+        )
+
     def private_powershell_rows(self):
         """The PowerShell rows of private_rows."""
         return (
@@ -824,6 +844,10 @@ class WritesInDoubt(TwoRepos):
             ("file a release adds", "Bash", "gh release create v1 file.txt --notes clean"),
             ("number in a variable in a private repo named for the word", "Bash",
              f'gh issue comment "$N" --repo {WORD}/private-tool --body "{WORD} note"'),
+            ("branch of a private issue with variables as option values", "Bash",
+             f'gh issue develop 5 -cR o/private-tool --base "$BASE" --name="{WORD}-$TOPIC"'),
+            ("branch of a private issue by its number in PowerShell", "PowerShell",
+             f"$t = 'fix'; gh issue develop 5 --checkout --repo o/private-tool --name \"{WORD}-$t\""),
             ("address of a private repo named for the word", "Bash",
              f"gh pr comment 5 -R https://github.com/{WORD}/private-tool --body {WORD}"),
             ("page address of a private repo after a text and a public repo", "Bash",
@@ -895,7 +919,7 @@ class WritesInDoubt(TwoRepos):
                 self.assertIsNotNone(self.refused(self.shell(command, tool)))
 
     def test_writes_that_leave_the_private_repo_are_checked(self):
-        for name, tool, command in self.private_rows():
+        for name, tool, command in self.private_rows() + self.develop_rows():
             with self.subTest(name):
                 self.assertIsNotNone(self.refused({**self.shell(command, tool), "cwd": self.private}))
 
@@ -1305,7 +1329,14 @@ class LookupNames(GuardCase):
                             "gh pr merge 5 -$METHOD -R o/private-tool -dF none.md"):
                 with self.subTest("an action or an option in a variable", command=command):
                     look = hook.repos.Lookups(self.repo, time.monotonic() + 25, words)
-                    self.assertIn("write each of them in full", hook.plans.refusal(words, self.shell(command), look))
+                    self.assertIn("write its action and the name of each option in full",
+                                  hook.plans.refusal(words, self.shell(command), look))
+            for command in (f"gh issue develop $N -R o/private-tool --name {WORD}",
+                            f"gh issue develop 5 -i o/private-tool --name {WORD}"):
+                with self.subTest("an issue or an option that is not written out", command=command):
+                    look = hook.repos.Lookups(self.repo, time.monotonic() + 25, words)
+                    self.assertIn("In a gh issue develop, write the issue in full too",
+                                  hook.plans.refusal(words, self.shell(command), look))
             client = os.path.join(self.home, "client").replace("\\", "/")
             self.git("init", "-q", client)
             self.git("-C", client, "remote", "add", "origin", f"https://github.com/clients/{WORD}")

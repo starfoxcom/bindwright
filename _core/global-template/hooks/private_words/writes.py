@@ -41,6 +41,10 @@ GH_LONGS = frozenset(
     "--remove-reviewer --remove-sub-issue --repo --reviewer --subject --tag --target --template --title "
     "--type --worktree".split())
 GH_REPO_OPTIONS = ("-R", "--repo")
+# The options a gh issue develop may have beside its switches. gh also takes hidden ones, and one of
+# those names a repo too.
+DEVELOP_OPTIONS = frozenset(
+    "-b --base --branch-repo -n --name -R --repo --worktree --checkout --list --help".split())
 # How the files of a gh command are found when its options are not sure: a letter that is a switch in
 # any write is one.
 GH_GUESS = Options("".join(GH_SWITCHES.values()), "", GH_LONGS)
@@ -181,16 +185,28 @@ def gh_action(args):
 
 def gh_options(args, line):
     """How the options of a gh write are read; None when its action or an option's name is built at run
-    time, since a word may then be a repo, a file or a text. The same goes for a gh issue develop with a
-    word that may hold options, as one of them names the repo its branch is made in."""
+    time, since a word may then be a repo, a file or a text, and for a gh issue develop that is not
+    written out."""
     group, action = gh_action(args)
     if not isinstance(group, str) or not isinstance(action, str) or action not in GH_ACTIONS.get(group, ()):
         return None
-    if action == "develop" and any(may_split(word, line) for word in args):
-        return None
     options = Options(GH_SWITCHES.get(f"{group} {action}", ""), "",
                       GH_LONGS if action == "review" else GH_LONGS | {"--comment"})
+    if action == "develop" and not is_written_out(args, options, line):
+        return None
     return None if any("\0" in name for name, _, _ in option_values(args, options)) else options
+
+
+def is_written_out(args, options, line):
+    """Whether a gh issue develop shows the repo its branch is made in: each option is a known one, and
+    each word is plain text or the value of an option. Any other word may be a --branch-repo."""
+    taken = option_values(args, options)
+    held = {index for _, _, index in taken}
+    names = {name for name, _, _ in taken} | {
+        shape(word).partition("=")[0] for index, word in enumerate(args)
+        if index not in held and shape(word).startswith("--")}
+    return names <= DEVELOP_OPTIONS and not any(
+        may_split(word, line) or index not in held and is_built(word) for index, word in enumerate(args))
 
 
 def gh_target(args, options, folders, line):
