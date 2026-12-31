@@ -59,7 +59,7 @@ ENGINE_FILES = [
     "layers.py", "share.py", "doctor.py", "report.py", "audit.py", "remove.py", "staging.py", "releases.py",
     "exclude.py", "propose.py", "shipped.py", "review_models.py", "review_status.py",
     "home.py", "home_files.py", "mod_update.py", "helper_install.py", "hook_refresh.py", "authored.py",
-    "skill_contracts.py", "findwright_range.py",
+    "skill_contracts.py", "findwright_range.py", "private_words_sweep.py",
 ]
 # The ~/.claude templates bind.js and bind.py read (globalFiles), and beside the reply style the
 # fingerprints of its earlier shipped copies, which home.py's style-status reads.

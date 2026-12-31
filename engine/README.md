@@ -54,6 +54,7 @@ A Python twin (`model.py`, `render.py`, `bind.py`, standard library only, Python
 | `mod_update.py` | Keeps the mods setup installed in `~/.claude/mods/` current with the plugin's copies: each mod's install record, how its files differ from the shipped ones, and the update that keeps the user's edits. Python only. |
 | `helper_install.py` | Installs the Python helper the plugin pins: checks the download against the pin's SHA-256, runs pip under a lock, then refreshes the hook copies. The twin of `helper/hooks/follow.mjs`. Python only. |
 | `hook_refresh.py` | Brings the hook copies in `~/.claude/hooks` to the helper's text, only while a copy holds text Bindwright wrote; one the user edited stays and is reported. Python only. |
+| `private_words_sweep.py` | Lists the texts already on a GitHub repo (issues, comments, reviews, releases and the earlier revisions of edited ones) that hold a word from `~/.bindwright/private-words.txt`, with links. Read only; Python only. |
 | `skill_contracts.py` | Builds a project's skill-check contracts from the template's example and its saved answers, and merges them three ways into the project's own steps in `skill-contracts.json`. Python only. |
 | `findwright_range.py` | The FindWright versions this release works with, and where an installed version falls. Python only. |
 | `package.json` | Tells Node the `.js` files are ES modules, and holds the `test` and `list-core` scripts. |
