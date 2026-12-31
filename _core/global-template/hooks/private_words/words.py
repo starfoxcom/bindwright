@@ -239,9 +239,14 @@ def may_use_background(line):
 
 
 def expand_path(text):
-    """A path with ~ at the home folder and, on Windows, a Git Bash drive (/c/x) as C:/x."""
+    """A path with ~ at the home folder and, on Windows, a Git Bash drive (/c/x) as C:/x. A text that
+    cannot be a path stays as it is."""
     if text.startswith("~"):
-        return os.path.expanduser(text)
+        try:
+            return os.path.expanduser(text)
+        except ValueError:
+            # Linux and macOS look the text after the ~ up as a user, and refuse a NUL or half a character.
+            return text
     drive = len(text) >= 2 and text[0] == "/" and text[1].isalpha() and text[2:3] in ("", "/")
     if os.name == "nt" and drive:
         return text[1].upper() + ":" + text[2:]

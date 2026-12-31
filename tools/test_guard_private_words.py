@@ -7,6 +7,7 @@ with a fake. Run from the repo root: python tools/test_guard_private_words.py
 """
 
 import importlib.util
+import itertools
 import json
 import os
 import random
@@ -444,9 +445,6 @@ class OtherTools(GuardCase):
             ("batch opens the public page over http", "browser_batch", {"actions": [
                 {"name": "navigate", "input": {"url": "http://www.github.com/o/public-tool", "tabId": 22}},
                 {"name": "computer", "input": type_on(22)}]}, True),
-            ("batch goes back to a page nobody listed", "browser_batch", {"actions": [
-                {"name": "navigate", "input": {"url": "back", "tabId": 22}},
-                {"name": "computer", "input": type_on(22)}]}, True),
             ("batch in a private tab", "browser_batch", {"actions": [
                 {"name": "computer", "input": type_on(22)}]}, False),
             ("batch in an unknown tab", "browser_batch", {"actions": [
@@ -456,6 +454,16 @@ class OtherTools(GuardCase):
             with self.subTest(name):
                 event = self.browser_event("PreToolUse", tool, tool_input)
                 self.assertEqual(self.refused(event) is not None, expected)
+
+    def test_text_after_a_step_back_is_refused_until_the_page_is_opened_by_its_address(self):
+        self.remember_listing()
+        for url, is_refused in (("back", True), ("https://github.com/o/private-tool/issues", False)):
+            with self.subTest(url):
+                reason = self.refused(self.browser_event("PreToolUse", "browser_batch", {"actions": [
+                    {"name": "navigate", "input": {"url": url, "tabId": 22}},
+                    {"name": "computer", "input": {"tabId": 22, "action": "type", "text": WORD}}]}))
+                self.assertEqual("Open the page by its address" in (reason or ""), is_refused)
+                self.assertEqual(reason is not None, is_refused)
 
     def test_text_of_a_page_names_no_tab(self):
         typed = {"tabId": 11, "action": "type", "text": WORD}
@@ -1372,9 +1380,10 @@ class CutCommands(HookInProcess):
     )
 
     def test_no_cut_command_makes_the_hook_raise(self):
-        built = {"dynamic": '"$X"', "shape": "\0", "canBeEmpty": True, "canBeMany": True}
+        words_met = ({"dynamic": '"$X"', "shape": "\0", "canBeEmpty": True, "canBeMany": True},
+                     {"dynamic": '"~$X left"', "shape": "~\0 left"}, "~" + chr(0xD83D))
         look = self.hook.repos.Lookups(self.home, time.monotonic() + 60, re.compile(WORD))
-        for command in self.COMMANDS:
+        for command, built in itertools.product(self.COMMANDS, words_met):
             for end in range(len(command) + 1):
                 for words in ([*command[:end]], [*command[:end], built], [built, *command[1:end]]):
                     with self.subTest(words=words), unittest.mock.patch.object(
