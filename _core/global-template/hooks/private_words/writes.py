@@ -3,7 +3,7 @@
 import os
 import re
 from collections import namedtuple
-from string import ascii_lowercase
+from string import ascii_lowercase, ascii_uppercase
 
 from private_words.repos import (
     folder_repos, NAME, named_repo, possible, union, unknown_repo)
@@ -41,9 +41,12 @@ GH_LONGS = frozenset(
     "--remove-reviewer --remove-sub-issue --repo --reviewer --subject --tag --target --template --title "
     "--type --worktree".split())
 GH_REPO_OPTIONS = ("-R", "--repo")
-# How a gh command is read when its action is no known write or an option's name is built at run time:
-# only what names a repo or a file takes the next word, so no other option hides one.
-GH_UNSURE = Options(ascii_lowercase, "", frozenset({"--repo", "--branch-repo", "--body-file", "--notes-file"}))
+# How the files of a gh command are found when its options are not sure: a letter that is a switch in
+# any write is one.
+GH_GUESS = Options("".join(GH_SWITCHES.values()), "", GH_LONGS)
+# How the repos of any gh command of a line are found: only -R and --repo take the next word.
+GH_ANY_REPO = Options(ascii_lowercase, ascii_uppercase.replace("R", ""), frozenset({"--repo"}))
+GH_FILE_OPTIONS = ("-F", "--body-file", "--notes-file")
 # The long git options that take a value. --squash is a switch in a merge.
 GIT_LONGS = frozenset(
     "--author --cleanup --date --file --fixup --format --inter-hunk-context --into-name --local-user "
@@ -177,39 +180,33 @@ def gh_action(args):
 
 
 def gh_options(args):
-    """How the options of a gh command are read."""
+    """How the options of a gh write are read; None when its action or an option's name is built at run
+    time, since a word may then be a repo, a file or a text."""
     group, action = gh_action(args)
     if not isinstance(group, str) or not isinstance(action, str) or action not in GH_ACTIONS.get(group, ()):
-        return GH_UNSURE
+        return None
     options = Options(GH_SWITCHES.get(f"{group} {action}", ""), "",
                       GH_LONGS if action == "review" else GH_LONGS | {"--comment"})
-    is_sure = not any("\0" in name for name, _, _ in option_values(args, options))
-    return options if is_sure else GH_UNSURE
+    return None if any("\0" in name for name, _, _ in option_values(args, options)) else options
 
 
-def gh_target(args, folders, line):
+def gh_target(args, options, folders, line):
     """(resolver, indexes of the words that name the repo): the page address after the action, else
     every --repo value, else the repo gh picks, each with any page address the command names and any
-    repo a word built at run time may hold. When its options are not sure, all of them count, and
-    none of its words is left out of the text."""
-    options = gh_options(args)
+    repo a word built at run time may hold."""
     held = {index for name, _, index in option_values(args, options)
             if name not in (*GH_REPO_OPTIONS, "--branch-repo")}
     pages = [index for index, word in enumerate(args) if REPO_PAGE.fullmatch(shape(word)) and index not in held]
-    if 2 in pages and not is_option(args[1]):
+    if 2 in pages:
         return named_repo(shape(args[2])), {2}
-    if not isinstance(args[0], str):
-        return unknown_repo, set()
     flagged = flag_values(args, GH_REPO_OPTIONS, options)
-    picked = [named_repo(value) for value, _ in flagged]
-    if options is GH_UNSURE or not flagged:
-        picked.append(gh_folder(folders, line))
+    picked = [named_repo(value) for value, _ in flagged] or [gh_folder(folders, line)]
     # gh issue develop makes its branch in the repo this option names.
     picked += [named_repo(value) for value, _ in flag_values(args, ("--branch-repo",), options)]
     picked += [possible(named_repo(shape(args[index]))) for index in pages]
     if may_be_anything(args, held, line):
         picked += other_repos(line, args)
-    return union(*picked), set() if options is GH_UNSURE else {index for _, index in flagged}
+    return union(*picked), {index for _, index in flagged}
 
 
 def other_repos(line, own):
@@ -221,7 +218,7 @@ def other_repos(line, own):
         options += repo_option_words(words)
         if command_name(words) == "gh":
             named += [named_repo(value) for value, _ in flag_values(
-                words, GH_REPO_OPTIONS, gh_options(words[1:]))]
+                words, GH_REPO_OPTIONS, GH_ANY_REPO)]
             named.append(api_repo(words[1:]))
     return [possible(resolve) for resolve in named if resolve] + (
         [unknown_repo] if elsewhere(REPO_OPTION, line, options) else [])
@@ -268,14 +265,12 @@ def gh_write(args, folders, line):
         return api_write(args, folders, line)
     if not gh_changes(args):
         return None
-    resolve, named = gh_target(args, folders, line)
-    # No folder: the files a release adds are left out, as those of a commit are.
     options = gh_options(args)
-    if options is GH_UNSURE:
-        # Letters in front of an F may be an option and its text. A write in doubt has every file read.
-        options = GH_UNSURE._replace(switches="", joined=ascii_lowercase)
-    files = flag_values(args, ("-F", "--body-file", "--notes-file"), options)
-    return build_write(args, named, files, folders, (), resolve)
+    if options is None:
+        return build_write(args, set(), flag_values(args, GH_FILE_OPTIONS, GH_GUESS), folders, (), unknown_repo)
+    resolve, named = gh_target(args, options, folders, line)
+    # No folder: the files a release adds are left out, as those of a commit are.
+    return build_write(args, named, flag_values(args, GH_FILE_OPTIONS, options), folders, (), resolve)
 
 
 def address_path(address):

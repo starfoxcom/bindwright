@@ -662,6 +662,10 @@ class WritesInDoubt(TwoRepos):
             ("sudo as a user named git", "Bash", f"sudo -u git git commit -m {WORD}"),
             ("text of an action in a variable that starts like a repo", "Bash",
              f'gh pr "$ACTION" 5 -b"Removed {WORD} from docs/o/private-tool"'),
+            ("file joined to a switch beside one in a variable", "Bash", "gh pr merge 5 -$METHOD -dFmsg.md"),
+            ("file joined to a switch of an action in a variable", "Bash", 'gh pr "$ACTION" 5 -aFmsg.md'),
+            ("file not there yet joined to a switch beside one in a variable", "Bash",
+             "gh pr merge 5 -$METHOD -dF none.md"),
             ("GraphQL change with a variable", "Bash",
              f'gh api graphql -f query="mutation {{ add(body: \\"{WORD}\\", id: \\"$ID\\") }}"'),
             ("GH_REPO of another command", "Bash",
@@ -700,6 +704,8 @@ class WritesInDoubt(TwoRepos):
              f'gh pr merge -$METHOD https://github.com/o/public-tool/pull/5 -b "{WORD} cleanup"'),
             ("repo after an action in a variable and a switch", "Bash",
              f'gh pr "$ACTION" 5 --comment -R o/public-tool -b "{WORD} note"'),
+            ("repo after joined text that ends in a capital", "Bash",
+             f'gh pr merge 5 -$METHOD -tA -R o/public-tool -b "{WORD} cleanup"'),
             ("repo in front of an action in a variable", "Bash",
              f'gh pr -R o/public-tool "$ACTION" 5 -b "{WORD} note"'),
             ("repo joined to a variable", "Bash", f'gh issue create --repo="$REPO" --body {WORD}'),
@@ -1273,6 +1279,10 @@ class LookupNames(GuardCase):
             with self.subTest("a page address the write may go to"):
                 look = hook.repos.Lookups(self.repo, time.monotonic() + 25, words)
                 command = f"gh pr merge -s https://github.com/clients/{WORD}/pull/5 -b {WORD}"
+                self.assertIn("not clear which repo", hook.plans.refusal(words, self.shell(command), look))
+            with self.subTest("a text that looks like a repo beside an action in a variable"):
+                look = hook.repos.Lookups(self.repo, time.monotonic() + 25, words)
+                command = f'gh pr "$ACTION" 5 -b"Removed docs/{WORD}/parser"'
                 self.assertIn("not clear which repo", hook.plans.refusal(words, self.shell(command), look))
             client = os.path.join(self.home, "client").replace("\\", "/")
             self.git("init", "-q", client)
