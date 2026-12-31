@@ -57,6 +57,121 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
   <section id="releases" aria-labelledby="releases-title">
     <h2 id="releases-title" class="visually-hidden" data-t="changelog.releases">Versiones</h2>
     <!-- changelog:releases -->
+    <article class="release" id="v8.34.0">
+      <div class="release-head">
+        <h3><a href="#v8.34.0">v8.34.0</a></h3>
+        <p class="release-date"><time datetime="2026-12-31">2026-12-31</time></p>
+        <p class="release-counts">4 <span data-t="changelog.count.added.other">funciones nuevas</span>, 6 <span data-t="changelog.count.changed.other">cambios</span>, 14 <span data-t="changelog.count.fixed.other">correcciones</span></p>
+      </div>
+      <div class="release-body">
+        <p class="release-summary" lang="en">An optional guard checks your commit messages, issues, pull requests and releases on public repos for your private names and can list the issues, pull requests and releases that already hold one, the doctor looks for secret files on the site you publish, and updates stop at fewer snags.</p>
+        <h4 data-t="changelog.section.added">Nuevo</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>The doctor asks your live site for files that must never be public.</strong></summary>
+            <p><code>/bindwright:doctor</code> can now ask the site itself for <code>.env</code> files, <code>.git</code> files and the usual backup names, 15 fixed paths in all, and names each one that comes back looking like the real file. It first asks you whether the site is yours to check, and it looks for a proof that the site publishes your project: the doctor offers to write a small <code>bindwright-proof.txt</code> for you to publish, and until the site serves that same text it sends no other request. It never shows or saves what an exposed file holds. It needs Node 18 or later. It reads the first 16 KB of each answer, and names a file as not checked when the answer does not settle it, such as a redirect, a limit on requests, a server error or a compressed reply. A secret under any other name or path is not found.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>An optional guard checks what you write on public repos for your private names.</strong></summary>
+            <p>The new <code>private-words</code> extra reads a list of words you keep in <code>~/.bindwright/private-words.txt</code>, and refuses a commit message, tag, pull request, issue, comment or release that holds one of them when the repo is public. It covers the shell, a GitHub MCP server and what Claude in Chrome types on a github.com page. The list stays on your computer, and without one the guard does nothing. When a listed word turns up, it asks GitHub without signing in whether the repo is public. When a write's text is only known once the command runs, such as a body held in a variable, it checks the whole command and the files it names, and when that text is in a file it cannot read, such as one that is not there yet or is not UTF-8, it refuses the write unless the repo is private. A command its parser cannot read, such as one with a bash array, is refused in any repo when it names a write. It needs Python 3.8 or later and Node 18 or later. It does not read a command whose program is held in a variable (<code>&quot;$GH&quot; pr create</code>) or started by an unusual runner, the files a commit or a release adds, a branch name <code>git push</code> sends, text another program builds or prints while the command runs, a file given on standard input, a web request sent with <code>curl</code>, <code>wget</code> or PowerShell's web commands, a variable set by an earlier command, a commit made before its folder has a GitHub remote, a command given to another shell as text (<code>bash -c &quot;...&quot;</code>), <code>gh</code> commands other than <code>pr</code>, <code>issue</code>, <code>release</code> and <code>api</code>, or text published before. <code>/bindwright:setup global</code> turns it on.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>See where a private name already shows on a GitHub repo.</strong></summary>
+            <p>Once the private words guard is on, <code>/bindwright:setup global</code> offers to look back: it goes through every issue, pull request, comment, review and release of a repo you name, old versions of edited texts included, and lists each place that holds a word from your list, with a link. Whatever it could not read, such as reviews past the first 100 on a pull request, is named as not checked. It reads with your own <code>gh</code> login, compares on your computer so the words are never sent, and changes nothing. It does not read commits, tags, files, old titles, discussions, gists or wikis.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The doctor looks for secret files in the folder your site is published from.</strong></summary>
+            <p><code>/bindwright:doctor</code> now names these in the folders that go live, before a deploy puts them where bots look for them: <code>.env</code> files, <code>.git</code> folders, database files and dumps (<code>.sqlite</code>, <code>.dump</code>, a compressed <code>.sql</code>), and copies ending in <code>.bak</code>, <code>.old</code>, <code>.orig</code>, <code>.save</code>, <code>.swp</code> or <code>~</code>. A plain <code>.sql</code> file or an archive counts only when its name holds backup, db or database as a word of its own, or a word that ends in dump: <code>db-2026.zip</code> and <code>mysqldump.sql</code> count, <code>mydb.zip</code> does not. It needs Node 18 or later, and says so when there is none. It goes by these names alone, so a secret in any other file is not found. It opens none of the files and sends nothing about them; for GitHub Pages it asks GitHub, with your own login, which branch and folder the site is built from. For a site published from the root of the repo on another host, it tells you how to check that the server does not hand out your <code>.git</code>.</p>
+          </details></li>
+        </ul>
+        <h4 data-t="changelog.section.changed">Cambios</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>The review workflows say more about self-hosted runners.</strong></summary>
+            <p>The comment at the top of both workflows now tells a runner's owner to keep a <code>GIT_CONFIG</code> variable out of the runner's environment, since the checkout then fails and no review runs, and that the review jobs are written for Linux runners. The steps that switch off the runner's own git hooks also read and write each hook's name in the same byte form. No hook name tried so far was missed before. Own docs to check: <code>On Windows a hook whose name is not valid UTF-8</code>.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The skills name only the marketplace Bindwright is installed from.</strong></summary>
+            <p>Bindwright is no longer waiting for a listing in Anthropic's plugin directory, so setup, update and remove stop mentioning an install from there. Installs and updates from the wrights marketplace work as before.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The tool-rules guard refuses fewer inline scripts.</strong></summary>
+            <p>It used to refuse any <code>python -c</code>, <code>node -e</code> or script fed to an interpreter as a here-document or here-string that held a backslash. Now it refuses only two backslashes in a row that Bash would pass on as one: inside double quotes, or in a here-document whose word has no quotes. A lone backslash runs, and so does any inline script in PowerShell. On Windows, a Claude Code older than 2.1.340 drops one of every two backslashes in any quotes, so there the guard refuses two in a row in single quotes and quoted here-documents too. Own docs to check: <code>inline script holding a backslash</code>, <code>inline script holding backslashes</code>.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The careless screen signs cover the last part of the checklist they come from.</strong></summary>
+            <p><code>screens.md</code> gets nine more lines. They ask for one thing the eye lands on first, colours, a font and icons picked for the product, and a control next to what it changes. On the web, a list's filters, search and sorting live in the address, except anything private, so a reload or a shared link keeps them. Text gets the width it needs, related things sit close together, an empty list says what goes there, and in a row or list of brands a well-known one shows as its logo. Four older lines say more: no greeting takes the top of a screen, one thing has one name on every screen, hovering or selecting something never pushes its neighbours, and no dots, bars or slashes join separate facts on one line. Your project's own rules still win over any line. Own docs to check: <code>Help people need stays in view</code>, <code>no internal or technical terms</code>, <code>Nothing jumps while the page loads</code>, <code>no arrows, stars or other symbols</code>.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The site is calmer and more even, in both languages.</strong></summary>
+            <p>The switches mark your choice in grey instead of green, so the install button stands out. On a wide screen each list on the settings page has one &quot;Default&quot; column heading instead of a badge on every row. Nothing fades in or counts up as you scroll, the footer line starts and ends with the text, the header links are evenly spaced, and every project's bar is drawn to the same scale.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The careless screen signs load where your screens really are.</strong></summary>
+            <p><code>screens.md</code> loads only for file types that usually hold a screen, so a game's script files, a script that writes a site's pages or the Markdown posts a site publishes never loaded it. <code>/bindwright:setup</code> now compares that list with your project's files and adds the folders it misses, or the file itself when it sits at the repo root. <code>/bindwright:update</code> makes the same check and adds them on your yes. A list that already covers every screen stays as it is, and neither command adds a list to a <code>screens.md</code> that has none, since it already loads in every session.</p>
+          </details></li>
+        </ul>
+        <h4 data-t="changelog.section.fixed">Correcciones</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>The review workflows encode and decode their <code>base64</code> text, and take their nanosecond time stamps, in forms a Mac accepts too.</strong></summary>
+            <p>Older macOS versions refuse <code>base64 -w0</code> and <code>base64</code> with a file name as an argument, and print a letter <code>N</code> for the nanoseconds of <code>date +%s%N</code>, so a review on a self-hosted Mac could stop at those steps, the deep one already in its first job. Those calls now work on Linux and on macOS 13 and later. Other steps still expect Linux. Three read GitHub's time with <code>date -u -d</code> and may fall back to the runner's own clock on a Mac, and the ones that end processes a review left running look for them under <code>/proc</code>, which a Mac does not have. No review has been run on a Mac. The runner note in <code>.github/review-gate.yml</code> also names <code>base64</code> and <code>timeout</code> among the programs the jobs call. Own docs to check: <code>curl, tar and sha256sum</code>.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The plugin's own privacy text names what the doctor reads from GitHub.</strong></summary>
+            <p>It mentioned your <code>gh</code> login only for setup and the review counts, while <code>/bindwright:doctor</code> uses it too, to check things such as whether the board is public. The full list stays in the main README.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The tool-rules guard no longer notes commands that only read <code>/tmp</code> or <code>C:/tmp</code>.</strong></summary>
+            <p>Its row on scratch files in a fixed folder noted any command that names the folder outside quotes, one that lists, reads, searches or deletes there included, so its log could not show whether the row is right. Now it notes only a redirect into the folder, such as <code>&gt; /tmp/x</code>, and leaves out names of the shape <code>mktemp</code> makes. Any other write there, such as <code>cp</code>, <code>mkdir</code>, <code>touch</code> or <code>curl -o</code>, is no longer noted either. The row still only notes and refuses nothing.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The tool-rules guard finds an inline <code>node</code> script in two more commands.</strong></summary>
+            <p>It let through a script whose backslashes Bash changes right after a quoted <code>node</code> with an option, with no space after the <code>;</code>, <code>&amp;</code> or <code>|</code>, as in <code>echo 'run node -x';node -e &quot;...&quot;</code>, and after an option joined to a quoted value with a space in it, as in <code>node --title=&quot;my app&quot; -e &quot;...&quot;</code>. It also refused <code>node -v;echo -e &quot;...&quot;</code> and <code>echo $(node -v) -e &quot;...&quot;</code>, where the text belongs to <code>echo</code>. A script after an option that holds a substitution or a redirection, or a <code>;</code>, <code>&amp;</code> or <code>|</code> outside quotes, as in <code>node --title=$(hostname) -e &quot;...&quot;</code>, is no longer refused, since the guard now reads only options it fully understands. A value written as its own word, as in <code>node --title &quot;my app&quot; -e &quot;...&quot;</code>, is still not seen.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>An update that ships a file in a later PR names the right branch to start from.</strong></summary>
+            <p>When that PR's branch is behind, <code>/bindwright:update</code> used to offer a new one cut from <code>develop</code> under gitflow, even for a workflow file that ships from <code>main</code>. It now names the branch the file ships from.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>ci-watch lets a corrected pin through when it is pushed from another folder (ci-watch 1.16.9).</strong></summary>
+            <p>Correcting the release a plugin marketplace's open PR points at, with a push such as <code>git -C &lt;marketplace folder&gt; push origin &lt;branch&gt;</code>, was held until five web lookups were made, though the PR itself opens without any. The mod now reads that branch in its own folder, so a push from there that only lands what a Bindwright update wrote passes too. A push that adds any other change, names no branch or deletes one still waits.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The CI watching doc asks for a wait the tool allows.</strong></summary>
+            <p>Without the <code>ci-watch</code> mod, <code>docs/ci-watching.md</code> asked for a one-hour monitor, which Claude Code cuts to 30 minutes, so a long check looked stuck. It now names 30 minutes, says to start the monitor again while checks are pending, and calls a check stuck after an hour. Own docs to check: <code>timeout one hour</code>, <code>timeout_ms</code>, <code>3600000</code>.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>An update follows a section you moved.</strong></summary>
+            <p>When you had moved a section of a Markdown file elsewhere in the same file, and a release changed that section, <code>/bindwright:update</code> reported a clash at its old place. The new text now goes where you moved the section when you moved all of it, its heading and subsections included, changed nothing in it and wrote nothing at its old place. The clash still comes back when the section's heading stands in the file more than once, when you marked the section to keep, and when the file's keep markers do not pair up. It can also come back in less clear cases, such as a release that changed the section's headings or the text right beside it, or an extra blank line you left at the old place.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The plugin's privacy section names what the code-style command reads on GitHub.</strong></summary>
+            <p>With your yes, <code>/bindwright:code-style</code> lists your repos through your own <code>gh</code> login and clones the ones it reads into a temporary folder. The section named setup, the doctor and the review counts, but not this command.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The warning about huge scratch folders says when it measured them.</strong></summary>
+            <p>At the start of a session it could show an old size as if it were current, even after the folders had been cleaned up. It now reads, for example, &quot;held 60.2 GB on 2026-12-28 at 14:05&quot;. A size saved by an older version has no time, so it gives no line until a session start has measured them again.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>An update no longer stops for a branch it is about to leave.</strong></summary>
+            <p>When you start <code>/bindwright:update</code> on a branch with an older bind record, it goes on when it can move to a branch of its own, and stops only when the branch it ends up on is still behind.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>An update asks you to create a missing <code>develop</code> before it needs one.</strong></summary>
+            <p>Under gitflow, when the remote has no <code>develop</code> yet and <code>main</code> is the default branch, <code>/bindwright:update</code> hands you the line that creates it at the start, so its pull request has a branch to open into. With another default branch it says why it cannot and stops.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>A pull request that ships a held-back file is sent to the right branch when yours predates the setup.</strong></summary>
+            <p><code>/bindwright:update</code> now names the branch the file ships from there too.</p>
+          </details></li>
+          <li><details>
+            <summary><strong><code>/bindwright:update</code> keeps every step in reach.</strong></summary>
+            <p>Its instructions were one file of 72 KB. When a long update filled the session and Claude Code summarized it, only the first part of that file came back, so the later steps were gone. A session that read the file by hand could also get it cut in the middle. The long steps now sit in a file each, which Claude reads right before the step, and again after a summary. The steps themselves are the same.</p>
+          </details></li>
+        </ul>
+      </div>
+    </article>
     <article class="release" id="v8.33.0">
       <div class="release-head">
         <h3><a href="#v8.33.0">v8.33.0</a></h3>
@@ -5342,7 +5457,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
 </main>
 <footer>
   <p data-t="footer.note">Bindwright funciona con Claude Code. No está hecho ni respaldado por Anthropic, ni afiliado a ella.</p>
-  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.33.0" data-version>8.33.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
+  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.34.0" data-version>8.34.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
 </footer>
 </body>
 </html>
