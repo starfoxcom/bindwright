@@ -3,8 +3,9 @@
 
 The words are listed in ~/.bindwright/private-words.txt, one per line (UTF-8, a BOM and CRLF
 accepted; blank lines and # comments ignored). Matching ignores case, and a word matches only
-where no letter or digit touches its ends. A missing or empty list exits 0 at once. One that is there
-but cannot be read, as when it is not UTF-8, refuses every call the guard would check.
+where no letter or digit touches its ends, except that a word may follow an escape that ends in one,
+such as \\n: a listed ask is found in src\\task too. A missing or empty list lets every call run. One
+that is there but cannot be read, as when it is not UTF-8, refuses every call the guard would check.
 
 A shell command is read by the helper's parser, one simple command at a time, in order. A write
 to GitHub is a git commit or merge, a git tag that creates, a git notes add, append or edit, a gh
@@ -58,12 +59,12 @@ each tool call.
 A refusal is JSON on stdout (permissionDecision deny), exit 0; anything else is a silent exit 0.
 """
 
+import html
 import importlib.util
 import json
 import os
 import re
 import sys
-from html.entities import html5
 
 LIST_PARTS = (".bindwright", "private-words.txt")
 # A shell command is read when it names git or gh and holds one of the second.
@@ -80,40 +81,43 @@ BAD_LIST = ("BLOCKED (private words): ~/.bindwright/private-words.txt cannot be 
 
 LETTER = r"[^\W_]"
 # Where a word may start: after anything but a letter or digit, or after an escape that ends in one.
-WORD_START = rf"(?:(?<!{LETTER})|(?<=[\\\x60][0abefnrtv])|(?<=\\u[0-9a-f]{{4}}))"
-# What may stand between two words of a phrase, escaped or not.
-SPACE = r"(?:\s|[\\\x60][nrt]|\\{1,4}u(?:0020|00a0)|&nbsp;|&#0{0,5}(?:32|160);|&#x0{0,4}(?:20|a0);)+"
+WORD_START = "(?:(?<!" + LETTER + r")|(?<=[\\\x60][0abefnrtv]))"
+SPACE = r"(?:\s|[\\\x60][fnrtv])+"
+# A character written by its number, as JSON does, and one as an HTML entity.
+NUMBERED = re.compile(r"(?<!\\)(\\+)u([0-9a-fA-F]{4})")
+# How many backslashes such a number has by itself, in a JSON text up to three deep in others. In any
+# other count, such as 3, some are a backslash of the text in front of it.
+OWN_BACKSLASHES = (1, 2, 4)
+ENTITY = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
 
 
-def character_pattern(character, entity_names):
-    """A pattern of one character of a listed word as it is, as a JSON escape or as an HTML entity. A
-    word is matched character by character, so a text may mix these in any way. The repeats are
-    bounded, since a long run of backslashes would take minutes otherwise."""
-    escaped = re.escape(character)
-    forms = [r"\\{1,4}" if character == "\\" else r"\\{0,4}" + escaped if character in '"/' else escaped]
-    for form in sorted({character, character.lower(), character.upper()}):
-        if len(form) == 1:
-            units = form.encode("utf-16-be").hex()
-            forms.append("".join(r"\\{1,4}u" + units[at:at + 4] for at in range(0, len(units), 4)))
-            forms.append(f"&#(?:0{{0,5}}{ord(form)}|x0{{0,4}}{ord(form):x});")
-            forms += ["&" + name for name in entity_names.get(form, ())]
-    return "(?:" + "|".join(forms) + ")"
+def canonical(text):
+    """A text with each character that is written as an escape or an entity as itself, and each run of
+    backslashes, as nested escapes make it, as one. A backslash before a letter stays, since only the
+    word shows whether \\t is a tab or part of a name such as CORP\\tom: the pattern accepts both."""
+    text = NUMBERED.sub(lambda match: "\\" * (len(match.group(1)) not in OWN_BACKSLASHES)
+                        + chr(int(match.group(2), 16)), text)
+    # An emoji is written as two numbers, which are one character only together.
+    text = text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    text = re.sub(r"\\{2,}", r"\\", text)
+    text = re.sub(r"\\([\"/])", r"\1", text)
+    return ENTITY.sub(lambda match: html.unescape(match.group()), text)
 
 
-def words_pattern(entries):
-    """One pattern matching any of the listed words, whatever the case."""
-    entity_names = {}
-    for name, value in html5.items():
-        if name.endswith(";"):
-            entity_names.setdefault(value, []).append(name)
-    alternatives = "|".join(
-        SPACE.join("".join(character_pattern(character, entity_names) for character in part)
-                   for part in entry.split()) for entry in entries)
-    return re.compile(rf"{WORD_START}(?:{alternatives})(?!{LETTER})", re.IGNORECASE)
+class Words:
+    """The listed words, searched for in a text as written and in its canonical form."""
+
+    def __init__(self, entries):
+        alternatives = "|".join(SPACE.join(map(re.escape, canonical(entry).split())) for entry in entries)
+        self.pattern = re.compile(f"{WORD_START}(?:{alternatives})(?!{LETTER})", re.IGNORECASE)
+
+    def search(self, text):
+        """The match of the first listed word a text holds, or None."""
+        return self.pattern.search(text) or self.pattern.search(canonical(text))
 
 
 def load_words():
-    """One pattern matching every listed word, or None when the list is missing or empty. A list that
+    """The listed words, or None when the list is missing or empty. A list that
     is there but cannot be read raises an OSError or a ValueError."""
     try:
         with open(os.path.join(os.path.expanduser("~"), *LIST_PARTS), "rb") as handle:
@@ -124,7 +128,7 @@ def load_words():
         raise ValueError("the list is not UTF-8")
     lines = (line.strip() for line in text.splitlines())
     entries = [line for line in lines if line and not line.startswith("#")]
-    return words_pattern(entries) if entries else None
+    return Words(entries) if entries else None
 
 
 def load_judge():
@@ -161,11 +165,9 @@ def needs_reading(event):
 
 
 def refusal(event, words):
-    """Why a call is refused, or None. A finished call only has its tab listing remembered. words is
-    None when the list cannot be read."""
+    """Why a call the guard has to read is refused, or None. A finished call only has its tab listing
+    remembered. words is None when the list cannot be read."""
     is_finished = event.get("hook_event_name") == "PostToolUse"
-    if not is_finished and not needs_reading(event):
-        return None
     if words is None:
         return None if is_finished else BAD_LIST
     judge = load_judge()
@@ -176,16 +178,19 @@ def refusal(event, words):
 
 def main():
     try:
+        event = json.loads(sys.stdin.buffer.read())
+    except ValueError:
+        return
+    is_finished = isinstance(event, dict) and event.get("hook_event_name") == "PostToolUse"
+    if not isinstance(event, dict) or not is_finished and not needs_reading(event):
+        return
+    try:
         words = load_words()
         if words is None:
             return
     except (OSError, ValueError):
         words = None
-    try:
-        event = json.loads(sys.stdin.buffer.read())
-    except ValueError:
-        return
-    reason = refusal(event, words) if isinstance(event, dict) else None
+    reason = refusal(event, words)
     if reason:
         sys.stdout.write(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "permissionDecision": "deny",

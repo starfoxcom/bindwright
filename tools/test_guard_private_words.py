@@ -327,6 +327,8 @@ class WordList(GuardCase):
             ("a.b", "axb", False),
             ("a.b", "a.b here", True),
             (".*", "anything", False),
+            ("ask", "in src\\task", True),
+            ("ask", "in src/task", False),
         )
         for entry, text, expected in rows:
             with self.subTest(entry=entry, text=text):
@@ -1097,23 +1099,31 @@ class HookInProcess(unittest.TestCase):
 class MixedSpellings(HookInProcess):
     """A listed word is found however its characters are written, each in a way of its own."""
 
-    WORDS = ("CORP\\tom", "O'Brien", "Café", "R&D\\new team", 'say "hi"', "a/b tool", "naïve😀co")
-    STARTS = ("", "x ", "(", "_", "Ask:\\n", "Ask:\x60n", "\\t", json.dumps("—")[1:-1], "&lt;")
+    WORDS = ("CORP\\tom", "clients\\Éclair", "O'Brien", "R&D\\new team", 'say "hi"', "a/b tool", "naïve😀co", "ΑΛΦΑΣ")
+    STARTS = ("", "x ", "(", "_", "Ask:\\n", "Ask:\\\\n", "Ask:\x60n", "\\t", json.dumps("—")[1:-1], "&lt;")
     ENDS = ("", ".", " x", "\\n", "_", "'", "&gt;")
+    GAPS = ("  ", "\\\\n", "\\f", "\x60n", "&ensp;", "&Tab;", "&#8239;", "&NonBreakingSpace;",
+            *(json.dumps(chr(code))[1:-1] for code in (0x0B, 0x2009, 0x202F)))
 
-    @staticmethod
-    def spelled(character, pick):
-        """One character as it is, as an HTML entity by its number, or as JSON writes it."""
-        return pick.choice((character, f"&#{ord(character)};", f"&#x{ord(character):X};",
+    def spelled(self, character, pick):
+        """One character as it is, as an HTML entity whose & may be a JSON escape, or as JSON writes it."""
+        if character == " " and pick.random() < 0.7:
+            return pick.choice(self.GAPS)
+        mark = pick.choice(("&", "\\u{:04x}".format(ord("&"))))
+        return pick.choice((character, f"{mark}#{ord(character)};", f"{mark}#x{ord(character):X};",
                             json.dumps(character)[1:-1], json.dumps(character, ensure_ascii=False)[1:-1]))
 
     def test_every_mix_of_spellings_is_found(self):
         seed = 20261230
-        pick, words = random.Random(seed), self.hook.words_pattern(self.WORDS)
-        for _ in range(3000):
+        pick, words = random.Random(seed), self.hook.Words(self.WORDS)
+        for _ in range(4000):
             word = pick.choice(self.WORDS)
-            text = "".join(self.spelled(pick.choice((char, char.swapcase())), pick) for char in word)
-            text = pick.choice(self.STARTS) + text + pick.choice(self.ENDS)
+            cased = word.replace("Σ", "ς") if pick.random() < 0.5 else word.swapcase()
+            parts = [self.spelled(character, pick) for character in cased]
+            # JSON doubles a backslash in front of an escape.
+            parts = ["\\\\" if part == "\\" and after.startswith("\\") else part
+                     for part, after in zip(parts, [*parts[1:], ""])]
+            text = pick.choice(self.STARTS) + "".join(parts) + pick.choice(self.ENDS)
             self.assertIsNotNone(words.search(text), f"seed {seed}: {word} as {text}")
 
 
