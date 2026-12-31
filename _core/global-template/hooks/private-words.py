@@ -29,8 +29,11 @@ A file a write publishes that cannot be read before the command runs, as with a 
 one not there yet, one that is not UTF-8 text or one of more than a million bytes, refuses the write
 unless its repo is one a visitor cannot see. Only files an option names count. Any other file a write
 in doubt names is searched as UTF-8, UTF-16 with its byte order mark, or Windows-1252, its first
-million bytes alone, and one that is binary is skipped. A listed word is also found with
-any of its characters written as a JSON escape or an HTML entity, but not in any other spelling.
+million bytes alone, and one that is binary is skipped.
+
+A listed word is found as the list spells it, in a JSON file also behind the escapes JSON allows, and
+anywhere behind HTML entities, each read once, as GitHub does. It may be missed in any other spelling,
+such as an escape in program code or in JSON that another JSON string or the command itself holds.
 
 A command the parser cannot read is refused in any repo, with no lookup, when its words name git
 beside commit, merge, tag or notes, gh beside a pr, issue or release change, or gh api beside an
@@ -83,37 +86,39 @@ LETTER = r"[^\W_]"
 # Where a word may start: after anything but a letter or digit, or after an escape that ends in one.
 WORD_START = "(?:(?<!" + LETTER + r")|(?<=[\\\x60][0abefnrtv]))"
 SPACE = r"(?:\s|[\\\x60][fnrtv])+"
-# A character written by its number, as JSON does, and one as an HTML entity.
-NUMBERED = re.compile(r"(?<!\\)(\\+)u([0-9a-fA-F]{4})")
-# How many backslashes such a number has by itself, in a JSON text up to three deep in others. In any
-# other count, such as 3, some are a backslash of the text in front of it.
-OWN_BACKSLASHES = (1, 2, 4)
+# A JSON string, which never spans lines. One left open is taken to the end of its line, so that no
+# text is read twice.
+JSON_STRING = re.compile(r'"(?:[^"\\\n]+|\\.)*"?')
 ENTITY = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});")
 
 
-def canonical(text):
-    """A text with each character that is written as an escape or an entity as itself, and each run of
-    backslashes, as nested escapes make it, as one. A backslash before a letter stays, since only the
-    word shows whether \\t is a tab or part of a name such as CORP\\tom: the pattern accepts both."""
-    text = NUMBERED.sub(lambda match: "\\" * (len(match.group(1)) not in OWN_BACKSLASHES)
-                        + chr(int(match.group(2), 16)), text)
-    # An emoji is written as two numbers, which are one character only together.
-    text = text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
-    text = re.sub(r"\\{2,}", r"\\", text)
-    text = re.sub(r"\\([\"/])", r"\1", text)
+def without_json_escapes(text):
+    """A text with each JSON string in it as a program reads it."""
+    def as_read(match):
+        try:
+            return f'"{json.loads(match.group(), strict=False)}"' if "\\" in match.group() else match.group()
+        except ValueError:
+            return match.group()
+    return JSON_STRING.sub(as_read, text) if "\\" in text else text
+
+
+def without_entities(text):
+    """A text with each HTML entity as the character a page shows for it."""
     return ENTITY.sub(lambda match: html.unescape(match.group()), text)
 
 
 class Words:
-    """The listed words, searched for in a text as written and in its canonical form."""
+    """The listed words, searched for in a text as it is written, as JSON, and as a page shows both."""
 
     def __init__(self, entries):
-        alternatives = "|".join(SPACE.join(map(re.escape, canonical(entry).split())) for entry in entries)
+        alternatives = "|".join(SPACE.join(map(re.escape, entry.split())) for entry in entries)
         self.pattern = re.compile(f"{WORD_START}(?:{alternatives})(?!{LETTER})", re.IGNORECASE)
 
     def search(self, text):
         """The match of the first listed word a text holds, or None."""
-        return self.pattern.search(text) or self.pattern.search(canonical(text))
+        written = (text, without_json_escapes(text))
+        forms = dict.fromkeys((*written, *map(without_entities, written)))
+        return next(filter(None, map(self.pattern.search, forms)), None)
 
 
 def load_words():

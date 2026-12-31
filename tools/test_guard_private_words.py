@@ -329,6 +329,7 @@ class WordList(GuardCase):
             (".*", "anything", False),
             ("ask", "in src\\task", True),
             ("ask", "in src/task", False),
+            ("&nbsp;", "fix: typo", False),
         )
         for entry, text, expected in rows:
             with self.subTest(entry=entry, text=text):
@@ -955,7 +956,7 @@ class UnsettledWrites(TwoRepos):
         write(os.path.join(self.repo, "clean.json"), json.dumps({"title": "t", "body": 'A "naïve" C:\\users\\x'}))
         write(os.path.join(self.repo, "login.json"), json.dumps({"title": "t", "body": "Ask CORP\\tom"}))
         write(os.path.join(self.repo, "line.json"), json.dumps({"title": "t", "body": "Ask:\nCORP\\tom"}))
-        write(os.path.join(self.repo, "slashes.md"), "\\" * 900_000)
+        write(os.path.join(self.repo, "slashes.md"), "\\" * 400_000 + '\\"' * 200_000)
         write(os.path.join(self.repo, "digits.md"), "&#" + "1" * 5000 + ";")
         call = "gh api repos/o/public-tool/issues --input "
         self.check(self.repo, (
@@ -968,7 +969,7 @@ class UnsettledWrites(TwoRepos):
             ("entity beside a backslash", "Bash", "gh pr create --title t --body 'For R&amp;D\\new&nbsp;team'", True),
             ("every mark of a word written another way", "Bash",
              "gh pr create --title t --body 'For\\nR&#38;D&bsol;new\\tteam'", True),
-            ("run of backslashes", "Bash", "gh pr create --title t --body-file slashes.md", False),
+            ("runs of backslashes and quotes", "Bash", "gh pr create --title t --body-file slashes.md", False),
             ("entity too long to be one", "Bash", "gh pr create --title t --body-file digits.md", False),
             ("other escapes in JSON", "Bash", call + "clean.json", False),
             ("HTML entity", "Bash", 'gh pr create --title t --body "Work for O&#39;Brien"', True)))
@@ -1097,21 +1098,25 @@ class HookInProcess(unittest.TestCase):
 
 
 class MixedSpellings(HookInProcess):
-    """A listed word is found however its characters are written, each in a way of its own."""
+    """A listed word is found however a page's entities and a JSON file's escapes write its characters."""
 
-    WORDS = ("CORP\\tom", "clients\\Éclair", "O'Brien", "R&D\\new team", 'say "hi"', "a/b tool", "naïve😀co", "ΑΛΦΑΣ")
-    STARTS = ("", "x ", "(", "_", "Ask:\\n", "Ask:\\\\n", "Ask:\x60n", "\\t", json.dumps("—")[1:-1], "&lt;")
-    ENDS = ("", ".", " x", "\\n", "_", "'", "&gt;")
-    GAPS = ("  ", "\\\\n", "\\f", "\x60n", "&ensp;", "&Tab;", "&#8239;", "&NonBreakingSpace;",
-            *(json.dumps(chr(code))[1:-1] for code in (0x0B, 0x2009, 0x202F)))
+    WORDS = ("CORP\\tom", "clients\\Éclair", "O'Brien", "R&D\\new team", 'say "hi"', "a/b tool", "naïve😀co", "ΑΛΦΑΣ",
+             "clients\\ubeda", "Ubeda Café", "D:\\Acme\\")
+    STARTS = ("", "x ", "(", "_", "Ask:\n", "Ask:\\n", "Ask:\x60n", "\t", "—", "&lt;", "projects\\", 'a "')
+    ENDS = ("", ".", " x", "\n", "_", "'", '"', "&gt;")
+    GAPS = ("  ", "\n", "\\n", "\x60n", chr(0x2009), "&ensp;", "&Tab;", "&#8239;", "&NonBreakingSpace;")
 
-    def spelled(self, character, pick):
-        """One character as it is, as an HTML entity whose & may be a JSON escape, or as JSON writes it."""
+    def on_page(self, character, pick):
+        """One character as it is or as an HTML entity."""
         if character == " " and pick.random() < 0.7:
             return pick.choice(self.GAPS)
-        mark = pick.choice(("&", "\\u{:04x}".format(ord("&"))))
-        return pick.choice((character, f"{mark}#{ord(character)};", f"{mark}#x{ord(character):X};",
-                            json.dumps(character)[1:-1], json.dumps(character, ensure_ascii=False)[1:-1]))
+        return pick.choice((character, f"&#{ord(character)};", f"&#x{ord(character):X};"))
+
+    def in_json(self, character, pick):
+        """One character in one of the ways JSON allows."""
+        units = character.encode("utf-16-be").hex()
+        numbered = "".join("\\u" + units[at:at + 4] for at in range(0, len(units), 4))
+        return pick.choice((json.dumps(character, ensure_ascii=False)[1:-1], numbered))
 
     def test_every_mix_of_spellings_is_found(self):
         seed = 20261230
@@ -1119,12 +1124,11 @@ class MixedSpellings(HookInProcess):
         for _ in range(4000):
             word = pick.choice(self.WORDS)
             cased = word.replace("Σ", "ς") if pick.random() < 0.5 else word.swapcase()
-            parts = [self.spelled(character, pick) for character in cased]
-            # JSON doubles a backslash in front of an escape.
-            parts = ["\\\\" if part == "\\" and after.startswith("\\") else part
-                     for part, after in zip(parts, [*parts[1:], ""])]
-            text = pick.choice(self.STARTS) + "".join(parts) + pick.choice(self.ENDS)
-            self.assertIsNotNone(words.search(text), f"seed {seed}: {word} as {text}")
+            body = "".join(self.on_page(character, pick) for character in cased)
+            body = pick.choice(self.STARTS) + body + pick.choice(self.ENDS)
+            escaped = "".join(self.in_json(character, pick) for character in body)
+            for text in (body, f'{{"title": "a \\" b\\\\", "body": "{escaped}", "draft": true}}'):
+                self.assertIsNotNone(words.search(text), f"seed {seed}: {word} as {text}")
 
 
 class AnswerMapping(HookInProcess):
