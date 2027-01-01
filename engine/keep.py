@@ -148,6 +148,34 @@ def _beside_kept(ours, base, theirs):
     return fits[0] if len(fits) == 1 else None
 
 
+# A bulleted list item at the left edge, whole on its line. Numbered ones are out: an added one shifts the rest.
+_ITEM = re.compile(r"[-*+] \S")
+
+
+def _with_added(reworded, base, added):
+    """`reworded` with the items `added` has beyond `base` put in at their places, None unless `added` holds
+    every item of `base` as it was, in order, and more."""
+    out = []
+    at = 0
+    for item in added:
+        if at < len(base) and item == base[at]:
+            out.append(reworded[at])
+            at += 1
+        else:
+            out.append(item)
+    return out if at == len(base) and len(added) > len(base) else None
+
+
+def _beside_reworded(ours, base, theirs):
+    """See besideReworded in keep.js: a clash where one side only added list items and the other only
+    reworded the ones there."""
+    if not base or not all(_ITEM.match(line) for line in [*ours, *base, *theirs]):
+        return None
+    if len(ours) == len(base):
+        return _with_added(ours, base, theirs)
+    return _with_added(theirs, base, ours) if len(theirs) == len(base) else None
+
+
 def _line_index(lines, mark, start):
     """The first line from `start` on that equals the mark, -1 for none or a negative start."""
     return next((i for i in range(start, len(lines)) if lines[i] == mark), -1) if start >= 0 else -1
@@ -176,8 +204,9 @@ FRONT_EDGE = re.compile(r"\uFEFF?---[ \t]*\r?$")
 
 def settle_kept_clashes(merged, labels, texts):
     """Git reports changes on neighbouring lines as a clash, so a kept section right beside a line
-    the templates changed clashes though neither side touched the other's text. Settles those
-    clashes in a `git merge-file --diff3` result, its text and number of conflicts, and leaves every
+    the templates changed clashes though neither side touched the other's text, and so does a list
+    item one side added beside one the other side reworded. Settles those clashes in a
+    `git merge-file --diff3` result, its text and number of conflicts, and leaves every
     other one as it is. `labels` and `texts` are the merge's own, the repo's first. Settles none when
     a text holds a line that reads as a marker, since git's markers then cannot be told from it.
     Settles none in code or front matter either, whose lines the templates may set again: front
@@ -206,7 +235,10 @@ def settle_kept_clashes(merged, labels, texts):
             fence = _UNSURE
         settled = None
         if not edges and not fence:
-            settled = _beside_kept(lines[at + 1:middle], lines[middle + 1:split], lines[split + 1:end])
+            sides = (lines[at + 1:middle], lines[middle + 1:split], lines[split + 1:end])
+            settled = _beside_kept(*sides)
+            if settled is None:
+                settled = _beside_reworded(*sides)
         if settled is None:
             conflicts += 1
             settled = lines[at:end + 1]

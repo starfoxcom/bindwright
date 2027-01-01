@@ -131,6 +131,30 @@ function besideKept(ours, base, theirs) {
   return fits.length === 1 ? fits[0] : null;
 }
 
+// A bulleted list item at the left edge, whole on its line. Numbered ones are out: an added one shifts the rest.
+const ITEM = /^[-*+] \S/;
+
+// `reworded` with the items `added` has beyond `base` put in at their places, null unless `added` holds every item of
+// `base` as it was, in order, and more.
+function withAdded(reworded, base, added) {
+  const out = [];
+  let at = 0;
+  for (const item of added) {
+    if (at < base.length && item === base[at]) out.push(reworded[at++]);
+    else out.push(item);
+  }
+  return at === base.length && added.length > base.length ? out : null;
+}
+
+// The lines that settle a clash between list items where one side only added items and the other only reworded the
+// ones there, as its equal count shows: each item keeps its new wording and the added ones stay beside it. Null for
+// anything else, as when both sides changed the same item.
+function besideReworded(ours, base, theirs) {
+  if (base.length === 0 || ![...ours, ...base, ...theirs].every((line) => ITEM.test(line))) return null;
+  if (ours.length === base.length) return withAdded(ours, base, theirs);
+  return theirs.length === base.length ? withAdded(theirs, base, ours) : null;
+}
+
 // A line of a text that reads as one git writes around a clash.
 export const MARKER_LINE = /(?:^|\n)(?:<{7} |\|{7} |>{7} |={7}\r?(?:\n|$))/;
 
@@ -149,13 +173,13 @@ export function clashFrom(lines, at, [ours, base, theirs]) {
   return end < 0 ? null : { middle, split, end };
 }
 
-// Git reports changes on neighbouring lines as a clash, so a kept section right beside a line the
-// templates changed clashes though neither side touched the other's text. Settles those clashes in
-// a `git merge-file --diff3` result, { text, conflicts }, and leaves every other one as it is.
-// `labels` and `texts` are the merge's own, the repo's first. Settles none when a text holds a line
-// that reads as a marker, since git's markers then cannot be told from it. Settles none in code or front
-// matter either, whose lines the templates may set again: front matter ends at its second edge line outside
-// every clash, and a clash that holds a fence leaves the rest of the text unsure.
+// Git reports changes on neighbouring lines as a clash, so a kept section right beside a line the templates
+// changed clashes though neither side touched the other's text, and so does a list item one side added beside
+// one the other side reworded. Settles those clashes in a `git merge-file --diff3` result, { text, conflicts },
+// and leaves every other one as it is. `labels` and `texts` are the merge's own, the repo's first. Settles none
+// when a text holds a line that reads as a marker, since git's markers then cannot be told from it. Settles
+// none in code or front matter either, whose lines the templates may set again: front matter ends at its second
+// edge line outside every clash, and a clash that holds a fence leaves the rest of the text unsure.
 export function settleKeptClashes(merged, labels, texts) {
   if (!merged.conflicts || texts.some((text) => MARKER_LINE.test(text))) return merged;
   const lines = merged.text.split("\n");
@@ -174,8 +198,8 @@ export function settleKeptClashes(merged, labels, texts) {
     }
     const { middle, split, end } = clash;
     if (lines.slice(at + 1, end).some((line) => fenceAfter("", line))) fence = UNSURE;
-    const settled = edges || fence ? null
-      : besideKept(lines.slice(at + 1, middle), lines.slice(middle + 1, split), lines.slice(split + 1, end));
+    const sides = [lines.slice(at + 1, middle), lines.slice(middle + 1, split), lines.slice(split + 1, end)];
+    const settled = edges || fence ? null : (besideKept(...sides) ?? besideReworded(...sides));
     if (settled === null) conflicts++;
     out.push(...(settled ?? lines.slice(at, end + 1)));
     at = end;
