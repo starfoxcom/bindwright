@@ -1,6 +1,6 @@
 // The runner program every Linux runner shares (helper/hooks/runner-share.sh), run for real on a made-up computer:
-// its own root folder, a fake systemctl that answers for two runners, and a fake GitHub with one release. It needs
-// systemd's own paths and GNU tools, so only Linux runs it.
+// its own root folder, a fake systemctl that answers for the runners a test sets up, and a fake GitHub with one
+// release. It needs systemd's own paths and GNU tools, so only Linux runs it.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,9 +16,11 @@ const script = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "helper
 const linux = { skip: process.platform !== "linux" && "systemd's runners are on Linux" };
 const unitOf = (name) => `actions.runner.me-game.${name}.service`;
 
-// Every property is a file, systemd/<unit>/<property>, and each start or stop a line in systemd/calls. It answers as
-// systemd 255 does: a property without a value is an empty line and no failure, and a unit that does not run is exit
-// code 3. A question that never reaches systemd, here one with a file <property>.unasked, prints nothing and fails.
+// Every property is a file, systemd/<unit>/<property>. Each try-restart of a runner, and turning on the timer, is a
+// line in systemd/calls; a plain start or stop is a command it does not know, which fails and leaves no line. It
+// answers as systemd 255 does: a property without a value is an empty line and no failure, and a unit that does not
+// run is exit code 3. A question that never reaches systemd, here one with a file <property>.unasked, prints nothing
+// and fails.
 const SYSTEMCTL = `#!/bin/bash
 cd "$FAKE/systemd" 2>/dev/null || exit 1
 exec 2>/dev/null
