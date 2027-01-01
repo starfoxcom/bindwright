@@ -111,8 +111,9 @@ function psAssignment(node) {
 const PS_JOINED_QUOTE = /(^|[\s;|(])([A-Za-z_][\w.-]*=)(['"])/g;
 
 // It also fails on a bare word that starts with a variable and goes on as a path (`$env:TEMP\a.zip`), which
-// PowerShell reads as the same text in double quotes. The rest of such a word, up to what ends it there:
-const PS_BARE_PATH = /^[\\/][^\s"'`;|&(){}<>,]*(?=[\s;|&)]|$)/;
+// PowerShell reads as the same text in double quotes when only these characters follow the variable. Any other leaves
+// the word unread, as PowerShell splits at some and joins at others, and on Linux expands `*`, `?` and `[`.
+const PS_BARE_PATH = /^[\\/][\p{L}\p{N}_.\\/$:~+=@%-]*(?=[ \t\r\n;|&)]|$)/u;
 
 // The string a node lies in, or is.
 function stringAround(node) {
@@ -130,7 +131,8 @@ function quoteBarePaths(source, root) {
   for (const variable of root.descendantsOfType("variable")) {
     const { startIndex, endIndex } = variable;
     const rest = PS_BARE_PATH.exec(source.slice(endIndex));
-    if (startIndex < done || !rest || !/\s/.test(source[startIndex - 1] ?? "") || stringAround(variable)) continue;
+    const isWordStart = /[ \t\r\n]/.test(source[startIndex - 1] ?? "");
+    if (startIndex < done || !rest || !isWordStart || stringAround(variable)) continue;
     quoted += source.slice(done, startIndex);
     const word = `"${source.slice(startIndex, endIndex)}${rest[0]}"`;
     spans.push([quoted.length, quoted.length + word.length]);
@@ -146,10 +148,11 @@ function isString(root, [start, end]) {
   return string?.startIndex === start && string.endIndex === end;
 }
 
-// The source's tree, or that of its spelling with the paths quoted when only that one parses.
+// The source's tree, or that of its spelling with the paths quoted when only that one parses. A backtick or `--%`
+// gets no second reading: after one, the grammar can take the next command for words of this one and report no error.
 function parsePowershell(parser, source) {
   const tree = parser.parse(source);
-  if (!tree.rootNode.hasError) return tree;
+  if (!tree.rootNode.hasError || /`|--%/.test(source)) return tree;
   const { quoted, spans } = quoteBarePaths(source, tree.rootNode);
   const moved = parser.parse(quoted);
   return !moved.rootNode.hasError && spans.every((span) => isString(moved.rootNode, span)) ? moved : tree;
@@ -165,8 +168,8 @@ async function powershellWords(command) {
   await Parser.init({ locateFile: (name) => path.join(PARSERS, name) });
   const parser = new Parser();
   parser.setLanguage(await Language.load(path.join(PARSERS, "tree-sitter-powershell.wasm")));
-  // PowerShell takes typographic quotes as quotes; the grammar knows only the plain ones.
-  const source = command.replace(/[“”„]/g, '"').replace(/[‘’‚‛]/g, "'");
+  // PowerShell takes typographic quotes as quotes, and U+0085 as a space; the grammar knows only the plain ones.
+  const source = command.replace(/[“”„]/g, '"').replace(/[‘’‚‛]/g, "'").replace(/\u0085/g, " ");
   let tree = parsePowershell(parser, source);
   if (tree.rootNode.hasError) {
     const moved = parsePowershell(parser, source.replace(PS_JOINED_QUOTE, "$1$3$2"));
