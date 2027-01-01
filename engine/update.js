@@ -698,13 +698,16 @@ function sortedObject(map) {
   return object;
 }
 
-// The base to put back for one path, or undefined when it had none: the landed text the last update
-// decided against while the repo's copy still holds it, otherwise the record's older one. A copy
-// that also holds every change from there to `wrote`, the text that update recorded, is not
-// restored yet, so what it will hold is not known, and it takes the older base.
+// The base to put back for one path, or undefined when it had none or one that is not text: the
+// landed text the last update decided against while the repo's copy still holds it, otherwise the
+// record's older one. A copy that also holds every change from there to `wrote`, the text that
+// update recorded, is not restored yet, so what it will hold is not known, and it takes the older base.
 function baseToKeep(before, path, { ours, wrote }) {
-  const ownValue = (texts) => (isObject(texts) && Object.hasOwn(texts, path) ? texts[path] : undefined);
-  const [base, landed] = [before.files, before.held].map(ownValue);
+  const ownText = (texts) => {
+    const text = isObject(texts) && Object.hasOwn(texts, path) ? texts[path] : undefined;
+    return typeof text === "string" ? text : undefined;
+  };
+  const [base, landed] = [before.files, before.held].map(ownText);
   const holds = (from, text) => typeof text === "string" && hasLanded(ours, { base: from, held: text }, gitMerge);
   return holds(base, landed) && !holds(landed, wrote) ? landed : base;
 }

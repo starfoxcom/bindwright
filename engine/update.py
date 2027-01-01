@@ -635,9 +635,11 @@ def _with_bases(pristine, bases):
 
 def _base_to_keep(before, path, ours, wrote):
     """See baseToKeep in update.js: the landed text while the copy still holds it, else the older base."""
-    base = before["files"].get(path)
-    held = before.get("held")
-    landed = held.get(path) if isinstance(held, dict) else None
+    def own_text(texts):
+        text = texts.get(path) if isinstance(texts, dict) else None
+        return text if isinstance(text, str) else None
+
+    base, landed = own_text(before["files"]), own_text(before.get("held"))
 
     def holds(start, text):
         return isinstance(text, str) and _has_landed(ours, start, text, git_merge)

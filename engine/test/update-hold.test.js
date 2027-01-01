@@ -177,23 +177,55 @@ test("a file restored only after the next update is offered again", needsPython,
   }
 });
 
+// A release's text with one more line in the middle of it, away from the year and from the end.
+const extraLine = (text) => text.split("\n").toSpliced(10, 0, "A line the next release drops.").join("\n");
+
 test("a release that takes a shipped change back reaches the file after another hold", needsPython, async () => {
-  for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
-    const run = (flags, input) => JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
-    let today;
-    const repo = await makeRepo((r) => {
-      today = r.read(LICENSE);
-      const shipped = lastYear(today);
-      r.pristine.files[LICENSE] = today; // the release before the change, and the one after it
-      r.pristine.held = { [LICENSE]: shipped };
-      r.write(LICENSE, shipped + ownLine);
-    });
-    assert.ok(run(["--update", repo.at("")]).merged.includes(LICENSE), cmd);
-    repo.write(LICENSE, lastYear(today) + ownLine); // restored
-    run(["--keep-base", repo.at("")], JSON.stringify({ paths: [LICENSE] }));
-    assert.ok(run(["--update", repo.at("")]).merged.includes(LICENSE), `${cmd}: offered again`);
-    assert.equal(repo.read(LICENSE), today + ownLine, cmd);
-    rmSync(repo.at(""), { recursive: true, force: true });
+  // `first` is the release before the shipped one, both made from today's text, which takes back all or part of it.
+  const releases = {
+    "all of it": { first: (text) => text, shipped: lastYear },
+    "part of it": { first: lastYear, shipped: extraLine },
+  };
+  for (const [part, { first, shipped }] of Object.entries(releases)) {
+    for (const own of ["", ownLine]) {
+      for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
+        const name = `${cmd}, ${part}, ${own ? "with" : "without"} a line of its own`;
+        const outcome = own ? "merged" : "updated";
+        const run = (flags, input) => JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
+        let today;
+        const repo = await makeRepo((r) => {
+          today = r.read(LICENSE);
+          r.pristine.files[LICENSE] = first(today);
+          r.pristine.held = { [LICENSE]: shipped(today) };
+          r.write(LICENSE, shipped(today) + own);
+        });
+        assert.ok(run(["--update", repo.at("")])[outcome].includes(LICENSE), name);
+        repo.write(LICENSE, shipped(today) + own); // restored
+        run(["--keep-base", repo.at("")], JSON.stringify({ paths: [LICENSE] }));
+        assert.ok(run(["--update", repo.at("")])[outcome].includes(LICENSE), `${name}: offered again`);
+        assert.equal(repo.read(LICENSE), today + own, name);
+        rmSync(repo.at(""), { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+test("a saved base that is not text is dropped, as if the file had none", needsPython, async () => {
+  for (const base of [null, 7, {}]) {
+    for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
+      const run = (flags, input) => JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
+      const repo = await makeRepo(() => {});
+      run(["--update", repo.at("")]);
+      const saved = ".git/bindwright-pristine-before.json";
+      const before = JSON.parse(repo.read(saved));
+      before.files[LICENSE] = base;
+      repo.write(saved, JSON.stringify(before));
+      const out = run(["--keep-base", repo.at("")], JSON.stringify({ paths: [LICENSE] }));
+      const name = `${cmd}, ${JSON.stringify(base)}`;
+      assert.deepEqual(out, { kept: [], dropped: [LICENSE] }, name);
+      assert.ok(!(LICENSE in JSON.parse(repo.read(PRISTINE)).files), name);
+      rmSync(repo.at(""), { recursive: true, force: true });
+    }
   }
 });
 
