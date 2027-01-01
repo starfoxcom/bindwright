@@ -2086,6 +2086,8 @@ jobs:
               git config --local "${key%.*}.enabled" false
             done < "$names"
           )
+          # Bash 3.2, which macOS ships, goes on after a subshell that failed: stop here instead.
+          [ $? -eq 0 ]
           rm -f "$names"
           git -C "$wt" reset --quiet --hard --no-recurse-submodules
           if ! git -C "$wt" rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}" >/dev/null; then
@@ -2185,9 +2187,10 @@ jobs:
           answer = data.get('structured_output')
           if not isinstance(answer, dict) or not isinstance(answer.get('review'), str) or not answer['review'].strip():
               sys.exit(1)
-          # GitHub refuses a comment past 65,536 characters; the mark adds a line.
-          if len(answer['review']) > 60000:
-              print('::warning::The review is too long to post (over 60,000 characters)')
+          # GitHub refuses a comment past 65,536 characters; the mark adds a line. The post
+          # job gets the review as base64 in one variable, which Linux caps at 128 KiB.
+          if len(answer['review']) > 60000 or len(answer['review'].encode('utf-8', 'replace')) > 98000:
+              print('::warning::The review is too long to post (over 60,000 characters or 98,000 bytes)')
               sys.exit(1)
           request = answer.get('deep_request')
           request = request.strip() if isinstance(request, str) else ''
@@ -2329,9 +2332,10 @@ jobs:
           answer = data.get('structured_output')
           if not isinstance(answer, dict) or not isinstance(answer.get('review'), str) or not answer['review'].strip():
               sys.exit(1)
-          # GitHub refuses a comment past 65,536 characters; the mark adds a line.
-          if len(answer['review']) > 60000:
-              print('::warning::The review is too long to post (over 60,000 characters)')
+          # GitHub refuses a comment past 65,536 characters; the mark adds a line. The post
+          # job gets the review as base64 in one variable, which Linux caps at 128 KiB.
+          if len(answer['review']) > 60000 or len(answer['review'].encode('utf-8', 'replace')) > 98000:
+              print('::warning::The review is too long to post (over 60,000 characters or 98,000 bytes)')
               sys.exit(1)
           request = answer.get('deep_request')
           request = request.strip() if isinstance(request, str) else ''
@@ -2498,9 +2502,10 @@ jobs:
           answer = data.get('structured_output')
           if not isinstance(answer, dict) or not isinstance(answer.get('review'), str) or not answer['review'].strip():
               sys.exit(1)
-          # GitHub refuses a comment past 65,536 characters; the mark adds a line.
-          if len(answer['review']) > 60000:
-              print('::warning::The review is too long to post (over 60,000 characters)')
+          # GitHub refuses a comment past 65,536 characters; the mark adds a line. The post
+          # job gets the review as base64 in one variable, which Linux caps at 128 KiB.
+          if len(answer['review']) > 60000 or len(answer['review'].encode('utf-8', 'replace')) > 98000:
+              print('::warning::The review is too long to post (over 60,000 characters or 98,000 bytes)')
               sys.exit(1)
           request = answer.get('deep_request')
           request = request.strip() if isinstance(request, str) else ''
@@ -2567,8 +2572,11 @@ jobs:
           with open(dest, 'w', encoding='utf-8', newline='') as f:
               f.write(body.replace('\n' + mark, '', 1))
           PYEOF
-          echo "review=$(base64 < "$RUNNER_TEMP/answer-review.md" | tr -d '\n')" >> "$GITHUB_OUTPUT"
-          echo "request=$(base64 < "$RUNNER_TEMP/$STAGE-deep-request.md" | tr -d '\n')" >> "$GITHUB_OUTPUT"
+          # In variables first: a command that fails inside an echo does not stop the step.
+          review=$(base64 < "$RUNNER_TEMP/answer-review.md" | tr -d '\n')
+          request=$(base64 < "$RUNNER_TEMP/$STAGE-deep-request.md" | tr -d '\n')
+          echo "review=$review" >> "$GITHUB_OUTPUT"
+          echo "request=$request" >> "$GITHUB_OUTPUT"
 
   post-review:
     name: Post review
