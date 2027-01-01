@@ -22,11 +22,12 @@ const SET = {
 // `isJobLate`: a job starts once a check has finished its reading, when it saves what it decided. `holdFileAt`: when a
 // script wrote the hold file. `duringStart` runs while the start command does, `isListed` off is an organization's set.
 // `folder` is the data folder: one that fails to list, or none. `other` is how a second repo lists its runner,
-// and `isMineRead` off fails the first repo's list.
+// and `isMineRead` off fails the first repo's list. `duringList` runs while a folder is listed.
 function world(on: On, entry: object = SET) {
   const state = {
     isUp: false, queued: 0, running: 0, isBusy: false, isReadable: true, isListed: true, startExit: 0, isJobLate: false,
     isStoreUp: true, isStoreFull: false, holdFileAt: undefined as number | undefined, duringStart: () => {},
+    duringStop: () => {}, duringList: () => {},
     folder: 'there' as 'there' | 'failing' | 'missing', other: 'offline', isMineRead: true,
   }
   const store = new Map<string, unknown>()
@@ -47,6 +48,7 @@ function world(on: On, entry: object = SET) {
     if (argv[0] === 'start-runners') state.duringStart()
     if (argv[0] === 'start-runners') state.isUp = state.startExit === 0
     if (argv[0] === 'start-runners' && state.startExit !== 0) return null
+    if (argv[0] === 'stop-runners') state.duringStop()
     if (argv[0] === 'stop-runners') state.isUp = false
     if (argv[0] === 'tasklist') return state.isUp ? '"Runner.Listener.exe","1"\r\n' : ''
     return argv[0] === 'node' ? '0\n' : ''
@@ -57,6 +59,7 @@ function world(on: On, entry: object = SET) {
     return { value: JSON.stringify([entry]) }
   })
   on('fs.list', ($, e) => {
+    state.duringList()
     const isData = e.path.replaceAll('\\', '/') === DATA
     if (isData && state.folder !== 'there') throw new Error('cannot list')
     const runners = { name: 'runners', kind: 'directory', size: 0, mtimeMs: 1, isLink: false }
@@ -229,6 +232,49 @@ test("another session's Stop counts over an earlier Start that could not be save
   await clock.advance(3 * START_AGAIN_MS)
   expect(starts()).toBe(1)
   expect(store.get(HOLD_KEY)).toEqual({ isHeld: true, at: NOW + 2 * MINUTE_MS })
+})
+
+test("a Start does not write over another session's Stop made while it was being saved", async ($, on) => {
+  const { state, store, clock, starts } = world(on)
+  await begin($)
+  await clock.advance(1_000)
+  const ui = await mount($)
+  const stop = { isHeld: true, at: NOW + MINUTE_MS }
+  state.duringList = () => void store.set(HOLD_KEY, stop)
+  await ui.press({ key: 'runner-start-0' })
+  state.duringList = () => {}
+  state.queued = 1
+  await clock.advance(3 * START_AGAIN_MS)
+  expect([starts(), store.get(HOLD_KEY)]).toEqual([0, stop])
+})
+
+test('a Stop that an older press was written over is saved again', async ($, on) => {
+  const { state, store, clock, starts } = world(on)
+  state.isUp = true
+  await begin($)
+  await clock.advance(MINUTE_MS)
+  const ui = await mount($)
+  // The older Start of another session lands right after this Stop, before any check has read it.
+  let isWritten = false
+  state.duringStop = () => {
+    if (!isWritten) store.set(HOLD_KEY, { isHeld: false, at: NOW })
+    isWritten = true
+  }
+  await ui.press({ key: 'runner-stop-0' })
+  state.queued = 1
+  await clock.advance(3 * START_AGAIN_MS)
+  expect(store.get(HOLD_KEY)).toMatchObject({ isHeld: true })
+  expect(starts()).toBe(0)
+})
+
+test('Stop pressed in another session during a Start by hand leaves the set off', async ($, on) => {
+  const { state, store, clock, starts, stops } = world(on)
+  await begin($)
+  await clock.advance(1_000)
+  const ui = await mount($)
+  state.duringStart = () => void store.set(HOLD_KEY, { isHeld: true, at: NOW + MINUTE_MS })
+  await ui.press({ key: 'runner-start-0' })
+  expect([starts(), stops(), state.isUp]).toEqual([1, 1, false])
 })
 
 test('a press counts over the one before it after a clock set back', async ($, on) => {
