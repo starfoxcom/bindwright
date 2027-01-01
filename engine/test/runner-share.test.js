@@ -61,6 +61,7 @@ function onComputer(check) {
     const folder = join(fake, name);
     put(join(folder, "bin", "Runner.Listener"), "own");
     put(join(folder, "externals", "node"), "own");
+    put(join(folder, "runsvc.sh"), "own");
     const state = { MainPID: pid, ActiveState: pid ? "active" : "inactive", ControlGroup: pid ? `/${name}` : "" };
     const facts = { WorkingDirectory: folder, User: "gh-runner", ...state };
     for (const [key, value] of Object.entries(facts)) put(join(fake, "systemd", unitOf(name), key), `${value}\n`);
@@ -94,6 +95,7 @@ function onComputer(check) {
     put(join(root, "sys", "fs", "cgroup", "cgroup.controllers"), "cpu memory pids\n");
     put(join(root, "proc", "1", "mountinfo"), "1 0 8:1 / / rw - ext4\n");
     put(join(fake, "program", "bin", "Runner.Listener"), "9.1.0");
+    put(join(fake, "program", "bin", "runsvc.sh"), "9.1.0");
     put(join(fake, "program", "externals", "node"), "9.1.0");
     put(join(fake, "program", "config.sh"), "");
     shell("tar", "-czf", join(fake, "program.tar.gz"), "-C", join(fake, "program"), ".");
@@ -213,11 +215,13 @@ test("attached runners use the copy and share one limit, and detached ones have 
     const held = 'exec 8> "$1"; flock 8; shift; exec bash "$@" 8>&8';
     const argv = ["-c", held, "-", join(store, ".lock"), ...share.command("detach", one)];
     const during = spawnSync("bash", argv, share.options);
-    assert.match(during.stderr, /an update runs/);
+    assert.match(during.stderr, /an update or a detach runs/);
     assert.deepEqual(readdirSync(join(one, "bin")), []);
     isOk(share("detach", one));
     assert.equal(text(one, "bin", "Runner.Listener"), "9.1.0");
     assert.equal(text(one, "externals", "node"), "9.1.0");
+    assert.equal(text(one, "runsvc.sh"), "9.1.0", "the start script may name a folder only its own release has");
+    assert.equal(statSync(join(one, "runsvc.sh")).mode & 0o777, 0o755);
     assert.ok(!existsSync(join(units, `${unitOf("one")}.d`, "shared-program.conf")));
   });
 });
@@ -235,14 +239,18 @@ test("a runner that updated itself gives up its linked program, and no link is w
     };
     link();
     isOk(share("attach", "me/game", "6000", folder));
-    assert.deepEqual(readdirSync(folder).sort(), ["bin", "externals"]);
+    assert.deepEqual(readdirSync(folder).sort(), ["bin", "externals", "runsvc.sh"]);
     assert.ok(["bin", "externals"].every((part) => lstatSync(join(folder, part)).isDirectory()));
 
     rmSync(join(folder, "bin"), { recursive: true });
     symlinkSync(outside, join(folder, "bin"));
+    rmSync(join(folder, "runsvc.sh"));
+    symlinkSync(join(outside, "file"), join(folder, "runsvc.sh"));
     isOk(share("detach", folder));
     assert.equal(text(folder, "bin", "Runner.Listener"), "9.1.0");
+    assert.equal(text(folder, "runsvc.sh"), "9.1.0");
     assert.deepEqual(readdirSync(outside), ["file"]);
+    assert.equal(text(outside, "file"), "not the runner's");
   });
 });
 

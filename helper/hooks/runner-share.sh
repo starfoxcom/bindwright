@@ -93,6 +93,13 @@ has_job() {
   return 1
 }
 
+# For an update and for detach: one that moves the copy while the other takes files from it would leave a runner
+# with files of two versions.
+take_lock() {
+  exec 9> "$store/.lock"
+  flock -n 9 || fail "an update or a detach runs; run this again once it is done"
+}
+
 attached_units() {
   local file
   for file in "$units"/actions.runner.*.service.d/"$drop_in"; do
@@ -110,8 +117,7 @@ update() {
   read -r version sum < <(newest_release "$arch") || true
   [[ "${version:-}" =~ ^[0-9]+(\.[0-9]+)+$ && "${sum:-}" =~ ^[0-9a-f]{64}$ ]] || fail "could not read the newest release"
   mkdir -p "$store"
-  exec 9> "$store/.lock"
-  flock -n 9 || fail "another update runs"
+  take_lock
   # An update that was killed, or cut off with the computer, never came to its own clean-up.
   rm -rf "$store"/.new.*
   if [ ! -d "$store/$version" ]; then
@@ -243,9 +249,7 @@ UNIT
 
 detach() {
   local folder unit owner
-  # An update that moves the copy meanwhile would leave a runner with files of two versions.
-  exec 9> "$store/.lock"
-  flock -n 9 || fail "an update runs; run this again once it is done"
+  take_lock
   for folder in "$@"; do
     unit=$(stopped_unit_of "$folder")
     folder=$(realpath -e "$folder")
@@ -254,10 +258,13 @@ detach() {
     clear_program "$owner" "$folder"
     as_owner "$owner" cp -R "$store/current/bin" "$store/current/externals" "$folder/"
     as_owner "$owner" chmod -R u+w "$folder/bin" "$folder/externals"
+    # The service starts with this one again, and the folder's may name the Node folder of an older release. The
+    # runner's own updates replace it too. install removes what is there first, so it writes through no link.
+    as_owner "$owner" install -T -m 755 "$store/current/bin/runsvc.sh" "$folder/runsvc.sh"
     rm "$units/$unit.d/$drop_in"
     systemctl daemon-reload
-    echo "$unit has a program of its own again. If it was registered with --disableupdate, register it again" \
-      "without that to keep it, since GitHub gives no job to a runner a month behind."
+    echo "$unit has a program of its own again. One registered with --disableupdate never updates, and GitHub" \
+      "gives no job to a runner a month behind, so to keep it, remove it and register it again without that."
   done
 }
 
