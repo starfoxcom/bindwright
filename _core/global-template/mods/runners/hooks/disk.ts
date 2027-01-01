@@ -11,8 +11,8 @@ export const COMPACT_GAP_BYTES = 10 * GIB
 export const GROWTH_FLAG_BYTES = 5 * GIB
 export const WEEK_MS = 7 * 24 * 60 * 60_000
 
-// While the processes of a set on the disk run (for `vmmemWSL`, while WSL is up): the data inside needs df,
-// which boots the distro, so it is read more often than the file size.
+// While the processes of a set on the disk run (for a set that lists only `vmmemWSL`, while WSL is up):
+// the data inside needs df, which boots the distro, so it is read more often than the file size.
 export const USED_READ_MS = 60_000
 export const SIZE_READ_MS = 15 * 60_000
 // A check that fires a little early still counts as a full interval, so a 60 s check reads df every time.
