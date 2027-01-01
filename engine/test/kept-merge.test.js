@@ -122,13 +122,13 @@ const CLASHING = {
   "a second clash with no section": ["a\nb\nc\nd\ne\nf\n", `a\n${KEPT}b\nc\nd\nours\nf\n`, "a\nB\nc\nd\nE\nf\n", 1],
 };
 
-test("a kept section beside a line the templates changed settles by itself", () => {
+test("a kept section or an added list item beside a change settles by itself", () => {
   for (const [name, [base, ours, theirs, text]] of Object.entries(SETTLED)) {
     assert.deepEqual(merge(ours, base, theirs), { text, conflicts: 0 }, name);
   }
 });
 
-test("a clash that is not only a kept section beside a change stays a clash", () => {
+test("a clash where the two sides may touch the same text stays a clash", () => {
   for (const [name, [base, ours, theirs, conflicts]] of Object.entries(CLASHING)) {
     const merged = merge(ours, base, theirs);
     assert.equal(merged.conflicts, conflicts, name);
