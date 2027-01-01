@@ -57,6 +57,126 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
   <section id="releases" aria-labelledby="releases-title">
     <h2 id="releases-title" class="visually-hidden" data-t="changelog.releases">Versiones</h2>
     <!-- changelog:releases -->
+    <article class="release" id="v8.35.0">
+      <div class="release-head">
+        <h3><a href="#v8.35.0">v8.35.0</a></h3>
+        <p class="release-date"><time datetime="2027-01-01">2027-01-01</time></p>
+        <p class="release-counts">6 <span data-t="changelog.count.added.other">funciones nuevas</span>, 3 <span data-t="changelog.count.changed.other">cambios</span>, 15 <span data-t="changelog.count.fixed.other">correcciones</span></p>
+      </div>
+      <div class="release-body">
+        <p class="release-summary" lang="en">On Linux with systemd, runners on your own computer can share one program and a memory limit, on Linux and macOS they can clean up after each job, and a private repo whose GitHub Actions budget is spent can move its reviews to its own runner.</p>
+        <h4 data-t="changelog.section.added">Nuevo</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>Local runners on Linux and macOS clean up after each job.</strong></summary>
+            <p><code>/bindwright:local-runners</code> now offers a script that runs after every job. It deletes the actions the job downloaded, which the next job fetches again anyway, and that runner's logs and Claude Code sessions older than a day. While the runner's folder is over a limit you pick (3,000 MB when you pick none), it also deletes the oldest tool versions, which the jobs that need them download again. Outside the runner's folder it deletes only the sessions Claude Code kept of jobs that ran in it, and leaves the notes in their <code>memory</code> folders. On Windows the offer stays a step in a workflow that deletes old logs.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The runners row names each runner.</strong></summary>
+            <p>For a set with a <code>repo</code>, the <code>runners</code> mod (1.5.0) shows the runners GitHub lists for it with their states, in order, such as <code>my-game on · linux-1 busy · linux-2 idle · win offline</code>, instead of a count of how many are online. When GitHub gives no answer, the row shows no names until the next check that gets one. With one set per project, each project gets a row of its own with its own Start and Stop.</p>
+          </details></li>
+          <li><details>
+            <summary><strong><code>/bindwright:local-runners</code> measures what your jobs really use.</strong></summary>
+            <p>It offers to watch the repo's Linux runners while the heaviest workflow runs, also inside WSL, and keeps the most memory one of them held and the disk its folder and the jobs took. Jobs that use containers cannot be measured. The next time it works out how many runners fit, it goes by that instead of a fixed guess.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>Local runners can start and stop by themselves.</strong></summary>
+            <p>Add <code>&quot;onDemand&quot;: true</code> to a set in <code>~/.claude/mods-data/runners/runners.json</code> that has a <code>repo</code>, a <code>start</code> and a <code>stop</code>, and the <code>runners</code> mod (1.6.0) starts it when one of its repos has a queued or running workflow run and a runner of it is offline. It stops the set after 10 minutes with no such run and no job, so idle runners hold no memory. Stop on the row keeps the set off until you press Start, and a script can do the same with a file beside the list, such as <code>my-game.hold</code>: the set does not start by itself while the file exists. A set with a repo that lists no runners, as with an organization's, starts by itself but is not stopped. It works only while a Claude Code session is open, and any run counts, also one on GitHub's own machines. <code>/bindwright:local-runners</code> offers it.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>Local runners on Linux can share one program and a memory limit.</strong></summary>
+            <p><code>/bindwright:local-runners</code> now offers a script, for Linux and WSL with systemd, that keeps one read-only copy of GitHub's runner program for every runner on the computer, over 400 MB less for each further runner. It checks each download against GitHub's SHA-256 and looks for a new version once a day. The same step gives a repo's runners one memory limit together, normally 8 GB at most, so a job that runs away cannot take the computer's memory; containers that a job starts are not counted. Runners whose jobs run in a <code>container:</code> keep a program each. <code>runner-share.sh detach</code> gives a runner its own program back; one that is to stay is then registered again, so that it updates itself.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>Reviews can run on your own runner when a private repo's GitHub Actions budget is spent.</strong></summary>
+            <p>The first job of both review workflows always ran on GitHub's machines, so without budget <code>Review gate</code> never reported and no PR could merge, even with a runner of your own free. Give that runner a label no other runner has, such as <code>review</code>, and set the repository variable <code>REVIEW_GATE_RUNNER</code> to its labels as a JSON list (<code>gh variable set REVIEW_GATE_RUNNER --body '[&quot;self-hosted&quot;, &quot;review&quot;]'</code>): every review job and the size check then run there. Without it nothing changes. A deep review also passes its result between jobs as a GitHub artifact, so it still needs artifact storage to spare. Use the variable on private repos only; the <code>runner</code> note in <code>.github/review-gate.yml</code> says what the runner needs. Own docs to check: <code>runs-on: ubuntu-latest</code>, <code>Init review gate</code>, <code>runner_labels</code>.</p>
+          </details></li>
+        </ul>
+        <h4 data-t="changelog.section.changed">Cambios</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>A review on your own runner uses the system's Python when it is 3.11 or newer.</strong></summary>
+            <p>The routine review then takes <code>/usr/bin/python3</code> and leaves no copy of Python on the runner. With any other Python, such as an older one or a version manager's, it still sets one up, as it did on every self-hosted runner before: a copy of about 300 MB.</p>
+          </details></li>
+          <li><details>
+            <summary><strong><code>/bindwright:local-runners</code> counts one repo's runners against 8 GB of RAM together,</strong> which leaves some for a second repo's runners on a computer with enough of it.</summary>
+            <p>One runner is always allowed when the computer has room, also when its job needs more. Until your jobs are measured, a runner is budgeted 14 GB of disk instead of 20, which is what GitHub's own machines give a job. On a computer with a lot of memory it can now recommend fewer runners than before, and it says when that share is the reason. Runners you already have stay as they are.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The screen checklist loads for a Flutter app's texts and its Android launch screen.</strong></summary>
+            <p><code>screens.md</code> now also loads when a session reads an <code>.arb</code> file, which holds the app's texts, or <code>launch_background.xml</code> in an Android <code>res/drawable*</code> folder, which Flutter's launch screen is drawn from. The other files there, such as icons, do not load it, and neither do the theme files where Android 12 and later set their own splash screen.</p>
+          </details></li>
+        </ul>
+        <h4 data-t="changelog.section.fixed">Correcciones</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>A very long review in a language such as Japanese or Russian no longer leaves the gate red without a reason.</strong></summary>
+            <p>The routine review was checked by its characters only, so a long one in letters that take two or more bytes could pass the check and then be too large for the step that posts it. The reviewer is now told a limit in bytes too, and its review is checked against it: one that is too large fails with a line in the log that says so, and the next attempt gets its turn. A failure while the review is packed for that step now fails the review job, where it used to hand over an empty review.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>On a runner with Bash 3.2, the version macOS ships, a review step ends again when it cannot switch off the runner's own git hooks.</strong></summary>
+            <p>Since 8.34.0 such a failure did not end the step there, so it went on with a hook still on. The review itself goes on: the next attempt takes over or, when the step was the one that lists the template files, the deep review runs without that list. Bash 4 and later, which GitHub's Ubuntu runners have, always ended the step.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>An open cascade PR can take <code>main</code> in again without new lookups.</strong></summary>
+            <p>The <code>ci-watch</code> mod let a cascade PR open without the five lookups, but held a later push to it that merged <code>main</code> in again, as after a hotfix. From 1.16.10 such a push from the session's own folder goes on too, when every commit it leaves on the PR is on a protected branch whose rules require a pull request, or is a merge that git makes the same way by itself. That check needs git 2.45 or newer and takes up to 10 such merges. The same push from another folder still waits for the lookups, and so does one that adds work of its own or an edit inside a merge.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The private words guard sees one more way a write can leave a private repo.</strong></summary>
+            <p>Windows PowerShell 5.1 joins every word after it, the repo option included, to a word with a space that ends in a backslash. So for a <code>gh pr</code>, <code>gh issue</code> or <code>gh release</code> write in PowerShell, the guard now counts the repo as not clear when a backslash in the command's text may end a word: one of an odd number in a row, before anything but a letter, a digit or one of <code>_ . * -</code>. That holds even where nothing would be joined. It refuses such a write, as any other whose repo is not clear, when it finds a listed word in the command or a file it names, or when a body or notes file it is given (<code>--body-file</code>, <code>--notes-file</code>) cannot be read before the command runs. A backslash that only a command's output or a character code brings is not seen, and <code>gh api</code> and <code>git</code> are read as before. The refusal says how to write the command instead.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>A held review workflow's PR gets through its two local reviews more easily.</strong></summary>
+            <p>In the last update round such a PR was blocked over a commit with only a title, and one reviewer read the whole PR description, which it is not meant to see. <code>/bindwright:update</code> now says what that commit lists and what to do when a review blocks the PR over its message, and <code>review-workflow.md</code> says to keep the reviewers off the description.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>Local reviewers no longer have to delete their scratch folder.</strong></summary>
+            <p>The project's own deny rules could refuse that delete, so the reviewer spent turns on it. The folder now stays until Claude Code clears the session's scratchpad. This covers <code>review-workflow.md</code> and <code>local-review.md</code>. Own docs to check: <code>deletes that folder before it returns its verdict</code>.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>Reading an update's changes no longer prints whole files.</strong></summary>
+            <p>The command <code>/bindwright:update</code> suggests at the end leaves out the update's own record, which holds the full text of each file on one line.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The guards read more PowerShell paths that start with a variable.</strong></summary>
+            <p>A release command with a file such as <code>$env:TEMP\app.zip</code> outside quotes is no longer refused as syntax the parser cannot read. That holds when the whole command is plain: names, flags, paths, single variables and text in quotes, with <code>;</code>, <code>|</code>, <code>&amp;</code>, <code>2&gt;&amp;1</code> and line ends between them. A command with anything else in it can still be refused as before, such as one with a bracket, a comma, a backtick, a comment, a sign like <code>~</code> or <code>@</code>, a flag with a colon or a variable in it, a lone <code>.</code>, <code>-join</code>, a name joined to a quote, or text in double quotes that holds a doubled quote, or a variable beside signs such as <code>#</code>, <code>?</code> or <code>(</code>. In most of those, double quotes around the path are enough.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The example Stop commands no longer stop another project's runners.</strong></summary>
+            <p>The example in the <code>runners</code> mod ran <code>wsl --shutdown</code> and ended every <code>Runner.Listener</code> process, which stops the runners of every project on the computer, in the middle of their jobs. It now stops each runner through the <code>svc.sh</code> in that runner's own folder, and <code>/bindwright:local-runners</code> says to keep each command to the repo's own runners. If your <code>stop</code> in <code>~/.claude/mods-data/runners/runners.json</code> holds one of those two commands, change it as the example in the mod's <code>hooks/rules.ts</code> shows:</p>
+            <ul>
+              <li>Each Linux runner installed as a service: one <code>svc.sh stop</code>. Then <code>start</code> must run <code>svc.sh start</code> for each of them too, since a script that only boots WSL starts nothing while WSL is still up.</li>
+              <li>A Windows runner installed as a service: <code>Stop-Service</code> with the name in the <code>.service</code> file of its folder, from a session with administrator rights. Without them the command is refused and the row does not say so.</li>
+              <li>A Windows runner started by a script: end only the <code>Runner.Listener</code> process that runs from its folder.</li>
+            </ul>
+          </details></li>
+          <li><details>
+            <summary><strong>The runners row checks GitHub before it shows a set as on.</strong></summary>
+            <p>Two projects' runners have the same process names, so a stopped project showed as on while another one's ran. When GitHub lists runners for every repo of a set, the set is now on only when its processes run on this computer and one of those runners is online. The processes still decide alone for a set without a <code>repo</code>, when GitHub lists no runner for any of its repos, as with an organization's, and for two minutes after a Start that worked. They also do when one of its repos lists no runners or cannot be read, unless the last Start failed: then the set stays off until one of its runners is online. GitHub does not say which computer a runner is on, so a set also shows as on while another project's processes run here and one of its own runners is online on another computer.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>A WSL disk that several sets share shows once.</strong></summary>
+            <p>The last of them carries it, as <code>shared disk</code>, and it is read while the listed processes of any of them run. For a set that lists only <code>vmmemWSL</code>, that is while WSL is up, also with the runners stopped.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The runners row no longer counts runs that GitHub left queued for good.</strong></summary>
+            <p>The <code>runners</code> mod (1.6.0) leaves out a run that has been queued for 48 hours or more, and counts the newest 100.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The usage-guard mod's list of stop commands says to stop only the project's own runners</strong> (<code>usage-guard</code> 1.4.3).</summary>
+            <p>A command such as <code>wsl --shutdown</code> in <code>STOP_COMMANDS</code> ends the runners of every project on the computer, in the middle of their jobs. The list now says so. It also says how to keep runners off that the <code>runners</code> mod starts on demand, and that they then stay off after the limit resets, until you press Start on the runners row or remove the file that holds them. If your list holds such a command, change it to stop each of the project's runners by its own service, or by its own folder when it has none.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>A new list item next to one you reworded no longer comes back as a clash.</strong></summary>
+            <p><code>/bindwright:update</code> merges Markdown files line by line, so an item a release added right beside one the project had reworded was reported as a clash, though nothing needed a choice. In a bulleted list whose bullets are not indented, with no blank lines between its items, both are now kept: the project's wording, and the new item in its place. The same goes for an item the project added beside one a release reworded. A clash where both sides changed the same item still comes back. So does one in a numbered list, one with a blank line in it, one with an item longer than a line, and one where the other side's file already holds the very item that was added or reworded to.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>A usage pause ends when you switch to an account with no 5-hour window.</strong></summary>
+            <p>After a <code>/login</code> to another account, the <code>usage-guard</code> mod ended a pause only when the new account reported the same window the pause was for. A verified Ultra account has no 5-hour limit, so a pause on the 5-hour window of a Pro or Max account stayed on, and every session waited for the old reset. From 1.4.2 a window the new account does not report counts as clear, once a session has read the new account's limits and none of them is near its line. Each session now notes which account its figures belong to, so old figures it noted before a switch no longer count as the new account's. Old figures it first notes only after the switch still do.</p>
+          </details></li>
+        </ul>
+      </div>
+    </article>
     <article class="release" id="v8.34.1">
       <div class="release-head">
         <h3><a href="#v8.34.1">v8.34.1</a></h3>
@@ -5474,7 +5594,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
 </main>
 <footer>
   <p data-t="footer.note">Bindwright funciona con Claude Code. No está hecho ni respaldado por Anthropic, ni afiliado a ella.</p>
-  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.34.1" data-version>8.34.1</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
+  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.35.0" data-version>8.35.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
 </footer>
 </body>
 </html>

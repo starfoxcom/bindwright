@@ -3,11 +3,13 @@ import type { EngineInterface } from 'claude-code'
 import { gitIn } from './branch'
 
 // Whether a PR from a named branch of a named GitHub repo brings nothing new to that repo's gated branches (a
-// cascade or a back-merge). Every question about history goes to GitHub: the
+// cascade or a back-merge). Before a PR opens, every question about history goes to GitHub: the
 // ids of its protected branches, the commits each compare lists, and each merge's trees. Git rebuilds a merge's tree
 // from its parents' trees alone, with the first parent's tree as the attribute source and only git's built-in merge
 // drivers in force, so a merge that git rebuilds differently is no proof. No local history, graft, replace ref or
-// commit graph can change the answer, and any answer that is not a clean yes counts as no.
+// commit graph can change that answer. A push to an open PR sends commits GitHub does not have yet, so there the
+// clone answers for the commits and trees, and GitHub for the protected branches. Any answer that is not a clean yes
+// counts as no.
 
 const HEX40 = /^[0-9a-f]{40}$/
 // A branch with more own commits than this has work of its own, and its GitHub calls stay bounded by it.
@@ -136,10 +138,26 @@ async function ownCommits(
   return own.length <= MAX_OWN_COMMITS ? own : undefined
 }
 
-// The tree id GitHub reports for a commit, or undefined.
-async function treeOf($: EngineInterface, repo: string, sha: string): Promise<string | undefined> {
-  const tree = await ghApi($, `repos/${repo}/git/commits/${sha}`, '.tree.sha')
-  return isId(tree) ? tree : undefined
+/** Who answers for the tree of a commit, and for the tree of the commit two others fork from. */
+type Trees = {
+  of: (sha: string) => Promise<string | undefined>
+  ofFork: (first: string, second: string) => Promise<string | undefined>
+}
+
+function gitHubTrees($: EngineInterface, repo: string): Trees {
+  const of = (sha: string) => ghApi($, `repos/${repo}/git/commits/${sha}`, '.tree.sha')
+  const ofFork = (first: string, second: string) =>
+    ghApi($, `repos/${repo}/compare/${first}...${second}`, '.merge_base_commit.commit.tree.sha')
+  return { of, ofFork }
+}
+
+function cloneTrees($: EngineInterface): Trees {
+  const of = async (sha: string) => (await gitIn($, undefined, ['rev-parse', '--verify', `${sha}^{tree}`])).out
+  const ofFork = async (first: string, second: string) => {
+    const fork = (await gitIn($, undefined, ['merge-base', first, second])).out
+    return isId(fork) ? of(fork) : undefined
+  }
+  return { of, ofFork }
 }
 
 // The options every git call that rebuilds a merge gets, placed before its subcommand: attributes come from the
@@ -185,18 +203,18 @@ async function mergeDriversAreBuiltIn($: EngineInterface): Promise<boolean> {
 }
 
 // Whether git rebuilds a merge's tree from its two parents' trees and their merge base's tree, with no conflict.
-// Only trees go to git, so it walks no history; the merge base's tree comes from GitHub.
+// Only trees go to git, so the rebuild walks no history.
 async function isGitMerge(
   $: EngineInterface,
-  repo: string,
+  trees: Trees,
   merge: string,
   parents: readonly string[],
 ): Promise<boolean> {
   const [first = '', second = ''] = parents
-  const mergeTree = await treeOf($, repo, merge)
-  const firstTree = await treeOf($, repo, first)
-  const secondTree = await treeOf($, repo, second)
-  const baseTree = await ghApi($, `repos/${repo}/compare/${first}...${second}`, '.merge_base_commit.commit.tree.sha')
+  const mergeTree = await trees.of(merge)
+  const firstTree = await trees.of(first)
+  const secondTree = await trees.of(second)
+  const baseTree = await trees.ofFork(first, second)
   if (!isId(mergeTree) || !isId(firstTree) || !isId(secondTree) || !isId(baseTree)) return false
   const args = ['merge-tree', '--write-tree', `--merge-base=${baseTree}`, firstTree, secondTree]
   const written = await gitIn($, undefined, args, { globals: mergeGlobals(firstTree), env: MERGE_ENV })
@@ -204,10 +222,10 @@ async function isGitMerge(
 }
 
 // Whether every own commit is a merge of exactly two parents, and git makes the same tree from them.
-async function ownMergesAreGit($: EngineInterface, repo: string, own: CommitRow[]): Promise<boolean> {
+async function ownMergesAreGit($: EngineInterface, trees: Trees, own: CommitRow[]): Promise<boolean> {
   for (const row of own) {
     const [merge = '', ...parents] = row
-    if (parents.length !== 2 || !(await isGitMerge($, repo, merge, parents))) return false
+    if (parents.length !== 2 || !(await isGitMerge($, trees, merge, parents))) return false
   }
   return true
 }
@@ -223,5 +241,31 @@ export async function bringsNothingNew($: EngineInterface, repo: string, branch:
   const gated = await gatedBranches($, repo, branch)
   if (gated.length === 0 || !(await mergeDriversAreBuiltIn($))) return false
   const own = await ownCommits($, repo, gated, tip)
-  return own !== undefined && (await ownMergesAreGit($, repo, own))
+  return own !== undefined && (await ownMergesAreGit($, gitHubTrees($, repo), own))
+}
+
+// The commits of the clone's `tip` that no gated branch holds. Undefined when git cannot list them, as in a clone that
+// lacks a gated branch's tip, or when there are more than a bounded set of merges to rebuild.
+async function ownLocalCommits(
+  $: EngineInterface, gated: readonly GitHubBranch[], tip: string,
+): Promise<CommitRow[] | undefined> {
+  const held = gated.map(found => `^${found.sha}`)
+  const args = ['rev-list', '--parents', `--max-count=${MAX_OWN_COMMITS + 1}`, '--end-of-options', tip, ...held]
+  const run = await gitIn($, undefined, args)
+  const rows = run.out.split(/\r?\n/).filter(line => line !== '').map(line => line.split(' '))
+  const isRead = run.exitCode === 0 && rows.every(row => row.every(isId))
+  return isRead && rows.length <= MAX_OWN_COMMITS ? rows : undefined
+}
+
+/**
+ * Whether `branch` in `repo` would bring nothing new once a push puts it at `tip`, a commit of the shell's clone: the
+ * check of `bringsNothingNew`, on commits GitHub does not have yet, as when an open cascade takes `main` in again.
+ */
+export async function pushBringsNothingNew(
+  $: EngineInterface, repo: string, branch: string, tip: string,
+): Promise<boolean> {
+  const gated = await gatedBranches($, repo, branch)
+  if (gated.length === 0 || !(await mergeDriversAreBuiltIn($))) return false
+  const own = await ownLocalCommits($, gated, tip)
+  return own !== undefined && (await ownMergesAreGit($, cloneTrees($), own))
 }

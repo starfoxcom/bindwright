@@ -22,6 +22,10 @@ pr, issue or release change, or a gh api call that changes. Each write is checke
     no braces bash expands, and outside its options' values holds only plain text, variables ($N,
     ${N}) and what a command prints that has no variables, parentheses or braces of its own. Anything
     else there, such as ${N:-5}, $((N+1)), $'...' or PowerShell's (...), leaves its repo unknown.
+  - In PowerShell, a backslash that may end a word leaves the repo of a gh pr, issue or release change
+    unknown, wherever in the whole command it stands: one of an odd number in a row, before anything
+    but a letter, a digit or one of _ . * -. Windows PowerShell 5.1 can join the next words to such a
+    word, a repo option among them.
   - Before a git subcommand and among the words of a runner such as env, a word with such braces or
     one that may be several, as a variable without quotes in bash, leaves the folder unknown. So do
     an option built at run time before the subcommand and a runner's word that opens with a built

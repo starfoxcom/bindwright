@@ -21,9 +21,10 @@ import {
   WEEK_MS,
 } from '../hooks/disk'
 import {
-  busyOf, clockTime, isListed, mergeReading, pgrepPattern, pressResult, reposOf, rowText, sumOf,
+  knownSumOf, clockTime, gitHubAnswer, isListed, mergeReading, pgrepPattern, pressResult, reposOf, rowText,
+  sumOf,
 } from '../hooks/register'
-import type { RunnerView } from '../types'
+import type { RunnerState, RunnerView } from '../types'
 
 // The shipped rules.ts is empty, so the drawn row is tested through the machine's list file, which
 // the tests fake.
@@ -73,7 +74,7 @@ test('busy runners across repos keep the known busy ones when a read failed, and
     ['the rest answered idle and one failed', [undefined, 0], undefined],
     ['every read failed', [undefined, undefined], undefined],
   ]
-  for (const [name, busy, shown] of cases) expect([name, busyOf(busy)]).toEqual([name, shown])
+  for (const [name, busy, shown] of cases) expect([name, knownSumOf(busy)]).toEqual([name, shown])
 })
 
 test('the row ends with the disk size and the data inside it, once both are read', () => {
@@ -88,6 +89,71 @@ test('a runner started under two minutes ago shows as starting, not offline', ()
   expect(rowText(fresh, NOW, hhmm)).toBe('runners on · starting')
   expect(rowText({ ...fresh, startedAt: NOW - 120_000 }, NOW, hhmm)).toBe('runners on · 0 online')
   expect(rowText({ ...fresh, online: 3 }, NOW, hhmm)).toBe('runners on · 3 online')
+})
+
+const NAMED: RunnerView = {
+  label: 'my-game',
+  isOn: true,
+  projects: ['my-game'],
+  online: 2,
+  busy: 1,
+  queued: 2,
+  nextRun: NOW + 3_600_000,
+  runners: [
+    { name: 'linux-1', state: 'busy' },
+    { name: 'linux-2', state: 'idle' },
+    { name: 'win', state: 'offline' },
+  ],
+}
+const ROW_CASES: [name: string, row: RunnerView, text: string][] = [
+  [
+    'named runners replace the counts, in order',
+    NAMED,
+    'my-game on · linux-1 busy · linux-2 idle · win offline · 2 queued · next 18:00 (scheduled)',
+  ],
+  [
+    'a set starting with none online says starting, not its offline runners',
+    { label: 'runners', isOn: true, online: 0, startedAt: NOW - 1_000, runners: [{ name: 'win', state: 'offline' }] },
+    'runners on · starting',
+  ],
+  [
+    'an off set names its offline runners',
+    {
+      label: 'runners',
+      isOn: false,
+      online: 0,
+      busy: 0,
+      runners: [
+        { name: 'win', state: 'offline' },
+        { name: 'mac', state: 'offline' },
+      ],
+    },
+    'runners off · win offline · mac offline',
+  ],
+  [
+    'an empty runner list keeps the counts',
+    { label: 'runners', isOn: true, online: 0, busy: 0, runners: [] },
+    'runners on · 0 online',
+  ],
+  ['a failed read shows neither runners nor counts', { label: 'runners', isOn: true }, 'runners on'],
+  [
+    'a project named as the label is left out, in any case',
+    { label: 'my-game', isOn: true, projects: ['My-Game'] },
+    'my-game on',
+  ],
+  [
+    'a project that differs from the label stays',
+    { label: 'my-game', isOn: true, projects: ['tools'] },
+    'my-game on (tools)',
+  ],
+  [
+    'a shared disk says so',
+    { label: 'local', isOn: true, diskBytes: 23 * GIB, usedBytes: 12 * GIB, isDiskShared: true },
+    'local on · shared disk 23.0 GB (12.0 used, compact)',
+  ],
+]
+test('a row names each runner with its state, and the project named as the label is left out', () => {
+  for (const [name, row, text] of ROW_CASES) expect([name, rowText(row, NOW, hhmm)]).toEqual([name, text])
 })
 
 test('the scheduled time shows in the local zone, or says UTC when the zone is unknown', () => {
@@ -289,32 +355,69 @@ test("the newer of the stored record and the session's own is used, the own one 
 })
 
 test('a reading keeps a Start or Stop pressed while it was being taken', () => {
-  const reading: RunnerView[] = [{ label: 'runners', isOn: true, online: 0 }]
+  const reading: RunnerView[] = [{ label: 'runners', isOn: true, online: 0, gitHub: 'offline' }]
   const pressed: RunnerView[] = [{ label: 'runners', isOn: true, startedAt: NOW, isConfirming: true }]
-  expect(mergeReading(reading, pressed)).toEqual([{ ...reading[0], startedAt: NOW, isConfirming: true }])
+  expect(mergeReading(reading, pressed, NOW)).toEqual([{ ...reading[0], startedAt: NOW, isConfirming: true }])
   // The confirm question ends once the runner is off; nothing pressed keeps nothing.
   const off: RunnerView[] = [{ label: 'runners', isOn: false }]
-  expect(mergeReading(off, pressed)).toEqual([{ ...off[0], startedAt: NOW, isConfirming: false }])
-  expect(mergeReading(reading, undefined)).toEqual([{ ...reading[0], startedAt: undefined, isConfirming: false }])
+  expect(mergeReading(off, pressed, NOW)).toEqual([{ ...off[0], startedAt: NOW, isConfirming: false }])
+  const online: RunnerView[] = [{ label: 'runners', isOn: true, online: 1, gitHub: 'online' }]
+  const untouched = { ...online[0], startedAt: undefined, isConfirming: false }
+  expect(mergeReading(online, undefined, NOW)).toEqual([untouched])
   // The job it asked about has ended: the next Stop asks again if a new one starts.
   const idle: RunnerView[] = [{ label: 'runners', isOn: true, online: 1, busy: 0 }]
-  expect(mergeReading(idle, pressed)).toEqual([{ ...idle[0], startedAt: NOW, isConfirming: false }])
-  // A failed Start stands while the runners stay off, and ends once they are up.
+  expect(mergeReading(idle, pressed, NOW)).toEqual([{ ...idle[0], startedAt: NOW, isConfirming: false }])
+  // A failed Start stands until one of the runners is online: a running process can be another project's.
   const failed: RunnerView[] = [{ label: 'runners', isOn: false, isStartFailed: true }]
-  expect(mergeReading(off, failed)[0]?.isStartFailed).toBe(true)
-  expect(mergeReading(reading, failed)[0]?.isStartFailed).toBeUndefined()
-  // After a reload reorders the list, another runner at that index never inherits it.
-  expect(mergeReading([{ label: 'other', isOn: false }], failed)[0]?.isStartFailed).toBeUndefined()
-  // A timed-out Start that did start the runners keeps its starting grace once the row is on.
-  const timedOut: RunnerView = { label: 'runners', isOn: true, online: 0, startedAt: NOW, isStartFailed: true }
-  // On already, so it shows as starting and never as failed.
-  expect(rowText(timedOut, NOW, hhmm)).toBe('runners on · starting')
-  expect(rowText({ ...timedOut, isOn: false }, NOW, hhmm)).toBe('runners off · 0 online · start failed')
-  // A failed press still starts the grace, since a timed-out command may have launched the runners.
-  expect(pressResult(true, NOW)).toEqual({ startedAt: NOW, isStartFailed: true })
-  expect(rowText(mergeReading([{ label: 'runners', isOn: true, online: 0 }], [timedOut])[0]!, NOW, hhmm)).toContain(
-    'starting',
-  )
+  expect(mergeReading(off, failed, NOW)[0]?.isStartFailed).toBe(true)
+  const pressedFailed = [{ ...failed[0]!, ...pressResult(true, NOW) }]
+  expect(mergeReading(reading, pressedFailed, NOW)[0]).toMatchObject({ isOn: false, isStartFailed: true })
+  expect(mergeReading(online, pressedFailed, NOW)[0]?.isStartFailed).toBeUndefined()
+  // Without an answer from GitHub nothing shows that its own runners came up.
+  const unread: RunnerView[] = [{ label: 'runners', isOn: true, projects: ['my-game'], gitHub: 'unsure' }]
+  expect(mergeReading(unread, pressedFailed, NOW)[0]).toMatchObject({ isOn: false, isStartFailed: true })
+  // After a reload reorders the list, another runner at that index inherits nothing of it.
+  const other: RunnerView[] = [{ label: 'other', isOn: true, online: 0, gitHub: 'offline' }]
+  const pressedAll = [{ ...pressed[0]!, isStartFailed: true }]
+  const clean = { ...other[0], isOn: false, startedAt: undefined, isStartFailed: undefined, isConfirming: false }
+  expect(mergeReading(other, pressedAll, NOW)).toEqual([clean])
+  expect(mergeReading(other, pressed, NOW)).toEqual([clean])
+  const failedRow = mergeReading(reading, pressedFailed, NOW)[0]!
+  expect(rowText(failedRow, NOW, hhmm)).toBe('runners off · 0 online · start failed')
+  // A runner online for one check ends the failure, and the next check gets no grace from that Start.
+  const recovered = mergeReading(online, pressedFailed, NOW)
+  expect(mergeReading(reading, recovered, NOW + 60_000)[0]).toMatchObject({ isOn: false, startedAt: undefined })
+})
+
+test("a set's state for each mix of its repos' runner lists, plain and after a failed Start", () => {
+  const up: RunnerState[] = [{ name: 'a-1', state: 'busy' }]
+  const down: RunnerState[] = [{ name: 'b-1', state: 'offline' }]
+  const cases: [name: string, lists: (RunnerState[] | null)[], isOn: boolean, isOnAfterFailure: boolean][] = [
+    ['no repo', [], true, true],
+    ['lists none', [[]], true, true],
+    ['one online', [up], true, true],
+    ['one online, one unread', [up, null], true, true],
+    ['one online, one offline', [up, down], true, true],
+    ['all offline', [down, down], false, false],
+    ['one offline, one unread', [down, null], true, false],
+    ['one offline, one lists none', [down, []], true, false],
+    ['one unread, one lists none', [null, []], true, false],
+    ['unread', [null], true, false],
+  ]
+  const failed: RunnerView[] = [{ label: 'runners', isOn: false, isStartFailed: true }]
+  for (const [name, lists, isOn, isOnAfterFailure] of cases) {
+    const reading: RunnerView[] = [{ label: 'runners', isOn: true, gitHub: gitHubAnswer(lists) }]
+    const after = mergeReading(reading, failed, NOW)[0]
+    expect([name, mergeReading(reading, undefined, NOW)[0]?.isOn, after?.isOn, after?.isStartFailed])
+      .toEqual([name, isOn, isOnAfterFailure, isOnAfterFailure ? undefined : true])
+  }
+})
+
+test('a set is on for two minutes after Start while GitHub still reports its runners offline', () => {
+  const reading: RunnerView[] = [{ label: 'runners', isOn: true, online: 0, gitHub: 'offline' }]
+  const started: RunnerView[] = [{ label: 'runners', isOn: false, startedAt: NOW }]
+  expect(mergeReading(reading, started, NOW + 119_999)[0]?.isOn).toBe(true)
+  expect(mergeReading(reading, started, NOW + 120_000)[0]?.isOn).toBe(false)
 })
 
 test('a process counts as running only under its own full name', () => {
@@ -364,7 +467,7 @@ function machine(
   isUp: () => boolean,
   files: Record<string, string> = {},
   startExit = () => 0,
-  gh: Gh = () => '',
+  gh: Gh = () => null,
 ) {
   const runs: string[][] = []
   const clock = mock.clock(on, { now: NOW })
@@ -386,7 +489,7 @@ function machine(
       const answer = gh([...e.argv])
       return { value: { exitCode: answer === null ? 1 : 0, stdout: answer ?? '', stderr: '' } } as never
     }
-    const listed = isUp() ? '"Runner.Listener.exe","1"\r\n' : ''
+    const listed = '"Explorer.exe","3"\r\n"vmmemWSL.exe","2"\r\n' + (isUp() ? '"Runner.Listener.exe","1"\r\n' : '')
     const out = e.argv[0] === 'node' ? '360\n' : e.argv[0] === 'tasklist' ? listed : ''
     const exitCode = e.argv[0] === 'start-runners' ? startExit() : 0
     return { value: { exitCode, stdout: out, stderr: '' } } as never
@@ -440,12 +543,14 @@ test('a Start whose command fails says so on the row until the runners come up',
   expect(await rowNow($)).not.toContain('start failed')
 })
 
-// The busy figures each repo's runners read gives, before and from the Stop press on; null: the read fails.
+// The runner lists each repo's read gives, before and from the Stop press on; null: the read fails.
+const ONE_BUSY = 'job\tonline\ttrue\n'
+const ONE_IDLE = 'spare\tonline\tfalse\n'
 type Reads = [a: string | null, b: string | null]
 const PARTIAL_READS: [name: string, before: Reads, after: Reads][] = [
-  ['the repo that cannot be read was the busy one', ['1 1', '1 0'], [null, '1 0']],
-  ['a repo that answers at the press reports a job started since', ['1 0', '1 0'], [null, '1 1']],
-  ['the busy repo fails at the press after a reading another repo failed', [null, '1 1'], [null, null]],
+  ['the repo that cannot be read was the busy one', [ONE_BUSY, ONE_IDLE], [null, ONE_IDLE]],
+  ['a repo that answers at the press reports a job started since', [ONE_IDLE, ONE_IDLE], [null, ONE_BUSY]],
+  ['the busy repo fails at the press after a reading another repo failed', [null, ONE_BUSY], [null, null]],
 ]
 
 for (const [name, before, after] of PARTIAL_READS) {
@@ -453,9 +558,9 @@ for (const [name, before, after] of PARTIAL_READS) {
     const twoRepos = [{ ...LISTED[0], repo: ['me/a', 'me/b'] }]
     let busy: Reads = before
     const gh: Gh = argv => {
-      if (argv[2] === 'repos/me/a/actions/runners') return busy[0]
-      if (argv[2] === 'repos/me/b/actions/runners') return busy[1]
-      return argv[2]?.includes('status=queued') ? '0\n' : ''
+      if (argv[3] === 'repos/me/a/actions/runners?per_page=100') return busy[0]
+      if (argv[3] === 'repos/me/b/actions/runners?per_page=100') return busy[1]
+      return argv[2]?.includes('status=queued') ? '' : null
     }
     const { runs, clock } = machine(on, () => true, { [LIST_FILE]: JSON.stringify(twoRepos) }, () => 0, gh)
     await startSession($)
@@ -479,21 +584,48 @@ for (const [name, before, after] of PARTIAL_READS) {
   })
 }
 
+// The processes of a set can run for another project, and its runners can be online on another computer.
+const OFFLINE_LINE = 'spare\toffline\tfalse\n'
+const ON_CASES: [name: string, processes: string[], reply: string | null, isOn: boolean][] = [
+  ['its runners are offline, while its processes run', ['Explorer', 'vmmemWSL'], OFFLINE_LINE, false],
+  ['one of its runners is online', ['vmmemWSL.exe'], ONE_IDLE, true],
+  ['its runners cannot be read, so the processes decide', ['vmmemWSL'], null, true],
+  ["its repo lists no runners, as with an organization's, so the processes decide", ['vmmemWSL'], '', true],
+  ['one of its runners is online, but a process does not run here', ['Runner.Listener', 'vmmemWSL'], ONE_IDLE, false],
+]
+for (const [name, processes, reply, isOn] of ON_CASES) {
+  test(`a set's state, when ${name}`, async ($, on) => {
+    const set = [{ label: 'vm', processes, repo: 'me/my-game' }]
+    const gh: Gh = argv =>
+      argv[3] === 'repos/me/my-game/actions/runners?per_page=100'
+        ? reply
+        : argv[2]?.includes('status=queued') ? '' : null
+    const { clock } = machine(on, () => false, { [LIST_FILE]: JSON.stringify(set) }, () => 0, gh)
+    await startSession($)
+    await clock.advance(1_000)
+    expect(await rowNow($)).toContain(`vm ${isOn ? 'on' : 'off'}`)
+  })
+}
+
 // A WSL runner whose disk figures go through the mod store, faked as working, failing every call, or
 // readable but refusing every write. `seed` is a record already in the store.
 const WSL = { distro: 'Ubuntu', disk: 'C:/wsl/ext4.vhdx' }
+const DISK_KEY = 'disk:c:/wsl/ext4.vhdx'
 const WSL_LISTED = [{ label: 'local', processes: ['Runner.Listener'], wsl: WSL }]
 type StoreMode = 'working' | 'failing' | 'read-only'
-type Host = { isUp: boolean; isStatFailing: boolean }
-function wslMachine(on: On, mode: StoreMode, seed?: DiskRecord) {
+// stopsAtGitHub: WSL is shut down while a check waits on `gh`. boots: how often df ran with WSL down.
+type Host = { isUp: boolean; isStatFailing: boolean; stopsAtGitHub: boolean; boots: number }
+// The disk's stat call: node with the file as its one argument.
+const isStatRun = (argv: readonly string[]): boolean => argv[0] === 'node' && argv.length === 4
+function wslMachine(on: On, mode: StoreMode, seed?: DiskRecord, listed: unknown[] = WSL_LISTED) {
   const runs: string[][] = []
-  const store = new Map<string, unknown>(seed ? [['disk:local', seed]] : [])
-  const host: Host = { isUp: true, isStatFailing: false }
+  const store = new Map<string, unknown>(seed ? [[DISK_KEY, seed]] : [])
+  const host: Host = { isUp: true, isStatFailing: false, stopsAtGitHub: false, boots: 0 }
   const clock = mock.clock(on, { now: NOW })
   mock.env(on, { USERPROFILE: 'C:/Users/me', OS: 'Windows_NT' })
   on('fs.read', ($, e) => {
     if (e.path.replaceAll('\\', '/') !== LIST_FILE) throw new Error('ENOENT')
-    return { value: JSON.stringify(WSL_LISTED) }
+    return { value: JSON.stringify(listed) }
   })
   on('store.get', ($, e) => {
     if (mode === 'failing') throw new Error('store unreadable')
@@ -506,7 +638,9 @@ function wslMachine(on: On, mode: StoreMode, seed?: DiskRecord) {
   })
   on('process.run', ($, e) => {
     runs.push([...e.argv])
-    const isStat = e.argv.includes(WSL.disk)
+    const isStat = isStatRun(e.argv)
+    if (e.argv[0] === 'gh' && host.stopsAtGitHub) host.isUp = false
+    if (e.argv[0] === 'wsl.exe' && !host.isUp) host.boots += 1
     if (isStat && host.isStatFailing) return { value: { exitCode: 1, stdout: '', stderr: 'EBUSY' } } as never
     const stdout =
       e.argv[0] === 'tasklist'
@@ -521,7 +655,7 @@ function wslMachine(on: On, mode: StoreMode, seed?: DiskRecord) {
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('command.register', ($, e) => ({ value: { command: e.name } as never }))
   const dfRuns = () => runs.filter(argv => argv[0] === 'wsl.exe').length
-  const statRuns = () => runs.filter(argv => argv.includes(WSL.disk)).length
+  const statRuns = () => runs.filter(isStatRun).length
   return { store, host, clock, counts: () => [dfRuns(), statRuns()] }
 }
 
@@ -547,7 +681,7 @@ for (const [mode, seed] of STORE_CASES) {
     expect(counts()).toEqual([1, 1])
     if (mode === 'working') {
       const saved = { diskBytes: 30 * GIB, usedBytes: 12 * GIB, isSparse: true }
-      expect(store.get('disk:local')).toEqual(expect.objectContaining(saved))
+      expect(store.get(DISK_KEY)).toEqual(expect.objectContaining(saved))
     }
     // One full check period later: df is due again, the file size only after 15 min.
     await clock.advance(60_000)
@@ -578,6 +712,15 @@ test('a stop reads the file size, retries it after a failure, and never runs df 
   expect(counts()).toEqual([1, 3])
   await clock.advance(60_000)
   expect(counts()).toEqual([1, 3])
+})
+
+test('a check never boots WSL again when it is shut down during the calls to GitHub', async ($, on) => {
+  const listed = ['a', 'b'].map(name => ({ ...WSL_LISTED[0], label: name, repo: `me/${name}` }))
+  const { host, clock, counts } = wslMachine(on, 'working', undefined, listed)
+  host.stopsAtGitHub = true
+  await startSession($)
+  await clock.advance(1_000)
+  expect([counts(), host.boots]).toEqual([[1, 1], 0])
 })
 
 test('/runners shows its arguments in the menu, lists them on help and names each runner', async ($, on) => {
@@ -633,6 +776,7 @@ function bare(on: On, files: Map<string, string> = new Map(), duringRead?: (path
   })
   on('process.run', ($, e) => {
     runs.push([...e.argv])
+    if (e.argv[0] === 'gh') return { value: { exitCode: 1, stdout: '', stderr: 'no rule' } } as never
     const out = e.argv[0] === 'node' ? '360\n' : e.argv[0] === 'tasklist' ? '"Runner.Listener.exe","1"\r\n' : ''
     return { value: { exitCode: 0, stdout: out, stderr: '' } } as never
   })
@@ -736,4 +880,18 @@ test('the check interval in the settings file applies from the start, and a new 
   expect(checks()).toBe(3)
   await clock.advance(60_000)
   expect(checks()).toBe(4)
+})
+
+test('sets naming one disk file show it once, on the last, read while any of them runs', async ($, on) => {
+  const shared = [
+    { label: 'local', processes: ['Runner.Listener'], wsl: { distro: 'Ubuntu', disk: 'C:/wsl/ext4.vhdx' } },
+    { label: 'other', processes: ['not-running'], wsl: { distro: 'Ubuntu', disk: 'c:\\wsl\\EXT4.vhdx' } },
+  ]
+  const { clock } = wslMachine(on, 'working', undefined, shared)
+  await startSession($)
+  await clock.advance(1_000)
+  expect((await rowNow($)).split('\n')).toEqual([
+    '⚙ local on',
+    '⚙ other off · shared disk 30.0 GB (12.0 used, trim)',
+  ])
 })

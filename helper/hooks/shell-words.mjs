@@ -110,6 +110,30 @@ function psAssignment(node) {
 // (`'query={a}'`) reads the same, so a failed parse is tried once more that way.
 const PS_JOINED_QUOTE = /(^|[\s;|(])([A-Za-z_][\w.-]*=)(['"])/g;
 
+// It also fails on a bare word that starts with a variable and goes on as a path (`$env:TEMP\a.zip`), which PowerShell
+// reads as the same text in double quotes. The word is put in quotes only in a command made of nothing but the pieces
+// below, each apart from the next, since the grammar can misread other text and report no error: it splits `$a-b` in
+// two, takes `-join` and `-split` for operators that make one word of those around them, and can read a `#` in
+// double quotes, after a variable or a doubled quote, as a comment.
+const PS_GAP = /[ \t\n;|&]|\r\n/.source;
+const PS_TEXT = /"[^"$`]*"|'(?:[^']|'')*'/.source;
+const PS_CHARS = /[\p{L}\p{N}_.\\/=-]|:(?!:)|\$(?=[\p{L}\p{N}_])/u.source;
+const PS_TEXT_WITH_VARIABLE = `"(?:[ ,]|${PS_CHARS})*"`;
+const PS_VARIABLE = /\$(?:[\p{L}\p{N}_]+:)?[\p{L}\p{N}_]+/u.source;
+const PS_PATH = `${PS_VARIABLE}[\\\\/](?:${PS_CHARS})*`;
+const PS_FLAG = /(?!-(?:join|split)\b)(?:-\p{L}[\p{L}\p{N}_\\/=-]*|--\p{L}[\p{L}\p{N}_.\\/=-]*)(?<!-)/u.source;
+const PS_NAME = `[._\\\\/]*[\\p{L}\\p{N}](?:${PS_CHARS})*(?<!-)`;
+const PS_WORD = [PS_TEXT, PS_TEXT_WITH_VARIABLE, PS_PATH, PS_VARIABLE, PS_FLAG, PS_NAME, "=", "2>&1"].join("|");
+const PS_PIECE = new RegExp(`${PS_GAP}|(?:${PS_WORD})(?=${PS_GAP}|$)`, "giuy");
+const PS_BARE_PATH = new RegExp(`^${PS_PATH}$`, "u");
+
+// The source with its bare paths in quotes, or null when it is not plain all the way through.
+function pathsInQuotes(source) {
+  const pieces = source.match(PS_PIECE) ?? [];
+  if (pieces.join("") !== source) return null;
+  return pieces.map((piece) => (PS_BARE_PATH.test(piece) ? `"${piece}"` : piece)).join("");
+}
+
 async function powershellWords(command) {
   // The grammar's lexer is one 460 KB function that V8's optimizing compiler can take 2.5 GB to
   // compile, so only the baseline compiler runs. It takes both flags: set here, `--liftoff-only`
@@ -123,9 +147,10 @@ async function powershellWords(command) {
   // PowerShell takes typographic quotes as quotes; the grammar knows only the plain ones.
   const source = command.replace(/[“”„]/g, '"').replace(/[‘’‚‛]/g, "'");
   let tree = parser.parse(source);
-  if (tree.rootNode.hasError) {
-    const moved = parser.parse(source.replace(PS_JOINED_QUOTE, "$1$3$2"));
-    if (!moved.rootNode.hasError) tree = moved;
+  for (const respell of [pathsInQuotes, (text) => text.replace(PS_JOINED_QUOTE, "$1$3$2")]) {
+    const other = tree.rootNode.hasError ? respell(source) : null;
+    const read = other === null ? tree : parser.parse(other);
+    if (!read.rootNode.hasError) tree = read;
   }
   let unreadable = tree.rootNode.hasError;
   const commands = [];

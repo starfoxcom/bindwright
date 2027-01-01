@@ -1,5 +1,6 @@
-// The update's line merge beside a project's kept sections: a section right next to a line the
-// templates changed settles by itself, anything less clear stays a clash, and the Python twin agrees.
+// The update's line merge beside a project's kept sections and reworded list items: a section right next to a
+// line the templates changed, or an item added next to a reworded one, settles by itself, anything less clear
+// stays a clash, and the Python twin agrees.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -44,6 +45,16 @@ const SETTLED = {
   "a line below a closed comment and code that shows a tag": ["<!-- x -->\n```\n<div>\n```\na\nb\nc\n",
     `<!-- x -->\n\`\`\`\n<div>\n\`\`\`\na\n${KEPT}b\nc\n`, "<!-- x -->\n```\n<div>\n```\na\nB\nc\n",
     `<!-- x -->\n\`\`\`\n<div>\n\`\`\`\na\n${KEPT}B\nc\n`],
+  "an item the templates added below a reworded one": ["- a\n- b\n- c\n", "- a\n- mine\n- c\n",
+    "- a\n- b\n- new\n- c\n", "- a\n- mine\n- new\n- c\n"],
+  "an item the templates added above a reworded one": ["- a\n- b\n- c\n", "- a\n- mine\n- c\n",
+    "- a\n- new\n- b\n- c\n", "- a\n- new\n- mine\n- c\n"],
+  "an item the templates added between two reworded ones": ["- a\n- b\n- c\n", "- a2\n- b2\n- c\n",
+    "- a\n- new\n- b\n- c\n", "- a2\n- new\n- b2\n- c\n"],
+  "an item the project added below one the templates reworded": ["- a\n- b\n- c\n", "- a\n- b\n- mine\n- c\n",
+    "- a\n- B\n- c\n", "- a\n- B\n- mine\n- c\n"],
+  "an item added below a reworded one at the end of its list": ["- a\n- b\n\nc\n", "- a\n- mine\n\nc\n",
+    "- a\n- b\n- new\n\nc\n", "- a\n- mine\n- new\n\nc\n"],
   "no final newline": ["a\nb\n", `a\n${KEPT}b`, "a\nB\n", `a\n${KEPT}B`],
 };
 
@@ -55,6 +66,32 @@ const CLASHING = {
   "the section holds the changed line": ["a\nb\nc\n", `a\n${KEPT.replace("mine", "b")}c\n`, "a\nB\nc\n", 1],
   "both added lines in the same place": ["a\nc\n", `a\n${KEPT}c\n`, "a\nnew\nc\n", 1],
   "the section sits between two changed lines": ["a\nb\nc\nd\n", `a\nb\n${KEPT}c\nd\n`, "a\nB\nC\nd\n", 1],
+  "both sides reworded the same item": ["- a\n- b\n- c\n", "- a\n- mine\n- c\n", "- a\n- B\n- new\n- c\n", 1],
+  "both sides added an item in the same place": ["- a\n- b\n", "- a\n- mine\n- b\n", "- a\n- new\n- b\n", 1],
+  "the project dropped an item the templates added to": ["- a\n- b\n- c\n", "- a\n- c\n", "- a\n- b\n- new\n- c\n", 1],
+  "a numbered item added below a reworded one": ["1. a\n2. b\n", "1. a\n2. mine\n", "1. a\n2. b\n3. new\n", 1],
+  "an item that runs on below its first line": ["- a\n- b\n  more\n- c\n", "- a\n- mine\n  too\n- c\n",
+    "- a\n- b\n  more\n- new\n- c\n", 1],
+  "an item added above one whose second line stays": ["- a\n- b\n  more\n- c\n", "- a\n- mine\n  more\n- c\n",
+    "- a\n- new\n- b\n  more\n- c\n", 1],
+  "an item added above one that goes on after a blank line": ["- a\n- b\n\n  more\n- c\n",
+    "- a\n- mine\n\n  more\n- c\n", "- a\n- new\n- b\n\n  more\n- c\n", 1],
+  "the item the templates added is the project's wording": ["- a\n- b\n- c\n", "- a\n- new\n- c\n",
+    "- a\n- b\n- new\n- c\n", 1],
+  "the item the project added is the templates' wording": ["- a\n- b\n- c\n", "- a\n- b\n- x\n- c\n",
+    "- a\n- x\n- c\n", 1],
+  "the item the project added stands elsewhere in the templates": ["1. a\n- b\n- c\n", "1. a\n- b\n- x\n- c\n",
+    "- x\n1. a\n- B\n- c\n", 1],
+  "the project's new wording stands elsewhere in the templates": ["- a\n- b\n- c\n", "- x\n- a\n- b\n- mine\n- c\n",
+    "- a\n- x\n- c\n", 1],
+  "the templates' new wording stands elsewhere in the project": ["- a\n- b\n- c\n", "- a\n- x\n- c\n",
+    "- x\n- a\n- b\n- new\n- c\n", 1],
+  "an item added above one whose rest is in the next clash": ["- a\n- b\n\n  more\n- c\n",
+    "- a\n- mine\n\n  mine more\n- c\n", "- a\n- b\n- new\n\n  new more\n- c\n", 2],
+  "a nested item added below a reworded one": ["- a\n  - b\n- c\n", "- a\n  - mine\n- c\n",
+    "- a\n  - b\n  - new\n- c\n", 1],
+  "a line of bullets that draws a rule": ["a\n\n- - -\n- c\n", "a\n\n- mine\n- c\n", "a\n\n- - -\n- new\n- c\n", 1],
+  "an item in fenced code": ["```\n- b\n```\n", "```\n- mine\n```\n", "```\n- b\n- new\n```\n", 1],
   "an old line that reads as a marker": ["a\nTitle\n=======\nc\n", `a\n${KEPT}Title\nc\n`, "a\nNew\nc\n", 1],
   "a table row the section may set too": ["|a|\n|b|\n|c|\n", `|a|\n${KEPT}|b|\n|c|\n`, "|a|\n|mine|\n|B|\n|c|\n", 1],
   "a key of the front matter": ["---\na: 1\nb: 1\n---\n", `---\na: 1\n${KEPT}b: 1\n---\n`, "---\na: 1\nb: 2\n---\n", 1],
@@ -85,13 +122,13 @@ const CLASHING = {
   "a second clash with no section": ["a\nb\nc\nd\ne\nf\n", `a\n${KEPT}b\nc\nd\nours\nf\n`, "a\nB\nc\nd\nE\nf\n", 1],
 };
 
-test("a kept section beside a line the templates changed settles by itself", () => {
+test("a kept section or an added list item beside a change settles by itself", () => {
   for (const [name, [base, ours, theirs, text]] of Object.entries(SETTLED)) {
     assert.deepEqual(merge(ours, base, theirs), { text, conflicts: 0 }, name);
   }
 });
 
-test("a clash that is not only a kept section beside a change stays a clash", () => {
+test("a clash where the two sides may touch the same text stays a clash", () => {
   for (const [name, [base, ours, theirs, conflicts]] of Object.entries(CLASHING)) {
     const merged = merge(ours, base, theirs);
     assert.equal(merged.conflicts, conflicts, name);
