@@ -110,56 +110,23 @@ function psAssignment(node) {
 // (`'query={a}'`) reads the same, so a failed parse is tried once more that way.
 const PS_JOINED_QUOTE = /(^|[\s;|(])([A-Za-z_][\w.-]*=)(['"])/g;
 
-// It also fails on a bare word that starts with a variable and goes on as a path (`$env:TEMP\a.zip`), which
-// PowerShell reads as the same text in double quotes when only these characters follow the variable. Any other leaves
-// the word unread, as PowerShell splits at some and joins at others, and on Linux expands `*`, `?` and `[`.
-const PS_BARE_PATH = /^[\\/][\p{L}\p{N}_.\\/$:~+=@%-]*(?=[ \t\r\n;|&)]|$)/u;
+// It also fails on a bare word that starts with a variable and goes on as a path (`$env:TEMP\a.zip`), which PowerShell
+// reads as the same text in double quotes. The word is put in quotes only in a command made of nothing but the pieces
+// below, each apart from the next, since the grammar can misread other text and report no error. `-join` and `-split`
+// are out too: it takes either for an operator, and joins the words around it into one.
+const PS_GAP = /[ \t\n;|&]|\r\n/.source;
+const PS_STRING = /"(?:[^"$`]|""|\$(?!\())*"|'(?:[^']|'')*'/.source;
+const PS_WORD = /=|2>&1|(?=[^\s;|&]*[\p{L}\p{N}])(?:[\p{L}\p{N}_.\\/:~+=@%-]|\$(?=[\p{L}\p{N}_]))+/u.source;
+const PS_PLAIN = new RegExp(`^(?:(?:${PS_GAP})*(?:${PS_STRING}|${PS_WORD})(?=${PS_GAP}|$))*(?:${PS_GAP})*$`, "u");
+const PS_OPERATOR = /-(?:join|split)(?![\p{L}\p{N}_-])/iu;
+const PS_PIECE = new RegExp(`${PS_STRING}|${PS_WORD}`, "gu");
+const PS_BARE_PATH = /^\$(?:[\p{L}\p{N}_]+:)?[\p{L}\p{N}_]+[\\/]/u;
 
-// The string a node lies in, or is.
-function stringAround(node) {
-  let each = node;
-  while (each && each.type !== "string_literal") each = each.parent;
-  return each;
-}
-
-// The source with each such word in double quotes, and where those words then lie. The failed parse still tells a
-// variable from the same text inside a string.
-function quoteBarePaths(source, root) {
-  const spans = [];
-  let quoted = "";
-  let done = 0;
-  for (const variable of root.descendantsOfType("variable")) {
-    const { startIndex, endIndex } = variable;
-    const rest = PS_BARE_PATH.exec(source.slice(endIndex));
-    const isWordStart = /[ \t\r\n]/.test(source[startIndex - 1] ?? "");
-    if (startIndex < done || !rest || !isWordStart || stringAround(variable)) continue;
-    quoted += source.slice(done, startIndex);
-    const word = `"${source.slice(startIndex, endIndex)}${rest[0]}"`;
-    spans.push([quoted.length, quoted.length + word.length]);
-    quoted += word;
-    done = endIndex + rest[0].length;
-  }
-  return { quoted: quoted + source.slice(done), spans };
-}
-
-// Whether a string lies at exactly this place, so a quote put there opened one and closed none.
-function isString(root, [start, end]) {
-  const string = stringAround(root.descendantForIndex(start, end - 1));
-  return string?.startIndex === start && string.endIndex === end;
-}
-
-// After a backtick, `--%`, a CR on its own or a space character other than space and tab (U+0085 is one to PowerShell,
-// though not to `\s`), the grammar can join words or commands that PowerShell splits, and report no error.
-const PS_SPLIT_UNSEEN = /`|--%|\r(?!\n)|[^\S \t\r\n]|\u0085/;
-
-// The source's tree, or that of its spelling with the paths quoted when only that one parses. A source the grammar
-// can misread without an error gets no second reading, so it stays unread.
+// The source's tree, or when it does not parse, that of its spelling with the paths in quotes, if it is a plain one.
 function parsePowershell(parser, source) {
   const tree = parser.parse(source);
-  if (!tree.rootNode.hasError || PS_SPLIT_UNSEEN.test(source)) return tree;
-  const { quoted, spans } = quoteBarePaths(source, tree.rootNode);
-  const moved = parser.parse(quoted);
-  return !moved.rootNode.hasError && spans.every((span) => isString(moved.rootNode, span)) ? moved : tree;
+  if (!tree.rootNode.hasError || !PS_PLAIN.test(source) || PS_OPERATOR.test(source)) return tree;
+  return parser.parse(source.replace(PS_PIECE, (piece) => (PS_BARE_PATH.test(piece) ? `"${piece}"` : piece)));
 }
 
 async function powershellWords(command) {
