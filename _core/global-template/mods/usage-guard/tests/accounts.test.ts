@@ -58,6 +58,28 @@ test('a switch to an account with room ends the pause and resumes the saved work
   expect(card.text).toBe('Signed in with an account that has room. Sessions are resuming their saved work.')
 })
 
+const WEEK_ONLY = [{ kind: 'seven_day', percentUsed: 13, resetsAt: new Date(NOW + 2 * 24 * 3_600_000).toISOString() }]
+const PARTIAL_READINGS: [string, World['limits'], boolean | undefined][] = [
+  ['to an account with no 5-hour window ends a pause on one', WEEK_ONLY, true],
+  ['leaves the pause on while no window is read yet', [], undefined],
+]
+for (const [name, limits, isLifted] of PARTIAL_READINGS) {
+  test(`a switch ${name}`, LONG, async ($, on) => {
+    const seen = world(on)
+    signIn(seen, 'acct-pro', 'Pro')
+    await start($)
+    await doWork($)
+    seen.limits = HOT
+    await endTurn($)
+    signIn(seen, 'acct-ultra')
+    seen.limits = limits
+    // No turn: a paused session sits idle, and its check each minute sees the new login.
+    await seen.clock.advance(61_000)
+
+    expect([pauseOf(seen)?.isAccountLift, resumes(seen).length]).toEqual([isLifted, isLifted ? 1 : 0])
+  })
+}
+
 test('a quiet wake lifted after a switch names the switch, not a reset', LONG, async ($, on) => {
   const seen = world(on)
   signIn(seen, 'acct-ultra')
