@@ -153,5 +153,6 @@ export function diskText(row: RunnerView): string | undefined {
   const growth =
     row.grewBytes !== undefined && row.grewBytes >= GROWTH_FLAG_BYTES ? `, +${gb(row.grewBytes)} GB in a week` : ''
   const reclaim = isWorthReclaiming ? `, ${reclaimWord}` : ''
-  return `disk ${gb(row.diskBytes)} GB (${gb(row.usedBytes)} used${growth}${reclaim})`
+  const name = row.isDiskShared === true ? 'shared disk' : 'disk'
+  return `${name} ${gb(row.diskBytes)} GB (${gb(row.usedBytes)} used${growth}${reclaim})`
 }

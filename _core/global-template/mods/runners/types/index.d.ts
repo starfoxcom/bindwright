@@ -1,3 +1,6 @@
+/** One runner of a repo, as GitHub lists it: idle or busy when online, offline otherwise. */
+export type RunnerState = { name: string; state: 'busy' | 'idle' | 'offline' }
+
 /** One runner entry's last reading, as the band row shows it. */
 export type RunnerView = {
   label: string
@@ -8,6 +11,8 @@ export type RunnerView = {
   /** Runners GitHub reports online, and how many of those are running a job. */
   online?: number
   busy?: number
+  /** The runners of the repos the set serves, each repo's list in row order; absent when a read failed. */
+  runners?: RunnerState[]
   /** Runs waiting for a runner. */
   queued?: number
   /** The soonest scheduled run on the default branch, ms since the epoch (cron is UTC). */
@@ -26,6 +31,8 @@ export type RunnerView = {
   isSparse?: boolean
   /** The data inside grew this many bytes over the last full week; negative when it shrank. */
   grewBytes?: number
+  /** Another set names the same disk file; the row shows that disk once, on the last set naming it. */
+  isDiskShared?: boolean
 }
 
 /** The settings pane's own state: the last refusal per field, shown under that field. */

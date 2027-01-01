@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface as Engine, Register } from 'claude-code'
 
-import type { RunnerView } from '../types'
+import type { RunnerState, RunnerView } from '../types'
 import { parseAdd, withRunner } from './add'
 import { soonestRun } from './cron'
 import type { DiskRecord } from './disk'
@@ -17,6 +17,7 @@ import {
   rollWeek,
   shownGrowth,
 } from './disk'
+import { orderRunners, parseRunners } from './names'
 import { RUNNERS } from './rules'
 import type { Runner } from './rules'
 import { givenDir, applyFile, register as settings, SETTINGS_PANE } from './settings'
@@ -135,14 +136,19 @@ async function isUp($: Engine, runner: Runner): Promise<boolean> {
   return true
 }
 
-async function online($: Engine, repo: string): Promise<{ online: number; busy: number } | null> {
-  const jq = '[.runners[] | select(.status == "online")] | "\\(length) \\([.[] | select(.busy)] | length)"'
-  const out = await run($, ['gh', 'api', `repos/${repo}/actions/runners`, '--jq', jq])
-  if (out === null) return null
-  const [count, busy] = out.trim().split(' ').map(Number)
-  if (!Number.isInteger(count) || !Number.isInteger(busy)) return null
-  return { online: count as number, busy: busy as number }
+// A repo's runners across its pages; null when the read fails or its output does not parse.
+async function listRunners($: Engine, repo: string): Promise<RunnerState[] | null> {
+  const jq = '.runners[] | [.name, .status, .busy] | @tsv'
+  const path = `repos/${repo}/actions/runners?per_page=100`
+  const out = await run($, ['gh', 'api', '--paginate', path, '--jq', jq])
+  return out === null ? null : parseRunners(out)
 }
+
+const onlineCountOf = (list: RunnerState[] | null): number | undefined =>
+  list?.filter(runner => runner.state !== 'offline').length
+
+const busyCountOf = (list: RunnerState[] | null): number | undefined =>
+  list?.filter(runner => runner.state === 'busy').length
 
 // The count from the API's total, not a listing, which stops at 20.
 async function queued($: Engine, repo: string): Promise<number | null> {
@@ -220,18 +226,39 @@ async function saveRecord($: Engine, key: string, record: DiskRecord): Promise<v
   await $.store.set(key, record).catch(() => undefined)
 }
 
-async function readRunner($: Engine, runner: Runner, now: number): Promise<RunnerView> {
-  const row: RunnerView = { label: runner.label, isOn: await isUp($, runner) }
-  Object.assign(row, await readDisk($, runner, row.isOn, now))
+// The WSL machine runs for every project on this machine, so its process alone says nothing about a set.
+const WSL_MACHINE_PROCESS = /^vmmem(wsl)?(\.exe)?$/i
+const isWslMachineOnly = ({ processes }: Runner): boolean =>
+  processes.length > 0 && processes.every(name => WSL_MACHINE_PROCESS.test(name))
+
+// Sets naming one disk file share its row: the last of them reads and shows it, the others show no disk.
+type DiskShare = 'alone' | 'shared' | 'hidden'
+const diskKeyOf = (runner: Runner): string | undefined => runner.wsl?.disk.replace(/\\/g, '/').toLowerCase()
+
+function diskShareOf(runners: Runner[], index: number): DiskShare {
+  const keys = runners.map(diskKeyOf)
+  const key = keys[index]
+  if (key === undefined) return 'alone'
+  if (keys.indexOf(key, index + 1) !== -1) return 'hidden'
+  return keys.indexOf(key) === index ? 'alone' : 'shared'
+}
+
+async function readRunner($: Engine, runner: Runner, now: number, isDiskRead: boolean): Promise<RunnerView> {
+  const isProcessUp = await isUp($, runner)
+  const row: RunnerView = { label: runner.label, isOn: isProcessUp }
+  if (isDiskRead) Object.assign(row, await readDisk($, runner, isProcessUp, now))
   const repos = reposOf(runner)
   if (repos.length === 0) return row
   row.projects = repos.map(projectOf)
-  const counts = await Promise.all(repos.map(repo => online($, repo)))
-  row.online = sumOf(counts.map(c => c?.online))
-  row.busy = busyOf(counts.map(c => c?.busy))
+  const lists = await Promise.all(repos.map(repo => listRunners($, repo)))
+  const readLists = lists.filter((list): list is RunnerState[] => list !== null)
+  row.online = sumOf(lists.map(onlineCountOf))
+  row.busy = busyOf(lists.map(busyCountOf))
+  row.runners = readLists.length === repos.length ? readLists.flatMap(list => orderRunners(list)) : undefined
   row.queued = sumOf(await Promise.all(repos.map(async repo => (await queued($, repo)) ?? undefined)))
   const texts = (await Promise.all(repos.map(repo => workflowTexts($, repo, now)))).flat()
   row.nextRun = soonestRun(texts, now) ?? undefined
+  if (row.online !== undefined && isWslMachineOnly(runner)) row.isOn = row.online > 0
   return row
 }
 
@@ -252,7 +279,11 @@ export function mergeReading(reading: RunnerView[], shown: RunnerView[] | undefi
 async function readAll($: Engine): Promise<void> {
   const now = await $.clock.now()
   const reading: RunnerView[] = []
-  for (const runner of live.runners) reading.push(await readRunner($, runner, now))
+  for (const [index, runner] of live.runners.entries()) {
+    const share = diskShareOf(live.runners, index)
+    const row = await readRunner($, runner, now, share !== 'hidden')
+    reading.push(share === 'shared' ? { ...row, isDiskShared: true } : row)
+  }
   await update($, view, shown => ({ rows: mergeReading(reading, shown?.rows) }))
 }
 
@@ -373,7 +404,7 @@ async function pressStop($: Engine, index: number): Promise<void> {
   const row = (await read($, view))?.rows[index]
   const repos = live.runners[index] ? reposOf(live.runners[index]) : []
   const fresh = row && !row.isConfirming && repos.length > 0
-    ? busyOf((await Promise.all(repos.map(repo => online($, repo)))).map(c => c?.busy))
+    ? busyOf((await Promise.all(repos.map(repo => listRunners($, repo)))).map(busyCountOf))
     : undefined
   const busy = fresh ?? row?.busy
   if (row && (busy ?? 0) > 0 && !row.isConfirming) return setRow($, index, { busy, isConfirming: true })
@@ -388,14 +419,26 @@ export function pressResult(isStartFailed: boolean, now: number): Pick<RunnerVie
   return { startedAt: now, isStartFailed }
 }
 
+// A set serving one repo named as its label adds nothing after the label: 'my-game on', not 'my-game on (my-game)'.
+const isNamedAfterLabel = (row: RunnerView): boolean =>
+  row.projects?.length === 1 && row.projects[0]?.toLowerCase() === row.label.toLowerCase()
+
+// The runners' own parts when their list is known, else the counts; 'starting' alone while none is online yet.
+function countParts(row: RunnerView, isStarting: boolean): string[] {
+  if (isStarting && row.online === 0) return ['starting']
+  if (row.runners?.length) return row.runners.map(runner => `${runner.name} ${runner.state}`)
+  const parts: string[] = []
+  if (row.online !== undefined) parts.push(`${row.online} online`)
+  if (row.busy) parts.push(`${row.busy} busy`)
+  return parts
+}
+
 export function rowText(row: RunnerView, now: number, zoneTime: (ms: number) => string): string {
-  const projects = row.projects?.length ? ` (${row.projects.join(', ')})` : ''
-  const parts = [`${row.label} ${row.isOn ? 'on' : 'off'}${projects}`]
+  const projects = row.projects?.length && !isNamedAfterLabel(row) ? ` (${row.projects.join(', ')})` : ''
   // A row already on has started, whatever its last press reported.
   const isFailed = row.isStartFailed === true && !row.isOn
   const isStarting = row.startedAt !== undefined && now - row.startedAt < START_GRACE_MS && !isFailed
-  if (row.online !== undefined) parts.push(isStarting && row.online === 0 ? 'starting' : `${row.online} online`)
-  if (row.busy) parts.push(`${row.busy} busy`)
+  const parts = [`${row.label} ${row.isOn ? 'on' : 'off'}${projects}`, ...countParts(row, isStarting)]
   if (row.queued) parts.push(`${row.queued} queued`)
   if (row.nextRun !== undefined) parts.push(`next ${zoneTime(row.nextRun)} (scheduled)`)
   const disk = diskText(row)

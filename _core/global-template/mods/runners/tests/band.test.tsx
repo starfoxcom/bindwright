@@ -90,6 +90,71 @@ test('a runner started under two minutes ago shows as starting, not offline', ()
   expect(rowText({ ...fresh, online: 3 }, NOW, hhmm)).toBe('runners on · 3 online')
 })
 
+const NAMED: RunnerView = {
+  label: 'my-game',
+  isOn: true,
+  projects: ['my-game'],
+  online: 2,
+  busy: 1,
+  queued: 2,
+  nextRun: NOW + 3_600_000,
+  runners: [
+    { name: 'linux-1', state: 'busy' },
+    { name: 'linux-2', state: 'idle' },
+    { name: 'win', state: 'offline' },
+  ],
+}
+const ROW_CASES: [name: string, row: RunnerView, text: string][] = [
+  [
+    'named runners replace the counts, in order',
+    NAMED,
+    'my-game on · linux-1 busy · linux-2 idle · win offline · 2 queued · next 18:00 (scheduled)',
+  ],
+  [
+    'a set starting with none online says starting, not its offline runners',
+    { label: 'runners', isOn: true, online: 0, startedAt: NOW - 1_000, runners: [{ name: 'win', state: 'offline' }] },
+    'runners on · starting',
+  ],
+  [
+    'an off set names its offline runners',
+    {
+      label: 'runners',
+      isOn: false,
+      online: 0,
+      busy: 0,
+      runners: [
+        { name: 'win', state: 'offline' },
+        { name: 'mac', state: 'offline' },
+      ],
+    },
+    'runners off · win offline · mac offline',
+  ],
+  [
+    'an empty runner list keeps the counts',
+    { label: 'runners', isOn: true, online: 0, busy: 0, runners: [] },
+    'runners on · 0 online',
+  ],
+  ['a failed read shows neither runners nor counts', { label: 'runners', isOn: true }, 'runners on'],
+  [
+    'a project named as the label is left out, in any case',
+    { label: 'my-game', isOn: true, projects: ['My-Game'] },
+    'my-game on',
+  ],
+  [
+    'a project that differs from the label stays',
+    { label: 'my-game', isOn: true, projects: ['tools'] },
+    'my-game on (tools)',
+  ],
+  [
+    'a shared disk says so',
+    { label: 'local', isOn: true, diskBytes: 23 * GIB, usedBytes: 12 * GIB, isDiskShared: true },
+    'local on · shared disk 23.0 GB (12.0 used, compact)',
+  ],
+]
+test('a row names each runner with its state, and the project named as the label is left out', () => {
+  for (const [name, row, text] of ROW_CASES) expect([name, rowText(row, NOW, hhmm)]).toEqual([name, text])
+})
+
 test('the scheduled time shows in the local zone, or says UTC when the zone is unknown', () => {
   const nightly = Date.UTC(2026, 9, 3, 2, 30)
   // getTimezoneOffset is minutes behind UTC: 360 is UTC-6.
@@ -364,7 +429,7 @@ function machine(
   isUp: () => boolean,
   files: Record<string, string> = {},
   startExit = () => 0,
-  gh: Gh = () => '',
+  gh: Gh = () => null,
 ) {
   const runs: string[][] = []
   const clock = mock.clock(on, { now: NOW })
@@ -386,7 +451,7 @@ function machine(
       const answer = gh([...e.argv])
       return { value: { exitCode: answer === null ? 1 : 0, stdout: answer ?? '', stderr: '' } } as never
     }
-    const listed = isUp() ? '"Runner.Listener.exe","1"\r\n' : ''
+    const listed = '"vmmemWSL.exe","2"\r\n' + (isUp() ? '"Runner.Listener.exe","1"\r\n' : '')
     const out = e.argv[0] === 'node' ? '360\n' : e.argv[0] === 'tasklist' ? listed : ''
     const exitCode = e.argv[0] === 'start-runners' ? startExit() : 0
     return { value: { exitCode, stdout: out, stderr: '' } } as never
@@ -440,12 +505,14 @@ test('a Start whose command fails says so on the row until the runners come up',
   expect(await rowNow($)).not.toContain('start failed')
 })
 
-// The busy figures each repo's runners read gives, before and from the Stop press on; null: the read fails.
+// The runner lists each repo's read gives, before and from the Stop press on; null: the read fails.
+const ONE_BUSY = 'job\tonline\ttrue\n'
+const ONE_IDLE = 'spare\tonline\tfalse\n'
 type Reads = [a: string | null, b: string | null]
 const PARTIAL_READS: [name: string, before: Reads, after: Reads][] = [
-  ['the repo that cannot be read was the busy one', ['1 1', '1 0'], [null, '1 0']],
-  ['a repo that answers at the press reports a job started since', ['1 0', '1 0'], [null, '1 1']],
-  ['the busy repo fails at the press after a reading another repo failed', [null, '1 1'], [null, null]],
+  ['the repo that cannot be read was the busy one', [ONE_BUSY, ONE_IDLE], [null, ONE_IDLE]],
+  ['a repo that answers at the press reports a job started since', [ONE_IDLE, ONE_IDLE], [null, ONE_BUSY]],
+  ['the busy repo fails at the press after a reading another repo failed', [null, ONE_BUSY], [null, null]],
 ]
 
 for (const [name, before, after] of PARTIAL_READS) {
@@ -453,9 +520,9 @@ for (const [name, before, after] of PARTIAL_READS) {
     const twoRepos = [{ ...LISTED[0], repo: ['me/a', 'me/b'] }]
     let busy: Reads = before
     const gh: Gh = argv => {
-      if (argv[2] === 'repos/me/a/actions/runners') return busy[0]
-      if (argv[2] === 'repos/me/b/actions/runners') return busy[1]
-      return argv[2]?.includes('status=queued') ? '0\n' : ''
+      if (argv[3] === 'repos/me/a/actions/runners?per_page=100') return busy[0]
+      if (argv[3] === 'repos/me/b/actions/runners?per_page=100') return busy[1]
+      return argv[2]?.includes('status=queued') ? '0\n' : null
     }
     const { runs, clock } = machine(on, () => true, { [LIST_FILE]: JSON.stringify(twoRepos) }, () => 0, gh)
     await startSession($)
@@ -479,13 +546,37 @@ for (const [name, before, after] of PARTIAL_READS) {
   })
 }
 
+// A set's state follows its runners when its processes are only the WSL machine's, which runs for every project.
+const OFFLINE_LINE = 'spare\toffline\tfalse\n'
+const WSL_ONLY_CASES: [name: string, processes: string[], reply: string | null, isOn: boolean][] = [
+  ['its runners are offline, while the machine runs', ['vmmemWSL'], OFFLINE_LINE, false],
+  ['one of its runners is online', ['vmmemWSL.exe'], ONE_IDLE, true],
+  ['its runners cannot be read, so the processes decide', ['vmmemWSL'], null, true],
+  ['it also names another process, so the processes decide', ['Runner.Listener', 'vmmemWSL'], ONE_IDLE, false],
+]
+for (const [name, processes, reply, isOn] of WSL_ONLY_CASES) {
+  test(`a set's state, when ${name}`, async ($, on) => {
+    const set = [{ label: 'vm', processes, repo: 'me/my-game' }]
+    const gh: Gh = argv =>
+      argv[3] === 'repos/me/my-game/actions/runners?per_page=100'
+        ? reply
+        : argv[2]?.includes('status=queued') ? '0\n' : null
+    const { clock } = machine(on, () => false, { [LIST_FILE]: JSON.stringify(set) }, () => 0, gh)
+    await startSession($)
+    await clock.advance(1_000)
+    expect(await rowNow($)).toContain(`vm ${isOn ? 'on' : 'off'}`)
+  })
+}
+
 // A WSL runner whose disk figures go through the mod store, faked as working, failing every call, or
 // readable but refusing every write. `seed` is a record already in the store.
 const WSL = { distro: 'Ubuntu', disk: 'C:/wsl/ext4.vhdx' }
 const WSL_LISTED = [{ label: 'local', processes: ['Runner.Listener'], wsl: WSL }]
 type StoreMode = 'working' | 'failing' | 'read-only'
 type Host = { isUp: boolean; isStatFailing: boolean }
-function wslMachine(on: On, mode: StoreMode, seed?: DiskRecord) {
+// The disk's stat call: node with the file as its one argument.
+const isStatRun = (argv: readonly string[]): boolean => argv[0] === 'node' && argv.length === 4
+function wslMachine(on: On, mode: StoreMode, seed?: DiskRecord, listed: unknown[] = WSL_LISTED) {
   const runs: string[][] = []
   const store = new Map<string, unknown>(seed ? [['disk:local', seed]] : [])
   const host: Host = { isUp: true, isStatFailing: false }
@@ -493,7 +584,7 @@ function wslMachine(on: On, mode: StoreMode, seed?: DiskRecord) {
   mock.env(on, { USERPROFILE: 'C:/Users/me', OS: 'Windows_NT' })
   on('fs.read', ($, e) => {
     if (e.path.replaceAll('\\', '/') !== LIST_FILE) throw new Error('ENOENT')
-    return { value: JSON.stringify(WSL_LISTED) }
+    return { value: JSON.stringify(listed) }
   })
   on('store.get', ($, e) => {
     if (mode === 'failing') throw new Error('store unreadable')
@@ -506,7 +597,7 @@ function wslMachine(on: On, mode: StoreMode, seed?: DiskRecord) {
   })
   on('process.run', ($, e) => {
     runs.push([...e.argv])
-    const isStat = e.argv.includes(WSL.disk)
+    const isStat = isStatRun(e.argv)
     if (isStat && host.isStatFailing) return { value: { exitCode: 1, stdout: '', stderr: 'EBUSY' } } as never
     const stdout =
       e.argv[0] === 'tasklist'
@@ -521,7 +612,7 @@ function wslMachine(on: On, mode: StoreMode, seed?: DiskRecord) {
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('command.register', ($, e) => ({ value: { command: e.name } as never }))
   const dfRuns = () => runs.filter(argv => argv[0] === 'wsl.exe').length
-  const statRuns = () => runs.filter(argv => argv.includes(WSL.disk)).length
+  const statRuns = () => runs.filter(isStatRun).length
   return { store, host, clock, counts: () => [dfRuns(), statRuns()] }
 }
 
@@ -633,6 +724,7 @@ function bare(on: On, files: Map<string, string> = new Map(), duringRead?: (path
   })
   on('process.run', ($, e) => {
     runs.push([...e.argv])
+    if (e.argv[0] === 'gh') return { value: { exitCode: 1, stdout: '', stderr: 'no rule' } } as never
     const out = e.argv[0] === 'node' ? '360\n' : e.argv[0] === 'tasklist' ? '"Runner.Listener.exe","1"\r\n' : ''
     return { value: { exitCode: 0, stdout: out, stderr: '' } } as never
   })
@@ -736,4 +828,18 @@ test('the check interval in the settings file applies from the start, and a new 
   expect(checks()).toBe(3)
   await clock.advance(60_000)
   expect(checks()).toBe(4)
+})
+
+test('sets naming one disk file show it once, on the last of them, as a shared disk', async ($, on) => {
+  const shared = [
+    { label: 'local', processes: ['Runner.Listener'], wsl: { distro: 'Ubuntu', disk: 'C:/wsl/ext4.vhdx' } },
+    { label: 'other', processes: ['Runner.Listener'], wsl: { distro: 'Ubuntu', disk: 'c:\\wsl\\EXT4.vhdx' } },
+  ]
+  const { clock } = wslMachine(on, 'working', undefined, shared)
+  await startSession($)
+  await clock.advance(1_000)
+  expect((await rowNow($)).split('\n')).toEqual([
+    '⚙ local on',
+    '⚙ other on · shared disk 30.0 GB (12.0 used, trim)',
+  ])
 })
