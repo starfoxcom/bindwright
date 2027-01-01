@@ -157,7 +157,7 @@ jobs:
             exit 1
           fi
           bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
-          printf '#!/bin/sh\nexec %q "$@"\n' "$python" > "$bin/python3"
+          printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
           echo "$bin" >> "$GITHUB_PATH"
 
@@ -257,7 +257,7 @@ jobs:
             exit 1
           fi
           bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
-          printf '#!/bin/sh\nexec %q "$@"\n' "$python" > "$bin/python3"
+          printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
           echo "$bin" >> "$GITHUB_PATH"
 
@@ -549,7 +549,7 @@ jobs:
             exit 1
           fi
           bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
-          printf '#!/bin/sh\nexec %q "$@"\n' "$python" > "$bin/python3"
+          printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
           echo "$bin" >> "$GITHUB_PATH"
 
@@ -1977,7 +1977,7 @@ jobs:
             exit 1
           fi
           bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
-          printf '#!/bin/sh\nexec %q "$@"\n' "$python" > "$bin/python3"
+          printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
           echo "$bin" >> "$GITHUB_PATH"
 
@@ -2143,7 +2143,7 @@ jobs:
             exit 1
           fi
           bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
-          printf '#!/bin/sh\nexec %q "$@"\n' "$python" > "$bin/python3"
+          printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
           echo "$bin" >> "$GITHUB_PATH"
 
