@@ -151,6 +151,22 @@ jobs:
       run:
         working-directory: .review-gate
     steps:
+      # A version manager's python3 picks what it runs from files in the current folder, and on a
+      # self-hosted runner that folder can hold a PR's files, even an earlier job's. This
+      # step runs in /, where no PR writes, so python3 names the real program behind it there. A
+      # folder with a link to that goes first on PATH, so each later step of the job runs that one.
+      - name: Pin the runner's Python
+        working-directory: /
+        shell: bash
+        run: |
+          if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            exit 1
+          fi
+          bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
+          ln -s "$python" "$bin/python3"
+          echo "$bin" >> "$GITHUB_PATH"
+
       # As in the routine review: a self-hosted machine keeps files and
       # processes between jobs, and this job holds a token, so it is safe
       # only on a fresh VM or container removed after the job. It runs from
@@ -279,6 +295,19 @@ jobs:
       run:
         working-directory: .review-gate
     steps:
+      # Why: see this step in the `init-gate` job.
+      - name: Pin the runner's Python
+        working-directory: /
+        shell: bash
+        run: |
+          if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            exit 1
+          fi
+          bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
+          ln -s "$python" "$bin/python3"
+          echo "$bin" >> "$GITHUB_PATH"
+
       # As in the routine review: a self-hosted machine keeps files and
       # processes between jobs, and this job holds a token, so it is safe
       # only on a fresh VM or container removed after the job. It runs from
@@ -364,6 +393,19 @@ jobs:
       escalate: ${{ steps.triggers.outputs.escalate }}
       context: ${{ steps.triggers.outputs.context }}
     steps:
+      # Why: see this step in the `init-gate` job.
+      - name: Pin the runner's Python
+        working-directory: /
+        shell: bash
+        run: |
+          if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            exit 1
+          fi
+          bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
+          ln -s "$python" "$bin/python3"
+          echo "$bin" >> "$GITHUB_PATH"
+
       # As in the routine review: a self-hosted machine keeps files and
       # processes between jobs, and this job holds a token, so it is safe
       # only on a fresh VM or container removed after the job. It runs from
@@ -529,6 +571,19 @@ jobs:
     outputs:
       context: ${{ steps.checks.outputs.context }}
     steps:
+      # Why: see this step in the `init-gate` job.
+      - name: Pin the runner's Python
+        working-directory: /
+        shell: bash
+        run: |
+          if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            exit 1
+          fi
+          bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
+          ln -s "$python" "$bin/python3"
+          echo "$bin" >> "$GITHUB_PATH"
+
       # As in the routine review: a self-hosted machine keeps files and
       # processes between jobs, and this job holds a token, so it is safe
       # only on a fresh VM or container removed after the job. It runs from
@@ -740,6 +795,19 @@ jobs:
     outputs:
       context: ${{ steps.list.outputs.context }}
     steps:
+      # Why: see this step in the `init-gate` job.
+      - name: Pin the runner's Python
+        working-directory: /
+        shell: bash
+        run: |
+          if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            exit 1
+          fi
+          bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
+          ln -s "$python" "$bin/python3"
+          echo "$bin" >> "$GITHUB_PATH"
+
       # As in the routine review: a self-hosted machine keeps files and
       # processes between jobs, and this job holds a token, so it is safe
       # only on a fresh VM or container removed after the job. It runs from
@@ -3120,6 +3188,19 @@ jobs:
       run:
         working-directory: .review-gate
     steps:
+      # Why: see this step in the `init-gate` job.
+      - name: Pin the runner's Python
+        working-directory: /
+        shell: bash
+        run: |
+          if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            exit 1
+          fi
+          bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
+          ln -s "$python" "$bin/python3"
+          echo "$bin" >> "$GITHUB_PATH"
+
       # As in the routine review: a self-hosted machine keeps files and
       # processes between jobs, and this job holds a token, so it is safe
       # only on a fresh VM or container removed after the job. It runs from
