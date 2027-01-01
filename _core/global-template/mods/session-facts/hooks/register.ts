@@ -166,6 +166,7 @@ const DEFAULT_WRAP_UP_AT = 95
 const budgets = atom({ plugin: 'session-facts', key: 'budgets' } as const, null)
 // Apart from the budgets, so the away row follows its file while the usage cannot be read.
 const awayState = atom({ plugin: 'session-facts', key: 'away' } as const, null)
+const growthState = atom({ plugin: 'session-facts', key: 'growth' } as const, null)
 // The other mods' own state, read never written: undefined while that mod is not loaded.
 const usageGuardWake = { plugin: 'usage-guard', key: 'wake' } as const
 const tasksCompactLine = { plugin: 'tasks', key: 'compactLine' } as const
@@ -523,12 +524,20 @@ async function checkFreshStart($: EngineInterface, transcript: string): Promise<
     )
   // A session that ended while the reader ran (a /clear) is not the one on screen: its card waits, still
   // due, for that session's next break.
-  const isShowing = isAtBreak && endedSession !== id && (await $.session.id()) === id
+  const isOnScreen = endedSession !== id && (await $.session.id()) === id
+  if (isOnScreen) await update($, growthState, () => growth)
+  const isShowing = isAtBreak && isOnScreen
   if (isShowing) {
     const text = noticeText(growth, await $.clock.now())
     await update($, freshStart, () => text)
   }
   await $.fs.write(file, JSON.stringify({ growth, shown: isShowing ? due : shown })).catch(() => undefined)
+}
+
+/** Puts the session's last saved length on its line, or takes the line down for a session with none yet. */
+async function restoreGrowth($: EngineInterface): Promise<void> {
+  const text = dataDir ? await $.fs.read(`${dataDir}/${await $.session.id()}.fresh.json`).catch(() => '') : ''
+  await update($, growthState, () => parseFreshStart(String(text))?.growth ?? null).catch(() => undefined)
 }
 
 // A hot reload starts the module over without a new session.start, so the
@@ -543,6 +552,7 @@ async function setUp($: EngineInterface): Promise<void> {
   live.idleCompactMinTokens = idleCompactMin(idleMin)
   await prepareMemory($)
   await restoreMemory($)
+  await restoreGrowth($)
   await refreshRows($)
   $.clock.every(HOUR_MS, () => {
     void readZone($).then(read => {
@@ -616,6 +626,7 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     endedSession = e.sessionId
     await update($, freshStart, () => null)
+    await update($, growthState, () => null)
     return next(e)
   })
 
@@ -634,8 +645,12 @@ export const register: Register = (on, options) => {
     const verb = e.args.trim() || (e.origin?.kind === 'bridge' ? 'phone' : '')
     if (verb === 'phone') {
       await refreshRows($)
-      const [shown, since] = await Promise.all([read($, budgets), read($, awayState)])
-      const text = phoneText(shown, await $.clock.now(), since)
+      const [shown, since, growth] = await Promise.all([
+        read($, budgets),
+        read($, awayState),
+        read($, growthState),
+      ])
+      const text = phoneText(shown, await $.clock.now(), since, growth)
       return { text: `${text}\n/session-facts help for more` }
     }
     if (verb !== 'settings') return { text: HELP }

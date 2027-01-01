@@ -3,7 +3,7 @@ import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { Growth, Shown } from '../hooks/freshstart'
-import { dueLevels, isBreak, NOTHING_SHOWN, noticeText, parseFreshStart } from '../hooks/freshstart'
+import { dueLevels, isBreak, lengthParts, NOTHING_SHOWN, noticeText, parseFreshStart } from '../hooks/freshstart'
 
 const MB = 1024 * 1024
 const DAY = 24 * 60 * 60 * 1000
@@ -277,4 +277,57 @@ test('a prompt queued mid-turn leaves the turn start: a task done the turn befor
   await stop($, files)
   const ui = await band($, 'terminal')
   expect(await ui.find({ key: 'session-facts-fresh-dismiss' })).toBeUndefined()
+})
+
+const said = (growth: Growth) => lengthParts(growth, NOW).map(part => [part.text, part.color])
+
+test('the session line names the figures, each in the tone of its own level, and what they add up to', () => {
+  expect(said({ ...grown(1, 3), firstAt: NOW - DAY / 2 })).toEqual([
+    ['1 compaction', undefined],
+    ['3 MB transcript', undefined],
+    ['plenty of room', undefined],
+  ])
+  expect(said({ ...grown(9, 250), firstAt: NOW - DAY })).toEqual([
+    ['9 compactions', undefined],
+    ['250 MB transcript', 'yellow'],
+    ['1 day', undefined],
+    ['getting long', 'yellow'],
+  ])
+  expect(said({ ...grown(72, 789), firstAt: NOW - 4 * DAY })).toEqual([
+    ['72 compactions', 'red'],
+    ['789 MB transcript', 'yellow'],
+    ['4 days', undefined],
+    ['very long, a fresh session helps', 'red'],
+  ])
+})
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`${surface}: the session line shows from the first reading and goes with the session`, async ($, on) => {
+    const { growth, files, session } = world(on)
+    await $.session.start({ cwd: 'C:/repo', surface, isInteractive: true })
+    const figure = async (text: string) => (await band($, surface)).find({ type: 'Text', text })
+    expect(await figure('session 2 compactions')).toBeUndefined()
+    await $.turn.start({ turnId: 't1', prompt: 'work' } as never)
+    files.set(`${DATA}/tasks/s1.json`, working)
+    growth.now = grown(2, 30)
+    await stop($, files)
+    expect(await figure('session 2 compactions')).toBeDefined()
+    expect(await figure('30 MB transcript')).toBeDefined()
+
+    // A /clear opens another session: its line waits for its own first reading.
+    session.id = 's2'
+    await $.session.start({ cwd: 'C:/repo', surface, isInteractive: true })
+    expect(await figure('session 2 compactions')).toBeUndefined()
+  })
+}
+
+test('a reopened session shows its last saved length before any turn, in the phone text too', async ($, on) => {
+  const { files } = world(on)
+  files.set(FRESH, JSON.stringify({ growth: grown(72, 789), shown: { compactions: 40, sizeMb: 500 } }))
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  expect(await (await band($, 'terminal')).find({ type: 'Text', text: 'session 72 compactions' })).toBeDefined()
+  const answer = (await $.command.run({ command: 'session-facts', args: 'phone' } as never)) as { text: string }
+  expect(answer.text).toContain(
+    '\n🟥 session 72 compactions · 789 MB transcript · very long, a fresh session helps\n',
+  )
 })

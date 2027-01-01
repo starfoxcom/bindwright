@@ -3,12 +3,15 @@ import type { EngineInterface, On } from 'claude-code'
 
 import type { Budgets, PlanWindow } from '../types'
 import { awayNotice } from './away'
+import { lengthParts } from './freshstart'
+import type { Growth } from './freshstart'
 import { shortLocal } from './plan'
 
 // Written by register.ts; each file names the state with its own literal reference.
 const budgets = atom({ plugin: 'session-facts', key: 'budgets' } as const, null)
 const freshStart = atom({ plugin: 'session-facts', key: 'freshStart' } as const, null)
 const awayState = atom({ plugin: 'session-facts', key: 'away' } as const, null)
+const growthState = atom({ plugin: 'session-facts', key: 'growth' } as const, null)
 
 type Ui = ReturnType<EngineInterface['ui']['resolve']>
 
@@ -168,6 +171,17 @@ export function cacheChip(b: Budgets, now: number): Chip | undefined {
   return { text, color: b.cacheCheck?.miss === 'expired' ? undefined : 'yellow' }
 }
 
+/** The session's own line: how often it compacted, how big its transcript is, and what that means. */
+export function lengthChips(growth: Growth, now: number): Chip[] {
+  const [first, ...rest] = lengthParts(growth, now)
+  return first ? [{ ...first, text: `session ${first.text}` }, ...rest] : rest
+}
+
+function phoneLengthLine(growth: Growth, now: number): string {
+  const chips = lengthChips(growth, now)
+  return `${SQUARES[chips.at(-1)?.color ?? 'green']} ${chips.map(chip => chip.text).join(' · ')}`
+}
+
 // When the session resumes is usage-guard's row to say, never this one's: one place names each wake.
 export function chipsOf(b: Budgets, now: number): Chip[] {
   const cache = cacheChip(b, now)
@@ -197,11 +211,19 @@ function phoneCacheLine(b: Budgets, now: number): string {
 /**
  * The budgets row as plain text for a phone chat, which draws no row: the same chips' figures and tones,
  * colour as squares, plus what the row keeps until it matters (every reset time, the cache's time left).
- * While away mode is on it ends on the away line, whether or not the budgets have been read.
+ * The session's own line follows once its length is known. While away mode is on it ends on the away line,
+ * whether or not the budgets have been read.
  */
-export function phoneText(b: Budgets | null, now: number, since: string | null = null): string {
+export function phoneText(
+  b: Budgets | null,
+  now: number,
+  since: string | null = null,
+  growth: Growth | null = null,
+): string {
   const lines = b ? phoneBudgets(b, now) : ['The budgets are not read yet.']
-  return [...lines, ...(since ? [`${SQUARES.yellow} ${awayNotice(since)}`] : [])].join('\n')
+  if (growth) lines.push(phoneLengthLine(growth, now))
+  if (since) lines.push(`${SQUARES.yellow} ${awayNotice(since)}`)
+  return lines.join('\n')
 }
 
 function phoneBudgets(b: Budgets, now: number): string[] {
@@ -259,17 +281,21 @@ async function hasBandList($: EngineInterface): Promise<boolean> {
 
 // In a narrow band (a side pane takes room) the row wraps by whole chips: a chip that does not fit moves
 // to the next line in one piece. Only a chip wider than the band alone shrinks, cut short with an ellipsis.
-function drawChips(ui: Ui, chips: Chip[]) {
+function drawChips(ui: Ui, name: string, chips: Chip[]) {
   const { Box, Text } = ui
   return (
-    <Box key="session-facts-row" flexWrap="wrap">
+    <Box key={`session-facts-${name}`} flexWrap="wrap">
       {chips.map((chip, index) => (
-        <Box key={`session-facts-chip-${index}`} flexShrink={1} minWidth={0}>
+        <Box key={`session-facts-${name}-chip-${index}`} flexShrink={1} minWidth={0}>
           <Text color={chip.color}>{index > 0 ? ' · ' : ''}</Text>
           {(chip.parts ?? [{ text: chip.text }])
             .filter(part => part.text)
             .map((part, at) => (
-              <Text key={`session-facts-chip-${index}-${at}`} color={part.color ?? chip.color} wrap="truncate-end">
+              <Text
+                key={`session-facts-${name}-chip-${index}-${at}`}
+                color={part.color ?? chip.color}
+                wrap="truncate-end"
+              >
                 {part.text}
               </Text>
             ))}
@@ -294,14 +320,17 @@ export function registerBudgetsView(on: On): void {
     if (e.props.hasSurvey) return inner
     const shown = await read($, budgets)
     const since = await read($, awayState)
+    const growth = await read($, growthState)
     const notice = (await hasBandList($)) ? null : await read($, freshStart)
-    if (!shown && !since && !notice) return inner
+    if (!shown && !since && !growth && !notice) return inner
     const ui = $.ui.resolve(e)
+    const now = await $.clock.now()
     const dismiss = () => update($, freshStart, () => null)
     return (
       <ui.Box flexDirection="column">
         {inner}
-        {shown ? drawChips(ui, chipsOf(shown, await $.clock.now())) : null}
+        {shown ? drawChips(ui, 'row', chipsOf(shown, now)) : null}
+        {growth ? drawChips(ui, 'length', lengthChips(growth, now)) : null}
         {since ? drawAway(ui, since) : null}
         {notice ? drawFreshStart(ui, notice, e.props.bodyColumns, dismiss) : null}
       </ui.Box>

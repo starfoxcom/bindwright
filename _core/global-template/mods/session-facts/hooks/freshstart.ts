@@ -81,9 +81,38 @@ function sizeText(bytes: number): string {
   return mb >= 1000 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`
 }
 
+function daysOf(growth: Growth, now: number): number {
+  return growth.firstAt === undefined ? 0 : Math.floor((now - growth.firstAt) / DAY_MS)
+}
+
+/** One figure of the session's line, yellow from the first level a card is shown at and red from the third. */
+export type LengthPart = { text: string; color?: 'yellow' | 'red' }
+
+const TONES = [undefined, 'yellow', 'yellow'] as const
+const STATUS = { none: 'plenty of room', yellow: 'getting long', red: 'very long, a fresh session helps' }
+
+function toneOf(value: number, levels: number[]): LengthPart['color'] {
+  const passed = levels.filter(level => value >= level).length
+  return passed < TONES.length ? TONES[passed] : 'red'
+}
+
+/** The session's line: its compactions, its transcript's size, its age in days, and what they add up to. */
+export function lengthParts(growth: Growth, now: number): LengthPart[] {
+  const count = toneOf(growth.compactions, COMPACTION_LEVELS)
+  const size = toneOf(growth.bytes / MB, SIZE_LEVELS_MB)
+  const worst = [count, size].includes('red') ? 'red' : (count ?? size)
+  const days = daysOf(growth, now)
+  return [
+    { text: `${growth.compactions} compaction${growth.compactions === 1 ? '' : 's'}`, color: count },
+    { text: `${sizeText(growth.bytes)} transcript`, color: size },
+    ...(days >= 1 ? [{ text: `${days} day${days === 1 ? '' : 's'}` }] : []),
+    { text: STATUS[worst ?? 'none'], color: worst },
+  ]
+}
+
 /** The card's words, with the figures measured now. */
 export function noticeText(growth: Growth, now: number): string {
-  const days = growth.firstAt === undefined ? 0 : Math.floor((now - growth.firstAt) / DAY_MS)
+  const days = daysOf(growth, now)
   const span = days >= 1 ? ` over ${days} day${days === 1 ? '' : 's'}` : ''
   const times = growth.compactions === 1 ? 'once' : `${growth.compactions} times`
   return (
