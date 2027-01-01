@@ -148,32 +148,45 @@ def _beside_kept(ours, base, theirs):
     return fits[0] if len(fits) == 1 else None
 
 
-# A bulleted list item at the left edge, whole on its line. Numbered ones are out: an added one shifts the rest.
-_ITEM = re.compile(r"[-*+] \S")
+# The first line of a bulleted list item at the left edge. Numbered ones are out, since an added one shifts the
+# rest, and so is a line of bullets alone: `- - -` draws a rule.
+_ITEM = re.compile(r"[-*+] (?![-*+ \t\r]*$)[^ \t\r]")
 
 
-def _with_added(reworded, base, added):
+def _runs_on(lines, at):
+    """Whether the item above line `at` runs on there, right below it or after blank lines, so it is longer
+    than a line."""
+    found = next((i for i in range(at, len(lines)) if lines[i].strip(" \t\r")), None)
+    if found is None or _ITEM.match(lines[found]):
+        return False
+    return found == at or lines[found][0] in " \t"
+
+
+def _with_added(reworded, base, added, other):
     """`reworded` with the items `added` has beyond `base` put in at their places, None unless `added` holds
-    every item of `base` as it was, in order, and more."""
+    every item of `base` as it was, in order, and more. None too when one of those items already
+    stands in `other`, the whole text of the side that reworded, since it would then be there twice."""
     out = []
     at = 0
     for item in added:
         if at < len(base) and item == base[at]:
             out.append(reworded[at])
             at += 1
+        elif item in other.split("\n"):
+            return None
         else:
             out.append(item)
     return out if at == len(base) and len(added) > len(base) else None
 
 
-def _beside_reworded(ours, base, theirs):
-    """See besideReworded in keep.js: a clash where one side only added list items and the other only
-    reworded the ones there."""
+def _beside_reworded(ours, base, theirs, texts):
+    """See besideReworded in keep.js: a clash where one side only added list items and the other holds
+    as many as before."""
     if not base or not all(_ITEM.match(line) for line in [*ours, *base, *theirs]):
         return None
     if len(ours) == len(base):
-        return _with_added(ours, base, theirs)
-    return _with_added(theirs, base, ours) if len(theirs) == len(base) else None
+        return _with_added(ours, base, theirs, texts[0])
+    return _with_added(theirs, base, ours, texts[2]) if len(theirs) == len(base) else None
 
 
 def _line_index(lines, mark, start):
@@ -237,8 +250,8 @@ def settle_kept_clashes(merged, labels, texts):
         if not edges and not fence:
             sides = (lines[at + 1:middle], lines[middle + 1:split], lines[split + 1:end])
             settled = _beside_kept(*sides)
-            if settled is None:
-                settled = _beside_reworded(*sides)
+            if settled is None and not _runs_on(lines, end + 1):
+                settled = _beside_reworded(*sides, texts)
         if settled is None:
             conflicts += 1
             settled = lines[at:end + 1]

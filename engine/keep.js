@@ -131,28 +131,37 @@ function besideKept(ours, base, theirs) {
   return fits.length === 1 ? fits[0] : null;
 }
 
-// A bulleted list item at the left edge, whole on its line. Numbered ones are out: an added one shifts the rest.
-const ITEM = /^[-*+] \S/;
+// The first line of a bulleted list item at the left edge. Numbered ones are out, since an added one shifts the
+// rest, and so is a line of bullets alone: `- - -` draws a rule.
+const ITEM = /^[-*+] (?![-*+ \t\r]*$)[^ \t\r]/;
+
+// Whether the item above line `at` runs on there, right below it or after blank lines, so it is longer than a line.
+function runsOn(lines, at) {
+  const next = lines.findIndex((line, i) => i >= at && !/^[ \t\r]*$/.test(line));
+  return next >= 0 && !ITEM.test(lines[next]) && (next === at || /^[ \t]/.test(lines[next]));
+}
 
 // `reworded` with the items `added` has beyond `base` put in at their places, null unless `added` holds every item of
-// `base` as it was, in order, and more.
-function withAdded(reworded, base, added) {
+// `base` as it was, in order, and more. Null too when one of those items already stands in `other`, the whole text of
+// the side that reworded, since it would then be there twice.
+function withAdded(reworded, base, added, other) {
   const out = [];
   let at = 0;
   for (const item of added) {
     if (at < base.length && item === base[at]) out.push(reworded[at++]);
+    else if (other.split("\n").includes(item)) return null;
     else out.push(item);
   }
   return at === base.length && added.length > base.length ? out : null;
 }
 
-// The lines that settle a clash between list items where one side only added items and the other only reworded the
-// ones there, as its equal count shows: each item keeps its new wording and the added ones stay beside it. Null for
-// anything else, as when both sides changed the same item.
-function besideReworded(ours, base, theirs) {
+// The lines that settle a clash between list items where one side only added items and the other holds as many as
+// before. Those pair up by place, also when one was dropped and another added: each line keeps its new wording and
+// the added ones stay beside it. Null for anything else, as when both sides changed the same item.
+function besideReworded([ours, base, theirs], texts) {
   if (base.length === 0 || ![...ours, ...base, ...theirs].every((line) => ITEM.test(line))) return null;
-  if (ours.length === base.length) return withAdded(ours, base, theirs);
-  return theirs.length === base.length ? withAdded(theirs, base, ours) : null;
+  if (ours.length === base.length) return withAdded(ours, base, theirs, texts[0]);
+  return theirs.length === base.length ? withAdded(theirs, base, ours, texts[2]) : null;
 }
 
 // A line of a text that reads as one git writes around a clash.
@@ -199,7 +208,8 @@ export function settleKeptClashes(merged, labels, texts) {
     const { middle, split, end } = clash;
     if (lines.slice(at + 1, end).some((line) => fenceAfter("", line))) fence = UNSURE;
     const sides = [lines.slice(at + 1, middle), lines.slice(middle + 1, split), lines.slice(split + 1, end)];
-    const settled = edges || fence ? null : (besideKept(...sides) ?? besideReworded(...sides));
+    const beside = () => (runsOn(lines, end + 1) ? null : besideReworded(sides, texts));
+    const settled = edges || fence ? null : (besideKept(...sides) ?? beside());
     if (settled === null) conflicts++;
     out.push(...(settled ?? lines.slice(at, end + 1)));
     at = end;
