@@ -77,10 +77,6 @@ REPO_LINK = re.compile(r"(?<![\w.-])(?:(?:www\.)?github\.com\.?(?::\d*)?|"
 SWITCHES = "adefinpqrsvwz"
 # A gh option that names a repo, and not a word such as PowerShell's -Raw or -Recurse.
 REPO_OPTION = re.compile(r"(?<![\w-])(?:--repo\b|-[" + SWITCHES + r"]*R(?![A-Za-z]+(?![\w./-])))")
-# The shape of a word that may be one behind empty parts built at run time: the option, then nothing or
-# what may hold the slash of a repo.
-REPO_WORD = re.compile("\0+(-[a-z\0]*R|" + "\0*".join("--repo") + ")(?:.*[/\0].*)?", re.DOTALL)
-INNER_QUOTE = re.compile(r".[\"'\\\x60].", re.DOTALL)
 # The programs whose own -R has nothing to do with a repo's name.
 R_PROGRAMS = frozenset("chgrp chmod chown cp diff grep less ls rm rsync".split())
 API_START = r"(?:https?://)?(?:[^/@]*@)?api\.github\.com\.?(?::\d*)?(?![^/])"
@@ -261,9 +257,6 @@ def gh_target(args, options, folders, line):
     picked += [possible(named_repo(shape(args[index]))) for index in pages]
     if may_be_anything(args, held, line):
         picked += other_repos(line, args)
-        # The value of an option is never an option itself.
-        if any(may_be_repo_option(word) for index, word in enumerate(args) if index not in given):
-            picked.append(unknown_repo)
     return union(*picked), {index for _, index in flagged}
 
 
@@ -281,14 +274,6 @@ def other_repos(line, own):
             named.append(api_repo(words[1:]))
     return [possible(resolve) for resolve in named if resolve] + (
         [unknown_repo] if elsewhere(REPO_OPTION, line, options) else [])
-
-
-def may_be_repo_option(word):
-    """Whether a word is an option that names a repo once the parts built at run time in it are empty, and
-    its quotes split that option, so the line does not show it."""
-    option = REPO_WORD.fullmatch(shape(word))
-    return bool(option) and (any(part not in source(word) for part in shape(word).split("\0")) or (
-        "\0" in option[1] and bool(INNER_QUOTE.search(source(word)))))
 
 
 def api_repo(args):
