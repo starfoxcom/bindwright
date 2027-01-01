@@ -239,7 +239,7 @@ test("a Start does not write over another session's Stop made while it was being
   await begin($)
   await clock.advance(1_000)
   const ui = await mount($)
-  const stop = { isHeld: true, at: NOW + MINUTE_MS }
+  const stop = { isHeld: true, at: NOW + 1_000 }
   state.duringList = () => void store.set(HOLD_KEY, stop)
   await ui.press({ key: 'runner-start-0' })
   state.duringList = () => {}
@@ -272,20 +272,42 @@ test('Stop pressed in another session during a Start by hand leaves the set off'
   await begin($)
   await clock.advance(1_000)
   const ui = await mount($)
-  state.duringStart = () => void store.set(HOLD_KEY, { isHeld: true, at: NOW + MINUTE_MS })
+  state.duringStart = () => void store.set(HOLD_KEY, { isHeld: true, at: NOW + 1_000 })
   await ui.press({ key: 'runner-start-0' })
   expect([starts(), stops(), state.isUp]).toEqual([1, 1, false])
 })
 
-test('a press counts over the one before it after a clock set back', async ($, on) => {
-  const { state, store, clock } = world(on)
-  store.set(HOLD_KEY, { isHeld: false, at: NOW + 5 * 3_600_000 })
-  state.isUp = true
+for (const isStoreUp of [true, false]) {
+  const store = isStoreUp ? 'a store that works' : 'a store that fails at the press'
+  test(`Stop counts over a Start from before the clock was set back, with ${store}`, async ($, on) => {
+    const { state, store, clock, starts, stops } = world(on)
+    store.set(HOLD_KEY, { isHeld: false, at: NOW + 5 * 3_600_000 })
+    state.isUp = true
+    await begin($)
+    await clock.advance(1_000)
+    const ui = await mount($)
+    state.isStoreUp = isStoreUp
+    await ui.press({ key: 'runner-stop-0' })
+    expect(stops()).toBe(1)
+    Object.assign(state, { isStoreUp: true, queued: 1 })
+    await clock.advance(3 * START_AGAIN_MS)
+    expect(store.get(HOLD_KEY)).toMatchObject({ isHeld: true, at: NOW + 1_000 })
+    expect(starts()).toBe(0)
+  })
+}
+
+test('a hold file from before the clock was set back stays older than a Start once its time comes', async ($, on) => {
+  const { state, clock, starts, stops } = world(on)
+  Object.assign(state, { queued: 1, folder: 'failing', holdFileAt: NOW + START_AGAIN_MS })
   await begin($)
   await clock.advance(1_000)
   const ui = await mount($)
-  await ui.press({ key: 'runner-stop-0' })
-  expect(store.get(HOLD_KEY)).toMatchObject({ isHeld: true, at: NOW + 5 * 3_600_000 + 1 })
+  await ui.press({ key: 'runner-start-0' })
+  state.folder = 'there'
+  await clock.advance(2 * START_AGAIN_MS)
+  state.isUp = false
+  await clock.advance(MINUTE_MS)
+  expect([starts(), stops()]).toEqual([2, 0])
 })
 
 test('a store that fails during a start cuts no job of the runner that was on', async ($, on) => {

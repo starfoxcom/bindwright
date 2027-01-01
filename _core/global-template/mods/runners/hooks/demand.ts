@@ -27,11 +27,10 @@ export type DemandRecord = {
 /** The last press on a set's row, which every session goes by: Stop holds the set off until Start. */
 export type HoldRecord = {
   isHeld: boolean
-  /** When it was pressed, since the newest counts. After a clock set back it is still later than the press before it,
-   * when that one could be read. */
+  /** When it was pressed, by the clock. */
   at: number
   /** When the set's hold file was last written, as the press found it: it holds the set only once written again.
-   * null when the press could not read that. */
+   * null when the press could not read that, until a later check could. */
   fileAt?: number | null
 }
 
@@ -53,11 +52,25 @@ export function countActiveRuns(startTimes: string, now: number): number {
   return times.filter(time => now - time < STALE_RUN_MS).length
 }
 
+/** Whether one time is later than another. One ahead of now is from before the clock was set back, so it is earlier
+ * than any that is not. */
+function isLater(time: number, other: number, now: number): boolean {
+  const isAhead = time > now
+  return isAhead === other > now ? time > other : !isAhead
+}
+
+/** The newer of the stored press and this session's own; Stop when both are of the same moment. */
+export function newerPress(stored: HoldRecord | undefined, own: HoldRecord, now: number): HoldRecord {
+  if (!stored) return own
+  if (stored.at === own.at) return own.isHeld && !stored.isHeld ? own : stored
+  return isLater(own.at, stored.at, now) ? own : stored
+}
+
 /** Whether a set is held off: by the last press, or by a hold file written since. */
-export function isHeldOff(press: HoldRecord | undefined, fileAt: number | undefined): boolean {
+export function isHeldOff(press: HoldRecord | undefined, fileAt: number | undefined, now: number): boolean {
   if (press?.isHeld) return true
   if (fileAt === undefined) return false
-  return press?.fileAt === null ? fileAt > press.at : fileAt !== press?.fileAt
+  return press?.fileAt === null ? isLater(fileAt, press.at, now) : fileAt !== press?.fileAt
 }
 
 /** The newer of the shared record and this session's own, for when the shared store fails. */

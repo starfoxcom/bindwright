@@ -4,7 +4,7 @@ import type { EngineInterface as Engine, Register } from 'claude-code'
 import type { RunnerState, RunnerView } from '../types'
 import { parseAdd, withRunner } from './add'
 import { soonestRun } from './cron'
-import { countActiveRuns, decideDemand, isCheckDue, isHeldOff, newerDemand } from './demand'
+import { countActiveRuns, decideDemand, isCheckDue, isHeldOff, newerDemand, newerPress } from './demand'
 import type { Demand, DemandRecord, HoldRecord } from './demand'
 import type { DiskRecord } from './disk'
 import {
@@ -52,7 +52,7 @@ const live = {
   disks: new Map<string, DiskRecord>(),
   /** The same for each on-demand set's record. */
   demands: new Map<string, DemandRecord>(),
-  /** Presses on an on-demand set's row that the shared store could not keep. */
+  /** This session's presses on an on-demand set's row that no read has found in the shared store yet. */
   pendingPresses: new Map<string, HoldRecord>(),
   /** rules.ts, then the machine's own list file: read once at start. */
   runners: [...RUNNERS] as Runner[],
@@ -398,7 +398,13 @@ async function readHold($: Engine, runner: Runner): Promise<boolean | undefined>
   const press = await loadPress($, runner)
   const fileAt = await holdFileAt($, runner)
   if (press?.isHeld) return true
-  return press === null || fileAt === null ? undefined : isHeldOff(press, fileAt)
+  if (press === null || fileAt === null) return undefined
+  const isHeld = isHeldOff(press, fileAt, await $.clock.now())
+  // The Start that could not see the file counts as having seen this one, so no later check compares clock times.
+  if (!isHeld && press?.fileAt === null) {
+    await $.store.set(holdKeyOf(runner), { ...press, fileAt }).catch(() => undefined)
+  }
+  return isHeld
 }
 
 // The last press on the set's row, undefined when there is none. One of this session's counts while it is the newest,
@@ -414,12 +420,11 @@ async function loadPress($: Engine, runner: Runner): Promise<HoldRecord | undefi
   const pending = live.pendingPresses.get(key)
   if (!read) return pending?.isHeld ? pending : null
   if (!pending) return read.stored
-  if (read.stored && read.stored.at >= pending.at) {
-    live.pendingPresses.delete(key)
-    return read.stored
-  }
-  await $.store.set(key, pending).catch(() => undefined)
-  return pending
+  const newest = newerPress(read.stored, pending, await $.clock.now())
+  if (newest === pending) await $.store.set(key, pending).catch(() => undefined)
+  // Unless Start or Stop was pressed again here during the read.
+  else if (live.pendingPresses.get(key) === pending) live.pendingPresses.delete(key)
+  return newest
 }
 
 // When a script last wrote the set's hold file, `<label>.hold` beside the list: undefined without one, null when the
@@ -442,21 +447,15 @@ async function isMissing($: Engine, path: string): Promise<boolean> {
   return entries ? !entries.some(entry => entry.name.toLowerCase() === name) : isMissing($, path.slice(0, end))
 }
 
-// A press as it is made. What it still waits for, as the question to GitHub before a Stop, leaves its time alone.
-async function newPress($: Engine, runner: Runner, isHeld: boolean): Promise<HoldRecord> {
-  const now = await $.clock.now()
-  const before = await loadPress($, runner)
-  return { isHeld, at: Math.max(now, (before?.at ?? 0) + 1) }
-}
-
 // Whether the press is the newest one, which it is unless another was made since.
 async function savePress($: Engine, runner: Runner, press: HoldRecord): Promise<boolean> {
   const key = holdKeyOf(runner)
   const fileAt = await holdFileAt($, runner)
-  if ((live.pendingPresses.get(key)?.at ?? 0) > press.at) return false
+  const now = await $.clock.now()
+  if (newerPress(live.pendingPresses.get(key), press, now) !== press) return false
   live.pendingPresses.set(key, { ...press, fileAt })
   const newest = await loadPress($, runner)
-  return !newest || newest.at <= press.at
+  return !newest || (newest.at === press.at && newest.isHeld === press.isHeld)
 }
 
 // One reading at a time: a check asked for while one runs (a slow `gh`, a button press) runs once
@@ -565,7 +564,7 @@ async function pressStart($: Engine, index: number): Promise<void> {
   // Recorded before the command, as a start by the mod is, so no check runs it a second time beside this one.
   if (isOnDemand(runner)) {
     const now = await $.clock.now()
-    const isNewest = await savePress($, runner, await newPress($, runner, false))
+    const isNewest = await savePress($, runner, { isHeld: false, at: now })
     if (!isNewest) return check($).catch(() => undefined)
     await saveDemand($, runner, { checkedAt: now, startedAt: now })
   }
@@ -600,12 +599,13 @@ async function pressStop($: Engine, index: number): Promise<void> {
   const row = (await read($, view))?.rows[index]
   const runner = live.runners[index]
   const repos = runner ? reposOf(runner) : []
-  const press = runner && isOnDemand(runner) ? await newPress($, runner, true) : undefined
+  // Before the question to GitHub, which can take a while: a Start pressed during it is the newer one.
+  const at = await $.clock.now()
   const fresh = row && !row.isConfirming && repos.length > 0 ? await readBusy($, repos) : undefined
   const busy = fresh ?? row?.busy
   if (row && (busy ?? 0) > 0 && !row.isConfirming) return setRow($, index, { busy, isConfirming: true })
   // Before the commands: another session's check between them and the hold would start the set again.
-  const isNewest = !runner || !press || (await savePress($, runner, press))
+  const isNewest = !runner || !isOnDemand(runner) || (await savePress($, runner, { isHeld: true, at }))
   if (isNewest) await runStop($, index)
   await check($).catch(() => undefined)
 }
