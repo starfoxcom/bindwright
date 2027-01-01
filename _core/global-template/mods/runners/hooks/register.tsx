@@ -4,6 +4,8 @@ import type { EngineInterface as Engine, Register } from 'claude-code'
 import type { RunnerState, RunnerView } from '../types'
 import { parseAdd, withRunner } from './add'
 import { soonestRun } from './cron'
+import { countActiveRuns, decideDemand, isCheckDue, newerDemand, parseHeld, withHold } from './demand'
+import type { DemandRecord } from './demand'
 import type { DiskRecord } from './disk'
 import {
   diskText,
@@ -24,7 +26,8 @@ import { givenDir, applyFile, register as settings, SETTINGS_PANE } from './sett
 
 // The machine's local CI runners in one row above the prompt: on or off, each runner's state,
 // queued runs and the next scheduled run, with Start and Stop. Every value is read in a timer,
-// never while drawing; the row only shows the last reading.
+// never while drawing; the row only shows the last reading. A set marked `onDemand` also starts and
+// stops by itself after a reading, as demand.ts decides.
 
 const HOUR_MS = 60 * 60_000
 // GitHub reports a freshly started runner offline for about a minute: no warning before this.
@@ -47,6 +50,8 @@ const live = {
   schedules: new Map<string, { at: number; texts: string[] }>(),
   /** This session's last disk record per store key, for when the shared store fails. */
   disks: new Map<string, DiskRecord>(),
+  /** The same for each on-demand set's record. */
+  demands: new Map<string, DemandRecord>(),
   /** rules.ts, then the machine's own list file: read once at start. */
   runners: [...RUNNERS] as Runner[],
   isChecking: false,
@@ -55,10 +60,12 @@ const live = {
 
 // A per-machine list beside the shipped rules.ts, so a template update never overwrites it: a JSON
 // array of the same entries in mods-data/runners/runners.json. A missing or unreadable file adds none.
-async function listPath($: Engine): Promise<string> {
+const listPath = ($: Engine): Promise<string> => dataPath($, 'runners.json')
+
+async function dataPath($: Engine, file: string): Promise<string> {
   const configured = givenDir(await $.env.get('CLAUDE_CONFIG_DIR'))
   const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? '.'
-  return `${configured ?? `${home}/.claude`}/mods-data/runners/runners.json`.replace(/\\/g, '/')
+  return `${configured ?? `${home}/.claude`}/mods-data/runners/${file}`.replace(/\\/g, '/')
 }
 
 async function readList($: Engine): Promise<Runner[]> {
@@ -150,12 +157,15 @@ const onlineCountOf = (list: RunnerState[] | null): number | undefined =>
 const busyCountOf = (list: RunnerState[] | null): number | undefined =>
   list?.filter(runner => runner.state === 'busy').length
 
-// The count from the API's total, not a listing, which stops at 20.
-async function queued($: Engine, repo: string): Promise<number | null> {
-  const runs = `repos/${repo}/actions/runs?status=queued&per_page=1`
-  const out = await run($, ['gh', 'api', runs, '--jq', '.total_count'])
-  const count = out === null ? NaN : Number(out.trim())
-  return Number.isInteger(count) ? count : null
+// Counted from the newest 100, not from the API's total, which also holds runs GitHub left in that state for
+// good. Each goes by when it last started, since a re-run keeps the day it was created.
+async function countRuns($: Engine, repos: string[], status: string, now: number): Promise<number | undefined> {
+  const counts = repos.map(async repo => {
+    const path = `repos/${repo}/actions/runs?status=${status}&per_page=100`
+    const times = await run($, ['gh', 'api', path, '--jq', '.workflow_runs[] | .run_started_at // .created_at'])
+    return times === null ? undefined : countActiveRuns(times, now)
+  })
+  return sumOf(await Promise.all(counts))
 }
 
 // The default branch's workflow files, read once an hour: cron runs that branch's copies. A failed
@@ -258,7 +268,7 @@ async function readRunner($: Engine, runner: Runner, isProcessUp: boolean, now: 
   row.busy = busyOf(lists.map(busyCountOf))
   row.runners = readLists.length === repos.length ? orderRunners(readLists) : undefined
   row.gitHub = gitHubAnswer(lists)
-  row.queued = sumOf(await Promise.all(repos.map(async repo => (await queued($, repo)) ?? undefined)))
+  row.queued = await countRuns($, repos, 'queued', now)
   const texts = (await Promise.all(repos.map(repo => workflowTexts($, repo, now)))).flat()
   row.nextRun = soonestRun(texts, now) ?? undefined
   return row
@@ -320,6 +330,68 @@ async function readAll($: Engine): Promise<void> {
     reading.push(diskShareOf(runners, index) === 'shared' ? { ...row, isDiskShared: true } : row)
   }
   await update($, view, shown => ({ rows: mergeReading(reading, shown?.rows, now) }))
+  for (const index of runners.keys()) await followDemand($, index, now)
+}
+
+// The label is the key in every session, so one of them a minute asks and the others go by its record.
+const isOnDemand = (runner: Runner): boolean =>
+  runner.onDemand === true && Boolean(runner.start && runner.stop?.length) && reposOf(runner).length > 0
+
+// Two sessions can still act at the same moment, which is why a set's commands do nothing the second time.
+async function followDemand($: Engine, index: number, now: number): Promise<void> {
+  const runner = live.runners[index]
+  const row = (await read($, view))?.rows[index]
+  if (!runner || !row || !isOnDemand(runner)) return
+  const key = `demand:${runner.label.toLowerCase()}`
+  const last = newerDemand(await $.store.get(key).catch(() => undefined), live.demands.get(key))
+  if (!isCheckDue(last, now)) return
+  const running = await countRuns($, reposOf(runner), 'in_progress', now)
+  // After the slow read, so a Stop pressed during it counts.
+  const held = parseHeld(await readHeld($))
+  const { action, record } = decideDemand(
+    {
+      activeRuns: held && sumOf([row.queued, running]),
+      busy: row.busy,
+      isShort: !row.isOn || row.runners?.some(each => each.state === 'offline') === true,
+      isOn: row.isOn,
+      isHeld: held?.includes(runner.label.toLowerCase()) === true,
+    },
+    last,
+    now,
+  )
+  live.demands.set(key, record)
+  await $.store.set(key, record).catch(() => undefined)
+  if (action === 'start') await runStart($, index)
+  if (action === 'stop' && (await isWithoutWork($, runner))) await runStop($, index)
+  // The row shows the new state from a reading of its own, which check takes right after this one.
+  if (action) live.isRecheck = true
+}
+
+// Asked again right before a stop, since a job can have started during the reading. A failed read is no proof.
+async function isWithoutWork($: Engine, runner: Runner): Promise<boolean> {
+  const repos = reposOf(runner)
+  const now = await $.clock.now()
+  const counts = await Promise.all([
+    countRuns($, repos, 'queued', now),
+    countRuns($, repos, 'in_progress', now),
+    readBusy($, repos),
+  ])
+  return sumOf(counts) === 0
+}
+
+// Whoever presses Stop holds an on-demand set off until Start, in a file of its own beside the list, so a
+// script that stops the set, such as one a usage pause runs, can hold it off too.
+const readHeld = async ($: Engine): Promise<string> =>
+  $.fs.read(await dataPath($, 'held.json')).then(String, () => '')
+
+async function setHold($: Engine, runner: Runner, isHeld: boolean): Promise<void> {
+  if (!isOnDemand(runner)) return
+  const before = await readHeld($)
+  const isHeldNow = parseHeld(before)?.includes(runner.label.toLowerCase()) === true
+  if (isHeldNow === isHeld) return
+  const path = await dataPath($, 'held.json')
+  await run($, ['node', '-e', MKDIR_SCRIPT, path.slice(0, path.lastIndexOf('/'))])
+  await $.fs.write(path, withHold(before, runner.label, isHeld)).catch(() => undefined)
 }
 
 // One reading at a time: a check asked for while one runs (a slow `gh`, a button press) runs once
@@ -423,28 +495,43 @@ async function setRow($: Engine, index: number, change: Partial<RunnerView>): Pr
 }
 
 async function pressStart($: Engine, index: number): Promise<void> {
+  const runner = live.runners[index]
+  if (!runner?.start) return
+  await setHold($, runner, false)
+  await runStart($, index)
+  await check($).catch(() => undefined)
+}
+
+async function runStart($: Engine, index: number): Promise<void> {
   const argv = live.runners[index]?.start
   if (!argv) return
   // A command that cannot launch, exits non-zero or outlives its 30 s says so on the row, as a service
   // manager reports a failed start, instead of the row waiting on runners that never come.
   const isStartFailed = (await run($, argv)) === null
   await setRow($, index, pressResult(isStartFailed, await $.clock.now()))
-  await check($).catch(() => undefined)
 }
+
+async function runStop($: Engine, index: number): Promise<void> {
+  for (const argv of live.runners[index]?.stop ?? []) await run($, argv)
+  await setRow($, index, { isConfirming: false, startedAt: undefined })
+}
+
+const readBusy = async ($: Engine, repos: string[]): Promise<number | undefined> =>
+  busyOf((await Promise.all(repos.map(repo => listRunners($, repo)))).map(busyCountOf))
 
 // A busy runner is in the middle of a job (a nightly suite can run for hours): Stop asks once more.
 // The busy count is read again at the press: the last check can be minutes old, and a job that started
 // since must still get the question.
 async function pressStop($: Engine, index: number): Promise<void> {
   const row = (await read($, view))?.rows[index]
-  const repos = live.runners[index] ? reposOf(live.runners[index]) : []
-  const fresh = row && !row.isConfirming && repos.length > 0
-    ? busyOf((await Promise.all(repos.map(repo => listRunners($, repo)))).map(busyCountOf))
-    : undefined
+  const runner = live.runners[index]
+  const repos = runner ? reposOf(runner) : []
+  const fresh = row && !row.isConfirming && repos.length > 0 ? await readBusy($, repos) : undefined
   const busy = fresh ?? row?.busy
   if (row && (busy ?? 0) > 0 && !row.isConfirming) return setRow($, index, { busy, isConfirming: true })
-  for (const argv of live.runners[index]?.stop ?? []) await run($, argv)
-  await setRow($, index, { isConfirming: false, startedAt: undefined })
+  // Before the commands: another session's check between them and the hold would start the set again.
+  if (runner) await setHold($, runner, true)
+  await runStop($, index)
   await check($).catch(() => undefined)
 }
 

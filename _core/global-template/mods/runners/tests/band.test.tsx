@@ -560,7 +560,7 @@ for (const [name, before, after] of PARTIAL_READS) {
     const gh: Gh = argv => {
       if (argv[3] === 'repos/me/a/actions/runners?per_page=100') return busy[0]
       if (argv[3] === 'repos/me/b/actions/runners?per_page=100') return busy[1]
-      return argv[2]?.includes('status=queued') ? '0\n' : null
+      return argv[2]?.includes('status=queued') ? '' : null
     }
     const { runs, clock } = machine(on, () => true, { [LIST_FILE]: JSON.stringify(twoRepos) }, () => 0, gh)
     await startSession($)
@@ -599,7 +599,7 @@ for (const [name, processes, reply, isOn] of ON_CASES) {
     const gh: Gh = argv =>
       argv[3] === 'repos/me/my-game/actions/runners?per_page=100'
         ? reply
-        : argv[2]?.includes('status=queued') ? '0\n' : null
+        : argv[2]?.includes('status=queued') ? '' : null
     const { clock } = machine(on, () => false, { [LIST_FILE]: JSON.stringify(set) }, () => 0, gh)
     await startSession($)
     await clock.advance(1_000)

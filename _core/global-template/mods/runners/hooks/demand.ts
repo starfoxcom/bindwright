@@ -11,7 +11,7 @@ export const START_AGAIN_MS = 10 * 60_000
 /** A check by another session this recent counts for this one too. */
 const SHARED_CHECK_MS = 45_000
 
-/** What every session on the computer knows of one set, by its label in `demand.json`. */
+/** What every session on the computer knows of one set, under its label in the mod store. */
 export type DemandRecord = { checkedAt: number; idleSince?: number; startedAt?: number }
 
 export type Demand = {
@@ -27,10 +27,40 @@ export type Demand = {
   isHeld: boolean
 }
 
-/** How many of the runs, given by when each was created (one ISO time a line), count as work. */
-export function countActiveRuns(createdTimes: string, now: number): number {
-  const times = createdTimes.split(/\r?\n/).map(line => Date.parse(line.trim()))
+/** How many of the runs, given by when each last started (one ISO time a line), count as work. */
+export function countActiveRuns(startTimes: string, now: number): number {
+  const times = startTimes.split(/\r?\n/).map(line => Date.parse(line.trim()))
   return times.filter(time => now - time < STALE_RUN_MS).length
+}
+
+/** The labels held off, from `held.json`: `{"my-game": true}`. No text is none; undefined when it does not parse,
+ * as while a script writes it. */
+export function parseHeld(text: string): string[] | undefined {
+  // A file PowerShell wrote can open with a byte order mark.
+  const json = text.replace(/^\uFEFF/, '').trim()
+  if (json === '') return []
+  try {
+    const held: unknown = JSON.parse(json)
+    if (typeof held !== 'object' || held === null || Array.isArray(held)) return undefined
+    return Object.entries(held).flatMap(([label, isHeld]) => (isHeld === true ? [label.toLowerCase()] : []))
+  } catch {
+    return undefined
+  }
+}
+
+/** `held.json` with one label held or let go, written over a file that does not parse. */
+export function withHold(text: string, label: string, isHeld: boolean): string {
+  const name = label.toLowerCase()
+  const others = (parseHeld(text) ?? []).filter(held => held !== name)
+  const held = isHeld ? [...others, name] : others
+  return `${JSON.stringify(Object.fromEntries(held.map(each => [each, true])), null, 2)}\n`
+}
+
+/** The newer of the shared record and this session's own, for when the shared store fails. */
+export function newerDemand(stored: unknown, own: DemandRecord | undefined): DemandRecord | undefined {
+  const shared = stored as DemandRecord | undefined
+  if (typeof shared?.checkedAt !== 'number') return own
+  return own && own.checkedAt > shared.checkedAt ? own : shared
 }
 
 /** Whether this session asks GitHub now, or goes by another session's check. */
