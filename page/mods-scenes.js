@@ -77,7 +77,9 @@ function session(branch, changed = 0, ahead = 0) {
   return row("session", `Opus 5.5 high · shop · ${branch}${star}${up}${files}`);
 }
 
-const runners = (online) => row("runners", `⚙ runners on · ${online} online ${btn("Stop")}`);
+// The runners row: each runner by name with its state.
+const runners = (...states) => row("runners",
+  `⚙ shop on · ${states.map((state, i) => `runner-${i + 1} ${state}`).join(" · ")} ${btn("Stop")}`);
 const temp = (text, button) => row("temp", `🗑 ${text}${button ? ` ${btn(button)}` : ""}`);
 
 const CI_BUTTONS = `open ${btn("checks")}${btn("stop")}`;
@@ -101,7 +103,7 @@ const PC_YOURS = row("pc", tone("okt", `PC · yours · npm run test:all · 12s $
 // The rows the all-together scene shows at once, in band order.
 function board({ changed, task, facts, pc = PC_FREE, check }) {
   const branch = session("feature/coupons", changed);
-  return [pc, tasks(task), budgets(facts), runners(2), check, branch].filter(Boolean);
+  return [pc, tasks(task), budgets(facts), runners("busy", "idle"), check, branch].filter(Boolean);
 }
 
 // The task list's states, in the order a session works through them.
@@ -186,7 +188,7 @@ export const SCENES = {
     ["wait", 2400],
   ],
   "runners": [
-    ["band", [runners(1)]],
+    ["band", [runners("idle", "offline")]],
     ["type", "/runners"],
     ["tool", "Bash", "runners status", 600],
     ["out", "mods.scene.runners.status", "mute"],
@@ -194,7 +196,7 @@ export const SCENES = {
     ["out", "mods.scene.runners.stopped", "mute"],
     ["wait", 1200],
     ["out", "mods.scene.runners.start", "okt"],
-    ["band", [runners(2)]],
+    ["band", [runners("idle", "idle")]],
     ["wait", 2000],
   ],
   "temp-sweep": [

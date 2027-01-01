@@ -354,7 +354,7 @@ test("the newer of the stored record and the session's own is used, the own one 
 })
 
 test('a reading keeps a Start or Stop pressed while it was being taken', () => {
-  const reading: RunnerView[] = [{ label: 'runners', isOn: true, online: 0 }]
+  const reading: RunnerView[] = [{ label: 'runners', isOn: true, online: 0, isOffline: true }]
   const pressed: RunnerView[] = [{ label: 'runners', isOn: true, startedAt: NOW, isConfirming: true }]
   expect(mergeReading(reading, pressed, NOW)).toEqual([{ ...reading[0], startedAt: NOW, isConfirming: true }])
   // The confirm question ends once the runner is off; nothing pressed keeps nothing.
@@ -372,14 +372,21 @@ test('a reading keeps a Start or Stop pressed while it was being taken', () => {
   const pressedFailed = [{ ...failed[0]!, ...pressResult(true, NOW) }]
   expect(mergeReading(reading, pressedFailed, NOW)[0]).toMatchObject({ isOn: false, isStartFailed: true })
   expect(mergeReading(online, pressedFailed, NOW)[0]?.isStartFailed).toBeUndefined()
-  // After a reload reorders the list, another runner at that index never inherits it.
-  expect(mergeReading([{ label: 'other', isOn: false }], failed, NOW)[0]?.isStartFailed).toBeUndefined()
+  // Without an answer from GitHub nothing shows that its own runners came up.
+  const unread: RunnerView[] = [{ label: 'runners', isOn: true, projects: ['my-game'] }]
+  expect(mergeReading(unread, pressedFailed, NOW)[0]).toMatchObject({ isOn: false, isStartFailed: true })
+  // After a reload reorders the list, another runner at that index inherits nothing of it.
+  const other: RunnerView[] = [{ label: 'other', isOn: true, online: 0, isOffline: true }]
+  const pressedAll = [{ ...pressed[0]!, isStartFailed: true }]
+  const clean = { ...other[0], isOn: false, startedAt: undefined, isStartFailed: undefined, isConfirming: false }
+  expect(mergeReading(other, pressedAll, NOW)).toEqual([clean])
+  expect(mergeReading(other, pressed, NOW)).toEqual([clean])
   const failedRow = mergeReading(reading, pressedFailed, NOW)[0]!
   expect(rowText(failedRow, NOW, hhmm)).toBe('runners off · 0 online · start failed')
 })
 
 test('a set is on for two minutes after Start while GitHub still reports its runners offline', () => {
-  const reading: RunnerView[] = [{ label: 'runners', isOn: true, online: 0 }]
+  const reading: RunnerView[] = [{ label: 'runners', isOn: true, online: 0, isOffline: true }]
   const started: RunnerView[] = [{ label: 'runners', isOn: false, startedAt: NOW }]
   expect(mergeReading(reading, started, NOW + 119_999)[0]?.isOn).toBe(true)
   expect(mergeReading(reading, started, NOW + 120_000)[0]?.isOn).toBe(false)
@@ -555,6 +562,7 @@ const ON_CASES: [name: string, processes: string[], reply: string | null, isOn: 
   ['its runners are offline, while its processes run', ['Explorer', 'vmmemWSL'], OFFLINE_LINE, false],
   ['one of its runners is online', ['vmmemWSL.exe'], ONE_IDLE, true],
   ['its runners cannot be read, so the processes decide', ['vmmemWSL'], null, true],
+  ["its repo lists no runners, as with an organization's, so the processes decide", ['vmmemWSL'], '', true],
   ['one of its runners is online, but a process does not run here', ['Runner.Listener', 'vmmemWSL'], ONE_IDLE, false],
 ]
 for (const [name, processes, reply, isOn] of ON_CASES) {

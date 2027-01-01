@@ -183,8 +183,8 @@ async function workflowTexts($: Engine, repo: string, now: number): Promise<stri
 
 // The figures are read when dueReads says so and kept in the mod store, which every session shares. The file
 // size comes from node, which leaves the distro stopped; df boots it, so the data inside is read only while
-// a set on the disk runs. A failed read keeps that figure's older value and time, so the next check retries it; a start
-// or stop is recorded only once its reads succeed, so its reads are retried too.
+// the processes of a set on the disk run. A failed read keeps that figure's older value and time, so the next
+// check retries it; a start or stop is recorded only once its reads succeed, so its reads are retried too.
 async function readDisk($: Engine, runner: Runner, isOn: boolean, now: number): Promise<DiskFields> {
   if (!runner.wsl) return {}
   const key = `disk:${diskKeyOf(runner)}`
@@ -249,6 +249,7 @@ async function readRunner($: Engine, runner: Runner, isProcessUp: boolean, now: 
   row.online = sumOf(lists.map(onlineCountOf))
   row.busy = busyOf(lists.map(busyCountOf))
   row.runners = readLists.length === repos.length ? orderRunners(readLists) : undefined
+  row.isOffline = row.online === 0 && readLists.every(list => list.length > 0)
   row.queued = sumOf(await Promise.all(repos.map(async repo => (await queued($, repo)) ?? undefined)))
   const texts = (await Promise.all(repos.map(repo => workflowTexts($, repo, now)))).flat()
   row.nextRun = soonestRun(texts, now) ?? undefined
@@ -258,28 +259,33 @@ async function readRunner($: Engine, runner: Runner, isProcessUp: boolean, now: 
 const isInStartGrace = ({ startedAt }: RunnerView, now: number): boolean =>
   startedAt !== undefined && now - startedAt < START_GRACE_MS
 
+const isUnread = (row: RunnerView): boolean => row.projects !== undefined && row.runners === undefined
+
 // Another project's runners can have the same process names, and GitHub lists a repo's runners on every
-// computer, so a set is on only when both agree. Its processes decide alone when GitHub gave no count, and
-// right after a Start that worked, while GitHub still reports the runners offline.
+// computer, so a set whose runners GitHub lists is on only when both agree. Otherwise its processes decide:
+// without a repo, without an answer, for a repo that lists no runners (an organization's are not in its
+// list), and right after a Start that worked, while GitHub still reports the runners offline. After a Start
+// that failed, processes GitHub did not vouch for can be another project's, so the set stays off.
 function isSetOn(row: RunnerView, shown: RunnerView | undefined, now: number): boolean {
-  const isStarting = shown !== undefined && isInStartGrace(shown, now) && !shown.isStartFailed
-  return row.isOn && (row.online === undefined || row.online > 0 || isStarting)
+  if (!row.isOn) return false
+  if (shown?.isStartFailed) return !row.isOffline && !isUnread(row)
+  return !row.isOffline || (shown !== undefined && isInStartGrace(shown, now))
 }
 
 // A reading takes seconds of `gh` calls. What the buttons set meanwhile (Start's grace, Stop's
 // question) comes from the row as it is now, not as it was when the reading began. Stop's question
 // ends with the job it asked about (busy 0), so the next job is asked about again; a failed busy read
-// (undefined) keeps it.
+// (undefined) keeps it. A reload can reorder the list, so a row takes these only from its own label.
 export function mergeReading(reading: RunnerView[], shown: RunnerView[] | undefined, now: number): RunnerView[] {
   return reading.map((row, i) => {
-    const before = shown?.[i]
+    const before = shown?.[i]?.label === row.label ? shown[i] : undefined
     const isOn = isSetOn(row, before, now)
     return {
       ...row,
       isOn,
       startedAt: before?.startedAt,
       // A failed Start stands until the runners come up or Start is pressed again.
-      isStartFailed: before?.isStartFailed && before.label === row.label && !isOn ? true : undefined,
+      isStartFailed: before?.isStartFailed && !isOn ? true : undefined,
       isConfirming: Boolean(before?.isConfirming) && isOn && row.busy !== 0,
     }
   })

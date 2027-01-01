@@ -4,8 +4,9 @@
 //   label      what the band calls it
 //   processes  process names that all run while the runners are up (tasklist on Windows, pgrep -f
 //              elsewhere). Another project's runners can have the same names, so with a `repo` a
-//              set is on when they all run here and GitHub reports one of its runners online. Without
-//              a `repo`, or an answer from GitHub, the processes decide
+//              set is on when they all run here and GitHub reports one of its runners online. The
+//              processes decide without a `repo` or an answer from GitHub, and when a repo lists no
+//              runners, as with an organization's
 //   repo       'owner/name', or a list of them, whose runners are shown by name and state, with the
 //              queued runs and scheduled workflows summed across the list (needs `gh`); optional
 //              Schedules are read from each repo's default branch, the one cron runs.
@@ -33,9 +34,14 @@
 //     ],
 //     wsl: { distro: 'Ubuntu', disk: 'C:/Users/me/AppData/Local/wsl/{id}/ext4.vhdx' },
 //   },
+// The start script runs `./svc.sh start` in each runner's folder: booting WSL brings a service back only
+// when WSL was off, and another project can keep it up.
+//
 // A runner on Windows itself adds 'Runner.Listener' to `processes`. Installed as a service, it stops with
-// `Stop-Service` and the exact name in its folder's `.service` file, which needs an administrator's rights.
-// Ending its process with `Stop-Process` is no stop: the service starts it again.
+// `Stop-Service` and the exact name in its folder's `.service` file, which needs an administrator's rights,
+// and ending its process is no stop: the service starts it again. One started by a script has no service,
+// and stops by its own folder in PowerShell:
+//   Get-Process Runner.Listener | Where-Object Path -like 'C:\actions-runner\*' | Stop-Process
 
 export type Runner = {
   label: string

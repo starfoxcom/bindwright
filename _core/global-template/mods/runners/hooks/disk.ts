@@ -11,7 +11,8 @@ export const COMPACT_GAP_BYTES = 10 * GIB
 export const GROWTH_FLAG_BYTES = 5 * GIB
 export const WEEK_MS = 7 * 24 * 60 * 60_000
 
-// While the row is on: the data inside needs df, which boots the distro, so it is read more often than the file size.
+// While the processes of a set on the disk run (for `vmmemWSL`, while WSL is up): the data inside needs df,
+// which boots the distro, so it is read more often than the file size.
 export const USED_READ_MS = 60_000
 export const SIZE_READ_MS = 15 * 60_000
 // A check that fires a little early still counts as a full interval, so a 60 s check reads df every time.
@@ -23,7 +24,8 @@ const SPARSE_SLACK_BYTES = MIB
 export type DiskRecord = {
   sizeAt?: number
   usedAt?: number
-  /** The runner's on state at the last check: a start reads both figures, a stop the file size. */
+  /** Whether the processes of a set on the disk ran at the last check: a start reads both figures, a stop
+   * the file size. */
   isOn?: boolean
   /** The file's allocated bytes. */
   diskBytes?: number
