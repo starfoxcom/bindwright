@@ -8,6 +8,15 @@
 //   'my-game': [
 //     ['docker', 'compose', 'stop'],
 //   ],
+//
+// Other projects may still be at work, so a command here stops only this
+// project's own things. For local CI runners, stop each runner by its own
+// service. `wsl --shutdown`, `Stop-Service actions.runner.*` and a stop by
+// program name also end the runners of other projects, in the middle of their
+// jobs, and so does `wsl --terminate` for those in the same distro. A set that
+// the `runners` mod starts on demand comes back when a run waits, so have a
+// script of yours stop it and also create its `<label>.hold` file, which that
+// mod's `hooks/rules.ts` describes.
 export const STOP_COMMANDS: Record<string, readonly (readonly string[])[]> = {}
 
 /** The stop commands for a project root, matched on its folder name, case-insensitively. */

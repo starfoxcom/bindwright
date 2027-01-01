@@ -82,7 +82,7 @@ Options are `userConfig` fields in each mod's `.claude-plugin/plugin.json`: thos
 `shared-pc` and `skill-check` have no options. Three mods keep a user-editable list in code instead, because the entries are regular expressions and argv lists:
 
 - `shared-pc/hooks/rules.ts`: what counts as heavy work. Global light and heavy lists ship filled in; `projects` ships empty, with a commented example of a per-project entry.
-- `usage-guard/hooks/rules.ts`: `STOP_COMMANDS`, the commands that stop a project's background work at wrap-up. Ships empty, with a commented example.
+- `usage-guard/hooks/rules.ts`: `STOP_COMMANDS`, the commands that stop a project's background work at wrap-up, each of which stops only that project's own things. Ships empty, with a commented example.
 - `runners/hooks/rules.ts`: `RUNNERS`, each runner set's label, process names, repo, Start and Stop commands, and whether it starts and stops on demand. Ships empty, with a commented example.
 
 `/bindwright:update` brings each list current like the mod's other files (its step 5 has the rule), with one exception: on a mod installed before Bindwright kept an install record, the list is kept either way, and the newer shipped copy goes beside it as `rules.ts.new`.
