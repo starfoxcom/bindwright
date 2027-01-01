@@ -32,6 +32,18 @@ checks: one
 # npm, each review job downloads the
 # official Node build into its temp folder, checked against a pinned
 # checksum, to install the CLI.
+# The first job of each review workflow runs before this file is read, so it
+# stays on GitHub's machines whatever `runner` says. A private repo whose
+# Actions budget is spent is refused those machines, and its PRs then wait
+# for a gate that never reports. The repository variable REVIEW_GATE_RUNNER
+# moves that job, every other review job and the size check to one runner, and
+# `runner` is then not used:
+#   gh variable set REVIEW_GATE_RUNNER --body '["self-hosted", "linux"]'
+# Its value is a JSON list of labels; with any other text that is not JSON no
+# job starts, and the gate stays closed. Set it only on a private repo, since
+# the first job and the size check start for anyone who can open a PR. The
+# size check also needs python3's venv module. To go back:
+#   gh variable delete REVIEW_GATE_RUNNER
 runner: ubuntu-latest
 
 # The review that runs on every PR with reviewable files. Its backup runs
