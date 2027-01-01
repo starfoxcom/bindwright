@@ -1,0 +1,3 @@
+### Added
+
+- **Local runners on Linux and macOS clean up after each job.** `/bindwright:local-runners` now offers a script that runs after every job. It deletes the actions the job downloaded, which the next job fetches again anyway, and that runner's logs and review transcripts older than a day. While the runner's folder is over a limit you pick (3,000 MB when you pick none), it also deletes the oldest tool versions, which the jobs that need them download again. Nothing outside the runner's folder is touched except the transcripts of its own reviews. On Windows the offer stays a step in a workflow that deletes old logs.
