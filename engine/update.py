@@ -639,10 +639,10 @@ def _base_to_keep(before, path, ours, wrote):
     held = before.get("held")
     landed = held.get(path) if isinstance(held, dict) else None
 
-    def holds(text):
-        return isinstance(text, str) and _has_landed(ours, base, text, git_merge)
+    def holds(start, text):
+        return isinstance(text, str) and _has_landed(ours, start, text, git_merge)
 
-    return landed if holds(landed) and not holds(wrote) else base
+    return landed if holds(base, landed) and not holds(landed, wrote) else base
 
 
 def keep_base(root, paths, state_json):

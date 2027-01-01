@@ -177,6 +177,26 @@ test("a file restored only after the next update is offered again", needsPython,
   }
 });
 
+test("a release that takes a shipped change back reaches the file after another hold", needsPython, async () => {
+  for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
+    const run = (flags, input) => JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
+    let today;
+    const repo = await makeRepo((r) => {
+      today = r.read(LICENSE);
+      const shipped = lastYear(today);
+      r.pristine.files[LICENSE] = today; // the release before the change, and the one after it
+      r.pristine.held = { [LICENSE]: shipped };
+      r.write(LICENSE, shipped + ownLine);
+    });
+    assert.ok(run(["--update", repo.at("")]).merged.includes(LICENSE), cmd);
+    repo.write(LICENSE, lastYear(today) + ownLine); // restored
+    run(["--keep-base", repo.at("")], JSON.stringify({ paths: [LICENSE] }));
+    assert.ok(run(["--update", repo.at("")]).merged.includes(LICENSE), `${cmd}: offered again`);
+    assert.equal(repo.read(LICENSE), today + ownLine, cmd);
+    rmSync(repo.at(""), { recursive: true, force: true });
+  }
+});
+
 // What the repo's copy of LICENSE holds after a hold. `copy` edits this year's text, `base` makes the
 // one the record keeps, and `year` is the one the next update renders.
 const heldCopies = [
