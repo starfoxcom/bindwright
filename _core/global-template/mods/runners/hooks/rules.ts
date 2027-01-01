@@ -4,9 +4,9 @@
 //   label      what the band calls it
 //   processes  process names that all run while the runners are up (tasklist on Windows, pgrep -f
 //              elsewhere). Another project's runners can have the same names, so with a `repo` a
-//              set is on when they all run here and GitHub reports one of its runners online. The
-//              processes decide without a `repo` or an answer from GitHub, and when a repo lists no
-//              runners, as with an organization's
+//              set is off when GitHub lists its runners and none is online, except for two minutes
+//              after a Start that worked. After a Start that failed, it stays off until one is
+//              online. The processes decide alone when GitHub lists no runner for the set
 //   repo       'owner/name', or a list of them, whose runners are shown by name and state, with the
 //              queued runs and scheduled workflows summed across the list (needs `gh`); optional
 //              Schedules are read from each repo's default branch, the one cron runs.

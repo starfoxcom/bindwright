@@ -21,9 +21,10 @@ import {
   WEEK_MS,
 } from '../hooks/disk'
 import {
-  busyOf, clockTime, isListed, mergeReading, pgrepPattern, pressResult, reposOf, rowText, sumOf,
+  busyOf, clockTime, gitHubAnswer, isListed, mergeReading, pgrepPattern, pressResult, reposOf, rowText,
+  sumOf,
 } from '../hooks/register'
-import type { RunnerView } from '../types'
+import type { RunnerState, RunnerView } from '../types'
 
 // The shipped rules.ts is empty, so the drawn row is tested through the machine's list file, which
 // the tests fake.
@@ -354,13 +355,13 @@ test("the newer of the stored record and the session's own is used, the own one 
 })
 
 test('a reading keeps a Start or Stop pressed while it was being taken', () => {
-  const reading: RunnerView[] = [{ label: 'runners', isOn: true, online: 0, isOffline: true }]
+  const reading: RunnerView[] = [{ label: 'runners', isOn: true, online: 0, gitHub: 'offline' }]
   const pressed: RunnerView[] = [{ label: 'runners', isOn: true, startedAt: NOW, isConfirming: true }]
   expect(mergeReading(reading, pressed, NOW)).toEqual([{ ...reading[0], startedAt: NOW, isConfirming: true }])
   // The confirm question ends once the runner is off; nothing pressed keeps nothing.
   const off: RunnerView[] = [{ label: 'runners', isOn: false }]
   expect(mergeReading(off, pressed, NOW)).toEqual([{ ...off[0], startedAt: NOW, isConfirming: false }])
-  const online: RunnerView[] = [{ label: 'runners', isOn: true, online: 1 }]
+  const online: RunnerView[] = [{ label: 'runners', isOn: true, online: 1, gitHub: 'online' }]
   const untouched = { ...online[0], startedAt: undefined, isConfirming: false }
   expect(mergeReading(online, undefined, NOW)).toEqual([untouched])
   // The job it asked about has ended: the next Stop asks again if a new one starts.
@@ -373,10 +374,10 @@ test('a reading keeps a Start or Stop pressed while it was being taken', () => {
   expect(mergeReading(reading, pressedFailed, NOW)[0]).toMatchObject({ isOn: false, isStartFailed: true })
   expect(mergeReading(online, pressedFailed, NOW)[0]?.isStartFailed).toBeUndefined()
   // Without an answer from GitHub nothing shows that its own runners came up.
-  const unread: RunnerView[] = [{ label: 'runners', isOn: true, projects: ['my-game'] }]
+  const unread: RunnerView[] = [{ label: 'runners', isOn: true, projects: ['my-game'], gitHub: 'unsure' }]
   expect(mergeReading(unread, pressedFailed, NOW)[0]).toMatchObject({ isOn: false, isStartFailed: true })
   // After a reload reorders the list, another runner at that index inherits nothing of it.
-  const other: RunnerView[] = [{ label: 'other', isOn: true, online: 0, isOffline: true }]
+  const other: RunnerView[] = [{ label: 'other', isOn: true, online: 0, gitHub: 'offline' }]
   const pressedAll = [{ ...pressed[0]!, isStartFailed: true }]
   const clean = { ...other[0], isOn: false, startedAt: undefined, isStartFailed: undefined, isConfirming: false }
   expect(mergeReading(other, pressedAll, NOW)).toEqual([clean])
@@ -385,8 +386,32 @@ test('a reading keeps a Start or Stop pressed while it was being taken', () => {
   expect(rowText(failedRow, NOW, hhmm)).toBe('runners off · 0 online · start failed')
 })
 
+test("a set's state for each mix of its repos' runner lists, plain and after a failed Start", () => {
+  const up: RunnerState[] = [{ name: 'a-1', state: 'busy' }]
+  const down: RunnerState[] = [{ name: 'b-1', state: 'offline' }]
+  const cases: [name: string, lists: (RunnerState[] | null)[], isOn: boolean, isOnAfterFailure: boolean][] = [
+    ['no repo', [], true, true],
+    ['lists none', [[]], true, true],
+    ['one online', [up], true, true],
+    ['one online, one unread', [up, null], true, true],
+    ['one online, one offline', [up, down], true, true],
+    ['all offline', [down, down], false, false],
+    ['one offline, one unread', [down, null], true, false],
+    ['one offline, one lists none', [down, []], true, false],
+    ['one unread, one lists none', [null, []], true, false],
+    ['unread', [null], true, false],
+  ]
+  const failed: RunnerView[] = [{ label: 'runners', isOn: false, isStartFailed: true }]
+  for (const [name, lists, isOn, isOnAfterFailure] of cases) {
+    const reading: RunnerView[] = [{ label: 'runners', isOn: true, gitHub: gitHubAnswer(lists) }]
+    const after = mergeReading(reading, failed, NOW)[0]
+    expect([name, mergeReading(reading, undefined, NOW)[0]?.isOn, after?.isOn, after?.isStartFailed])
+      .toEqual([name, isOn, isOnAfterFailure, isOnAfterFailure ? undefined : true])
+  }
+})
+
 test('a set is on for two minutes after Start while GitHub still reports its runners offline', () => {
-  const reading: RunnerView[] = [{ label: 'runners', isOn: true, online: 0, isOffline: true }]
+  const reading: RunnerView[] = [{ label: 'runners', isOn: true, online: 0, gitHub: 'offline' }]
   const started: RunnerView[] = [{ label: 'runners', isOn: false, startedAt: NOW }]
   expect(mergeReading(reading, started, NOW + 119_999)[0]?.isOn).toBe(true)
   expect(mergeReading(reading, started, NOW + 120_000)[0]?.isOn).toBe(false)

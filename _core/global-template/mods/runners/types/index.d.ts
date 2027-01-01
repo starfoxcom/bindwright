@@ -6,14 +6,15 @@ export type RunnerView = {
   label: string
   /** The names, without their owner, of the repos the set serves; empty when it lists none. */
   projects?: string[]
-  /** Every process the entry names runs here and, when GitHub lists the set's runners, one of them is online.
-   * For two minutes after a Start that worked the processes decide alone. */
+  /** Every process the entry names runs here, and GitHub's answer does not rule the set out: an 'offline' one
+   * does, past the two minutes after a Start that worked, and after a Start that failed so does 'unsure'. */
   isOn: boolean
   /** Runners GitHub reports online, and how many of those are running a job. */
   online?: number
   busy?: number
-  /** GitHub lists runners for every repo the set serves, and none of them is online. */
-  isOffline?: boolean
+  /** 'online': one of the set's runners is. 'offline': every repo lists runners, none online. 'unsure': none
+   * online in what could be read, and a repo gave no answer or lists none. Absent: GitHub lists none at all. */
+  gitHub?: 'online' | 'offline' | 'unsure'
   /** The runners of the repos the set serves, each repo's list in row order; absent when a read failed. */
   runners?: RunnerState[]
   /** Runs waiting for a runner. */

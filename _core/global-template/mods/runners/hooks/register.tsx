@@ -238,6 +238,14 @@ function diskShareOf(runners: Runner[], index: number): DiskShare {
   return keys.indexOf(key) === index ? 'alone' : 'shared'
 }
 
+/** What GitHub's runner lists, one per repo and null where the read failed, say about the set as a whole.
+ * One runner online is enough, whatever the other lists say. */
+export function gitHubAnswer(lists: (RunnerState[] | null)[]): RunnerView['gitHub'] {
+  if (lists.some(list => (onlineCountOf(list) ?? 0) > 0)) return 'online'
+  if (lists.every(list => list?.length === 0)) return undefined
+  return lists.every(list => list !== null && list.length > 0) ? 'offline' : 'unsure'
+}
+
 // The row's isOn is whether the set's processes run here; mergeReading settles it with GitHub's answer.
 async function readRunner($: Engine, runner: Runner, isProcessUp: boolean, now: number): Promise<RunnerView> {
   const row: RunnerView = { label: runner.label, isOn: isProcessUp }
@@ -249,7 +257,7 @@ async function readRunner($: Engine, runner: Runner, isProcessUp: boolean, now: 
   row.online = sumOf(lists.map(onlineCountOf))
   row.busy = busyOf(lists.map(busyCountOf))
   row.runners = readLists.length === repos.length ? orderRunners(readLists) : undefined
-  row.isOffline = row.online === 0 && readLists.every(list => list.length > 0)
+  row.gitHub = gitHubAnswer(lists)
   row.queued = sumOf(await Promise.all(repos.map(async repo => (await queued($, repo)) ?? undefined)))
   const texts = (await Promise.all(repos.map(repo => workflowTexts($, repo, now)))).flat()
   row.nextRun = soonestRun(texts, now) ?? undefined
@@ -259,17 +267,15 @@ async function readRunner($: Engine, runner: Runner, isProcessUp: boolean, now: 
 const isInStartGrace = ({ startedAt }: RunnerView, now: number): boolean =>
   startedAt !== undefined && now - startedAt < START_GRACE_MS
 
-const isUnread = (row: RunnerView): boolean => row.projects !== undefined && row.runners === undefined
-
-// Another project's runners can have the same process names, and GitHub lists a repo's runners on every
-// computer, so a set whose runners GitHub lists is on only when both agree. Otherwise its processes decide:
-// without a repo, without an answer, for a repo that lists no runners (an organization's are not in its
-// list), and right after a Start that worked, while GitHub still reports the runners offline. After a Start
-// that failed, processes GitHub did not vouch for can be another project's, so the set stays off.
+// Another project's runners can have the same process names, so running processes alone do not prove that
+// the set is on. When GitHub lists no runner for it (no repo, or an organization's runners, which a repo does
+// not list), they are all there is to go by. After a Start that failed, only a runner online proves it;
+// otherwise an unsure answer is no reason to call it off, and an offline one is, past Start's grace.
 function isSetOn(row: RunnerView, shown: RunnerView | undefined, now: number): boolean {
   if (!row.isOn) return false
-  if (shown?.isStartFailed) return !row.isOffline && !isUnread(row)
-  return !row.isOffline || (shown !== undefined && isInStartGrace(shown, now))
+  if (row.gitHub === undefined || row.gitHub === 'online') return true
+  if (shown?.isStartFailed) return false
+  return row.gitHub === 'unsure' || (shown !== undefined && isInStartGrace(shown, now))
 }
 
 // A reading takes seconds of `gh` calls. What the buttons set meanwhile (Start's grace, Stop's
@@ -436,7 +442,7 @@ async function pressStop($: Engine, index: number): Promise<void> {
 }
 
 /** What a Start press leaves on its row. A command that timed out may still have started the runners, so a
- * failure stands only until one of them is online. */
+ * failure stands only until the set is on. */
 export function pressResult(isStartFailed: boolean, now: number): Pick<RunnerView, 'startedAt' | 'isStartFailed'> {
   return { startedAt: now, isStartFailed }
 }
