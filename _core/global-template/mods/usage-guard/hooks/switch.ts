@@ -48,8 +48,10 @@ async function ownerOf(
   const windows = rateLimits.map(limit => `${limit.kind} ${Date.parse(limit.resetsAt ?? '')}`)
   const held = await read($, figures)
   if (held && windows.every(window => held.windows.includes(window))) return held.account
-  await update($, figures, () => ({ account: account?.id, windows }))
-  return account?.id
+  // A failed login read names nobody: the next check asks again.
+  if (!account) return undefined
+  await update($, figures, () => ({ account: account.id, windows }))
+  return account.id
 }
 
 export async function seeLogin($: EngineInterface, now: number): Promise<SwitchSeen> {

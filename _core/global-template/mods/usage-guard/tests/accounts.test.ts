@@ -85,6 +85,40 @@ for (const [name, limits, isLifted] of PARTIAL_READINGS) {
   })
 }
 
+test('a login that cannot be read when the new account\'s figures come ends the pause once it can', LONG,
+  async ($, on) => {
+    const seen = world(on)
+    signIn(seen, 'acct-pro', 'Pro')
+    await start($)
+    await doWork($)
+    seen.limits = HOT
+    await endTurn($)
+    seen.files.set(CONFIG, '{')
+    seen.limits = WEEK_ONLY
+    await seen.clock.advance(61_000)
+    signIn(seen, 'acct-ultra')
+    await seen.clock.advance(61_000)
+
+    expect(pauseOf(seen)?.isAccountLift).toBe(true)
+  })
+
+test('an idle session on the old account\'s figures reads no early reset into a pause made on the new one', LONG,
+  async ($, on) => {
+    const seen = world(on)
+    signIn(seen, 'acct-ultra')
+    await start($)
+    seen.limits = ROOMY
+    await endTurn($)
+    signIn(seen, 'acct-pro', 'Pro')
+    // Another session spent the new account's window, which resets an hour before the one this session still reads.
+    const window = { kinds: ['five_hour'], resetsAt: RESET, wakeAt: WAKE, percentUsed: 97 }
+    seen.files.set(PAUSE_FILE,
+      JSON.stringify({ ...window, status: 'active', triggeredBy: 'sess-b', account: 'acct-pro' }))
+    await seen.clock.advance(61_000)
+
+    expect([pauseOf(seen)?.status, pauseOf(seen)?.wakeAt]).toEqual(['active', WAKE])
+  })
+
 test('a turn that ends on the old account\'s figures after a switch pauses on the old account', LONG,
   async ($, on) => {
     const seen = world(on)

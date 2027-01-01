@@ -482,7 +482,7 @@ async function check($: EngineInterface): Promise<void> {
   const login = await seeLogin($, now)
   let pause = await readPause($)
   // Another account's windows reset at their own times, which is no early reset of the paused ones.
-  const isSameAccount = !pause?.account || !login.account || pause.account === login.account.id
+  const isSameAccount = !pause?.account || pause.account === login.figuresOf
   if (pause && isSameAccount) pause = await endIfResetEarly($, pause, now)
   if (pause) pause = await endIfSwitched($, pause, login)
   if (pause && pause.status !== 'cancelled' && pause.wakeAt <= now) await resumeEarly($, pause, now)
