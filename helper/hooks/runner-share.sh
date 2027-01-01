@@ -125,6 +125,8 @@ update() {
     mkdir "$temp/program"
     tar -xzf "$temp/$archive" -C "$temp/program" --no-same-owner ./bin ./externals
     chmod -R a+rX,go-w "$temp/program"
+    # On disk before it has its name: a power cut could otherwise leave empty files in a copy that looks whole.
+    sync -f "$temp/program"
     mv "$temp/program" "$store/$version"
   fi
   ln -sfn "$version" "$store/.next"
