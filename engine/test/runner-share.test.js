@@ -5,8 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync } from "node:fs";
-import { readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -25,7 +25,7 @@ case "$1" in
   show) [ "$2 $4" = "-p --value" ] && cat "$5/$3" ;;
   is-active) [ "$(cat "$3/MainPID")" != 0 ] ;;
   restart) [ -d "$2" ] && echo "restart $2" >> calls ;;
-  daemon-reload) ;;
+  daemon-reload) [ ! -e fails ] ;;
   enable) [ "$*" = "enable --now --quiet ci-runner-update.timer" ] && echo timer >> calls ;;
   *) exit 1 ;;
 esac`;
@@ -36,7 +36,7 @@ case "$*" in
   *) exit 22 ;;
 esac`;
 const RUNUSER = `#!/bin/bash
-[ "$1 $2 $3" = "-u gh-runner --" ] && shift 3 && exec "$@"`;
+[ "$1 $2 $3 $PWD" = "-u gh-runner -- /" ] && shift 3 && exec "$@"`;
 
 function onComputer(check) {
   const fake = realpathSync(mkdtempSync(join(tmpdir(), "runner-share-")));
@@ -81,12 +81,13 @@ function onComputer(check) {
       chmodSync(put(join(fake, "path", name), text), 0o755);
     }
     mkdirSync(units, { recursive: true });
+    put(join(root, "sys", "fs", "cgroup", "cgroup.controllers"), "memory\n");
     put(join(fake, "program", "bin", "Runner.Listener"), "9.1.0");
     put(join(fake, "program", "externals", "node"), "9.1.0");
     put(join(fake, "program", "config.sh"), "");
     shell("tar", "-czf", join(fake, "program.tar.gz"), "-C", join(fake, "program"), ".");
     release(createHash("sha256").update(readFileSync(join(fake, "program.tar.gz"))).digest("hex"));
-    check({ store, units, put, runner, release, share, calls });
+    check({ fake, store, units, put, runner, release, share, calls });
   } finally {
     rmSync(fake, { recursive: true, force: true });
   }
@@ -135,11 +136,12 @@ test("attached runners use the copy and share one limit, and detached ones have 
   onComputer(({ units, runner, share, calls }) => {
     const [one, two] = [runner("one"), runner("two")];
     isOk(share("update"));
-    isOk(share("attach", "my-game", "6000", one, two));
-    assert.equal(text(units, "runners-my_game.slice"), "[Slice]\nMemoryHigh=5000M\nMemoryMax=6000M\n");
+    isOk(share("attach", "me/my-game", "6000", one, two));
+    assert.equal(text(units, "runners-me-my:game.slice"), "[Slice]\nMemoryHigh=5000M\nMemoryMax=6000M\n");
+    assert.match(text(units, "ci-runner-update.service"), /^ExecStart=\/bin\/bash ".*\/runner-share\.sh" update$/m);
     for (const [name, folder] of [["one", one], ["two", two]]) {
       const dropIn = text(units, `${unitOf(name)}.d`, "shared-program.conf");
-      assert.match(dropIn, /^Slice=runners-my_game\.slice$/m);
+      assert.match(dropIn, /^Slice=runners-me-my:game\.slice$/m);
       assert.match(dropIn, new RegExp(`^BindReadOnlyPaths=.*/opt/ci-runner/current/bin:${folder}/bin$`, "m"));
       assert.deepEqual(readdirSync(join(folder, "bin")), []);
     }
@@ -152,17 +154,69 @@ test("attached runners use the copy and share one limit, and detached ones have 
   });
 });
 
+test("a runner that updated itself gives up its linked program, and no link is written through", linux, () => {
+  onComputer(({ put, runner, share }) => {
+    const folder = runner("one");
+    const outside = dirname(put(join(folder, "..", "outside", "file"), "not the runner's"));
+    isOk(share("update"));
+    const link = () => {
+      for (const part of ["bin", "externals"]) {
+        renameSync(join(folder, part), join(folder, `${part}.8.0.0`));
+        symlinkSync(join(folder, `${part}.8.0.0`), join(folder, part));
+      }
+    };
+    link();
+    isOk(share("attach", "me/game", "6000", folder));
+    assert.deepEqual(readdirSync(folder).sort(), ["bin", "externals"]);
+    assert.ok(["bin", "externals"].every((part) => lstatSync(join(folder, part)).isDirectory()));
+
+    rmSync(join(folder, "bin"), { recursive: true });
+    symlinkSync(outside, join(folder, "bin"));
+    isOk(share("detach", folder));
+    assert.equal(text(folder, "bin", "Runner.Listener"), "9.1.0");
+    assert.deepEqual(readdirSync(outside), ["file"]);
+  });
+});
+
+test("repos of two owners, or with names that look alike, each get a limit of their own", linux, () => {
+  onComputer(({ units, runner, share }) => {
+    isOk(share("update"));
+    const repos = ["me/app", "org/app", "me-org/app", "me/org-app", "me/org_app", "me/org.app"];
+    repos.forEach((repo, i) => isOk(share("attach", repo, `${1200 * (i + 1)}`, runner(`r${i}`))));
+    const limits = readdirSync(units).filter((name) => name.endsWith(".slice")).map((name) => text(units, name));
+    assert.equal(new Set(limits).size, repos.length);
+  });
+});
+
+test("a runner keeps its program until systemd has the shared one for it", linux, () => {
+  onComputer(({ fake, put, runner, share }) => {
+    const folder = runner("one");
+    isOk(share("update"));
+    const reload = put(join(fake, "systemd", "fails"), "");
+    assert.equal(share("attach", "me/game", "6000", folder).status, 1);
+    assert.equal(text(folder, "bin", "Runner.Listener"), "own");
+    rmSync(reload);
+    isOk(share("attach", "me/game", "6000", folder));
+    assert.deepEqual(readdirSync(join(folder, "bin")), []);
+
+    const controllers = join(fake, "root", "sys", "fs", "cgroup", "cgroup.controllers");
+    rmSync(controllers);
+    assert.match(share("attach", "me/game", "6000", folder).stderr, /needs cgroup v2/);
+  });
+});
+
 test("nothing changes for a runner that runs, a folder with no service, or a bad limit", linux, () => {
   onComputer(({ units, put, runner, share }) => {
     const [off, on] = [runner("off"), runner("on", { pid: 10 })];
     const stranger = dirname(put(join(off, "..", "stranger", "bin", "file"), "own"));
-    const attach = (limit, ...folders) => share("attach", "game", limit, ...folders);
+    const attach = (limit, ...folders) => share("attach", "me/game", limit, ...folders);
     assert.equal(attach("6000", off).status, 1, "with no shared program yet");
     isOk(share("update"));
     const refused = {
       "a runner that runs": attach("6000", off, on),
       "a folder with no service": attach("6000", off, dirname(stranger)),
       "a limit that is no number": attach("6GB", off),
+      "a repo without its owner": share("attach", "game", "6000", off),
       "a runner that has its own program": share("detach", off),
     };
     for (const [name, run] of Object.entries(refused)) {

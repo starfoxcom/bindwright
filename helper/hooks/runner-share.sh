@@ -1,12 +1,15 @@
 #!/bin/bash
 # One read-only copy of GitHub's runner program for every runner on this computer, and one memory limit for
-# the runners of a repo together. For Linux with systemd, WSL included; run it as root, from a place only
-# root can write.
+# the runners of a repo together. For Linux with systemd and cgroup v2, WSL included; run it as root, from a
+# place only root can write. Not for a runner that takes jobs with a `container:`: Docker mounts the runner's
+# externals folder into those, and outside the runner's own service that folder is empty.
 #
-#   runner-share.sh update                            fetch the newest release when it is not the copy in use
-#   runner-share.sh attach <name> <MB> <folder>...    the runners in these folders use the copy, and together
-#                                                     hold at most that much memory
-#   runner-share.sh detach <folder>...                give them a copy of their own again, with no limit
+#   runner-share.sh update
+#       fetch the newest release when it is not the copy in use
+#   runner-share.sh attach <owner>/<repo> <MB> <folder>...
+#       the repo's runners in these folders use the copy, and together hold at most that much memory
+#   runner-share.sh detach <folder>...
+#       give them a copy of their own again, with no limit; one registered with --disableupdate never updates it
 #
 # attach also sets up the daily update, since a runner on a read-only copy cannot replace its program itself
 # and GitHub gives no job to one that is a month behind. Accounts, registrations and work folders stay each
@@ -116,7 +119,12 @@ update() {
   # for the next day's update, or for whoever stops it.
   for unit in $(attached_units); do
     systemctl is-active --quiet "$unit" || continue
-    runs_on "$unit" "$version" || has_job "$unit" || systemctl restart "$unit"
+    ! runs_on "$unit" "$version" || continue
+    if has_job "$unit"; then
+      echo "$unit has a job, so it takes $version at a later update."
+    else
+      systemctl restart "$unit"
+    fi
   done
   for old in "$store"/[0-9]*; do
     [ "$old" != "$store/$version" ] || continue
@@ -129,6 +137,19 @@ update() {
   echo "The shared runner program is $version."
 }
 
+# Empties the places of a runner's program, as the runner's own account, since its jobs could have put a link
+# there. A runner that updated itself has links there too, to bin.<version> and externals.<version> beside them.
+clear_program() {
+  local owner=$1 folder=$2
+  as_owner "$owner" rm -rf "$folder/bin" "$folder/externals" "$folder"/bin.* "$folder"/externals.*
+  as_owner "$owner" mkdir "$folder/bin" "$folder/externals"
+}
+
+# From a folder every account can enter, since the one root called this from may be closed to this account.
+as_owner() {
+  (cd / && runuser -u "$1" -- "${@:2}")
+}
+
 daily_update() {
   cat > "$units/ci-runner-update.service" <<UNIT
 [Unit]
@@ -138,7 +159,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=$(realpath "$0") update
+ExecStart=/bin/bash "$(realpath "$0")" update
 UNIT
   cat > "$units/ci-runner-update.timer" <<'UNIT'
 [Unit]
@@ -158,11 +179,15 @@ attach() {
   local name=$1 limit_mb=$2 slice folder unit owner
   shift 2
   [[ "$limit_mb" =~ ^[1-9][0-9]*$ ]] || fail "the limit is a whole number of MB, not $limit_mb"
+  [[ "$name" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || fail "the repo is <owner>/<repo>, not $name"
+  # Without it nothing shows here which processes a runner has, and the memory limit does not hold.
+  [ -e "$root/sys/fs/cgroup/cgroup.controllers" ] || fail "this needs cgroup v2, which this system does not use"
   [ -d "$store/current/bin" ] || fail "no shared program yet; run update first"
   for folder in "$@"; do stopped_unit_of "$folder" > /dev/null; done
-  # A dash in a slice's name would put it inside another one. Above five sixths of the limit the kernel takes
-  # back memory first, so a job near the limit gets slower before it fails.
-  slice="runners-$(printf '%s' "$name" | tr -c 'A-Za-z0-9' '_').slice"
+  # A dash in a slice's name puts it inside another one: the repo's goes inside its owner's, and its own dashes
+  # become colons, which no repo's name has, so no two repos get one slice. Above five sixths of the limit the
+  # kernel takes back memory first, so a job near the limit gets slower before it fails.
+  slice="runners-$(tr -- '-/' ':-' <<< "$name").slice"
   printf '[Slice]\nMemoryHigh=%sM\nMemoryMax=%sM\n' $((limit_mb * 5 / 6)) "$limit_mb" > "$units/$slice"
   for folder in "$@"; do
     unit=$(stopped_unit_of "$folder")
@@ -176,15 +201,18 @@ OOMPolicy=continue
 BindReadOnlyPaths=$store/current/bin:$folder/bin
 BindReadOnlyPaths=$store/current/externals:$folder/externals
 UNIT
-    # The two folders stay, as the places the copy is mounted on. Here and in detach the runner's own account
-    # writes in its folder, since its jobs could have put a link there.
-    owner=$(systemctl show -p User --value "$unit")
-    runuser -u "$owner" -- find "$folder/bin" "$folder/externals" -mindepth 1 -delete
-    echo "$unit uses the shared program, in $slice."
   done
   daily_update
   systemctl daemon-reload
   systemctl enable --now --quiet ci-runner-update.timer
+  # Only now that every runner gets the copy at its next start. The two folders stay, as the places it is
+  # mounted on.
+  for folder in "$@"; do
+    unit=$(stopped_unit_of "$folder")
+    owner=$(systemctl show -p User --value "$unit")
+    clear_program "$owner" "$(realpath -e "$folder")"
+    echo "$unit uses the shared program, in $slice."
+  done
 }
 
 detach() {
@@ -194,19 +222,21 @@ detach() {
     folder=$(realpath -e "$folder")
     [ -e "$units/$unit.d/$drop_in" ] || fail "$unit does not use the shared program"
     owner=$(systemctl show -p User --value "$unit")
-    runuser -u "$owner" -- cp -R "$store/current/bin" "$store/current/externals" "$folder/"
-    runuser -u "$owner" -- chmod -R u+w "$folder/bin" "$folder/externals"
+    clear_program "$owner" "$folder"
+    as_owner "$owner" cp -R "$store/current/bin" "$store/current/externals" "$folder/"
+    as_owner "$owner" chmod -R u+w "$folder/bin" "$folder/externals"
     rm "$units/$unit.d/$drop_in"
-    echo "$unit has a program of its own again."
+    systemctl daemon-reload
+    echo "$unit has a program of its own again. If it was registered with --disableupdate, register it again" \
+      "without that to keep it, since GitHub gives no job to a runner a month behind."
   done
-  systemctl daemon-reload
 }
 
 command=${1:-}
 [ $# -eq 0 ] || shift
 case "$command" in
   update) update ;;
-  attach) [ $# -ge 3 ] || fail "attach <name> <MB> <folder>..."; attach "$@" ;;
+  attach) [ $# -ge 3 ] || fail "attach <owner>/<repo> <MB> <folder>..."; attach "$@" ;;
   detach) [ $# -ge 1 ] || fail "detach <folder>..."; detach "$@" ;;
   *) fail "update, attach or detach" ;;
 esac
