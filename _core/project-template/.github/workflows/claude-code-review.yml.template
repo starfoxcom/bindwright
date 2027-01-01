@@ -207,7 +207,14 @@ jobs:
       - name: Read the gate settings
         id: settings
         run: |
-          echo "gate_sha=$(git rev-parse HEAD)" | tee -a "$GITHUB_OUTPUT"
+          # Only this folder's own clone: git also looks further up, where a
+          # reused runner's workspace can hold a PR's commit. With Git before
+          # 2.28, checkout downloads these files without a clone.
+          if ! gate_sha=$(git --git-dir=.git rev-parse --verify HEAD); then
+            echo "::error::The review gate's files came without their Git clone. The runner needs Git 2.28 or newer."
+            exit 1
+          fi
+          echo "gate_sha=$gate_sha" | tee -a "$GITHUB_OUTPUT"
           if ! out=$(python3 -I .github/scripts/review_gate.py settings); then
             echo "::error::Bad review gate settings: $out"
             exit 1

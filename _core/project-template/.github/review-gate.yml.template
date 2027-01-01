@@ -40,9 +40,10 @@ checks: one
 # `runner` is then not used:
 #   gh variable set REVIEW_GATE_RUNNER --body '["self-hosted", "linux"]'
 # Its value is a JSON list of labels; with any other text that is not JSON no
-# job starts, and the gate stays closed. Set it only on a private repo, since
-# the first job and the size check start for anyone who can open a PR. The
-# size check also needs python3's venv module. To go back:
+# job starts, so the gate never reports on a new commit. Set it only on a
+# private repo, since the first job and the size check start for anyone who
+# can open a PR. The first job needs Git 2.28 or newer, and the size check
+# python3's venv module. To go back:
 #   gh variable delete REVIEW_GATE_RUNNER
 runner: ubuntu-latest
 
