@@ -1352,16 +1352,15 @@ class GuardHookTest(unittest.TestCase):
         for (command, words), result in self.each((
                 (r"gh a $env:TEMP\app.zip -R o/b", ["gh", "a", "\0\\app.zip", "-R", "o/b"]),
                 ("gh a $D/x.zip; gh b $D\\$E.y", ["gh", "a", "\0/x.zip", "gh", "b", "\0\\\0.y"]),
-                (r'gh a "see $D\a -R o/b" $D\x', ["gh", "a", "see \0\\a -R o/b", "\0\\x"]),
-                (r"gh a 'see $D\a -R' $D\x", ["gh", "a", r"see $D\a -R", "\0\\x"]),
+                (r'gh a "see $D\a -join" $D\x-split', ["gh", "a", "see \0\\a -join", "\0\\x-split"]),
+                (r"gh a 'see $D\a -R' $D\x c=$E d-split.y", ["gh", "a", r"see $D\a -R", "\0\\x", "c=\0", "d-split.y"]),
                 ("gh a $D\\x\r\ngh b 2>&1 | c", ["gh", "a", "\0\\x", "gh", "b", "c"]),
                 ("gh a $D\\x 'y\r\xa0\x85-R'", ["gh", "a", "\0\\x", "y\r\xa0\x85-R"]),
                 # Anything but plain pieces, each apart from the next, leaves the command unread.
-                *((each, None) for each in (
-                    r"gh a $D\x(1)", r'gh a $D\x"b c"', r"gh a $D\x,b", "gh a $D/*.zip", r"(gh a $D\x)", r"gh a $D\x$",
-                    r"gh a $D\x it's it's", r'gh a $D\x "y" + "z"', r"gh a $D\x -Join $y", r"gh a $D\x >$y",
-                    r"gh a $D\x #y", r'gh a $D\x "$(gh b)"', "gh a $D\\x `\n; gh b", "gh a $D\\x --%\ngh b",
-                    "gh a $D\\x\r-R", 'gh a $D\\x "y`n"', "gh a $D\\x y\x85-R", "gh a $D\\x y\xa0-R"))),
+                *(("gh a $D\\x" + rest, None) for rest in (
+                    "(1)", '"b c"', ",b", "*.zip", "; (gh b)", "$", " it's it's", ' "y" + "z"', " -Join $y", " >$y",
+                    " $y-z", " -$y", " @y-z", " -y:z", " y$z::a", "; b- c", " b=\"c d='e'\"", " #y", ' "$(gh b)"',
+                    " `\n; c", " --%\ngh b", "\r-R", ' "y`n"', " y\x85-R", " y\xa0-R"))),
                 lambda command, words: subprocess.run(["node", script, "powershell"], input=command.encode("utf-8"),
                                                       capture_output=True, timeout=60)):
             with self.subTest(command=command):

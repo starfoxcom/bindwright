@@ -112,21 +112,24 @@ const PS_JOINED_QUOTE = /(^|[\s;|(])([A-Za-z_][\w.-]*=)(['"])/g;
 
 // It also fails on a bare word that starts with a variable and goes on as a path (`$env:TEMP\a.zip`), which PowerShell
 // reads as the same text in double quotes. The word is put in quotes only in a command made of nothing but the pieces
-// below, each apart from the next, since the grammar can misread other text and report no error. `-join` and `-split`
-// are out too: it takes either for an operator, and joins the words around it into one.
+// below, each apart from the next, since the grammar can misread other text and report no error: it splits `$a-b` in
+// two, and takes `-join` and `-split` for operators that make one word of those around them.
 const PS_GAP = /[ \t\n;|&]|\r\n/.source;
 const PS_STRING = /"(?:[^"$`]|""|\$(?!\())*"|'(?:[^']|'')*'/.source;
-const PS_WORD = /=|2>&1|(?=[^\s;|&]*[\p{L}\p{N}])(?:[\p{L}\p{N}_.\\/:~+=@%-]|\$(?=[\p{L}\p{N}_]))+/u.source;
-const PS_PLAIN = new RegExp(`^(?:(?:${PS_GAP})*(?:${PS_STRING}|${PS_WORD})(?=${PS_GAP}|$))*(?:${PS_GAP})*$`, "u");
-const PS_OPERATOR = /-(?:join|split)(?![\p{L}\p{N}_-])/iu;
-const PS_PIECE = new RegExp(`${PS_STRING}|${PS_WORD}`, "gu");
-const PS_BARE_PATH = /^\$(?:[\p{L}\p{N}_]+:)?[\p{L}\p{N}_]+[\\/]/u;
+const PS_VARIABLE = /\$(?:[\p{L}\p{N}_]+:)?[\p{L}\p{N}_]+/u.source;
+const PS_REST = /(?:[\p{L}\p{N}_.\\/=-]|:(?!:)|\$(?=[\p{L}\p{N}_]))*(?<!-)/u.source;
+const PS_PATH = `${PS_VARIABLE}[\\\\/]${PS_REST}`;
+const PS_FLAG = /(?!-(?:join|split)\b)--?\p{L}[\p{L}\p{N}_.\\/=-]*(?<!-)/u.source;
+const PS_NAME = `[._\\\\/]*[\\p{L}\\p{N}]${PS_REST}`;
+const PS_WORD = [PS_STRING, PS_PATH, PS_VARIABLE, PS_FLAG, PS_NAME, "=", "2>&1"].join("|");
+const PS_PIECE = new RegExp(`${PS_GAP}|(?:${PS_WORD})(?=${PS_GAP}|$)`, "giuy");
+const PS_BARE_PATH = new RegExp(`^${PS_PATH}$`, "u");
 
-// The source's tree, or when it does not parse, that of its spelling with the paths in quotes, if it is a plain one.
-function parsePowershell(parser, source) {
-  const tree = parser.parse(source);
-  if (!tree.rootNode.hasError || !PS_PLAIN.test(source) || PS_OPERATOR.test(source)) return tree;
-  return parser.parse(source.replace(PS_PIECE, (piece) => (PS_BARE_PATH.test(piece) ? `"${piece}"` : piece)));
+// The source with its bare paths in quotes, or null when it is not plain all the way through.
+function pathsInQuotes(source) {
+  const pieces = source.match(PS_PIECE) ?? [];
+  if (pieces.join("") !== source) return null;
+  return pieces.map((piece) => (PS_BARE_PATH.test(piece) ? `"${piece}"` : piece)).join("");
 }
 
 async function powershellWords(command) {
@@ -141,10 +144,11 @@ async function powershellWords(command) {
   parser.setLanguage(await Language.load(path.join(PARSERS, "tree-sitter-powershell.wasm")));
   // PowerShell takes typographic quotes as quotes; the grammar knows only the plain ones.
   const source = command.replace(/[“”„]/g, '"').replace(/[‘’‚‛]/g, "'");
-  let tree = parsePowershell(parser, source);
-  if (tree.rootNode.hasError) {
-    const moved = parsePowershell(parser, source.replace(PS_JOINED_QUOTE, "$1$3$2"));
-    if (!moved.rootNode.hasError) tree = moved;
+  let tree = parser.parse(source);
+  for (const respell of [pathsInQuotes, (text) => text.replace(PS_JOINED_QUOTE, "$1$3$2")]) {
+    const other = tree.rootNode.hasError ? respell(source) : null;
+    const read = other === null ? tree : parser.parse(other);
+    if (!read.rootNode.hasError) tree = read;
   }
   let unreadable = tree.rootNode.hasError;
   const commands = [];
