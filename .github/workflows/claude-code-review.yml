@@ -956,7 +956,7 @@ jobs:
 
         ## Step 3 — Return the review
 
-        You do not post anything. End the session by returning your answer as structured output: `review` holds the full comment body (at most 60,000 characters), which the workflow posts on the PR as you wrote it (with a hidden line it adds under the first), and `deep_request` holds the Step 4 request, or an empty string when you did not escalate. The workflow posts the review first, then the request, so PR readers see the decision first.
+        You do not post anything. End the session by returning your answer as structured output: `review` holds the full comment body (at most 60,000 characters and at most 98,000 bytes in UTF-8, so a review in a non-Latin script has to stay shorter), which the workflow posts on the PR as you wrote it (with a hidden line it adds under the first), and `deep_request` holds the Step 4 request, or an empty string when you did not escalate. The workflow posts the review first, then the request, so PR readers see the decision first.
 
         **Verdict is BINARY** — only 🔴 (Blocking) or 🟢 (LGTM). No middle ground.
 
