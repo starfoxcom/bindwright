@@ -29,6 +29,8 @@ class PathsOfAPrivateRelease(TwoRepos):
              f"gh release create v1 'my dir\\\\' {PRIVATE_RELEASE}"),
             ("Windows folder and a name in variables with a slash between them", "PowerShell",
              f'$D = "C:\\my dir"; $N = "app.zip"; gh release create v1 "$D/$N" {PRIVATE_RELEASE}'),
+            ("posted file in a folder a variable names with a slash, not there yet", "PowerShell",
+             'gh pr comment 5 -R o/private-tool --body-file "$env:TEMP/$name.md"'),
             ("read of an address built from a variable with escaped quotes in its filter", "PowerShell",
              f"gh api \"repos/o/public-tool/issues/$N\" --jq 'select(.title | test(\\\"{WORD}\\\"))'"),
         )
@@ -47,6 +49,8 @@ class PathsOfAPrivateRelease(TwoRepos):
              f'gh release create v1 "$D\\" {PRIVATE_RELEASE}'),
             ("bare folder that ends in a backslash and takes in the repo", "PowerShell",
              f"gh release create v1 dist-$V\\ {PRIVATE_RELEASE}"),
+            ("posted file with a backslash before its variable, not there yet, and no listed word", "PowerShell",
+             'gh pr comment 5 -R o/private-tool --body-file "$env:TEMP\\$name.md"'),
             ("folder in plain text with a space that takes in the repo", "PowerShell",
              f"gh release create v1 'my dir\\' {PRIVATE_RELEASE}"),
             ("title with a quoted part in its middle that takes in the repo", "PowerShell",
