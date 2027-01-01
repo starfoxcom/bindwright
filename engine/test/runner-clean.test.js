@@ -33,7 +33,8 @@ function onRunner(check) {
     return file;
   };
   const clean = (env = {}) =>
-    spawnSync("sh", [script], {
+    // The runner starts a hook with `bash -e`, where a command that fails ends the script and fails the job.
+    spawnSync("bash", ["-e", script], {
       encoding: "utf8",
       env: { PATH: process.env.PATH, HOME: join(root, "home"), RUNNER_WORKSPACE: join(work, "repo"), ...env },
     });

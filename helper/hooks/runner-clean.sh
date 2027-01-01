@@ -2,8 +2,10 @@
 # Runs after every job of a self-hosted runner on Linux or macOS, which the runner's .env names in
 # ACTIONS_RUNNER_HOOK_JOB_COMPLETED. It deletes what no later job opens, then the oldest tool
 # versions while the runner's folder is over RUNNER_DISK_MB (3000 unless the .env sets it). A
-# runner takes one job at a time, so nothing of its own folder is in use meanwhile. A failed delete
-# never fails the job.
+# runner takes one job at a time, so nothing of its own folder is in use meanwhile.
+
+# The runner starts this with `bash -e`, where one failed delete would end it and fail the job.
+set +e
 set -u
 
 limit_mb="${RUNNER_DISK_MB:-3000}"
