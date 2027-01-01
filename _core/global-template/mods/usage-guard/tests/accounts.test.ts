@@ -59,9 +59,12 @@ test('a switch to an account with room ends the pause and resumes the saved work
 })
 
 const WEEK_ONLY = [{ kind: 'seven_day', percentUsed: 13, resetsAt: new Date(NOW + 2 * 24 * 3_600_000).toISOString() }]
+// The paused account's own weekly window, which its reading still holds once the spent 5-hour one is gone from it.
+const OLD_WEEK = [{ kind: 'seven_day', percentUsed: 60, resetsAt: new Date(NOW + 5 * 24 * 3_600_000).toISOString() }]
 const PARTIAL_READINGS: [string, World['limits'], boolean | undefined][] = [
   ['to an account with no 5-hour window ends a pause on one', WEEK_ONLY, true],
   ['leaves the pause on while no window is read yet', [], undefined],
+  ['leaves the pause on while only the old account\'s weekly window is read', OLD_WEEK, undefined],
 ]
 for (const [name, limits, isLifted] of PARTIAL_READINGS) {
   test(`a switch ${name}`, LONG, async ($, on) => {
@@ -69,11 +72,11 @@ for (const [name, limits, isLifted] of PARTIAL_READINGS) {
     signIn(seen, 'acct-pro', 'Pro')
     await start($)
     await doWork($)
-    seen.limits = HOT
+    seen.limits = [...HOT, ...OLD_WEEK]
     await endTurn($)
     signIn(seen, 'acct-ultra')
     seen.limits = limits
-    // No turn: a paused session sits idle, and its check each minute sees the new login.
+    // No turn: a paused session sits idle, and its check each minute reads the limits it has.
     await seen.clock.advance(61_000)
 
     expect([pauseOf(seen)?.isAccountLift, resumes(seen).length]).toEqual([isLifted, isLifted ? 1 : 0])
