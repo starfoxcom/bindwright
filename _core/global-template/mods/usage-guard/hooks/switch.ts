@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, SessionRateLimit } from 'claude-code'
 
 import { type Account, isLiftedBySwitch, readAccount } from './account'
 import { readMark } from './armstore'
@@ -13,18 +13,23 @@ import { notice } from './say'
 
 const armedWake = atom({ plugin: 'usage-guard', key: 'armed' } as const, null)
 const accountView = atom({ plugin: 'usage-guard', key: 'account' } as const, null)
+const figures = atom({ plugin: 'usage-guard', key: 'figures' } as const, null)
 
-/** What a check knows of the login: the account signed in. */
-export type SwitchSeen = { account: Account | undefined; now: number }
+/** What a check knows of the login: the account signed in, this session's plan figures and whose they are. */
+export type SwitchSeen = {
+  account: Account | undefined
+  rateLimits: readonly SessionRateLimit[]
+  /** The id of the account the figures belong to, which after a switch stays the old one until new ones come. */
+  figuresOf: string | undefined
+  now: number
+}
 
 // A switch to an account with room ends a pause made on another one as an early reset does, but with no fence: the
-// new account's windows run on their own clock. Plan readings carry no account, so a session the new login has not
-// reached yet still reads the old account's windows; the ended pause names them (`isSwitchedAway`).
+// new account's windows run on their own clock. Only a session that reads the new account's figures ends it; one
+// that still reads the old account's windows meets them by name in the ended pause (`isSwitchedAway`).
 export async function endIfSwitched($: EngineInterface, pause: Pause, seen: SwitchSeen): Promise<Pause> {
-  // Most checks see no switch at all: read the plan figures only when one may have happened.
-  if (!pause.account || !seen.account || seen.account.id === pause.account) return pause
-  const { rateLimits } = await $.session.usage().catch(() => ({ rateLimits: [] }))
-  if (!isLiftedBySwitch(pause, seen.account, rateLimits, { ...seen, wrapUpAt: live.wrapUpAt })) return pause
+  if (!seen.account || seen.figuresOf !== seen.account.id) return pause
+  if (!isLiftedBySwitch(pause, seen.account, seen.rateLimits, { ...seen, wrapUpAt: live.wrapUpAt })) return pause
   const lifted = await changePause($, current => {
     const forward = bringForward(pause, current, seen.now)
     return forward && { ...forward, isAccountLift: true }
@@ -35,8 +40,24 @@ export async function endIfSwitched($: EngineInterface, pause: Pause, seen: Swit
   return lifted.value ?? pause
 }
 
+// Plan figures carry no account, and an idle session keeps its last ones after a switch. So the account on record
+// counts as theirs only from the check that first sees a window (a kind and its reset) the figures did not hold.
+async function ownerOf(
+  $: EngineInterface, rateLimits: readonly SessionRateLimit[], account: Account | undefined,
+): Promise<string | undefined> {
+  const windows = rateLimits.map(limit => `${limit.kind} ${Date.parse(limit.resetsAt ?? '')}`)
+  const held = await read($, figures)
+  if (held && windows.every(window => held.windows.includes(window))) return held.account
+  // A failed login read names nobody: the next check asks again.
+  if (!account) return undefined
+  await update($, figures, () => ({ account: account.id, windows }))
+  return account.id
+}
+
 export async function seeLogin($: EngineInterface, now: number): Promise<SwitchSeen> {
-  return { account: await readAccount($), now }
+  const account = await readAccount($)
+  const { rateLimits } = await $.session.usage().catch(() => ({ rateLimits: [] }))
+  return { account, rateLimits, figuresOf: await ownerOf($, rateLimits, account), now }
 }
 
 /** The card about an arm set by hand that a switch held back when it ended the pause, for the arm at `wakeAt`. */

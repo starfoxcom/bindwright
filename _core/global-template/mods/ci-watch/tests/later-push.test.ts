@@ -1,6 +1,6 @@
 import { type Engine, expect, test } from 'claude-code/testing'
 
-import { DEVELOP_SHA, HEAD_SHA, OWN_WORK, type Seen, world } from './world'
+import { DEVELOP_SHA, HEAD_SHA, MAIN_SHA, MERGE_SHA, OWN_WORK, type Seen, world } from './world'
 
 // A push that changes the own work of an open PR this session watches waits for that round's research, as opening
 // the PR did; a push that leaves the PR's own diff as it was, or sends nothing to its branch, goes on.
@@ -25,11 +25,33 @@ const TYPE_CHANGE = [
 type On = Parameters<typeof world>[0]
 
 type Call = { tool: string; command: string; agentId?: string }
+// A cascade's own commit: git's merge of main into develop.
+const CASCADE_MERGE = [MERGE_SHA, DEVELOP_SHA, MAIN_SHA]
 type PushRow = { name: string; state?: Partial<Seen>; call?: Partial<Call>; lookups?: number; refused: boolean }
 const PUSH_ROWS: PushRow[] = [
   { name: 'a push that leaves the PR\'s own diff as it was, as a merge of its base, goes on', refused: false },
   { name: 'a push of new work is refused', state: NEW_WORK, refused: true },
   { name: 'a push of new work after five fresh lookups goes on', state: NEW_WORK, lookups: 5, refused: false },
+  {
+    name: 'a push that takes main into an open cascade again goes on, as its only own commits are git\'s merges',
+    state: { ...NEW_WORK, localCommits: [CASCADE_MERGE] },
+    refused: false,
+  },
+  {
+    name: 'a push that leaves the PR with no commit of its own goes on',
+    state: { ...NEW_WORK, localCommits: [] },
+    refused: false,
+  },
+  {
+    name: 'a push that adds a plain commit to a cascade is refused',
+    state: { ...NEW_WORK, localCommits: [CASCADE_MERGE, [HEAD_SHA, MERGE_SHA]] },
+    refused: true,
+  },
+  {
+    name: 'a push of a cascade merge git does not rebuild, as one with an edit in it, is refused',
+    state: { ...NEW_WORK, localCommits: [CASCADE_MERGE], trees: { [MERGE_SHA]: 'b'.repeat(40) } },
+    refused: true,
+  },
   {
     name: 'a push whose new work only reindents the PR\'s own lines is refused',
     state: { ownWork: { [LOCAL]: OWN_WORK.replace('+new', '+  new') } },

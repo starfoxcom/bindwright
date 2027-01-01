@@ -141,6 +141,9 @@ declare module 'claude-code' {
       wake: NextWake | null
       /** The card about an arm set by hand that a switch held back, until answered. */
       account: { card: { label: string; wakeAt: number } | null } | null
+      /** The plan windows of the last reading that brought a new one, each as its kind and reset, and the id of
+       * their account. */
+      figures: { account: string; windows: string[] } | null
       /** What the last press on the arm card did, shown in its place until dismissed. */
       armNote: string | null
       /** A closed session's arm that never ran, or its saved work, offered here; then what the press did. */
