@@ -384,6 +384,9 @@ test('a reading keeps a Start or Stop pressed while it was being taken', () => {
   expect(mergeReading(other, pressed, NOW)).toEqual([clean])
   const failedRow = mergeReading(reading, pressedFailed, NOW)[0]!
   expect(rowText(failedRow, NOW, hhmm)).toBe('runners off · 0 online · start failed')
+  // A runner online for one check ends the failure, and the next check gets no grace from that Start.
+  const recovered = mergeReading(online, pressedFailed, NOW)
+  expect(mergeReading(reading, recovered, NOW + 60_000)[0]).toMatchObject({ isOn: false, startedAt: undefined })
 })
 
 test("a set's state for each mix of its repos' runner lists, plain and after a failed Start", () => {
@@ -610,13 +613,14 @@ const WSL = { distro: 'Ubuntu', disk: 'C:/wsl/ext4.vhdx' }
 const DISK_KEY = 'disk:c:/wsl/ext4.vhdx'
 const WSL_LISTED = [{ label: 'local', processes: ['Runner.Listener'], wsl: WSL }]
 type StoreMode = 'working' | 'failing' | 'read-only'
-type Host = { isUp: boolean; isStatFailing: boolean }
+// stopsAtGitHub: WSL is shut down while a check waits on `gh`. boots: how often df ran with WSL down.
+type Host = { isUp: boolean; isStatFailing: boolean; stopsAtGitHub: boolean; boots: number }
 // The disk's stat call: node with the file as its one argument.
 const isStatRun = (argv: readonly string[]): boolean => argv[0] === 'node' && argv.length === 4
 function wslMachine(on: On, mode: StoreMode, seed?: DiskRecord, listed: unknown[] = WSL_LISTED) {
   const runs: string[][] = []
   const store = new Map<string, unknown>(seed ? [[DISK_KEY, seed]] : [])
-  const host: Host = { isUp: true, isStatFailing: false }
+  const host: Host = { isUp: true, isStatFailing: false, stopsAtGitHub: false, boots: 0 }
   const clock = mock.clock(on, { now: NOW })
   mock.env(on, { USERPROFILE: 'C:/Users/me', OS: 'Windows_NT' })
   on('fs.read', ($, e) => {
@@ -635,6 +639,8 @@ function wslMachine(on: On, mode: StoreMode, seed?: DiskRecord, listed: unknown[
   on('process.run', ($, e) => {
     runs.push([...e.argv])
     const isStat = isStatRun(e.argv)
+    if (e.argv[0] === 'gh' && host.stopsAtGitHub) host.isUp = false
+    if (e.argv[0] === 'wsl.exe' && !host.isUp) host.boots += 1
     if (isStat && host.isStatFailing) return { value: { exitCode: 1, stdout: '', stderr: 'EBUSY' } } as never
     const stdout =
       e.argv[0] === 'tasklist'
@@ -706,6 +712,15 @@ test('a stop reads the file size, retries it after a failure, and never runs df 
   expect(counts()).toEqual([1, 3])
   await clock.advance(60_000)
   expect(counts()).toEqual([1, 3])
+})
+
+test('a check never boots WSL again when it is shut down during the calls to GitHub', async ($, on) => {
+  const listed = ['a', 'b'].map(name => ({ ...WSL_LISTED[0], label: name, repo: `me/${name}` }))
+  const { host, clock, counts } = wslMachine(on, 'working', undefined, listed)
+  host.stopsAtGitHub = true
+  await startSession($)
+  await clock.advance(1_000)
+  expect([counts(), host.boots]).toEqual([[1, 1], 0])
 })
 
 test('/runners shows its arguments in the menu, lists them on help and names each runner', async ($, on) => {

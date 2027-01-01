@@ -3,10 +3,11 @@
 // ~/.claude/mods-data/runners/runners.json (read at session start, after this list). Each entry:
 //   label      what the band calls it
 //   processes  process names that all run while the runners are up (tasklist on Windows, pgrep -f
-//              elsewhere). Another project's runners can have the same names, so with a `repo` a
-//              set is off when GitHub lists its runners and none is online, except for two minutes
+//              elsewhere). Another project's runners can have the same names, so a set is off when
+//              GitHub lists runners for every `repo` of it and none is online, except for two minutes
 //              after a Start that worked. After a Start that failed, it stays off until one is
-//              online. The processes decide alone when GitHub lists no runner for the set
+//              online, unless GitHub lists no runner for any of its repos. In every other case the
+//              processes decide alone
 //   repo       'owner/name', or a list of them, whose runners are shown by name and state, with the
 //              queued runs and scheduled workflows summed across the list (needs `gh`); optional
 //              Schedules are read from each repo's default branch, the one cron runs.

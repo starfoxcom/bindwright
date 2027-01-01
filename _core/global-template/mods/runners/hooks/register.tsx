@@ -297,20 +297,27 @@ export function mergeReading(reading: RunnerView[], shown: RunnerView[] | undefi
   })
 }
 
+// The disk figures of each set's row, none for a set that shares its disk with a later one.
+async function readDisks($: Engine, runners: Runner[], areUp: boolean[], now: number): Promise<DiskFields[]> {
+  const disks: DiskFields[] = []
+  for (const [index, runner] of runners.entries()) {
+    const isInUse = runners.some((other, i) => areUp[i] && diskKeyOf(other) === diskKeyOf(runner))
+    disks.push(diskShareOf(runners, index) === 'hidden' ? {} : await readDisk($, runner, isInUse, now))
+  }
+  return disks
+}
+
 async function readAll($: Engine): Promise<void> {
   const now = await $.clock.now()
   const runners = [...live.runners]
   const areUp: boolean[] = []
   for (const runner of runners) areUp.push(await isUp($, runner))
+  // Before any `gh` call, which can take seconds: df would boot a distro that was shut down meanwhile.
+  const disks = await readDisks($, runners, areUp, now)
   const reading: RunnerView[] = []
   for (const [index, runner] of runners.entries()) {
-    const row = await readRunner($, runner, areUp[index] === true, now)
-    const share = diskShareOf(runners, index)
-    if (share !== 'hidden') {
-      const isDiskInUse = runners.some((other, i) => areUp[i] && diskKeyOf(other) === diskKeyOf(runner))
-      Object.assign(row, await readDisk($, runner, isDiskInUse, now))
-    }
-    reading.push(share === 'shared' ? { ...row, isDiskShared: true } : row)
+    const row = { ...(await readRunner($, runner, areUp[index] === true, now)), ...disks[index] }
+    reading.push(diskShareOf(runners, index) === 'shared' ? { ...row, isDiskShared: true } : row)
   }
   await update($, view, shown => ({ rows: mergeReading(reading, shown?.rows, now) }))
 }
@@ -441,10 +448,10 @@ async function pressStop($: Engine, index: number): Promise<void> {
   await check($).catch(() => undefined)
 }
 
-/** What a Start press leaves on its row. A command that timed out may still have started the runners, so a
- * failure stands only until the set is on. */
+/** What a Start press leaves on its row: the time of a Start that worked, or the failure. A command that timed
+ * out may still have started the runners, so a failure stands only until the set is on. */
 export function pressResult(isStartFailed: boolean, now: number): Pick<RunnerView, 'startedAt' | 'isStartFailed'> {
-  return { startedAt: now, isStartFailed }
+  return { startedAt: isStartFailed ? undefined : now, isStartFailed }
 }
 
 // A set serving one repo named as its label adds nothing after the label: 'my-game on', not 'my-game on (my-game)'.

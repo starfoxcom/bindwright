@@ -21,7 +21,7 @@ export type RunnerView = {
   queued?: number
   /** The soonest scheduled run on the default branch, ms since the epoch (cron is UTC). */
   nextRun?: number
-  /** When Start was pressed: GitHub reports the runners offline for a minute or two after. */
+  /** When a Start that worked was pressed: GitHub reports the runners offline for a minute or two after. */
   startedAt?: number
   /** The last Start press's command failed to launch, exited non-zero or timed out. */
   isStartFailed?: boolean
