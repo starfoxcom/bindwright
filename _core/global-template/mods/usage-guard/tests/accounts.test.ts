@@ -58,6 +58,106 @@ test('a switch to an account with room ends the pause and resumes the saved work
   expect(card.text).toBe('Signed in with an account that has room. Sessions are resuming their saved work.')
 })
 
+const WEEK_ONLY = [{ kind: 'seven_day', percentUsed: 13, resetsAt: new Date(NOW + 2 * 24 * 3_600_000).toISOString() }]
+// The paused account's own weekly window.
+const OLD_WEEK = [{ kind: 'seven_day', percentUsed: 60, resetsAt: new Date(NOW + 5 * 24 * 3_600_000).toISOString() }]
+const PARTIAL_READINGS: [string, World['limits'], boolean | undefined][] = [
+  ['to an account with no 5-hour window ends a pause on one', WEEK_ONLY, true],
+  ['leaves the pause on while no window is read yet', [], undefined],
+  ['leaves the pause on while only the old account\'s weekly window is read', OLD_WEEK, undefined],
+  ['leaves the pause on while an older, lower reading of the paused window is read',
+    [{ kind: 'five_hour', percentUsed: 30, resetsAt: RESET }], undefined],
+]
+for (const [name, limits, isLifted] of PARTIAL_READINGS) {
+  test(`a switch ${name}`, LONG, async ($, on) => {
+    const seen = world(on)
+    signIn(seen, 'acct-pro', 'Pro')
+    await start($)
+    await doWork($)
+    seen.limits = [...HOT, ...OLD_WEEK]
+    await endTurn($)
+    signIn(seen, 'acct-ultra')
+    seen.limits = limits
+    // No turn: a paused session sits idle, and its check each minute reads the limits it has.
+    await seen.clock.advance(61_000)
+
+    expect([pauseOf(seen)?.isAccountLift, resumes(seen).length]).toEqual([isLifted, isLifted ? 1 : 0])
+  })
+}
+
+test('a login that cannot be read when the new account\'s figures come ends the pause once it can', LONG,
+  async ($, on) => {
+    const seen = world(on)
+    signIn(seen, 'acct-pro', 'Pro')
+    await start($)
+    await doWork($)
+    seen.limits = HOT
+    await endTurn($)
+    seen.files.set(CONFIG, '{')
+    seen.limits = WEEK_ONLY
+    await seen.clock.advance(61_000)
+    signIn(seen, 'acct-ultra')
+    await seen.clock.advance(61_000)
+
+    expect(pauseOf(seen)?.isAccountLift).toBe(true)
+  })
+
+test('an idle session on the old account\'s figures reads no early reset into a pause made on the new one', LONG,
+  async ($, on) => {
+    const seen = world(on)
+    signIn(seen, 'acct-ultra')
+    await start($)
+    seen.limits = ROOMY
+    await endTurn($)
+    signIn(seen, 'acct-pro', 'Pro')
+    // Another session spent the new account's window, which resets an hour before the one this session still reads.
+    const window = { kinds: ['five_hour'], resetsAt: RESET, wakeAt: WAKE, percentUsed: 97 }
+    seen.files.set(PAUSE_FILE,
+      JSON.stringify({ ...window, status: 'active', triggeredBy: 'sess-b', account: 'acct-pro' }))
+    await seen.clock.advance(61_000)
+
+    expect([pauseOf(seen)?.status, pauseOf(seen)?.wakeAt]).toEqual(['active', WAKE])
+  })
+
+test('the new account\'s figures coming in the middle of a check are no early reset of the old one', LONG,
+  async ($, on) => {
+    const seen = world(on)
+    signIn(seen, 'acct-pro', 'Pro')
+    await start($)
+    await doWork($)
+    seen.limits = HOT
+    await endTurn($)
+    signIn(seen, 'acct-ultra')
+    // They land after the check has noted whose figures it holds, when it reads the pause.
+    let isNoted = false
+    seen.duringRead = path => {
+      if (path === CONFIG) isNoted = true
+      if (path !== PAUSE_FILE || !isNoted) return
+      seen.duringRead = undefined
+      seen.limits = ROOMY
+    }
+    await seen.clock.advance(61_000)
+    expect(seen.duringRead).toBe(undefined)
+    await seen.clock.advance(61_000)
+
+    expect(pauseOf(seen)?.isAccountLift).toBe(true)
+  })
+
+test('a turn that ends on the old account\'s figures after a switch pauses on the old account', LONG,
+  async ($, on) => {
+    const seen = world(on)
+    signIn(seen, 'acct-pro', 'Pro')
+    await start($)
+    await doWork($)
+    seen.limits = [{ kind: 'five_hour', percentUsed: 50, resetsAt: RESET }]
+    await endTurn($)
+    signIn(seen, 'acct-ultra')
+    seen.limits = HOT
+    await endTurn($)
+
+    expect(pauseOf(seen)?.account).toBe('acct-pro')
+  })
+
 test('a quiet wake lifted after a switch names the switch, not a reset', LONG, async ($, on) => {
   const seen = world(on)
   signIn(seen, 'acct-ultra')

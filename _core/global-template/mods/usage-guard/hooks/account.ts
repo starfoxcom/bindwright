@@ -45,9 +45,10 @@ export async function readAccount($: EngineInterface): Promise<Account | undefin
 }
 
 /**
- * A live pause made on another account, now that every limit the pause covers reads under the wrap-up line: the
- * switch left room, so the pause ends. A session the new login has not reached yet still reads the old account's
- * hot windows, so it never lifts the pause; one the login has reached does.
+ * A live pause made on another account, now that no limit the login reports is at the wrap-up line: the switch left
+ * room, so the pause ends. A plan can lack a limit the pause covers (Ultra has no 5-hour window), so one the login
+ * does not report is clear. `limits` are the login's own: the caller first checks whose they are (`figuresOf`).
+ * A session with no reading yet never lifts the pause.
  */
 export function isLiftedBySwitch(
   pause: Pause,
@@ -59,11 +60,11 @@ export function isLiftedBySwitch(
   if (!isLive || !pause.account || !account || account.id === pause.account) return false
   const isClear = (kind: string) => {
     const limit = limits.find(item => item.kind === kind)
-    return limit !== undefined && limit.percentUsed < s.wrapUpAt
+    return limit === undefined || limit.percentUsed < s.wrapUpAt
   }
   // Room on the new account means no window of it runs hot, not only the windows the pause covered.
   const isRoomy = hotLimits(limits, s.wrapUpAt).filter(limit => Date.parse(limit.resetsAt ?? '') > s.now).length === 0
-  return pause.kinds.length > 0 && pause.kinds.every(isClear) && isRoomy
+  return limits.length > 0 && pause.kinds.length > 0 && pause.kinds.every(isClear) && isRoomy
 }
 
 /** The card a session holding an arm set by hand shows after a switch. */
