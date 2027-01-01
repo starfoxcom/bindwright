@@ -72,7 +72,7 @@ Because `{{DEV_BRANCH}}` is the default branch, workflow changes are ordinary wo
 <!-- TOGGLE:default_branch_is_dev END -->
 <!-- TOGGLE:default_branch_is_dev:off START -->
 Because `{{MAIN_BRANCH}}` is the default branch, a change to `.github/workflows/` lands on `{{MAIN_BRANCH}}` first as a `hotfix/<name>` PR, then cascades to `{{DEV_BRANCH}}`. A workflow change made on a feature branch fails the review check.
-While `{{MAIN_BRANCH}}` holds no `.github/workflows/` folder yet, as before a first release, it also lacks the code and scripts the checks work on, so the checks of a hotfix PR cannot pass there, and a workflow change is ordinary work into `{{DEV_BRANCH}}`. Only the PR that first adds the AI review workflows goes to `{{MAIN_BRANCH}}` even then.
+Before the first release, while `{{MAIN_BRANCH}}` holds neither a `.github/workflows/` folder nor the code the checks work on, a hotfix PR's checks cannot pass there, so a workflow change is ordinary work into `{{DEV_BRANCH}}`. Only the PR that first adds the AI review workflows goes to `{{MAIN_BRANCH}}` even then.
 <!-- TOGGLE:code_host_github START -->
 
 Issue forms and templates (`.github/ISSUE_TEMPLATE/`) follow the same path: GitHub reads them only from the default branch, so a change merged into `{{DEV_BRANCH}}` stays invisible to everyone opening an issue until the next release. Land it as a `hotfix/<name>` PR too.
