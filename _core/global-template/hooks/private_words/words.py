@@ -28,11 +28,9 @@ HERE_STRING = re.compile(r"@'\r?\n.*\n'@", re.DOTALL)
 PLAIN_STRING = re.compile(r'"[^"$\x60]*"|\'[^\']*\'')
 NUMBER = re.compile(r"[\d.]+")
 VARIABLE = re.compile(r"\$\{?(?:\w+:)?(\w+)")
-# A backslash, the last of an odd number, at the end of a word or before a quote mark.
-OPEN_END = re.compile(r"(?<!\\)(?:\\\\)*\\(?:[\"'\s]|\Z)")
-# One that variables or a command follow up to the end of a PowerShell text, and a text that is empty.
-BUILT_END = re.compile(r"(?<!\\)(?:\\\\)*\\(?:\$[\w:]+|\$\{[^}]*\})*(?:\$\([^\\]*\))?(?:\$[\w:]+|\$\{[^}]*\})*\Z")
-EMPTY_TEXT = re.compile(r"([\"'])\1|\(\s*\)|\$null\b|::Empty\b", re.IGNORECASE)
+# A backslash that may end a PowerShell word: the last of an odd number, before anything but a letter, a
+# digit, _ . * or -.
+LAST_BACKSLASH = re.compile(r"(?<!\\)(?:\\\\)*\\(?![\\\w.*-])")
 # A part of a word that is a variable or what a command prints, and a word made of these and plain text.
 BUILT_PART = r"\$(?:\{\w+\}|\w+(?!\w)|[@*#?])|\$\([^(){}$\\\x60]*\)"
 
@@ -339,33 +337,17 @@ def option_values(args, options):
     return found
 
 
-def takes_in_next(args, line):
-    """Whether Windows PowerShell 5.1 may join the words after one of these to it: it puts quotes around a
-    word with a space, and a backslash at the end of it then makes the closing quote plain text. Only plain
-    text is read. Any other word may end that way when a backslash of the line ends a word or stands before
-    a quote, or when variables or a command end the word right after one and the line holds an empty text."""
-    if line.shell != "powershell":
-        return False
-    open_ended, empty = OPEN_END.search(line.raw), EMPTY_TEXT.search(line.raw)
-    for word in args[:-1]:
-        text = source(word)
-        # The parser leaves a quote or a backtick at the end of a bare word it does not read as PowerShell does.
-        is_cut = text.endswith(("'", '"')) or text.endswith("\x60") and not any(
-            text + quote in line.raw for quote in "'\"")
-        if is_text(word) and not is_cut:
-            if re.search(r"\s", text) and (len(text) - len(text.rstrip("\\"))) % 2:
-                return True
-        elif open_ended or empty and BUILT_END.search(text.rstrip("\"'")):
-            return True
-    return False
+def may_join_words(line):
+    """Whether Windows PowerShell 5.1 may join words of a line, an option among them: it puts quotes around
+    a word with a space, and a backslash at the end of that word makes the closing quote plain text. Only
+    where the line's backslashes stand is read, not which word or variable holds one."""
+    return line.shell == "powershell" and bool(LAST_BACKSLASH.search(line.raw))
 
 
 def hides_option(args, options, line, known=None):
     """Whether an option may stand where a command's words do not show it: in a name built at run time,
-    in braces, in a word that takes in the next ones, or in one nobody can read that is not the value of
-    an option. The word at known is left out of that last check alone."""
-    if takes_in_next(args, line):
-        return True
+    in braces, or in a word nobody can read that is not the value of an option. The word at known is
+    left out."""
     taken = option_values(args, options)
     held = {index for _, _, index in taken} | {known}
     return any("\0" in name for name, _, _ in taken) or any(

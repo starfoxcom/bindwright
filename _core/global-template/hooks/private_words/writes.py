@@ -10,8 +10,8 @@ from private_words.repos import (
 from private_words.words import (
     after_mark, change_folder, command_name, contents, elsewhere, flag_values, FOLDER_COMMANDS,
     Folders, has_braces, hides_option, is_built, is_many, is_option, is_text, joined_values, line_values,
-    may_be_anything, may_split, NUMBER, option_in, option_values, Options, parse_shell, read_file, readings,
-    shape, source, unwrap)
+    may_be_anything, may_join_words, may_split, NUMBER, option_in, option_values, Options, parse_shell, read_file,
+    readings, shape, source, unwrap)
 
 # What xargs adds to the command it runs.
 XARGS_WORDS = [{"dynamic": "$@", "shape": "\0", "canBeMany": True}]
@@ -217,14 +217,15 @@ def gh_action(args):
 
 def gh_options(args, line):
     """How the options of a gh write are read; None when its action or an option's name is built at run
-    time or an option may be hidden, since a word may then be a repo, a file or a text, and for a gh
-    issue develop that is not written out."""
+    time or an option may be hidden or joined to another word, since a word may then be a repo, a file or
+    a text, and for a gh issue develop that is not written out."""
     group, action = gh_action(args)
     if not isinstance(group, str) or not isinstance(action, str) or action not in GH_ACTIONS.get(group, ()):
         return None
     options = Options(GH_SWITCHES.get(f"{group} {action}", ""), "",
                       GH_LONGS if action == "review" else GH_LONGS | {"--comment"})
-    is_unread = hides_option(args, options, line) or action == "develop" and not is_written_out(args, options, line)
+    is_unread = may_join_words(line) or hides_option(args, options, line) or (
+        action == "develop" and not is_written_out(args, options, line))
     return None if is_unread else options
 
 

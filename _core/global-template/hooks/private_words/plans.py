@@ -29,10 +29,11 @@ UNCLEAR = (", and it is not clear which repo it goes to. Run it from its repo's 
            " plain text, with gh's --repo or in the address. Then write the command out: the action, the name of"
            " each option and the start of each word before git or gh in plain text, no braces outside quotes,"
            " $'...' only as the value of an option, and anything else the shell works out, such as a number, set"
-           " as a variable first and given in quotes, \"$NAME\". In PowerShell, let no backslash stand right before"
-           " a quote or at the end of a word or value, also in what a variable is built from, since Windows PowerShell"
-           " 5.1 can join the next words to it. A gh issue develop also needs its"
-           " issue in plain text, each variable right after its option, and only the options its --help lists.")
+           " as a variable first and given in quotes, \"$NAME\". In PowerShell, a backslash anywhere in the command"
+           " stands right before a letter, a digit or one of _ . * -, since Windows PowerShell 5.1 can join the next"
+           " words to one that ends in it: a path takes / elsewhere, and a text or filter that needs more goes in a"
+           " file or a command of its own. A gh issue develop also needs its issue in plain text, each variable"
+           " right after its option, and only the options its --help lists.")
 UNKNOWN_PAGE = (", and it is not clear which page the tab is on after a step back or forward. Open the page by"
                 " its address, then type again.")
 UNSEEN = "BLOCKED (private words): a listed word would go unseen in {}"
