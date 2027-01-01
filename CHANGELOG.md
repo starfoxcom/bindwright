@@ -10,7 +10,7 @@ New entries go in `changelog.d/`, one file per pull request; the release folds t
 
 ## [v8.35.0] — 2027-01-01
 
-Runners on your own computer can share one program and a memory limit, clean up after each job and start and stop by themselves, and reviews can move to one when a private repo's GitHub Actions budget is spent.
+On Linux with systemd, runners on your own computer can share one program and a memory limit, on Linux and macOS they can clean up after each job, and a private repo whose GitHub Actions budget is spent can move its reviews to its own runner.
 
 ### Added
 
