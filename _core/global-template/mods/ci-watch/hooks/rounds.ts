@@ -193,7 +193,9 @@ export function laterPushText(prs: readonly string[], topics: readonly string[],
     'topic since the last PR opened or took new work counts once), compare them, build the change on the ' +
     'simplest one that removes the whole class, tell the user which one won and why, then push; the push ' +
     "spends them. A push that leaves each PR's own diff as it was, such as a merge of its base, needs none, " +
-    'nor does one that leaves the PR only what a Bindwright update wrote (for the rest of an update after its helper ' +
+    'nor does one that leaves the PR only commits of protected branches whose rules require a pull request and ' +
+    "git's own merges of them, as when an open cascade takes `main` in again, " +
+    'nor one that leaves the PR only what a Bindwright update wrote (for the rest of an update after its helper ' +
     'pin, only as it moves to a later release or fills blank or "not known yet" cells of ' +
     '`docs/security-posture.md`) or only a marketplace pin of one plugin moved to a later release, on a branch that ' +
     "holds its base's tip, " +
@@ -202,7 +204,8 @@ export function laterPushText(prs: readonly string[], topics: readonly string[],
     '`git push` on the Bash tool, run on its own after the commit (a `cd <absolute path> &&` before it or a ' +
     '`-C <absolute path>` on it, naming the folder the shell is in already, changes nothing), is dry-run and ' +
     'compared, from a clone that holds the PR\'s ' +
-    'base branch tip (`git fetch` brings it). A plain push from another folder that may reach the PR\'s repo is read ' +
+    'base branch tip, and for a cascade that of each such branch (`git fetch` brings them). A plain push from ' +
+    'another folder that may reach the PR\'s repo is read ' +
     'in that folder\'s clone instead, and passes only when it names its remote and one branch, deletes nothing, ' +
     'follows no commit in the same command and leaves the PR only what such an update or pin move wrote, in a clone ' +
     'that holds the base\'s tip. Any other push, or any GitHub or git read that fails, counts ' +
