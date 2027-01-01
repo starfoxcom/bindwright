@@ -1169,13 +1169,20 @@ jobs:
           printf '%s\n' '* !diff -text !eol !working-tree-encoding !filter !ident' > .git/info/attributes
           git rm -rq --cached --ignore-unmatch . && git reset -q --hard
 
-      # The runner's own Python serves when it is 3.11 or newer, since setup-python leaves a copy of
-      # about 300 MB on a self-hosted runner. A python3 that is missing or does not run counts as none.
+      # The system's own Python serves when it is 3.11 or newer, since setup-python leaves a copy of
+      # about 300 MB on a self-hosted runner. Only /usr/bin/python3 counts: a version manager's python3
+      # reads files in the current folder, the PR's own here, to pick what it runs. A folder that holds
+      # a link to it goes first on PATH, so each later step runs that one. One that is missing or does
+      # not run counts as none.
       - name: Look for Python on the runner
         id: python
         shell: bash
         run: |
-          if python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+          python=/usr/bin/python3
+          if "$python" -I -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+            bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
+            ln -s "$python" "$bin/python3"
+            echo "$bin" >> "$GITHUB_PATH"
             echo "found=yes" >> "$GITHUB_OUTPUT"
           fi
 
@@ -2615,12 +2622,16 @@ jobs:
         shell: bash
         run: echo "::warning title=Self-hosted review runner::Post review ran on a self-hosted runner. It holds the run's GitHub token and the review app's token, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
 
-      # As in the routine review: the runner's own Python when it is new enough.
+      # As in the routine review: the system's own Python when it is new enough, first on PATH.
       - name: Look for Python on the runner
         id: python
         shell: bash
         run: |
-          if python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+          python=/usr/bin/python3
+          if "$python" -I -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+            bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
+            ln -s "$python" "$bin/python3"
+            echo "$bin" >> "$GITHUB_PATH"
             echo "found=yes" >> "$GITHUB_OUTPUT"
           fi
 
