@@ -1359,8 +1359,9 @@ class GuardHookTest(unittest.TestCase):
                 # Anything but plain pieces, each apart from the next, leaves the command unread.
                 *(("gh a $D\\x" + rest, None) for rest in (
                     "(1)", '"b c"', ",b", "*.zip", "; (gh b)", "$", " it's it's", ' "y" + "z"', " -Join $y", " >$y",
-                    " $y-z", " -$y", " @y-z", " -y:z", " y$z::a", "; b- c", " b=\"c d='e'\"", " #y", ' "$(gh b)"',
-                    " `\n; c", " --%\ngh b", "\r-R", ' "y`n"', " y\x85-R", " y\xa0-R"))),
+                    " $y-z", " -$y", " @y-z", " -y:z", " -y=.", " y$z::a", "; b- c", " b=\"c d='e'\"", " #y", " `\n; c",
+                    ' "$(b)"', ' "${" \'}"\'', ' "$y #" "\n"', ' "y""#" "\n"', " --%\nb",
+                    "\r-R", ' "y`n"', " y\x85-R", " y\xa0-R"))),
                 lambda command, words: subprocess.run(["node", script, "powershell"], input=command.encode("utf-8"),
                                                       capture_output=True, timeout=60)):
             with self.subTest(command=command):

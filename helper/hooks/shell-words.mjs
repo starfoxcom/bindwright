@@ -113,15 +113,17 @@ const PS_JOINED_QUOTE = /(^|[\s;|(])([A-Za-z_][\w.-]*=)(['"])/g;
 // It also fails on a bare word that starts with a variable and goes on as a path (`$env:TEMP\a.zip`), which PowerShell
 // reads as the same text in double quotes. The word is put in quotes only in a command made of nothing but the pieces
 // below, each apart from the next, since the grammar can misread other text and report no error: it splits `$a-b` in
-// two, and takes `-join` and `-split` for operators that make one word of those around them.
+// two, takes `-join` and `-split` for operators that make one word of those around them, and can read a `#` in
+// double quotes, after a variable or a doubled quote, as a comment.
 const PS_GAP = /[ \t\n;|&]|\r\n/.source;
-const PS_STRING = /"(?:[^"$`]|""|\$(?!\())*"|'(?:[^']|'')*'/.source;
+const PS_TEXT = /"[^"$`]*"|'(?:[^']|'')*'/.source;
+const PS_CHARS = /[\p{L}\p{N}_.\\/=-]|:(?!:)|\$(?=[\p{L}\p{N}_])/u.source;
+const PS_TEXT_WITH_VARIABLE = `"(?:[ ,]|${PS_CHARS})*"`;
 const PS_VARIABLE = /\$(?:[\p{L}\p{N}_]+:)?[\p{L}\p{N}_]+/u.source;
-const PS_REST = /(?:[\p{L}\p{N}_.\\/=-]|:(?!:)|\$(?=[\p{L}\p{N}_]))*(?<!-)/u.source;
-const PS_PATH = `${PS_VARIABLE}[\\\\/]${PS_REST}`;
-const PS_FLAG = /(?!-(?:join|split)\b)--?\p{L}[\p{L}\p{N}_.\\/=-]*(?<!-)/u.source;
-const PS_NAME = `[._\\\\/]*[\\p{L}\\p{N}]${PS_REST}`;
-const PS_WORD = [PS_STRING, PS_PATH, PS_VARIABLE, PS_FLAG, PS_NAME, "=", "2>&1"].join("|");
+const PS_PATH = `${PS_VARIABLE}[\\\\/](?:${PS_CHARS})*`;
+const PS_FLAG = /(?!-(?:join|split)\b)(?:-\p{L}[\p{L}\p{N}_\\/=-]*|--\p{L}[\p{L}\p{N}_.\\/=-]*)(?<!-)/u.source;
+const PS_NAME = `[._\\\\/]*[\\p{L}\\p{N}](?:${PS_CHARS})*(?<!-)`;
+const PS_WORD = [PS_TEXT, PS_TEXT_WITH_VARIABLE, PS_PATH, PS_VARIABLE, PS_FLAG, PS_NAME, "=", "2>&1"].join("|");
 const PS_PIECE = new RegExp(`${PS_GAP}|(?:${PS_WORD})(?=${PS_GAP}|$)`, "giuy");
 const PS_BARE_PATH = new RegExp(`^${PS_PATH}$`, "u");
 
