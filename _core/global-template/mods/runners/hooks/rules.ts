@@ -15,6 +15,19 @@
 //              launch the runners and return (a script that starts them in the background, as
 //              below): the button waits for it, up to 30 s, and a command still running then is cut off
 //   stop       the commands (argv each, run in order) the Stop button runs; optional
+//   onDemand   optional: with `true`, the set starts and stops by itself, and needs `repo`, `start`,
+//              `stop` and a label that can be a file's name (none of < > : " / \ | ? *). It starts when one
+//              of its repos has a queued or running workflow run and a runner of it is offline, and again 10
+//              minutes later at the soonest. It stops once its repos have had no such run and it has run no
+//              job for 10 minutes. Runs older than 48 hours count as none, and runs on GitHub's own machines
+//              count too. List every repo the runners serve. A set with a repo that lists no runners on
+//              GitHub, as with an organization's runners, starts by itself but does not stop, since nothing
+//              tells whether a job runs.
+//              The set never starts by itself while a file named after its label lies beside runners.json,
+//              such as `my-game.hold`, whatever is in it. Stop on the row writes that file and Start removes
+//              it, and a script of yours can do both too. Start and stop commands must do nothing when there
+//              is nothing to do, since two sessions can run one at the same moment. Only an open Claude Code
+//              session checks, and GitHub removes a runner that has not connected for 14 days.
 //   wsl        optional: the WSL distro the runners live in, and the path of its virtual disk file
 //              (ext4.vhdx). The band then shows the disk's size against the data inside it, once when
 //              several entries name the same disk.
@@ -50,6 +63,7 @@ export type Runner = {
   repo?: string | string[]
   start?: string[]
   stop?: string[][]
+  onDemand?: boolean
   wsl?: { distro: string; disk: string }
 }
 
