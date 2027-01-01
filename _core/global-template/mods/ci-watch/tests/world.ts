@@ -178,7 +178,7 @@ export type Seen = {
   env: Record<string, string>
   /** The push URLs of each remote `git remote get-url --push --all` prints, by folder and remote name. */
   pushUrls?: Record<string, Record<string, string[]>>
-  /** What `git rev-list --parents` lists of the clone: the commits no gated branch holds (none: git fails). */
+  /** What `git rev-list --parents` lists of the clone: the commits no gated branch holds (unset: git fails). */
   localCommits?: string[][]
   /** The commit of each branch `git rev-parse --verify` finds, by folder and branch name. */
   cloneTips?: Record<string, Record<string, string>>
@@ -846,13 +846,14 @@ function pushCheckAnswer(
 }
 
 // The tree of a commit in the clone, and the clone's commits above the gated branches, or undefined for another call.
-// The list fails, as in a clone that lacks a branch's tip, when the call does not leave out every gated branch.
+// The list fails, as in a clone that lacks a branch's tip, unless the call asks for the parents, names the branch
+// being pushed and leaves out every gated branch.
 function localHistoryAnswer(seen: Seen, words: readonly string[]): [number, string] | undefined {
   const treeOf = /^([0-9a-f]{40})\^\{tree\}$/.exec(words.at(-1) ?? '')?.[1]
   if (words[0] === 'rev-parse' && treeOf !== undefined) return [0, `${seen.trees?.[treeOf] ?? TREE}\n`]
   if (words[0] !== 'rev-list') return undefined
-  const isAboveGated = [MAIN_SHA, DEVELOP_SHA].every(sha => words.includes(`^${sha}`))
-  if (seen.localCommits === undefined || !isAboveGated) return [128, '']
+  const needed = ['--parents', 'refs/heads/feature/x', `^${MAIN_SHA}`, `^${DEVELOP_SHA}`]
+  if (seen.localCommits === undefined || !needed.every(word => words.includes(word))) return [128, '']
   return [0, seen.localCommits.map(row => `${row.join(' ')}\n`).join('')]
 }
 
