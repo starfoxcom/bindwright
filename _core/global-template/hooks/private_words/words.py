@@ -28,6 +28,9 @@ HERE_STRING = re.compile(r"@'\r?\n.*\n'@", re.DOTALL)
 PLAIN_STRING = re.compile(r'"[^"$\x60]*"|\'[^\']*\'')
 NUMBER = re.compile(r"[\d.]+")
 VARIABLE = re.compile(r"\$\{?(?:\w+:)?(\w+)")
+# A backslash that may end a PowerShell word: the last of an odd number, before anything but a letter, a
+# digit, _ . * or -.
+LAST_BACKSLASH = re.compile(r"(?<!\\)(?:\\\\)*\\(?![\\\w.*-])")
 # A part of a word that is a variable or what a command prints, and a word made of these and plain text.
 BUILT_PART = r"\$(?:\{\w+\}|\w+(?!\w)|[@*#?])|\$\([^(){}$\\\x60]*\)"
 
@@ -332,6 +335,13 @@ def option_values(args, options):
                 found.append((name, value, index))
         index += 1
     return found
+
+
+def may_join_words(line):
+    """Whether Windows PowerShell 5.1 may join words of a line, an option among them: it puts quotes around
+    a word with a space, and a backslash at the end of that word makes the closing quote plain text. Only
+    where the line's backslashes stand is read, not which word or variable holds one."""
+    return line.shell == "powershell" and bool(LAST_BACKSLASH.search(line.raw))
 
 
 def hides_option(args, options, line, known=None):

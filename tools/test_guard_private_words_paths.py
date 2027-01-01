@@ -25,6 +25,14 @@ class PathsOfAPrivateRelease(TwoRepos):
              f'gh release upload v1 "dist\\app-$V.zip#{WORD}" -R o/private-tool'),
             ("Windows file in a folder a variable names", "PowerShell",
              f'gh release create v1 "$env:TEMP\\app.zip" {PRIVATE_RELEASE}'),
+            ("Windows folder that ends in an even number of backslashes", "PowerShell",
+             f"gh release create v1 'my dir\\\\' {PRIVATE_RELEASE}"),
+            ("Windows folder and a name in variables with a slash between them", "PowerShell",
+             f'$D = "C:\\my dir"; $N = "app.zip"; gh release create v1 "$D/$N" {PRIVATE_RELEASE}'),
+            ("posted file in a folder a variable names with a slash, not there yet", "PowerShell",
+             'gh pr comment 5 -R o/private-tool --body-file "$env:TEMP/$name.md"'),
+            ("read of an address built from a variable with escaped quotes in its filter", "PowerShell",
+             f"gh api \"repos/o/public-tool/issues/$N\" --jq 'select(.title | test(\\\"{WORD}\\\"))'"),
         )
 
     def unclear_rows(self):
@@ -41,6 +49,24 @@ class PathsOfAPrivateRelease(TwoRepos):
              f'gh release create v1 "$D\\" {PRIVATE_RELEASE}'),
             ("bare folder that ends in a backslash and takes in the repo", "PowerShell",
              f"gh release create v1 dist-$V\\ {PRIVATE_RELEASE}"),
+            ("posted file with a backslash before its variable, not there yet, and no listed word", "PowerShell",
+             'gh pr comment 5 -R o/private-tool --body-file "$env:TEMP\\$name.md"'),
+            ("folder in plain text with a space that takes in the repo", "PowerShell",
+             f"gh release create v1 'my dir\\' {PRIVATE_RELEASE}"),
+            ("title with a quoted part in its middle that takes in the repo", "PowerShell",
+             f"gh release create v1 --title C:\\'my dir'\\ {PRIVATE_RELEASE}"),
+            ("title that takes in the repo behind an empty variable", "PowerShell",
+             f'$E = ""; gh release create v1 --title "my build\\$E" {PRIVATE_RELEASE}'),
+            ("title in a variable that takes in the repo", "PowerShell",
+             f"$D = 'C:\\my dir\\'; gh release create v1 --title \"$D\" {PRIVATE_RELEASE}"),
+            ("title in a variable built behind an empty one", "PowerShell",
+             f'$E = ""; $D = "my dir\\$E"; gh release create v1 --title "$D" {PRIVATE_RELEASE}'),
+            ("title whose last backslash stands before a backtick", "PowerShell",
+             f'gh release create v1 --title "my dir\\`$E" {PRIVATE_RELEASE}'),
+            ("here-string that takes in the repo", "PowerShell",
+             f"gh release create v1 --notes @'\n{WORD}: in C:\\my dir\\\n'@ -R o/private-tool"),
+            ("here-string that takes in the repo behind an empty variable", "PowerShell",
+             f'$E = ""; gh release create v1 --notes @"\n{WORD}: in C:\\my dir\\$E\n"@ -R o/private-tool'),
         )
 
     def test_a_path_that_is_plain_text_in_its_shell_leaves_the_repo_clear(self):
