@@ -191,7 +191,8 @@ test("a release that takes a shipped change back reaches the file after another 
       for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
         const name = `${cmd}, ${part}, ${own ? "with" : "without"} a line of its own`;
         const outcome = own ? "merged" : "updated";
-        const run = (flags, input) => JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
+        const run = (flags, input) =>
+          JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
         let today;
         const repo = await makeRepo((r) => {
           today = r.read(LICENSE);
