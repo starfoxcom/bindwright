@@ -1,7 +1,8 @@
 #!/bin/bash
 # Watches the running services of a repo's GitHub runners and prints "<runners> <most with a job at once>
-# <most of one> <most of all> <disk>", the last three in bytes, or "error: <why>" when part of it cannot
-# be seen. Usage: runners-measure.sh <owner>/<repo> <whole minutes>
+# <most of one> <most of all> <disk>", the last three in bytes, or "error: <why>" when it finds that part
+# of it cannot be seen. An image build inside the Docker service goes unnoticed.
+# Usage: runners-measure.sh <owner>/<repo> <whole minutes>
 #
 # Memory is what the processes hold and what was swapped out. The kernel gives file cache back when
 # memory runs short, and a service's own memory.peak counts that cache too, so it is not read.
@@ -16,22 +17,25 @@ stop() {
 }
 
 used() {
-  df --output=used -B1 "$1" | tail -n 1
+  local shown
+  shown=$(df --output=used -B1 "$1" 2>/dev/null) && echo "${shown##*$'\n'}"
 }
 
 containers() {
   find /sys/fs/cgroup -type d -regex '.*/\(docker\|libpod\)[-/][0-9a-f]+\(\.scope\)?' 2>/dev/null | sort
 }
 
-[ -e /sys/fs/cgroup/cgroup.controllers ] || stop "this Linux keeps its memory figures in cgroup v1, and the watch reads v2"
+[ -e /sys/fs/cgroup/cgroup.controllers ] ||
+  stop "this Linux keeps its memory figures in cgroup v1, and the watch reads v2"
 
+known=$(containers)
 for unit in $(systemctl list-units --state=running --plain --no-legend 'actions.runner.*' | cut -d' ' -f1); do
   folder=$(systemctl show -p WorkingDirectory --value "$unit")
   group=$(systemctl show -p ControlGroup --value "$unit")
   [ -n "$group" ] || continue
   [ -r "$folder/.runner" ] || stop "$folder cannot be read by this account"
   grep -qiF "\"https://github.com/$repo\"" "$folder/.runner" || continue
-  [ -z "$(find "$folder" -xdev ! -readable -print -quit 2>/dev/null)" ] ||
+  [ -z "$(find "$folder" -xdev ! -type l ! -readable -print -quit 2>/dev/null)" ] ||
     stop "$folder cannot be read by this account"
   groups+=("/sys/fs/cgroup$group")
   folders+=("$folder")
@@ -39,20 +43,23 @@ for unit in $(systemctl list-units --state=running --plain --no-legend 'actions.
   size=$(du -sxB1 "$folder" 2>/dev/null | cut -f1)
   [ "$size" -gt "$disk" ] && disk=$size
 done
-known=$(containers)
 
 while [ "${#groups[@]}" -gt 0 ] && [ "$SECONDS" -lt "$end" ]; do
   sum=0 jobs=0
   for at in "${!groups[@]}"; do
     group=${groups[at]}
-    held=$(cat "$group/memory.stat" "$group/memory.swap.current" 2>/dev/null |
+    figures=$(cat "$group/memory.stat" 2>/dev/null) && now=$(used "${folders[at]}") ||
+      stop "${folders[at]} could not be measured to the end, as when its runner stops"
+    # A system without swap has no such file.
+    swap=$(cat "$group/memory.swap.current" 2>/dev/null || echo 0)
+    held=$(printf '%s\n' "$figures" "$swap" |
       awk '$1 == "anon" || $1 == "shmem" || NF == 1 { total += $NF } END { printf "%.0f", total }')
     sum=$((sum + held))
     # A runner starts one Runner.Worker for each job.
     sed 's|.*|/proc/&/comm|' "$group/cgroup.procs" 2>/dev/null | xargs cat 2>/dev/null |
       grep -qx Runner.Worker && jobs=$((jobs + 1))
     [ "$held" -gt "$one" ] && one=$held
-    more=$(($(used "${folders[at]}") - filled[at]))
+    more=$((now - filled[at]))
     [ "$more" -gt "$grown" ] && grown=$more
   done
   [ "$sum" -gt "$all" ] && all=$sum

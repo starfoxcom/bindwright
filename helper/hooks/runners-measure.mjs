@@ -4,7 +4,7 @@
 // (through sudo when asked) or, on Windows, inside the distro, and prints one line of JSON: how many
 // runners it watched, how many had a job at once, the most memory one of them and all of them held, and
 // the disk of the largest one's folder with the most the disk filled up meanwhile, in GB. A watch that
-// saw no job, or could not see all of it, is an error and keeps nothing. Otherwise the result is kept
+// saw no job, or found that it could not see all of it, is an error and keeps nothing. Otherwise the result is kept
 // for the repo in <Claude config>/mods-data/runners/measured.json. Node 18+, and systemd where the
 // runners are. It changes no service and no job.
 
