@@ -9,33 +9,23 @@ from setupcode import MAX_DEPTH, _depth, _not_json
 
 UPDATED_BRANCH = "refs/remotes/origin/develop"
 RECORD = ".bindwright/pristine.json"
-MAX_BYTES = 64 * 1024 * 1024
+MAX_RECORD_BYTES = 64 * 1024 * 1024
 
 
-def text_at(root, rev, path):
-    """See textAt in shipped.js: the text of a file in the commit `rev` names, or None."""
+def _branch_record(root):
+    """See branchRecord in shipped.js: the bind record on that branch, or None."""
     try:
         # cat-file prints the blob as stored: no filter or text conversion of the repo's runs.
-        run = subprocess.run(["git", "-C", root, "cat-file", "blob", "%s:./%s" % (rev, path)],
+        run = subprocess.run(["git", "-C", root, "cat-file", "blob", "%s:./%s" % (UPDATED_BRANCH, RECORD)],
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        if run.returncode != 0 or len(run.stdout) > MAX_BYTES:
+        if run.returncode != 0 or len(run.stdout) > MAX_RECORD_BYTES:
             return None
-        return run.stdout.decode("utf-8")
-    except (OSError, ValueError):
-        return None
-
-
-def record_at(root, rev):
-    """See recordAt in shipped.js: the bind record in the commit `rev` names, or None."""
-    text = text_at(root, rev, RECORD)
-    if text is None:
-        return None
-    try:
+        text = run.stdout.decode("utf-8")
         if _depth(text) > MAX_DEPTH:
             return None
         # parse_int=float reads a number of any length, as JSON.parse does.
         record = json.loads(text, parse_constant=_not_json, parse_int=float)
-    except ValueError:
+    except (OSError, ValueError):
         return None
     return record if isinstance(record, dict) and isinstance(record.get("files"), dict) else None
 
@@ -54,7 +44,7 @@ def _is_between(record, own, today):
 
 def shipped_bases(root, own, paths, read, version):
     """See shippedBases in shipped.js: the base of each file whose copy equals a text that record names."""
-    record = record_at(root, UPDATED_BRANCH)
+    record = _branch_record(root)
     if record is None or not _is_between(record, own, version):
         return {}
     sources = [s for s in (record["files"], record.get("held")) if isinstance(s, dict)]

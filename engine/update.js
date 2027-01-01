@@ -17,7 +17,7 @@ import { safe, refuseLinks } from "./apply.js";
 import { expandAnswers } from "./model.js";
 import { parsePlainObject } from "./propose.js";
 import { missingReport, staleReport, unlinkedReport } from "./missing.js";
-import { recordAt, shippedBases, textAt } from "./shipped.js";
+import { shippedBases } from "./shipped.js";
 
 // The file in git's folder that holds the bases the last update decided against: the record it
 // replaced, with this clone's own base for a git-ignored file it took one for, develop's for a file
@@ -701,27 +701,12 @@ function textFor(texts, path) {
   return typeof text === "string" ? text : undefined;
 }
 
-// Whether `copy`, a file on disk, is the last commit's, and that commit holds no text of the last
-// update: its record still names `held`, which an update takes out.
-function isPutBack(root, path, { copy, held }) {
-  const record = recordAt(root, "HEAD");
-  return copy !== null && textAt(root, "HEAD", path)?.replace(/\r\n/g, "\n") === copy
-    && [record?.files, record?.held].some((texts) => textFor(texts, path) === held);
-}
-
 // The base to put back for one path, or undefined when it had none: the held text of the record
-// before the last update when the file is known to hold it, otherwise that record's older base. It
-// is known when the copy is that text, or when it is put back, holds all of it and not the text the
-// update wrote, `today`. A base newer than the file would hide a change for good, so every case
-// that cannot be told, such as a hold before the file is put back, takes the older one.
+// before the last update when the copy is exactly that text, otherwise that record's older base. A
+// copy still at the text the update wrote, `today`, is not put back yet, so it takes the older one.
 function baseToKeep(root, before, { path, today }) {
   const [base, held] = [before.files, before.held].map((texts) => textFor(texts, path));
-  if (held === undefined || held === today) return base;
-  const copy = reader(root)(path);
-  if (copy === held) return held;
-  const known = today !== undefined && isPutBack(root, path, { copy, held })
-    && hasLanded(copy, { base, held }, gitMerge) && !hasLanded(copy, { base: held, held: today }, gitMerge);
-  return known ? held : base;
+  return held !== undefined && held !== today && reader(root)(path) === held ? held : base;
 }
 
 // Puts each path's base back to the one baseToKeep picks, for files the last update changed that

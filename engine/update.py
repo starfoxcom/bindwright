@@ -15,7 +15,7 @@ from missing import missing_report, stale_report, unlinked_report
 from model import expand_answers
 from moved import settle_moved_clashes
 from propose import parse_plain_object
-from shipped import record_at, shipped_bases, text_at
+from shipped import shipped_bases
 
 STAGING = ".bindwright/incoming/"
 ANSWERS = ".bindwright/project.json"
@@ -638,24 +638,10 @@ def _text_for(texts, path):
     return text if isinstance(text, str) else None
 
 
-def _is_put_back(root, path, copy, held):
-    """See isPutBack in update.js: whether the copy is the last commit's, and that commit older than the update."""
-    committed, record = text_at(root, "HEAD", path), record_at(root, "HEAD") or {}
-    return (copy is not None and committed is not None and committed.replace("\r\n", "\n") == copy
-            and held in (_text_for(record.get("files"), path), _text_for(record.get("held"), path)))
-
-
 def _base_to_keep(root, before, path, today):
-    """See baseToKeep in update.js: the held text when the file is known to hold it, else the older base."""
+    """See baseToKeep in update.js: the held text when the copy is exactly that text, else the older base."""
     base, held = _text_for(before["files"], path), _text_for(before.get("held"), path)
-    if held is None or held == today:
-        return base
-    copy = _reader(root)(path)
-    if copy == held:
-        return held
-    known = (today is not None and _is_put_back(root, path, copy, held)
-             and _has_landed(copy, base, held, git_merge) and not _has_landed(copy, held, today, git_merge))
-    return held if known else base
+    return held if held is not None and held != today and _reader(root)(path) == held else base
 
 
 def keep_base(root, paths, state_json):

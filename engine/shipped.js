@@ -10,30 +10,22 @@ import { MAX_DEPTH, depthOf } from "./setupcode.js";
 // The branch every update lands on under gitflow, as the last fetch left it.
 const UPDATED_BRANCH = "refs/remotes/origin/develop";
 const RECORD = ".bindwright/pristine.json";
-const MAX_BYTES = 64 * 1024 * 1024;
+const MAX_RECORD_BYTES = 64 * 1024 * 1024;
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 // Strict UTF-8 that keeps a byte order mark, as Python's decoder does, so JSON refuses it.
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-/** The text of the file at `path` in the commit `rev` names, or null when it has none or cannot be read. */
-export function textAt(root, rev, path) {
-  try {
-    // cat-file prints the blob as stored: no filter or text conversion of the repo's runs.
-    return utf8.decode(execFileSync("git", ["-C", root, "cat-file", "blob", `${rev}:./${path}`], {
-      stdio: ["ignore", "pipe", "ignore"], maxBuffer: MAX_BYTES,
-    }));
-  } catch {
-    return null;
-  }
-}
-
-/** The bind record in the commit `rev` names, or null when there is none or it cannot be read. */
-export function recordAt(root, rev) {
-  const text = textAt(root, rev, RECORD);
-  if (text === null) return null;
+// The bind record on that branch, or null when there is none or it cannot be read: the update then
+// decides every file against its own branch's record.
+function branchRecord(root) {
   let record;
   try {
+    // cat-file prints the blob as stored: no filter or text conversion of the repo's runs.
+    const out = execFileSync("git", ["-C", root, "cat-file", "blob", `${UPDATED_BRANCH}:./${RECORD}`], {
+      stdio: ["ignore", "pipe", "ignore"], maxBuffer: MAX_RECORD_BYTES,
+    });
+    const text = utf8.decode(out);
     record = depthOf(text) > MAX_DEPTH ? null : JSON.parse(text);
   } catch {
     return null;
@@ -58,7 +50,7 @@ function isBetween(record, own, today) {
  * Returns a Map of path to text.
  */
 export function shippedBases(root, own, paths, { read, version }) {
-  const record = recordAt(root, UPDATED_BRANCH);
+  const record = branchRecord(root);
   if (record === null || !isBetween(record, own, version)) return new Map();
   const sources = [record.files, record.held].filter(isObject);
   const bases = new Map();
