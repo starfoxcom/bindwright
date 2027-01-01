@@ -1100,6 +1100,8 @@ jobs:
               git -C "$tree" config --local "${entry%%$'\n'*}" "${entry#*$'\n'}"
             done < "$tree.switches"
           )
+          # Bash 3.2, which macOS ships, goes on after a subshell that failed: end this step instead.
+          [ $? -eq 0 ]
           # The keys of every hook git reads in a folder: under this job's settings, then under
           # none, as the review action's wrappers run git.
           pattern='^hook\..*\.(command|event)$'
@@ -1126,6 +1128,8 @@ jobs:
               git -C "$tree" config --local "${key%.*}.enabled" false
             done < "$tree.names"
           )
+          # Bash 3.2, which macOS ships, goes on after a subshell that failed: end this step instead.
+          [ $? -eq 0 ]
           mkdir -p "$tree/.git/info"
           cp .git/info/attributes "$tree/.git/info/attributes"
           git -C "$tree" checkout --quiet --detach "$merge"
@@ -1529,6 +1533,8 @@ jobs:
               git config --local "${key%.*}.enabled" false
             done < "$names"
           )
+          # Bash 3.2, which macOS ships, goes on after a subshell that failed: end this step instead.
+          [ $? -eq 0 ]
           rm -f "$names"
           git -C "$wt" reset --quiet --hard --no-recurse-submodules
           if ! git -C "$wt" rev-parse --verify --quiet "$BASE_SHA^{commit}" >/dev/null; then
