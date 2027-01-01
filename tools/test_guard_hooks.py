@@ -1354,10 +1354,11 @@ class GuardHookTest(unittest.TestCase):
                 ("gh a $D/x.zip; gh b $D\\$E.y", ["gh", "a", "\0/x.zip", "gh", "b", "\0\\\0.y"]),
                 (r'gh a "see $D\a -R o/b" $D\x', ["gh", "a", "see \0\\a -R o/b", "\0\\x"]),
                 (r"gh a 'see $D\a -R' $D\x", ["gh", "a", r"see $D\a -R", "\0\\x"]),
-                ("gh a $D\\x\u0085-R b\u0085c", ["gh", "a", "\0\\x", "-R", "b", "c"]),
                 # PowerShell splits, joins or expands these in ways the rewrite does not follow, so they stay unread.
                 (r"gh a $D\x(1)", None), (r'gh a $D\x"b c"', None), (r"gh a $D\x,b", None), ("gh a $D/*.zip", None),
-                ("gh a $D\\x\ufeff-R o/b", None), ("gh a $D\\x `\n; gh b", None), ("gh a $D\\x --%\ngh b", None)),
+                ("gh a $D\\x\ufeff-R o/b", None), ("gh a $D\\x y\u0085-R o/b", None), ("gh a $D\\x y\xa0-R o/b", None),
+                ("gh a $D\\x\r-R o/b", None), ("gh a $D\\x\r\ngh b", ["gh", "a", "\0\\x", "gh", "b"]),
+                ("gh a $D\\x `\n; gh b", None), ("gh a $D\\x --%\ngh b", None)),
                 lambda command, words: subprocess.run(["node", script, "powershell"], input=command.encode("utf-8"),
                                                       capture_output=True, timeout=60)):
             with self.subTest(command=command):

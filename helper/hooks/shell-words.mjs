@@ -148,11 +148,15 @@ function isString(root, [start, end]) {
   return string?.startIndex === start && string.endIndex === end;
 }
 
-// The source's tree, or that of its spelling with the paths quoted when only that one parses. A backtick or `--%`
-// gets no second reading: after one, the grammar can take the next command for words of this one and report no error.
+// After a backtick, `--%`, a CR on its own or a space character other than space and tab (U+0085 is one to PowerShell,
+// though not to `\s`), the grammar can join words or commands that PowerShell splits, and report no error.
+const PS_SPLIT_UNSEEN = /`|--%|\r(?!\n)|[^\S \t\r\n]|\u0085/;
+
+// The source's tree, or that of its spelling with the paths quoted when only that one parses. A source the grammar
+// can misread without an error gets no second reading, so it stays unread.
 function parsePowershell(parser, source) {
   const tree = parser.parse(source);
-  if (!tree.rootNode.hasError || /`|--%/.test(source)) return tree;
+  if (!tree.rootNode.hasError || PS_SPLIT_UNSEEN.test(source)) return tree;
   const { quoted, spans } = quoteBarePaths(source, tree.rootNode);
   const moved = parser.parse(quoted);
   return !moved.rootNode.hasError && spans.every((span) => isString(moved.rootNode, span)) ? moved : tree;
@@ -168,8 +172,8 @@ async function powershellWords(command) {
   await Parser.init({ locateFile: (name) => path.join(PARSERS, name) });
   const parser = new Parser();
   parser.setLanguage(await Language.load(path.join(PARSERS, "tree-sitter-powershell.wasm")));
-  // PowerShell takes typographic quotes as quotes, and U+0085 as a space; the grammar knows only the plain ones.
-  const source = command.replace(/[“”„]/g, '"').replace(/[‘’‚‛]/g, "'").replace(/\u0085/g, " ");
+  // PowerShell takes typographic quotes as quotes; the grammar knows only the plain ones.
+  const source = command.replace(/[“”„]/g, '"').replace(/[‘’‚‛]/g, "'");
   let tree = parsePowershell(parser, source);
   if (tree.rootNode.hasError) {
     const moved = parsePowershell(parser, source.replace(PS_JOINED_QUOTE, "$1$3$2"));
