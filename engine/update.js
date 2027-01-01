@@ -17,12 +17,12 @@ import { safe, refuseLinks } from "./apply.js";
 import { expandAnswers } from "./model.js";
 import { parsePlainObject } from "./propose.js";
 import { missingReport, staleReport, unlinkedReport } from "./missing.js";
-import { shippedBases, textAt } from "./shipped.js";
+import { recordAt, shippedBases, textAt } from "./shipped.js";
 
 // The file in git's folder that holds the bases the last update decided against: the record it
 // replaced, with this clone's own base for a git-ignored file it took one for, develop's for a file
 // its branch got ahead of its record, and the base of a file already moved under its new name. Every
-// text under `held` stays in it, landed or not, since a hold judges each by the last commit.
+// text under `held` stays in it, landed or not, since a hold judges each anew.
 const BEFORE = "bindwright-pristine-before.json";
 // The one holding the record the last update wrote, which the live-check hook reads on any branch.
 const AFTER = "bindwright-pristine-after.json";
@@ -695,26 +695,40 @@ function sortedObject(map) {
   return object;
 }
 
-// The base to put back for one path, or undefined when it had none or one that is not text: the held
-// text when the last commit's copy, which the file goes back to, holds it, otherwise the record's
-// older one. The copy on disk cannot tell: it may not be restored yet, and the text may have reached
-// the branch after the update ran.
-function baseToKeep(root, before, path) {
-  const ownText = (texts) => {
-    const text = isObject(texts) && Object.hasOwn(texts, path) ? texts[path] : undefined;
-    return typeof text === "string" ? text : undefined;
-  };
-  const [base, held] = [before.files, before.held].map(ownText);
-  if (held === undefined) return base;
-  const committed = textAt(root, "HEAD", path)?.replace(/\r\n/g, "\n") ?? null;
-  return hasLanded(committed, { base, held }, gitMerge) ? held : base;
+// The text an object holds for a path, or undefined when it has none or one that is not text.
+function textFor(texts, path) {
+  const text = isObject(texts) && Object.hasOwn(texts, path) ? texts[path] : undefined;
+  return typeof text === "string" ? text : undefined;
 }
 
-// Puts each path's base back to the one the last update decided it against, for files it changed that
-// ship in a later PR: a base older than the file reads as unchanged on the next
-// update and moves on, while a base newer than the file would hide the change for good. A path
-// that record lacks loses its base, so the next update adds it again. The text each path had is
-// also kept under `held`, which the next update takes as the base once it has landed.
+// Whether `copy`, a file on disk, is the last commit's, and that commit holds no text of the last
+// update: its record still names `held`, which an update takes out.
+function isPutBack(root, path, { copy, held }) {
+  const record = recordAt(root, "HEAD");
+  return copy !== null && textAt(root, "HEAD", path)?.replace(/\r\n/g, "\n") === copy
+    && [record?.files, record?.held].some((texts) => textFor(texts, path) === held);
+}
+
+// The base to put back for one path, or undefined when it had none: the held text of the record
+// before the last update when the file is known to hold it, otherwise that record's older base. It
+// is known when the copy is that text, or when it is put back, holds all of it and not the text the
+// update wrote, `today`. A base newer than the file would hide a change for good, so every case
+// that cannot be told, such as a hold before the file is put back, takes the older one.
+function baseToKeep(root, before, { path, today }) {
+  const [base, held] = [before.files, before.held].map((texts) => textFor(texts, path));
+  if (held === undefined || held === today) return base;
+  const copy = reader(root)(path);
+  if (copy === held) return held;
+  const known = today !== undefined && isPutBack(root, path, { copy, held })
+    && hasLanded(copy, { base, held }, gitMerge) && !hasLanded(copy, { base: held, held: today }, gitMerge);
+  return known ? held : base;
+}
+
+// Puts each path's base back to the one baseToKeep picks, for files the last update changed that
+// ship in a later PR: a base older than the file reads as unchanged on the next update and moves
+// on, while a base newer than the file would hide the change for good. A path that has none loses
+// its base, so the next update adds it again. The text each path had is also kept under `held`,
+// which the next update takes as the base once it has landed.
 export function keepBase(root, paths) {
   const bad = paths.filter((p) => !safe(p));
   if (bad.length) throw new Error(`Refusing paths outside the repo: ${bad.join(", ")}`);
@@ -732,7 +746,7 @@ export function keepBase(root, paths) {
   for (const path of paths) {
     // Only the first hold counts: a repeat would read the base already put back.
     if (files.has(path) && !held.has(path)) held.set(path, files.get(path));
-    const base = baseToKeep(root, before, path);
+    const base = baseToKeep(root, before, { path, today: held.get(path) });
     if (base !== undefined) {
       files.set(path, base);
       result.kept.push(path);

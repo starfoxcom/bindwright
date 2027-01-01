@@ -12,9 +12,9 @@ import { RULE, OTHER, LICENSE, needsPython, engines, older } from "./update-run.
 // A call of one engine: takes its flags and standard input, and returns the report it prints.
 const runner = (cmd, args) => (flags, input) =>
   JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
-// Commits what the repo's copies hold, so a file put back later holds that again.
-const commit = (repo) => {
-  for (const args of [["add", "--all"], ["commit", "-q", "--no-verify", "-m", "state"]]) {
+// Commits what the repo's copies hold, or one path's alone, so a file put back later holds that again.
+const commit = (repo, path = ".") => {
+  for (const args of [["add", "--all", path], ["commit", "-q", "--no-verify", "-m", "state"]]) {
     const identity = ["-c", "user.name=test", "-c", "user.email=test@example.com"];
     assert.equal(spawnSync("git", ["-C", repo.at(""), ...identity, ...args]).status, 0, args[0]);
   }
@@ -266,12 +266,49 @@ test("a held text that lands after the update ran is the base of the next hold",
       commit(repo);
       assert.ok(run(["--update", repo.at("")])[outcome].includes(LICENSE), name);
       repo.write(LICENSE, heldBack + own); // the later PR lands while the update waits
-      commit(repo);
+      commit(repo, LICENSE);
       hold(run, repo, [LICENSE]);
       assert.equal(JSON.parse(repo.read(PRISTINE)).files[LICENSE], heldBack, name);
       assert.ok(run(["--update", repo.at("")])[outcome].includes(LICENSE), `${name}: offered again`);
       assert.equal(repo.read(LICENSE), today + own, `${name}: the dropped line goes`);
       rmSync(repo.at(""), { recursive: true, force: true });
+    }
+  }
+});
+
+// The order of an update that is committed with the file in it, when the file is then taken out again.
+const takeOut = {
+  "put back, then held": (restore, holdBack) => { restore(); holdBack(); },
+  "held, then put back": (restore, holdBack) => { holdBack(); restore(); },
+};
+
+test("a file taken out of a committed update is offered again", needsPython, async () => {
+  const withoutLine = (text) => text.split("\n").toSpliced(10, 1).join("\n");
+  // The held text is the release's own, or an older release's.
+  for (const heldText of [(text) => text, lastYear]) {
+    for (const [order, run2] of Object.entries(takeOut)) {
+      for (const own of ["", ownLine]) {
+        for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
+          const name = `${cmd}, ${order}, ${own ? "with" : "without"} a line of its own`;
+          const run = runner(cmd, args);
+          let [today, old] = [];
+          const repo = await makeRepo((r) => {
+            today = r.read(LICENSE);
+            old = withoutLine(lastYear(today));
+            r.pristine.files[LICENSE] = old;
+            r.pristine.held = { [LICENSE]: heldText(today) };
+            r.write(LICENSE, old + own);
+          });
+          commit(repo);
+          run(["--update", repo.at("")]);
+          commit(repo);
+          run2(() => repo.write(LICENSE, old + own), () => hold(run, repo, [LICENSE]));
+          assert.equal(JSON.parse(repo.read(PRISTINE)).files[LICENSE], old, name);
+          run(["--update", repo.at("")]);
+          assert.equal(repo.read(LICENSE), today + own, name);
+          rmSync(repo.at(""), { recursive: true, force: true });
+        }
+      }
     }
   }
 });

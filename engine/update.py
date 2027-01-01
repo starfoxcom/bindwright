@@ -15,7 +15,7 @@ from missing import missing_report, stale_report, unlinked_report
 from model import expand_answers
 from moved import settle_moved_clashes
 from propose import parse_plain_object
-from shipped import shipped_bases, text_at
+from shipped import record_at, shipped_bases, text_at
 
 STAGING = ".bindwright/incoming/"
 ANSWERS = ".bindwright/project.json"
@@ -632,23 +632,34 @@ def _with_bases(pristine, bases):
     return dict(pristine, files={p: files[p] for p in sorted(files, key=_code_units)})
 
 
-def _base_to_keep(root, before, path):
-    """See baseToKeep in update.js: the held text when the last commit's copy holds it, else the older base."""
-    def own_text(texts):
-        text = texts.get(path) if isinstance(texts, dict) else None
-        return text if isinstance(text, str) else None
+def _text_for(texts, path):
+    """See textFor in update.js: the text a dict holds for a path, or None."""
+    text = texts.get(path) if isinstance(texts, dict) else None
+    return text if isinstance(text, str) else None
 
-    base, held = own_text(before["files"]), own_text(before.get("held"))
-    if held is None:
+
+def _is_put_back(root, path, copy, held):
+    """See isPutBack in update.js: whether the copy is the last commit's, and that commit older than the update."""
+    committed, record = text_at(root, "HEAD", path), record_at(root, "HEAD") or {}
+    return (copy is not None and committed is not None and committed.replace("\r\n", "\n") == copy
+            and held in (_text_for(record.get("files"), path), _text_for(record.get("held"), path)))
+
+
+def _base_to_keep(root, before, path, today):
+    """See baseToKeep in update.js: the held text when the file is known to hold it, else the older base."""
+    base, held = _text_for(before["files"], path), _text_for(before.get("held"), path)
+    if held is None or held == today:
         return base
-    committed = text_at(root, "HEAD", path)
-    if committed is not None:
-        committed = committed.replace("\r\n", "\n")
-    return held if _has_landed(committed, base, held, git_merge) else base
+    copy = _reader(root)(path)
+    if copy == held:
+        return held
+    known = (today is not None and _is_put_back(root, path, copy, held)
+             and _has_landed(copy, base, held, git_merge) and not _has_landed(copy, held, today, git_merge))
+    return held if known else base
 
 
 def keep_base(root, paths, state_json):
-    """See keepBase in update.js: bases go back to the ones the last update used, and the text they replace is held."""
+    """See keepBase in update.js: bases go back to the ones _base_to_keep picks, and the text they replace is held."""
     bad = [p for p in paths if not _safe(p)]
     if bad:
         raise ValueError("Refusing paths outside the repo: %s" % ", ".join(bad))
@@ -673,7 +684,7 @@ def keep_base(root, paths, state_json):
         # Only the first hold counts: a repeat would read the base already put back.
         if path in state["files"] and path not in held:
             held[path] = state["files"][path]
-        base = _base_to_keep(root, before, path)
+        base = _base_to_keep(root, before, path, held.get(path))
         if base is not None:
             state["files"][path] = base
             result["kept"].append(path)

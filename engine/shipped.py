@@ -25,9 +25,9 @@ def text_at(root, rev, path):
         return None
 
 
-def _branch_record(root):
-    """See branchRecord in shipped.js: the bind record on that branch, or None."""
-    text = text_at(root, UPDATED_BRANCH, RECORD)
+def record_at(root, rev):
+    """See recordAt in shipped.js: the bind record in the commit `rev` names, or None."""
+    text = text_at(root, rev, RECORD)
     if text is None:
         return None
     try:
@@ -54,7 +54,7 @@ def _is_between(record, own, today):
 
 def shipped_bases(root, own, paths, read, version):
     """See shippedBases in shipped.js: the base of each file whose copy equals a text that record names."""
-    record = _branch_record(root)
+    record = record_at(root, UPDATED_BRANCH)
     if record is None or not _is_between(record, own, version):
         return {}
     sources = [s for s in (record["files"], record.get("held")) if isinstance(s, dict)]

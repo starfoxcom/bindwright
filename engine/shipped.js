@@ -28,10 +28,9 @@ export function textAt(root, rev, path) {
   }
 }
 
-// The bind record on that branch, or null when there is none or it cannot be read: the update then
-// decides every file against its own branch's record.
-function branchRecord(root) {
-  const text = textAt(root, UPDATED_BRANCH, RECORD);
+/** The bind record in the commit `rev` names, or null when there is none or it cannot be read. */
+export function recordAt(root, rev) {
+  const text = textAt(root, rev, RECORD);
   if (text === null) return null;
   let record;
   try {
@@ -59,7 +58,7 @@ function isBetween(record, own, today) {
  * Returns a Map of path to text.
  */
 export function shippedBases(root, own, paths, { read, version }) {
-  const record = branchRecord(root);
+  const record = recordAt(root, UPDATED_BRANCH);
   if (record === null || !isBetween(record, own, version)) return new Map();
   const sources = [record.files, record.held].filter(isObject);
   const bases = new Map();
