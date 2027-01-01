@@ -126,9 +126,10 @@ jobs:
         (github.event.review.user.login == 'claude[bot]' || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.review.author_association)))
     # This job runs before the gate settings are read, so its runner comes from
     # the repository variable REVIEW_GATE_RUNNER, a JSON list of labels such as
-    # ["self-hosted", "linux"]. Set, it names the runner of every job here, and
-    # no job needs GitHub's machines, which a private repo with its Actions
-    # budget spent is refused. Only for a private repo.
+    # ["self-hosted", "review"], one of them a label no other runner has, since
+    # a job goes to any runner that has them all. Set, it names the runner of
+    # every job here, and no job needs GitHub's machines, which a private repo
+    # with its Actions budget spent is refused. Only for a private repo.
     runs-on: ${{ fromJSON(vars.REVIEW_GATE_RUNNER || '["ubuntu-latest"]') }}
     permissions:
       contents: read
