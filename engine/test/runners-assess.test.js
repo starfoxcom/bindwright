@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -198,14 +198,14 @@ for (const [name, input, expected] of recommendRows) {
   test(`recommend: ${name}`, () => assert.deepEqual(recommend({ share: 100, ...input }), expected));
 }
 
-// Runs the script with CLAUDE_CONFIG_DIR set and PATH emptied, so gh is not found.
-function runCli(args, configDir) {
+// Runs a script with CLAUDE_CONFIG_DIR set and PATH emptied, so gh is not found.
+function runCli(args, configDir, program = script) {
   const env = { ...process.env, CLAUDE_CONFIG_DIR: configDir };
   for (const key of Object.keys(env)) {
     if (key.toUpperCase() === "PATH") delete env[key];
   }
   env.PATH = "";
-  return spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env });
+  return spawnSync(process.execPath, [program, ...args], { encoding: "utf8", env });
 }
 
 test("the CLI prints one JSON line for a two-job repo, review workflows left out, when gh is missing", () => {
@@ -247,6 +247,21 @@ test("the CLI tells a repo never measured from one whose name it could not get",
     mkdirSync(join(temp, "mods-data", "runners"), { recursive: true });
     writeFileSync(join(temp, "mods-data", "runners", "measured.json"), '{"o/tool":{"oneGB":7,"diskGB":4}}');
     assert.equal(measuredAt(), "unknown");
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("a measurement leaves a file it cannot read as it is and names it", () => {
+  const temp = mkdtempSync(join(tmpdir(), "bw-runners-"));
+  try {
+    const kept = join(temp, "mods-data", "runners", "measured.json");
+    mkdirSync(join(temp, "mods-data", "runners"), { recursive: true });
+    writeFileSync(kept, '{"o/other":{"oneGB":7,');
+    const measure = fileURLToPath(new URL("../../helper/hooks/runners-measure.mjs", import.meta.url));
+    const result = runCli(["o/tool", "1"], temp, measure);
+    assert.ok(JSON.parse(result.stdout).error.startsWith(kept));
+    assert.equal(readFileSync(kept, "utf8"), '{"o/other":{"oneGB":7,');
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

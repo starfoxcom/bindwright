@@ -9,12 +9,13 @@
 // runners are. It changes no service and no job.
 
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import os from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { isEntry } from "./is-entry.mjs";
+import { writeFileAtomic } from "./write-file.mjs";
 
 const GIB = 1024 ** 3;
 const MAX_MINUTES = 240;
@@ -78,17 +79,25 @@ function watch(repo, minutes, place) {
   });
 }
 
-// Adds the measurement to the kept ones. A file that cannot be read has none to keep.
+// The kept measurements to add one to. Writing over a file that cannot be read would lose the other repos'.
+function keptToAddTo(env) {
+  const kept = readMeasured(env);
+  if (kept === null) {
+    throw new Error(`${measuredPath(env)} cannot be read: repair or delete it, then try again`);
+  }
+  return kept;
+}
+
 function keep(env, repo, measurement) {
-  const path = measuredPath(env);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify({ ...readMeasured(env), [repo.toLowerCase()]: measurement }, null, 2)}\n`);
+  const kept = { ...keptToAddTo(env), [repo.toLowerCase()]: measurement };
+  writeFileAtomic(measuredPath(env), `${JSON.stringify(kept, null, 2)}\n`);
 }
 
 async function main([repo, minutesText, place]) {
   const minutes = Number(minutesText);
   const minutesFit = Number.isInteger(minutes) && minutes > 0 && minutes <= MAX_MINUTES;
   if (!REPO.test(repo ?? "") || !minutesFit) throw new Error(USAGE);
+  keptToAddTo(process.env);
   const output = await watch(repo, minutes, place);
   if (output.startsWith(FAILED)) throw new Error(output.slice(FAILED.length).trim());
   const measurement = parseWatch(output);
