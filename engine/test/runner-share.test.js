@@ -1,0 +1,175 @@
+// The runner program every Linux runner shares (helper/hooks/runner-share.sh), run for real on a made-up computer:
+// its own root folder, a fake systemctl that answers for two runners, and a fake GitHub with one release. It needs
+// systemd's own paths and GNU tools, so only Linux runs it.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const script = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "helper", "hooks", "runner-share.sh");
+const linux = { skip: process.platform !== "linux" && "systemd's runners are on Linux" };
+const unitOf = (name) => `actions.runner.me-game.${name}.service`;
+
+// Every property is a file, systemd/<unit>/<property>, and each start or stop a line in systemd/calls. A command or
+// property it does not know fails, as the real one does.
+const SYSTEMCTL = `#!/bin/bash
+cd "$FAKE/systemd" || exit 1
+case "$1" in
+  list-unit-files) for u in actions.runner.*; do echo "$u enabled enabled"; done ;;
+  show) [ "$2 $4" = "-p --value" ] && cat "$5/$3" ;;
+  is-active) [ "$(cat "$3/MainPID")" != 0 ] ;;
+  restart) [ -d "$2" ] && echo "restart $2" >> calls ;;
+  daemon-reload) ;;
+  enable) [ "$*" = "enable --now --quiet ci-runner-update.timer" ] && echo timer >> calls ;;
+  *) exit 1 ;;
+esac`;
+const CURL = `#!/bin/bash
+case "$*" in
+  *api.github.com/repos/actions/runner/releases/latest) cat "$FAKE/release.json" ;;
+  *"/releases/download/v9.1.0/"*) while [ "$1" != -o ]; do shift; done; cp "$FAKE/program.tar.gz" "$2" ;;
+  *) exit 22 ;;
+esac`;
+const RUNUSER = `#!/bin/bash
+[ "$1 $2 $3" = "-u gh-runner --" ] && shift 3 && exec "$@"`;
+
+function onComputer(check) {
+  const fake = realpathSync(mkdtempSync(join(tmpdir(), "runner-share-")));
+  const root = join(fake, "root");
+  const store = join(root, "opt", "ci-runner");
+  const units = join(root, "etc", "systemd", "system");
+  const put = (path, text) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+    return path;
+  };
+  const shell = (...argv) => assert.equal(spawnSync(argv[0], argv.slice(1)).status, 0);
+  // A runner in a folder of its own. With a pid it runs, on the copy `version`, with these processes.
+  const runner = (name, { pid = 0, version = "", processes = ["Runner.Listener"] } = {}) => {
+    const folder = join(fake, name);
+    put(join(folder, "bin", "Runner.Listener"), "own");
+    put(join(folder, "externals", "node"), "own");
+    const facts = { WorkingDirectory: folder, MainPID: pid, ControlGroup: `/${name}`, User: "gh-runner" };
+    for (const [key, value] of Object.entries(facts)) put(join(fake, "systemd", unitOf(name), key), `${value}\n`);
+    put(join(root, "proc", `${pid}`, "mountinfo"), `1 2 8:1 /opt/ci-runner/${version}/bin ${folder}/bin ro - ext4\n`);
+    const pids = processes.map((_, i) => `${pid}${i}`);
+    processes.forEach((comm, i) => put(join(root, "proc", pids[i], "comm"), `${comm}\n`));
+    put(join(root, "sys", "fs", "cgroup", name, "cgroup.procs"), `${pids.join("\n")}\n`);
+    return folder;
+  };
+  const release = (sum) => {
+    const asset = (name, digest) => ({ name, label: "", digest: `sha256:${digest}` });
+    const own = ["x64", "arm64"].map((arch) => asset(`actions-runner-linux-${arch}-9.1.0.tar.gz`, sum));
+    const assets = [asset("actions-runner-win-x64-9.1.0.zip", "0".repeat(64)), ...own];
+    put(join(fake, "release.json"), JSON.stringify({ tag_name: "v9.1.0", name: "v9.1.0", assets }, null, 2));
+  };
+  const share = (...argv) => {
+    const env = { PATH: `${join(fake, "path")}:${process.env.PATH}`, FAKE: fake, RUNNER_SHARE_ROOT: root };
+    return spawnSync("bash", [script, ...argv], { encoding: "utf8", env });
+  };
+  const calls = () => {
+    const log = join(fake, "systemd", "calls");
+    return existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
+  };
+  try {
+    for (const [name, text] of Object.entries({ systemctl: SYSTEMCTL, curl: CURL, runuser: RUNUSER })) {
+      chmodSync(put(join(fake, "path", name), text), 0o755);
+    }
+    mkdirSync(units, { recursive: true });
+    put(join(fake, "program", "bin", "Runner.Listener"), "9.1.0");
+    put(join(fake, "program", "externals", "node"), "9.1.0");
+    put(join(fake, "program", "config.sh"), "");
+    shell("tar", "-czf", join(fake, "program.tar.gz"), "-C", join(fake, "program"), ".");
+    release(createHash("sha256").update(readFileSync(join(fake, "program.tar.gz"))).digest("hex"));
+    check({ store, units, put, runner, release, share, calls });
+  } finally {
+    rmSync(fake, { recursive: true, force: true });
+  }
+}
+
+const isOk = (run) => assert.deepEqual([run.status, run.stderr], [0, ""]);
+const text = (...path) => readFileSync(join(...path), "utf8");
+
+test("an update takes the newest release, and an archive with another checksum changes nothing", linux, () => {
+  onComputer(({ store, release, share }) => {
+    isOk(share("update"));
+    assert.equal(readlinkSync(join(store, "current")), "9.1.0");
+    assert.equal(text(store, "current", "bin", "Runner.Listener"), "9.1.0");
+    assert.deepEqual(readdirSync(join(store, "9.1.0")).sort(), ["bin", "externals"]);
+    isOk(share("update"));
+  });
+  onComputer(({ store, put, release, share }) => {
+    put(join(store, "9.0.0", "bin", "Runner.Listener"), "9.0.0");
+    for (const sum of ["0".repeat(64), "not a checksum"]) {
+      release(sum);
+      assert.equal(share("update").status, 1);
+      assert.deepEqual(readdirSync(store).filter((name) => name !== ".lock"), ["9.0.0"]);
+    }
+  });
+});
+
+test("an update starts an idle runner again, leaves a busy one, and keeps the copy that one uses", linux, () => {
+  onComputer(({ store, units, put, runner, share, calls }) => {
+    for (const version of ["8.0.0", "9.0.0"]) put(join(store, version, "bin", "Runner.Listener"), version);
+    const jobs = { idle: ["Runner.Listener"], busy: ["Runner.Listener", "Runner.Worker"] };
+    runner("idle", { pid: 10, version: "9.0.0", processes: jobs.idle });
+    runner("busy", { pid: 20, version: "9.0.0", processes: jobs.busy });
+    runner("current", { pid: 30, version: "9.1.0", processes: jobs.idle });
+    runner("off", {});
+    runner("own", { pid: 50, processes: jobs.idle });
+    for (const name of ["idle", "busy", "current", "off"]) {
+      put(join(units, `${unitOf(name)}.d`, "shared-program.conf"), "");
+    }
+    isOk(share("update"));
+    assert.deepEqual(calls(), [`restart ${unitOf("idle")}`]);
+    assert.deepEqual(readdirSync(store).filter((name) => /^\d/.test(name)).sort(), ["9.0.0", "9.1.0"]);
+  });
+});
+
+test("attached runners use the copy and share one limit, and detached ones have their own again", linux, () => {
+  onComputer(({ units, runner, share, calls }) => {
+    const [one, two] = [runner("one"), runner("two")];
+    isOk(share("update"));
+    isOk(share("attach", "my-game", "6000", one, two));
+    assert.equal(text(units, "runners-my_game.slice"), "[Slice]\nMemoryHigh=5000M\nMemoryMax=6000M\n");
+    for (const [name, folder] of [["one", one], ["two", two]]) {
+      const dropIn = text(units, `${unitOf(name)}.d`, "shared-program.conf");
+      assert.match(dropIn, /^Slice=runners-my_game\.slice$/m);
+      assert.match(dropIn, new RegExp(`^BindReadOnlyPaths=.*/opt/ci-runner/current/bin:${folder}/bin$`, "m"));
+      assert.deepEqual(readdirSync(join(folder, "bin")), []);
+    }
+    assert.deepEqual(calls(), ["timer"]);
+
+    isOk(share("detach", one));
+    assert.equal(text(one, "bin", "Runner.Listener"), "9.1.0");
+    assert.equal(text(one, "externals", "node"), "9.1.0");
+    assert.ok(!existsSync(join(units, `${unitOf("one")}.d`, "shared-program.conf")));
+  });
+});
+
+test("nothing changes for a runner that runs, a folder with no service, or a bad limit", linux, () => {
+  onComputer(({ units, put, runner, share }) => {
+    const [off, on] = [runner("off"), runner("on", { pid: 10 })];
+    const stranger = dirname(put(join(off, "..", "stranger", "bin", "file"), "own"));
+    const attach = (limit, ...folders) => share("attach", "game", limit, ...folders);
+    assert.equal(attach("6000", off).status, 1, "with no shared program yet");
+    isOk(share("update"));
+    const refused = {
+      "a runner that runs": attach("6000", off, on),
+      "a folder with no service": attach("6000", off, dirname(stranger)),
+      "a limit that is no number": attach("6GB", off),
+      "a runner that has its own program": share("detach", off),
+    };
+    for (const [name, run] of Object.entries(refused)) {
+      assert.equal(run.status, 1, name);
+      assert.match(run.stderr, /^runner-share: /, name);
+    }
+    assert.deepEqual(readdirSync(units), []);
+    assert.equal(text(off, "bin", "Runner.Listener"), "own");
+  });
+});

@@ -1,0 +1,212 @@
+#!/bin/bash
+# One read-only copy of GitHub's runner program for every runner on this computer, and one memory limit for
+# the runners of a repo together. For Linux with systemd, WSL included; run it as root, from a place only
+# root can write.
+#
+#   runner-share.sh update                            fetch the newest release when it is not the copy in use
+#   runner-share.sh attach <name> <MB> <folder>...    the runners in these folders use the copy, and together
+#                                                     hold at most that much memory
+#   runner-share.sh detach <folder>...                give them a copy of their own again, with no limit
+#
+# attach also sets up the daily update, since a runner on a read-only copy cannot replace its program itself
+# and GitHub gives no job to one that is a month behind. Accounts, registrations and work folders stay each
+# runner's own.
+set -euo pipefail
+# A failure inside $( ) stops the script too.
+shopt -s inherit_errexit
+
+# Everything lives under this folder; only the tests set one.
+root="${RUNNER_SHARE_ROOT:-}"
+store="$root/opt/ci-runner"
+units="$root/etc/systemd/system"
+drop_in="shared-program.conf"
+
+fail() {
+  echo "runner-share: $*" >&2
+  exit 1
+}
+
+# The service of the runner in a folder, by the folder systemd starts it in. The folder's own files name it
+# too, but its jobs can write those.
+unit_of() {
+  local folder unit
+  folder=$(realpath -e "$1") || fail "$1 is not there"
+  # systemd splits the paths it mounts at a space or a colon.
+  [[ "$folder" =~ ^[A-Za-z0-9/._-]+$ ]] || fail "$folder has a character a mount cannot take"
+  for unit in $(systemctl list-unit-files --no-legend --plain 'actions.runner.*' | cut -d' ' -f1); do
+    if [ "$(systemctl show -p WorkingDirectory --value "$unit")" = "$folder" ]; then
+      echo "$unit"
+      return
+    fi
+  done
+  fail "no runner service starts in $folder"
+}
+
+stopped_unit_of() {
+  local unit
+  unit=$(unit_of "$1")
+  ! systemctl is-active --quiet "$unit" || fail "$unit runs; stop it once it has no job, then run this again"
+  echo "$unit"
+}
+
+# The newest release's version and the SHA-256 GitHub gives for its archive, on one line.
+newest_release() {
+  local arch=$1
+  curl -fsSL --proto '=https' https://api.github.com/repos/actions/runner/releases/latest | awk -F'"' -v arch="$arch" '
+    $2 == "tag_name" { version = substr($4, 2) }
+    $2 == "name" { is_ours = $4 ~ ("^actions-runner-linux-" arch "-[0-9.]+[.]tar[.]gz$") }
+    $2 == "digest" && is_ours { sum = $4; sub(/^sha256:/, "", sum) }
+    END { print version, sum }'
+}
+
+# Whether a runner's service runs on this version of the copy, by the folders mounted into it.
+runs_on() {
+  local pid
+  pid=$(systemctl show -p MainPID --value "$1")
+  awk -v at="/$2/bin" 'substr($4, length($4) - length(at) + 1) == at { found = 1 } END { exit !found }' \
+    "$root/proc/$pid/mountinfo" 2>/dev/null
+}
+
+# One whose processes cannot be listed may have a job.
+has_job() {
+  local group pid
+  group=$(systemctl show -p ControlGroup --value "$1")
+  [ -r "$root/sys/fs/cgroup$group/cgroup.procs" ] || return 0
+  while read -r pid; do
+    [ "$(cat "$root/proc/$pid/comm" 2>/dev/null)" != Runner.Worker ] || return 0
+  done < "$root/sys/fs/cgroup$group/cgroup.procs"
+  return 1
+}
+
+attached_units() {
+  local file
+  for file in "$units"/actions.runner.*.service.d/"$drop_in"; do
+    [ ! -e "$file" ] || basename "$(dirname "$file")" .d
+  done
+}
+
+update() {
+  local arch version sum temp archive unit old is_used
+  case "$(uname -m)" in
+    x86_64) arch=x64 ;;
+    aarch64) arch=arm64 ;;
+    *) fail "no runner for $(uname -m) here" ;;
+  esac
+  read -r version sum < <(newest_release "$arch") || true
+  [[ "${version:-}" =~ ^[0-9]+(\.[0-9]+)+$ && "${sum:-}" =~ ^[0-9a-f]{64}$ ]] || fail "could not read the newest release"
+  mkdir -p "$store"
+  exec 9> "$store/.lock"
+  flock -n 9 || fail "another update runs"
+  if [ ! -d "$store/$version" ]; then
+    temp=$(mktemp -d "$store/.new.XXXXXX")
+    # shellcheck disable=SC2064
+    trap "rm -rf '$temp'" EXIT
+    archive="actions-runner-linux-$arch-$version.tar.gz"
+    curl -fsSL --proto '=https' -o "$temp/$archive" \
+      "https://github.com/actions/runner/releases/download/v$version/$archive"
+    echo "$sum  $temp/$archive" | sha256sum --check --quiet || fail "$archive does not match GitHub's checksum"
+    mkdir "$temp/program"
+    tar -xzf "$temp/$archive" -C "$temp/program" --no-same-owner ./bin ./externals
+    chmod -R a+rX,go-w "$temp/program"
+    mv "$temp/program" "$store/$version"
+  fi
+  ln -sfn "$version" "$store/.next"
+  mv -T "$store/.next" "$store/current"
+  # A runner takes the new copy at its next start. One without a job is started again now; a busy one waits
+  # for the next day's update, or for whoever stops it.
+  for unit in $(attached_units); do
+    systemctl is-active --quiet "$unit" || continue
+    runs_on "$unit" "$version" || has_job "$unit" || systemctl restart "$unit"
+  done
+  for old in "$store"/[0-9]*; do
+    [ "$old" != "$store/$version" ] || continue
+    is_used=
+    for unit in $(attached_units); do
+      ! runs_on "$unit" "${old##*/}" || is_used=yes
+    done
+    [ -n "$is_used" ] || rm -rf "$old"
+  done
+  echo "The shared runner program is $version."
+}
+
+daily_update() {
+  cat > "$units/ci-runner-update.service" <<UNIT
+[Unit]
+Description=Keep the shared GitHub runner program up to date
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$(realpath "$0") update
+UNIT
+  cat > "$units/ci-runner-update.timer" <<'UNIT'
+[Unit]
+Description=Keep the shared GitHub runner program up to date
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+}
+
+attach() {
+  local name=$1 limit_mb=$2 slice folder unit owner
+  shift 2
+  [[ "$limit_mb" =~ ^[1-9][0-9]*$ ]] || fail "the limit is a whole number of MB, not $limit_mb"
+  [ -d "$store/current/bin" ] || fail "no shared program yet; run update first"
+  for folder in "$@"; do stopped_unit_of "$folder" > /dev/null; done
+  # A dash in a slice's name would put it inside another one. Above five sixths of the limit the kernel takes
+  # back memory first, so a job near the limit gets slower before it fails.
+  slice="runners-$(printf '%s' "$name" | tr -c 'A-Za-z0-9' '_').slice"
+  printf '[Slice]\nMemoryHigh=%sM\nMemoryMax=%sM\n' $((limit_mb * 5 / 6)) "$limit_mb" > "$units/$slice"
+  for folder in "$@"; do
+    unit=$(stopped_unit_of "$folder")
+    folder=$(realpath -e "$folder")
+    mkdir -p "$units/$unit.d"
+    # Without OOMPolicy, a job that hits the limit would take its runner off with it.
+    cat > "$units/$unit.d/$drop_in" <<UNIT
+[Service]
+Slice=$slice
+OOMPolicy=continue
+BindReadOnlyPaths=$store/current/bin:$folder/bin
+BindReadOnlyPaths=$store/current/externals:$folder/externals
+UNIT
+    # The two folders stay, as the places the copy is mounted on. Here and in detach the runner's own account
+    # writes in its folder, since its jobs could have put a link there.
+    owner=$(systemctl show -p User --value "$unit")
+    runuser -u "$owner" -- find "$folder/bin" "$folder/externals" -mindepth 1 -delete
+    echo "$unit uses the shared program, in $slice."
+  done
+  daily_update
+  systemctl daemon-reload
+  systemctl enable --now --quiet ci-runner-update.timer
+}
+
+detach() {
+  local folder unit owner
+  for folder in "$@"; do
+    unit=$(stopped_unit_of "$folder")
+    folder=$(realpath -e "$folder")
+    [ -e "$units/$unit.d/$drop_in" ] || fail "$unit does not use the shared program"
+    owner=$(systemctl show -p User --value "$unit")
+    runuser -u "$owner" -- cp -R "$store/current/bin" "$store/current/externals" "$folder/"
+    runuser -u "$owner" -- chmod -R u+w "$folder/bin" "$folder/externals"
+    rm "$units/$unit.d/$drop_in"
+    echo "$unit has a program of its own again."
+  done
+  systemctl daemon-reload
+}
+
+command=${1:-}
+[ $# -eq 0 ] || shift
+case "$command" in
+  update) update ;;
+  attach) [ $# -ge 3 ] || fail "attach <name> <MB> <folder>..."; attach "$@" ;;
+  detach) [ $# -ge 1 ] || fail "detach <folder>..."; detach "$@" ;;
+  *) fail "update, attach or detach" ;;
+esac
