@@ -1,3 +1,0 @@
-### Added
-
-- **Local runners on Linux and macOS clean up after each job.** `/bindwright:local-runners` now offers a script that runs after every job. It deletes the actions the job downloaded, which the next job fetches again anyway, and that runner's logs and Claude Code sessions older than a day. While the runner's folder is over a limit you pick (3,000 MB when you pick none), it also deletes the oldest tool versions, which the jobs that need them download again. Outside the runner's folder it deletes only the sessions Claude Code kept of jobs that ran in it, and leaves the notes in their `memory` folders. On Windows the offer stays a step in a workflow that deletes old logs.
