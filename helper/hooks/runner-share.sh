@@ -149,7 +149,10 @@ update() {
   [ -n "$mounts" ] || fail "could not read what is mounted, so every old copy stays"
   for old in "$store"/[0-9]*; do
     [ "$old" != "$store/$version" ] || continue
-    if is_unmounted "${old##*/}" <<< "$mounts"; then rm -rf "$old"; fi
+    is_unmounted "${old##*/}" <<< "$mounts" || continue
+    # Renamed first, so a delete that is cut off leaves nothing that a later update would take for a whole copy.
+    mv -T "$old" "$store/.new.${old##*/}"
+    rm -rf "$store/.new.${old##*/}"
   done
   echo "The shared runner program is $version."
 }
@@ -230,7 +233,7 @@ UNIT
     unit=$(stopped_unit_of "$folder")
     owner=$(systemctl show -p User --value "$unit")
     clear_program "$owner" "$(realpath -e "$folder")"
-    echo "$unit uses the shared program, in $slice."
+    echo "$unit uses the shared program, in $slice, and is stopped. Start it with: systemctl start $unit"
   done
 }
 

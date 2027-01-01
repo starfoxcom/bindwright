@@ -126,6 +126,19 @@ test("an update takes the newest release, and an archive with another checksum c
   });
 });
 
+test("an old copy that could not be deleted in full is not taken for a whole one later", linux, () => {
+  onComputer(({ store, put, share }) => {
+    const program = dirname(put(join(store, "8.0.0", "bin", "Runner.Listener"), "8.0.0"));
+    chmodSync(program, 0o555);
+    share("update");
+    assert.ok(!existsSync(join(store, "8.0.0")));
+    const rest = join(store, ".new.8.0.0", "bin");
+    if (existsSync(rest)) chmodSync(rest, 0o755);
+    isOk(share("update"));
+    assert.deepEqual(readdirSync(store).sort(), [".lock", "9.1.0", "current"]);
+  });
+});
+
 test("an update starts an idle runner again, leaves a busy one, and keeps the copy that one uses", linux, () => {
   onComputer(({ store, units, put, runner, share, calls }) => {
     for (const version of ["8.0.0", "9.0.0"]) put(join(store, version, "bin", "Runner.Listener"), version);
