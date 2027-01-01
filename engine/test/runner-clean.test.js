@@ -3,7 +3,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { utimesSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -41,7 +42,7 @@ function onRunner(check) {
   try {
     mkdirSync(join(work, "repo"), { recursive: true });
     put(join(runner, ".runner"));
-    check({ runner, work, sessions: join(root, "home", ".claude", "projects"), put, tool, clean });
+    check({ root, runner, work, sessions: join(root, "home", ".claude", "projects"), put, tool, clean });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -58,6 +59,7 @@ test("what no later job opens goes, and the rest stays", unix, () => {
     const kept = [
       put(join(runner, "_diag", "new.log")),
       put(join(own, "new.jsonl")),
+      put(join(own, "memory", "MEMORY.md"), { days: 90 }),
       put(join(sessions, "-home-me-project", "mine.jsonl"), { days: 90 }),
       put(join(work, "repo", "file"), { days: 90 }),
       tool("python/3.11", 90, 1),
@@ -85,6 +87,52 @@ test("a runner that stays over its limit says so, and the job still passes", uni
     assert.equal(run.status, 0);
     assert.match(run.stdout, /holds \d+ MB after the clean-up, over its limit of 5 MB/);
     assert.ok(existsSync(checkout));
+  });
+});
+
+test("a limit that is no whole number is said, and the default stands in", unix, () => {
+  onRunner(({ tool, clean }) => {
+    const kept = tool("node/24", 1, 4);
+    for (const limit of ["3,000", "5GB", "2.5", "-1"]) {
+      const run = clean({ RUNNER_DISK_MB: limit });
+      assert.deepEqual([run.status, run.stderr], [0, ""]);
+      assert.ok(run.stdout.startsWith(`RUNNER_DISK_MB in this runner's .env is '${limit}', not a whole number of MB`));
+    }
+    assert.ok(existsSync(kept));
+  });
+});
+
+test("a tool folder linked in from elsewhere is left alone", unix, () => {
+  onRunner(({ root, runner, work, put, clean }) => {
+    const shared = put(join(root, "shared", "python", "3.11", "x64", "python"), { days: 90 });
+    put(join(runner, "big"), { mb: 6 });
+    mkdirSync(join(work, "_tool"));
+    symlinkSync(join(root, "shared", "python"), join(work, "_tool", "python"));
+    symlinkSync(join(root, "shared", "python"), join(work, "_tool", "node"));
+    assert.equal(clean({ RUNNER_DISK_MB: "5" }).status, 0);
+    assert.ok(existsSync(shared));
+    rmSync(join(work, "_tool"), { recursive: true });
+    symlinkSync(join(root, "shared"), join(work, "_tool"));
+    assert.equal(clean({ RUNNER_DISK_MB: "5" }).status, 0);
+    assert.ok(existsSync(shared));
+  });
+});
+
+// root reads every folder, so this one takes another account.
+const reader = { skip: unix.skip || (process.getuid() === 0 && "root can read every folder") };
+test("a folder that cannot be read is said to be left out, not counted as nothing", reader, () => {
+  onRunner(({ work, put, clean }) => {
+    put(join(work, "repo", "locked", "big"), { mb: 6 });
+    chmodSync(join(work, "repo", "locked"), 0);
+    try {
+      const run = clean({ RUNNER_DISK_MB: "5" });
+      assert.equal(run.status, 0);
+      assert.match(run.stdout, /holds more than the \d+ MB measured.*It may be over its limit of 5 MB/);
+      put(join(work, "repo", "big"), { mb: 6 });
+      assert.match(clean({ RUNNER_DISK_MB: "5" }).stdout, /holds at least \d+ MB after the clean-up, over its limit/);
+    } finally {
+      chmodSync(join(work, "repo", "locked"), 0o700);
+    }
   });
 });
 
