@@ -36,6 +36,10 @@ const START_GRACE_MS = 2 * 60_000
 // offset is read through node at start and every hour, as shared-pc and usage-guard do.
 const READ_ZONE = ['node', '-e', 'console.log(new Date().getTimezoneOffset())']
 const STAT_SCRIPT = 'const s = require("fs").statSync(process.argv[1]); console.log(s.size, s.blocks * 512)'
+// The folder first, since a set listed in rules.ts alone can have none yet. What a script wrote in the file stays.
+const HOLD_SCRIPT =
+  'const fs = require("fs"), file = process.argv[1]; ' +
+  'fs.mkdirSync(require("path").dirname(file), { recursive: true }); fs.appendFileSync(file, "")'
 const REMOVE_SCRIPT = 'require("fs").rmSync(process.argv[1], { force: true })'
 type DiskFields = Pick<RunnerView, 'diskBytes' | 'usedBytes' | 'isSparse' | 'grewBytes'>
 const view = atom({ plugin: 'runners', key: 'view' } as const, null)
@@ -428,10 +432,9 @@ async function holdFilesOf($: Engine, runner: Runner): Promise<string[] | undefi
 // Writes the hold file of a Stop, which holds the set in this session until that has worked.
 function saveStop($: Engine, runner: Runner, holdPath: string): Promise<void> {
   const name = nameOf(runner)
-  const write = $.fs.write(holdPath, '').then(
-    () => void live.unsavedStops.delete(name),
-    () => undefined,
-  )
+  const write = run($, ['node', '-e', HOLD_SCRIPT, holdPath]).then(out => {
+    if (out !== null) live.unsavedStops.delete(name)
+  })
   live.unsavedStops.set(name, write)
   return write
 }

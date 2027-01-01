@@ -44,6 +44,13 @@ function world(on: On, entry: object = SET) {
     if (path.includes('status=in_progress')) return `${started}\n`.repeat(state.running)
     return null
   }
+  const changeHold = (script: string, name: string): string | null => {
+    if (state.isLocked || (state.folder === 'missing' && !script.includes('mkdirSync'))) return null
+    state.folder = 'there'
+    if (script.includes('rmSync')) holds.delete(name)
+    else holds.add(name)
+    return ''
+  }
   const answer = (argv: string[]): string | null => {
     if (argv[0] === 'gh') return state.isReadable ? github(argv.find(word => word.startsWith('repos/')) ?? '') : null
     if (argv[0] === 'start-runners') state.duringStart()
@@ -51,8 +58,8 @@ function world(on: On, entry: object = SET) {
     if (argv[0] === 'start-runners' && state.startExit !== 0) return null
     if (argv[0] === 'stop-runners') state.isUp = false
     if (argv[0] === 'tasklist') return state.isUp ? '"Runner.Listener.exe","1"\r\n' : ''
-    if (argv[2]?.includes('rmSync') && state.isLocked) return null
-    if (argv[2]?.includes('rmSync')) holds.delete(argv[3]?.slice(DATA.length + 1) ?? '')
+    const [, , script = '', path = ''] = argv
+    if (path.startsWith(`${DATA}/`)) return changeHold(script, path.slice(DATA.length + 1))
     return argv[0] === 'node' ? '0\n' : ''
   }
   mock.env(on, { USERPROFILE: 'C:/Users/me', OS: 'Windows_NT' })
@@ -66,12 +73,6 @@ function world(on: On, entry: object = SET) {
     const runners = { name: 'runners', kind: 'directory', size: 0, mtimeMs: 1, isLink: false }
     if (!isData) return { value: state.folder === 'missing' ? [] : [runners] } as never
     return { value: [...holds].map(name => ({ name, kind: 'file', size: 0, mtimeMs: 1, isLink: false })) } as never
-  })
-  on('fs.write', ($, e) => {
-    const path = e.path.replaceAll('\\', '/')
-    if (!path.startsWith(`${DATA}/`) || state.isLocked) throw new Error('EPERM')
-    holds.add(path.slice(DATA.length + 1))
-    return { value: undefined } as never
   })
   on('store.get', ($, e) => ({ value: store.get(e.key) }))
   on('store.set', ($, e) => {
@@ -237,7 +238,17 @@ test('a Stop that could not write its file holds the set here, and writes it onc
   expect([starts(), [...holds]]).toEqual([0, [HOLD]])
 })
 
-test('a Start after such a Stop frees the set for good', async ($, on) => {
+test('Stop writes its file where there is no data folder yet', async ($, on) => {
+  const { state, holds, clock } = world(on)
+  Object.assign(state, { isUp: true, folder: 'missing' })
+  await begin($)
+  await clock.advance(1_000)
+  const ui = await mount($)
+  await ui.press({ key: 'runner-stop-0' })
+  expect([...holds]).toEqual([HOLD])
+})
+
+test('a Start after a Stop that could not write its file frees the set for good', async ($, on) => {
   const { state, holds, clock, starts } = world(on)
   Object.assign(state, { isUp: true, isLocked: true })
   await begin($)
