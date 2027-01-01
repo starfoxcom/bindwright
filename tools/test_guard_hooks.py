@@ -1347,6 +1347,22 @@ class GuardHookTest(unittest.TestCase):
         out = subprocess.run(["node", script, "bash"], input=unread, capture_output=True, timeout=60)
         self.assertFalse([w for w in json.loads(out.stdout)["commands"][0][1:] if "braces" in w], out.stderr)
 
+    def test_a_powershell_path_may_start_with_a_bare_variable(self):
+        script = os.path.join(HELPER, "hooks", "shell-words.mjs")
+        for (command, words), result in self.each((
+                (r"gh a $env:TEMP\app.zip -R o/b", ["gh", "a", "\0\\app.zip", "-R", "o/b"]),
+                ("gh a $D/x.zip; gh b $D\\$E.y", ["gh", "a", "\0/x.zip", "gh", "b", "\0\\\0.y"]),
+                (r'gh a "see $D\a -R o/b" $D\x', ["gh", "a", "see \0\\a -R o/b", "\0\\x"]),
+                (r"gh a 'see $D\a -R' $D\x", ["gh", "a", r"see $D\a -R", "\0\\x"]),
+                # PowerShell splits or joins these in ways the rewrite does not follow, so they stay unread.
+                (r"gh a $D\x(1)", None), (r'gh a $D\x"b c"', None), (r"gh a $D\x,b", None)),
+                lambda command, words: subprocess.run(["node", script, "powershell"], input=command.encode("utf-8"),
+                                                      capture_output=True, timeout=60)):
+            with self.subTest(command=command):
+                out = json.loads(result.stdout)
+                read = [word["shape"] if isinstance(word, dict) else word for each in out["commands"] for word in each]
+                self.assertEqual(None if out["error"] else read, words, result.stderr)
+
     def test_brace_readings_match_real_bash(self):
         # Bash is the oracle: every brace reading the shipped parser gives is the words bash makes.
         found = (r"C:\Program Files\Git\bin\bash.exe", shutil.which("bash"))
