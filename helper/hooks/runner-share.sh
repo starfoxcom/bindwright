@@ -215,11 +215,15 @@ attach() {
     unit=$(stopped_unit_of "$folder")
     folder=$(realpath -e "$folder")
     mkdir -p "$units/$unit.d"
-    # Without OOMPolicy, a job that hits the limit would take its runner off with it.
+    # Without OOMPolicy, a job that hits the limit would take its runner off with it. The start script in the
+    # runner's folder is a copy from the day its service was installed, which names that release's Node folder,
+    # so the service runs the one of the shared copy, which an update replaces with the rest.
     cat > "$units/$unit.d/$drop_in" <<UNIT
 [Service]
 Slice=$slice
 OOMPolicy=continue
+ExecStart=
+ExecStart=/bin/bash $store/current/bin/runsvc.sh
 BindReadOnlyPaths=$store/current/bin:$folder/bin
 BindReadOnlyPaths=$store/current/externals:$folder/externals
 UNIT
@@ -239,6 +243,9 @@ UNIT
 
 detach() {
   local folder unit owner
+  # An update that moves the copy meanwhile would leave a runner with files of two versions.
+  exec 9> "$store/.lock"
+  flock -n 9 || fail "an update runs; run this again once it is done"
   for folder in "$@"; do
     unit=$(stopped_unit_of "$folder")
     folder=$(realpath -e "$folder")

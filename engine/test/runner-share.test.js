@@ -77,11 +77,11 @@ function onComputer(check) {
     const assets = [asset("actions-runner-win-x64-9.1.0.zip", "0".repeat(64)), ...own];
     put(join(fake, "release.json"), JSON.stringify({ tag_name: "v9.1.0", name: "v9.1.0", assets }, null, 2));
   };
-  const share = (...argv) => {
-    const env = { PATH: `${join(fake, "path")}:${process.env.PATH}`, FAKE: fake, RUNNER_SHARE_ROOT: root };
-    // As root with its files closed to every other account.
-    return spawnSync("bash", ["-c", 'umask 077; exec bash "$0" "$@"', script, ...argv], { encoding: "utf8", env });
-  };
+  const env = { PATH: `${join(fake, "path")}:${process.env.PATH}`, FAKE: fake, RUNNER_SHARE_ROOT: root };
+  // As root with its files closed to every other account.
+  const share = (...argv) => spawnSync("bash", share.command(...argv), share.options);
+  share.command = (...argv) => ["-c", 'umask 077; exec bash "$0" "$@"', script, ...argv];
+  share.options = { encoding: "utf8", env };
   const calls = () => {
     const log = join(fake, "systemd", "calls");
     return existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
@@ -195,7 +195,7 @@ test("a runner systemd gives no answer about is left alone, and so is the copy i
 });
 
 test("attached runners use the copy and share one limit, and detached ones have their own again", linux, () => {
-  onComputer(({ units, runner, share, calls }) => {
+  onComputer(({ store, units, runner, share, calls }) => {
     const [one, two] = [runner("one"), runner("two")];
     isOk(share("update"));
     isOk(share("attach", "me/my-game", "6000", one, two));
@@ -204,11 +204,17 @@ test("attached runners use the copy and share one limit, and detached ones have 
     for (const [name, folder] of [["one", one], ["two", two]]) {
       const dropIn = text(units, `${unitOf(name)}.d`, "shared-program.conf");
       assert.match(dropIn, /^Slice=runners-me-my:game\.slice$/m);
+      assert.match(dropIn, /^ExecStart=\nExecStart=\/bin\/bash .*\/opt\/ci-runner\/current\/bin\/runsvc\.sh$/m);
       assert.match(dropIn, new RegExp(`^BindReadOnlyPaths=.*/opt/ci-runner/current/bin:${folder}/bin$`, "m"));
       assert.deepEqual(readdirSync(join(folder, "bin")), []);
     }
     assert.deepEqual(calls(), ["timer"]);
 
+    const held = 'exec 8> "$1"; flock 8; shift; exec bash "$@" 8>&8';
+    const argv = ["-c", held, "-", join(store, ".lock"), ...share.command("detach", one)];
+    const during = spawnSync("bash", argv, share.options);
+    assert.match(during.stderr, /an update runs/);
+    assert.deepEqual(readdirSync(join(one, "bin")), []);
     isOk(share("detach", one));
     assert.equal(text(one, "bin", "Runner.Listener"), "9.1.0");
     assert.equal(text(one, "externals", "node"), "9.1.0");
