@@ -122,7 +122,7 @@ def _has_landed(ours, base, held, merge):
 
 
 def _with_landed_bases(pristine, read_repo, owned, merge):
-    """See withLandedBases in update.js: the record with landed texts as bases, and the one keep_base reads."""
+    """See withLandedBases in update.js: the record with landed texts as bases."""
     landed = {}
     held = pristine.get("held")
     for path, text in (held.items() if isinstance(held, dict) else ()):
@@ -131,8 +131,7 @@ def _with_landed_bases(pristine, read_repo, owned, merge):
         if _has_landed(read_repo(path), pristine["files"].get(path), text, merge):
             landed[path] = text
     record = {key: value for key, value in pristine.items() if key != "held"}
-    before = {**record, "held": landed} if landed else record
-    return {**record, "files": {**pristine["files"], **landed}}, before
+    return {**record, "files": {**pristine["files"], **landed}}
 
 
 def plan_update(rendered, pristine, read_repo, owned, merge, version):
@@ -426,8 +425,8 @@ def _plan_repo(root, bind_with, version):
     owned = owned_patterns(read(OWNED) or "")
     bases, taken = _with_local_bases(root, recorded, repo_files(rendered))
     moved = _with_moved_bases(bases, repo_files(rendered), read, owned)
-    shipped = _with_shipped_bases(root, moved, repo_files(rendered), read, owned, version)
-    pristine, before = _with_landed_bases(shipped, read, owned, git_merge)
+    before = _with_shipped_bases(root, moved, repo_files(rendered), read, owned, version)
+    pristine = _with_landed_bases(before, read, owned, git_merge)
     plan = plan_update(rendered, pristine, read, owned, git_merge, version)
     return read, rendered, pristine, before, plan, taken
 
@@ -634,18 +633,18 @@ def _with_bases(pristine, bases):
 
 
 def _base_to_keep(root, before, path):
-    """See baseToKeep in update.js: the landed text when the last commit's copy holds it, else the older base."""
+    """See baseToKeep in update.js: the held text when the last commit's copy holds it, else the older base."""
     def own_text(texts):
         text = texts.get(path) if isinstance(texts, dict) else None
         return text if isinstance(text, str) else None
 
-    base, landed = own_text(before["files"]), own_text(before.get("held"))
-    if landed is None:
+    base, held = own_text(before["files"]), own_text(before.get("held"))
+    if held is None:
         return base
     committed = text_at(root, "HEAD", path)
     if committed is not None:
         committed = committed.replace("\r\n", "\n")
-    return landed if _has_landed(committed, base, landed, git_merge) else base
+    return held if _has_landed(committed, base, held, git_merge) else base
 
 
 def keep_base(root, paths, state_json):

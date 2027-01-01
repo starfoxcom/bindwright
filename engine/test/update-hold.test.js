@@ -249,6 +249,33 @@ test("a hold run before the file is restored keeps the older base after a clash 
   }
 });
 
+test("a held text that lands after the update ran is the base of the next hold", needsPython, async () => {
+  for (const own of ["", ownLine]) {
+    for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
+      const name = `${cmd}, ${own ? "with" : "without"} a line of its own`;
+      const outcome = own ? "merged" : "updated";
+      const run = runner(cmd, args);
+      let [today, heldBack] = [];
+      const repo = await makeRepo((r) => {
+        today = r.read(LICENSE);
+        heldBack = extraLine(today);
+        r.pristine.files[LICENSE] = lastYear(today);
+        r.pristine.held = { [LICENSE]: heldBack };
+        r.write(LICENSE, lastYear(today) + own);
+      });
+      commit(repo);
+      assert.ok(run(["--update", repo.at("")])[outcome].includes(LICENSE), name);
+      repo.write(LICENSE, heldBack + own); // the later PR lands while the update waits
+      commit(repo);
+      hold(run, repo, [LICENSE]);
+      assert.equal(JSON.parse(repo.read(PRISTINE)).files[LICENSE], heldBack, name);
+      assert.ok(run(["--update", repo.at("")])[outcome].includes(LICENSE), `${name}: offered again`);
+      assert.equal(repo.read(LICENSE), today + own, `${name}: the dropped line goes`);
+      rmSync(repo.at(""), { recursive: true, force: true });
+    }
+  }
+});
+
 test("a saved base that is not text is dropped, as if the file had none", needsPython, async () => {
   for (const base of [null, 7, {}]) {
     for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {

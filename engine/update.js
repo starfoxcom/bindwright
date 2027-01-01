@@ -21,8 +21,8 @@ import { shippedBases, textAt } from "./shipped.js";
 
 // The file in git's folder that holds the bases the last update decided against: the record it
 // replaced, with this clone's own base for a git-ignored file it took one for, develop's for a file
-// its branch got ahead of its record, the base of a file already moved under its new name, and
-// under `held` only the texts that had landed, which that update took as the base instead.
+// its branch got ahead of its record, and the base of a file already moved under its new name. Every
+// text under `held` stays in it, landed or not, since a hold judges each by the last commit.
 const BEFORE = "bindwright-pristine-before.json";
 // The one holding the record the last update wrote, which the live-check hook reads on any branch.
 const AFTER = "bindwright-pristine-after.json";
@@ -143,8 +143,7 @@ function hasLanded(ours, { base, held }, merge) {
 }
 
 // The record with the text keepBase held back as the base of each file where that text has landed.
-// Every other held file keeps its older base, so what has not landed is offered again. `before` is
-// the record with both for keepBase: the older bases, and the landed texts under `held`.
+// Every other held file keeps its older base, so what has not landed is offered again.
 function withLandedBases({ held, ...pristine }, { readRepo, owned, merge }) {
   const landed = [];
   for (const [path, text] of Object.entries(isObject(held) ? held : {})) {
@@ -152,9 +151,7 @@ function withLandedBases({ held, ...pristine }, { readRepo, owned, merge }) {
     const base = Object.hasOwn(pristine.files, path) ? pristine.files[path] : undefined;
     if (hasLanded(readRepo(path), { base, held: text }, merge)) landed.push([path, text]);
   }
-  const texts = Object.fromEntries(landed);
-  const before = landed.length ? { ...pristine, held: texts } : pristine;
-  return { pristine: { ...pristine, files: { ...pristine.files, ...texts } }, before };
+  return { ...pristine, files: { ...pristine.files, ...Object.fromEntries(landed) } };
 }
 
 // Decides every file. `rendered` is the new bind's Map, `pristine` the parsed
@@ -475,8 +472,8 @@ async function planRepo(root, { bindWith, version }) {
   const owned = ownedPatterns(read(OWNED) ?? "");
   const { bases, taken } = withLocalBases(root, recorded, repoFiles(rendered));
   const moved = withMovedBases(bases, repoFiles(rendered), { readRepo: read, owned });
-  const shipped = withShippedBases(root, moved, repoFiles(rendered), { read, owned, version });
-  const { pristine, before } = withLandedBases(shipped, { readRepo: read, owned, merge: gitMerge });
+  const before = withShippedBases(root, moved, repoFiles(rendered), { read, owned, version });
+  const pristine = withLandedBases(before, { readRepo: read, owned, merge: gitMerge });
   const plan = planUpdate(rendered, pristine, { readRepo: read, owned, merge: gitMerge, version });
   return { read, rendered, pristine, before, plan, taken };
 }
@@ -698,19 +695,19 @@ function sortedObject(map) {
   return object;
 }
 
-// The base to put back for one path, or undefined when it had none or one that is not text: the
-// landed text the last update decided against when the last commit's copy, which the file goes back
-// to, holds it, otherwise the record's older one. The copy on disk may not be restored yet, so it
-// cannot tell.
+// The base to put back for one path, or undefined when it had none or one that is not text: the held
+// text when the last commit's copy, which the file goes back to, holds it, otherwise the record's
+// older one. The copy on disk cannot tell: it may not be restored yet, and the text may have reached
+// the branch after the update ran.
 function baseToKeep(root, before, path) {
   const ownText = (texts) => {
     const text = isObject(texts) && Object.hasOwn(texts, path) ? texts[path] : undefined;
     return typeof text === "string" ? text : undefined;
   };
-  const [base, landed] = [before.files, before.held].map(ownText);
-  if (landed === undefined) return base;
+  const [base, held] = [before.files, before.held].map(ownText);
+  if (held === undefined) return base;
   const committed = textAt(root, "HEAD", path)?.replace(/\r\n/g, "\n") ?? null;
-  return hasLanded(committed, { base, held: landed }, gitMerge) ? landed : base;
+  return hasLanded(committed, { base, held }, gitMerge) ? held : base;
 }
 
 // Puts each path's base back to the one the last update decided it against, for files it changed that
