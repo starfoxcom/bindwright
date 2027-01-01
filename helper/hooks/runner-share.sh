@@ -48,9 +48,12 @@ unit_of() {
 }
 
 stopped_unit_of() {
-  local unit
+  local unit state
   unit=$(unit_of "$1")
-  ! systemctl is-active --quiet "$unit" || fail "$unit runs; stop it once it has no job, then run this again"
+  # By the state it names: a question that fails names none, and ends in a failure as a stopped service does.
+  state=$(systemctl is-active "$unit") || true
+  [[ "$state" =~ ^(inactive|failed)$ ]] ||
+    fail "$unit is ${state:-in no state systemd told}; stop it once it has no job, then run this again"
   echo "$unit"
 }
 
@@ -64,22 +67,28 @@ newest_release() {
     END { print version, sum }'
 }
 
-# Whether a runner's service runs on this version of the copy, by the folders mounted into it.
-runs_on() {
-  local pid
-  pid=$(systemctl show -p MainPID --value "$1")
-  awk -v at="/$2/bin" 'substr($4, length($4) - length(at) + 1) == at { found = 1 } END { exit !found }' \
-    "$root/proc/$pid/mountinfo" 2>/dev/null
+# Succeeds only when the mounts on standard input were read and this version of the copy is not among them, so a
+# failure never passes for a copy that is free.
+is_unmounted() {
+  awk -v at="/$1/bin" 'substr($4, length($4) - length(at) + 1) == at { found = 1 } END { exit found }'
 }
 
-# One whose processes cannot be listed may have a job.
+# Whether a runner's service is known to run without this version of the copy.
+runs_without() {
+  local pid
+  pid=$(systemctl show -p MainPID --value "$1") || return 1
+  is_unmounted "$2" 2>/dev/null < "$root/proc/$pid/mountinfo"
+}
+
+# One whose processes cannot be listed may have a job. bash goes on after a failure in here, since this is asked
+# as a condition, so each answer is checked: without its group, the list would be the whole computer's.
 has_job() {
-  local group pid
-  group=$(systemctl show -p ControlGroup --value "$1")
-  [ -r "$root/sys/fs/cgroup$group/cgroup.procs" ] || return 0
-  while read -r pid; do
+  local group pids pid
+  group=$(systemctl show -p ControlGroup --value "$1") && [ -n "$group" ] || return 0
+  pids=$(cat "$root/sys/fs/cgroup$group/cgroup.procs" 2>/dev/null) && [ -n "$pids" ] || return 0
+  for pid in $pids; do
     [ "$(cat "$root/proc/$pid/comm" 2>/dev/null)" != Runner.Worker ] || return 0
-  done < "$root/sys/fs/cgroup$group/cgroup.procs"
+  done
   return 1
 }
 
@@ -91,7 +100,7 @@ attached_units() {
 }
 
 update() {
-  local arch version sum temp archive unit old is_used
+  local arch version sum temp archive unit old mounts
   case "$(uname -m)" in
     x86_64) arch=x64 ;;
     aarch64) arch=arm64 ;;
@@ -121,20 +130,21 @@ update() {
   # for the next day's update, or for whoever stops it.
   for unit in $(attached_units); do
     systemctl is-active --quiet "$unit" || continue
-    ! runs_on "$unit" "$version" || continue
+    runs_without "$unit" "$version" || continue
     if has_job "$unit"; then
-      echo "$unit has a job, so it takes $version at a later update."
+      echo "$unit has a job, or could not be asked, so it takes $version at a later update."
     else
-      systemctl restart "$unit"
+      # Only if it still runs: whoever stopped it meanwhile wants it off.
+      systemctl try-restart "$unit"
     fi
   done
+  # An old copy goes once no process has it mounted, whichever service that is in. A process that ends
+  # meanwhile fails the read of its own list only, and has nothing mounted any more.
+  mounts=$(cat "$root"/proc/[0-9]*/mountinfo 2>/dev/null) || true
+  [ -n "$mounts" ] || fail "could not read what is mounted, so every old copy stays"
   for old in "$store"/[0-9]*; do
     [ "$old" != "$store/$version" ] || continue
-    is_used=
-    for unit in $(attached_units); do
-      ! runs_on "$unit" "${old##*/}" || is_used=yes
-    done
-    [ -n "$is_used" ] || rm -rf "$old"
+    if is_unmounted "${old##*/}" <<< "$mounts"; then rm -rf "$old"; fi
   done
   echo "The shared runner program is $version."
 }
