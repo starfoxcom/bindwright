@@ -38,6 +38,10 @@ class PathsOfAPrivateRelease(TwoRepos):
              f'gh release upload v1 "$NAME-RC1/app.zip" {PRIVATE_RELEASE}'),
             ("Windows title built from values that end in text", "PowerShell",
              f'$V = "my $N"; $T = "$env:TEMP\\$V"; gh release create v1 --title "$T" {PRIVATE_RELEASE}'),
+            ("Windows title with quotes inside a command that ends in text", "PowerShell",
+             f'$D = "my " + "dir"; gh release create v1 --title "$(Get-Date -Format "yyyy") $D" {PRIVATE_RELEASE}'),
+            ("quoted value without a space joined to its option", "PowerShell",
+             f'gh release create v1 --title="dist\\" {PRIVATE_RELEASE}'),
         )
 
     def unclear_rows(self):
@@ -74,6 +78,24 @@ class PathsOfAPrivateRelease(TwoRepos):
              f"$A = ''; $B = ''; gh release create v1 --title \"my dir\\$A$B\" {PRIVATE_RELEASE}"),
             ("here-string that takes in the repo", "PowerShell",
              f"gh release create v1 --notes @'\n{WORD}: in C:\\my dir\\\n'@ -R o/private-tool"),
+            ("quoted title joined to its option that takes in the repo", "PowerShell",
+             f'gh release create v1 --title="my dir\\" {PRIVATE_RELEASE}'),
+            ("title with quotes inside a command that takes in the repo", "PowerShell",
+             f'gh release create v1 --title "$(Get-Date -Format "yyyy") build\\" {PRIVATE_RELEASE}'),
+            ("the same title in a variable", "PowerShell",
+             f'$T = "$(Get-Date -Format "yyyy") build\\"; gh release create v1 --title $T {PRIVATE_RELEASE}'),
+            ("title whose last backslash follows a backtick", "PowerShell",
+             f'gh release create v1 --title "$V my dir`\\" {PRIVATE_RELEASE}'),
+            ("title in a variable set again from a later one", "PowerShell",
+             f"$D = ''; $S = 'my dir\\'; $D = $S; gh release create v1 --title $D {PRIVATE_RELEASE}"),
+            ("title in a variable that is added to", "PowerShell",
+             f"$D = 'my dir'; $D += '\\'; gh release create v1 --title $D {PRIVATE_RELEASE}"),
+            ("title from a command that uses a variable", "PowerShell",
+             f"$D = 'my dir\\'; gh release create v1 --title \"$($D)\" {PRIVATE_RELEASE}"),
+            ("title of a bare and a quoted part that takes in the repo", "PowerShell",
+             f"gh release create v1 --title dist\\'my x\\' {PRIVATE_RELEASE}"),
+            ("title with a space behind a backtick that takes in the repo", "PowerShell",
+             f"gh release create v1 --title my` dir\\ {PRIVATE_RELEASE}"),
         )
 
     def test_a_path_that_is_plain_text_in_its_shell_leaves_the_repo_clear(self):

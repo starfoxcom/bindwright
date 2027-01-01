@@ -32,6 +32,10 @@ VARIABLE = re.compile(r"\$\{?(?:\w+:)?(\w+)")
 HERE_TEXT = re.compile(r"@(['\"])\r?\n(?:(.*)\r?\n)?\1@", re.DOTALL)
 # A part of a PowerShell text that is built at run time, or that a backtick changes.
 FILLED_PART = re.compile(r"(\x60.|\$\{[^}]*\}|\$\([^)]*\)|\$[$^?]|\$[\w:]+|\$)", re.DOTALL)
+# A backslash, of an odd number, that stands before a quote mark or at the end.
+OPEN_END = re.compile(r"(?<!\\)(?:\\\\)*\\(?:\r?\n)?(?:[\"']|\Z)")
+# The end of a bare PowerShell word such as dir\'a b\', which the parser splits inside the quotes.
+CUT_QUOTE = re.compile(r"[^\"']*\\[\"']")
 # A part of a word that is a variable or what a command prints, and a word made of these and plain text.
 BUILT_PART = r"\$(?:\{\w+\}|\w+(?!\w)|[@*#?])|\$\([^(){}$\\\x60]*\)"
 
@@ -339,20 +343,20 @@ def option_values(args, options):
 
 
 def text_parts(word):
-    """A PowerShell word without its quotes, as plain texts with a part built at run time between each two."""
+    """A PowerShell word without its quotes, as plain texts with a part built at run time between each two.
+    A value that is no single text, such as 'a' + $B, is one such part."""
     text = source(word)
     if is_text(word):
-        return [text]
+        return [text.rstrip("\"'")]
     here = HERE_TEXT.fullmatch(text)
     if here:
         quote, text = here.group(1), here.group(2) or ""
     elif ONE_STRING.fullmatch(text):
         quote, text = text[0], text[1:-1]
-    elif shape(word) != "\0" or FILLED_PART.fullmatch(text):
-        quote = None
+    elif shape(word) != "\0":
+        quote, text = None, text.rstrip("\"'")
     else:
-        # The parser shows no text of a value such as 'a' + $B.
-        return ["", "", ""]
+        return ["", text, ""]
     return [text] if quote == "'" else FILLED_PART.split(text)
 
 
@@ -363,15 +367,44 @@ def ending(text):
     return (" " if re.search(r"[\s\0]", text) else "x"[:len(front)]) + "\\" * ((len(text) - len(front)) % 2)
 
 
+def built_endings(part, values):
+    """The endings of a part built at run time: a variable's own, or for anything else those of a text that
+    may hold a space, and may end in a backslash when one stands before a quote in the part or ends a
+    variable the part uses."""
+    name = VARIABLE.fullmatch(part.rstrip("}"))
+    if name:
+        return values.get(name.group(1).upper(), {" "})
+    used = {end for name in VARIABLE.findall(part) for end in values.get(name.upper(), ())}
+    return {" ", " \\"} if OPEN_END.search(part) or any(end.endswith("\\") for end in used) else {" "}
+
+
 def endings(word, values):
-    """The ending of each text a PowerShell word may be. values: the endings of each variable, by name.
-    A part whose value the line does not show counts as text that may hold a space."""
+    """The ending of each text a PowerShell word may be. values: the endings of each variable, by name."""
     found = {""}
     for index, part in enumerate(text_parts(word)):
-        name = VARIABLE.match(part) if index % 2 else None
-        ends = values.get(name.group(1).upper(), {" "}) if name else {ending("\0" if index % 2 else part)}
+        ends = built_endings(part, values) if index % 2 else {ending(part)}
         found = {ending(front + end) for front in found for end in ends}
     return found
+
+
+def variable_endings(given):
+    """The endings of each variable a line sets, by name, whatever the order it sets them in. given: every
+    value of each, one that += adds among them, so two values of a name also count joined."""
+    values, before = {"NULL": {""}, **{name: set() for name in given}}, None
+    while values != before:
+        before = dict(values)
+        for name, words in given.items():
+            ends = {end for word in words for end in endings(word, values)}
+            values[name] = ends | {ending(front + end) for front in ends for end in ends}
+    return values
+
+
+def is_cut(args):
+    """Whether the parser split a bare PowerShell word that ends in a backslash: inside a quote that
+    follows a backslash, or at a space behind a backtick."""
+    texts = [source(word) for word in args]
+    return any(map(CUT_QUOTE.fullmatch, texts)) or any(
+        front.endswith("\x60") and ending(back).endswith("\\") for front, back in zip(texts, texts[1:]))
 
 
 def takes_in_next(args, line):
@@ -379,10 +412,8 @@ def takes_in_next(args, line):
     word with a space, and a backslash at the end of it then makes the closing quote plain text."""
     if line.shell != "powershell":
         return False
-    values = {"NULL": {""}}
-    for name, given in line.values.items():
-        values[name] = {end for value in given for end in endings(value, values)}
-    return any(" \\" in endings(word, values) for word in args[:-1])
+    values = variable_endings(line.values)
+    return is_cut(args[:-1]) or any(" \\" in endings(word, values) for word in args[:-1])
 
 
 def hides_option(args, options, line, known=None):
