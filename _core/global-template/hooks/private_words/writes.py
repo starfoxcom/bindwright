@@ -77,8 +77,10 @@ REPO_LINK = re.compile(r"(?<![\w.-])(?:(?:www\.)?github\.com\.?(?::\d*)?|"
 SWITCHES = "adefinpqrsvwz"
 # A gh option that names a repo, and not a word such as PowerShell's -Raw or -Recurse.
 REPO_OPTION = re.compile(r"(?<![\w-])(?:--repo\b|-[" + SWITCHES + r"]*R(?![A-Za-z]+(?![\w./-])))")
-# One as a word without its quotes: alone, or with a repo joined to it.
-REPO_WORD = re.compile(r"--repo(?:=.*)?|-[" + SWITCHES + r"]*R(?:.*/.*)?", re.DOTALL)
+# The shape of a word that may be one behind empty parts built at run time: the option, then nothing or
+# what may hold the slash of a repo.
+REPO_WORD = re.compile("\0+(-[a-z\0]*R|" + "\0*".join("--repo") + ")(?:.*[/\0].*)?", re.DOTALL)
+INNER_QUOTE = re.compile(r".[\"'\\\x60].", re.DOTALL)
 # The programs whose own -R has nothing to do with a repo's name.
 R_PROGRAMS = frozenset("chgrp chmod chown cp diff grep less ls rm rsync".split())
 API_START = r"(?:https?://)?(?:[^/@]*@)?api\.github\.com\.?(?::\d*)?(?![^/])"
@@ -284,8 +286,9 @@ def other_repos(line, own):
 def may_be_repo_option(word):
     """Whether a word is an option that names a repo once the parts built at run time in it are empty, and
     its quotes split that option, so the line does not show it."""
-    text = shape(word).replace("\0", "")
-    return shape(word).startswith("\0") and bool(REPO_WORD.fullmatch(text)) and text not in source(word)
+    option = REPO_WORD.fullmatch(shape(word))
+    return bool(option) and (any(part not in source(word) for part in shape(word).split("\0")) or (
+        "\0" in option[1] and bool(INNER_QUOTE.search(source(word)))))
 
 
 def api_repo(args):
