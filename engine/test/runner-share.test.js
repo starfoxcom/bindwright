@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
-import { readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -70,7 +70,8 @@ function onComputer(check) {
   };
   const share = (...argv) => {
     const env = { PATH: `${join(fake, "path")}:${process.env.PATH}`, FAKE: fake, RUNNER_SHARE_ROOT: root };
-    return spawnSync("bash", [script, ...argv], { encoding: "utf8", env });
+    // As root with its files closed to every other account.
+    return spawnSync("bash", ["-c", 'umask 077; exec bash "$0" "$@"', script, ...argv], { encoding: "utf8", env });
   };
   const calls = () => {
     const log = join(fake, "systemd", "calls");
@@ -81,7 +82,7 @@ function onComputer(check) {
       chmodSync(put(join(fake, "path", name), text), 0o755);
     }
     mkdirSync(units, { recursive: true });
-    put(join(root, "sys", "fs", "cgroup", "cgroup.controllers"), "memory\n");
+    put(join(root, "sys", "fs", "cgroup", "cgroup.controllers"), "cpu memory pids\n");
     put(join(fake, "program", "bin", "Runner.Listener"), "9.1.0");
     put(join(fake, "program", "externals", "node"), "9.1.0");
     put(join(fake, "program", "config.sh"), "");
@@ -102,6 +103,7 @@ test("an update takes the newest release, and an archive with another checksum c
     assert.equal(readlinkSync(join(store, "current")), "9.1.0");
     assert.equal(text(store, "current", "bin", "Runner.Listener"), "9.1.0");
     assert.deepEqual(readdirSync(join(store, "9.1.0")).sort(), ["bin", "externals"]);
+    for (const folder of [store, join(store, "9.1.0", "bin")]) assert.equal(statSync(folder).mode & 0o777, 0o755);
     isOk(share("update"));
   });
   onComputer(({ store, put, release, share }) => {
@@ -137,7 +139,7 @@ test("attached runners use the copy and share one limit, and detached ones have 
     const [one, two] = [runner("one"), runner("two")];
     isOk(share("update"));
     isOk(share("attach", "me/my-game", "6000", one, two));
-    assert.equal(text(units, "runners-me-my:game.slice"), "[Slice]\nMemoryHigh=5000M\nMemoryMax=6000M\n");
+    assert.equal(text(units, "runners-me-my:game.slice"), "[Slice]\nMemoryMax=6000M\nMemorySwapMax=0\n");
     assert.match(text(units, "ci-runner-update.service"), /^ExecStart=\/bin\/bash ".*\/runner-share\.sh" update$/m);
     for (const [name, folder] of [["one", one], ["two", two]]) {
       const dropIn = text(units, `${unitOf(name)}.d`, "shared-program.conf");
@@ -200,8 +202,10 @@ test("a runner keeps its program until systemd has the shared one for it", linux
     assert.deepEqual(readdirSync(join(folder, "bin")), []);
 
     const controllers = join(fake, "root", "sys", "fs", "cgroup", "cgroup.controllers");
+    put(controllers, "cpu pids\n");
+    assert.match(share("attach", "me/game", "6000", folder).stderr, /needs cgroup v2 with its memory controller/);
     rmSync(controllers);
-    assert.match(share("attach", "me/game", "6000", folder).stderr, /needs cgroup v2/);
+    assert.match(share("attach", "me/game", "6000", folder).stderr, /needs cgroup v2 with its memory controller/);
   });
 });
 

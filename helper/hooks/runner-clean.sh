@@ -38,13 +38,23 @@ for folder in "$sessions/$own"-*; do
   find "$folder" -depth -type d -empty -exec rmdir {} \; 2>/dev/null
 done
 
+# A program that runner-share.sh mounted here is one copy for every runner, so it counts against none of them.
+# macOS has no `mountpoint`, and no shared program either.
+shared_kb=0
+for part in "$runner/bin" "$runner/externals"; do
+  mountpoint -q "$part" 2>/dev/null || continue
+  part_kb=$(du -sk "$part" 2>/dev/null)
+  part_kb="${part_kb%%[!0-9]*}"
+  shared_kb=$((shared_kb + ${part_kb:-0}))
+done
+
 # `du` leaves out a folder it may not read, as a container job that runs as root can leave one, and
 # then fails: what it prints is the least the runner holds.
 measure() {
   kb=$(du -sk "$runner" 2>/dev/null)
   du_exit=$?
   kb="${kb%%[!0-9]*}"
-  used_mb=$((${kb:-0} / 1024))
+  used_mb=$(((${kb:-0} - shared_kb) / 1024))
 }
 
 # A tool version is <tool>/<version>; a job that needs a deleted one downloads it again. `find` follows

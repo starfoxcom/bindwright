@@ -17,6 +17,8 @@
 set -euo pipefail
 # A failure inside $( ) stops the script too.
 shopt -s inherit_errexit
+# The runners' accounts read what this writes, also when root's own files are closed to others.
+umask 022
 
 # Everything lives under this folder; only the tests set one.
 root="${RUNNER_SHARE_ROOT:-}"
@@ -180,15 +182,17 @@ attach() {
   shift 2
   [[ "$limit_mb" =~ ^[1-9][0-9]*$ ]] || fail "the limit is a whole number of MB, not $limit_mb"
   [[ "$name" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || fail "the repo is <owner>/<repo>, not $name"
-  # Without it nothing shows here which processes a runner has, and the memory limit does not hold.
-  [ -e "$root/sys/fs/cgroup/cgroup.controllers" ] || fail "this needs cgroup v2, which this system does not use"
+  # Without cgroup v2 nothing shows here which processes a runner has, and some kernels start with its memory
+  # controller off, where a limit does nothing.
+  [[ " $(cat "$root/sys/fs/cgroup/cgroup.controllers" 2>/dev/null) " == *" memory "* ]] ||
+    fail "this needs cgroup v2 with its memory controller, which this system does not have on"
   [ -d "$store/current/bin" ] || fail "no shared program yet; run update first"
   for folder in "$@"; do stopped_unit_of "$folder" > /dev/null; done
   # A dash in a slice's name puts it inside another one: the repo's goes inside its owner's, and its own dashes
-  # become colons, which no repo's name has, so no two repos get one slice. Above five sixths of the limit the
-  # kernel takes back memory first, so a job near the limit gets slower before it fails.
+  # become colons, which no repo's name has, so no two repos get one slice. No swap, or a job at the limit would
+  # fill the computer's before the kernel ends it.
   slice="runners-$(tr -- '-/' ':-' <<< "$name").slice"
-  printf '[Slice]\nMemoryHigh=%sM\nMemoryMax=%sM\n' $((limit_mb * 5 / 6)) "$limit_mb" > "$units/$slice"
+  printf '[Slice]\nMemoryMax=%sM\nMemorySwapMax=0\n' "$limit_mb" > "$units/$slice"
   for folder in "$@"; do
     unit=$(stopped_unit_of "$folder")
     folder=$(realpath -e "$folder")
