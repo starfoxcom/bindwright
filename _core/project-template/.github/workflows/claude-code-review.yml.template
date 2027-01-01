@@ -961,7 +961,7 @@ jobs:
 
         ## Step 3 — Return the review
 
-        You do not post anything. End the session by returning your answer as structured output: `review` holds the full comment body (at most 60,000 characters), which the workflow posts on the PR as you wrote it (with a hidden line it adds under the first), and `deep_request` holds the Step 4 request, or an empty string when you did not escalate. The workflow posts the review first, then the request, so PR readers see the decision first.
+        You do not post anything. End the session by returning your answer as structured output: `review` holds the full comment body (at most 60,000 characters and at most 98,000 bytes in UTF-8, so a review in a non-Latin script has to stay shorter), which the workflow posts on the PR as you wrote it (with a hidden line it adds under the first), and `deep_request` holds the Step 4 request, or an empty string when you did not escalate. The workflow posts the review first, then the request, so PR readers see the decision first.
 
         **Verdict is BINARY** — only 🔴 (Blocking) or 🟢 (LGTM). No middle ground.
 
@@ -1174,7 +1174,25 @@ jobs:
           printf '%s\n' '* !diff -text !eol !working-tree-encoding !filter !ident' > .git/info/attributes
           git rm -rq --cached --ignore-unmatch . && git reset -q --hard
 
+      # The system's own Python serves when it is 3.11 or newer, since setup-python leaves a copy of
+      # about 300 MB on a self-hosted runner. Only /usr/bin/python3 counts: a version manager's python3
+      # reads files in the current folder, the PR's own here, to pick what it runs. A folder that holds
+      # a link to it goes first on PATH, so each later step runs that one. One that is missing or does
+      # not run counts as none.
+      - name: Look for Python on the runner
+        id: python
+        shell: bash
+        run: |
+          python=/usr/bin/python3
+          if "$python" -I -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+            bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
+            ln -s "$python" "$bin/python3"
+            echo "$bin" >> "$GITHUB_PATH"
+            echo "found=yes" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up Python
+        if: steps.python.outputs.found != 'yes'
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6 (v6.3.0)
         with:
           python-version: "3.11"
@@ -2609,7 +2627,21 @@ jobs:
         shell: bash
         run: echo "::warning title=Self-hosted review runner::Post review ran on a self-hosted runner. It holds the run's GitHub token and the review app's token, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
 
+      # As in the routine review: the system's own Python when it is new enough, first on PATH.
+      - name: Look for Python on the runner
+        id: python
+        shell: bash
+        run: |
+          python=/usr/bin/python3
+          if "$python" -I -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+            bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
+            ln -s "$python" "$bin/python3"
+            echo "$bin" >> "$GITHUB_PATH"
+            echo "found=yes" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up Python
+        if: steps.python.outputs.found != 'yes'
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6 (v6.3.0)
         with:
           python-version: "3.11"
