@@ -112,6 +112,8 @@ update() {
   mkdir -p "$store"
   exec 9> "$store/.lock"
   flock -n 9 || fail "another update runs"
+  # An update that was killed, or cut off with the computer, never came to its own clean-up.
+  rm -rf "$store"/.new.*
   if [ ! -d "$store/$version" ]; then
     temp=$(mktemp -d "$store/.new.XXXXXX")
     # shellcheck disable=SC2064
@@ -192,7 +194,7 @@ attach() {
   local name=$1 limit_mb=$2 slice folder unit owner
   shift 2
   [[ "$limit_mb" =~ ^[1-9][0-9]*$ ]] || fail "the limit is a whole number of MB, not $limit_mb"
-  [[ "$name" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || fail "the repo is <owner>/<repo>, not $name"
+  [[ "$name" =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9._-]+$ ]] || fail "the repo is <owner>/<repo>, not $name"
   # Without cgroup v2 nothing shows here which processes a runner has, and some kernels start with its memory
   # controller off, where a limit does nothing.
   [[ " $(cat "$root/sys/fs/cgroup/cgroup.controllers" 2>/dev/null) " == *" memory "* ]] ||

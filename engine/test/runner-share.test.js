@@ -106,8 +106,10 @@ const isOk = (run) => assert.deepEqual([run.status, run.stderr], [0, ""]);
 const text = (...path) => readFileSync(join(...path), "utf8");
 
 test("an update takes the newest release, and an archive with another checksum changes nothing", linux, () => {
-  onComputer(({ store, release, share }) => {
+  onComputer(({ store, put, release, share }) => {
+    put(join(store, ".new.cutoff", "program", "bin", "Runner.Listener"), "half of it");
     isOk(share("update"));
+    assert.deepEqual(readdirSync(store).sort(), [".lock", "9.1.0", "current"]);
     assert.equal(readlinkSync(join(store, "current")), "9.1.0");
     assert.equal(text(store, "current", "bin", "Runner.Listener"), "9.1.0");
     assert.deepEqual(readdirSync(join(store, "9.1.0")).sort(), ["bin", "externals"]);
@@ -226,7 +228,7 @@ test("a runner that updated itself gives up its linked program, and no link is w
 test("repos of two owners, or with names that look alike, each get a limit of their own", linux, () => {
   onComputer(({ units, runner, share }) => {
     isOk(share("update"));
-    const repos = ["me/app", "org/app", "me-org/app", "me/org-app", "me/org_app", "me/org.app"];
+    const repos = ["me/app", "org/app", "me-org/app", "me_org/app", "me/org-app", "me/org_app", "me/org.app"];
     repos.forEach((repo, i) => isOk(share("attach", repo, `${1200 * (i + 1)}`, runner(`r${i}`))));
     const limits = readdirSync(units).filter((name) => name.endsWith(".slice")).map((name) => text(units, name));
     assert.equal(new Set(limits).size, repos.length);
