@@ -194,7 +194,8 @@ export function laterPushText(prs: readonly string[], topics: readonly string[],
     'simplest one that removes the whole class, tell the user which one won and why, then push; the push ' +
     "spends them. A push that leaves each PR's own diff as it was, such as a merge of its base, needs none, " +
     'nor does one that leaves the PR only commits of protected branches whose rules require a pull request and ' +
-    "git's own merges of them, as when an open cascade takes `main` in again, " +
+    "git's own merges of them, as when an open cascade takes `main` in again (at most 10 merges, and git 2.45 or " +
+    'newer to check them), ' +
     'nor one that leaves the PR only what a Bindwright update wrote (for the rest of an update after its helper ' +
     'pin, only as it moves to a later release or fills blank or "not known yet" cells of ' +
     '`docs/security-posture.md`) or only a marketplace pin of one plugin moved to a later release, on a branch that ' +
