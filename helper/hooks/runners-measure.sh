@@ -1,7 +1,8 @@
 #!/bin/bash
 # Watches the running services of a repo's GitHub runners and prints "<runners> <most with a job at once>
 # <most of one> <most of all> <disk>", the last three in bytes, or "error: <why>" when it finds that part
-# of it cannot be seen. An image build inside the Docker service goes unnoticed.
+# of it cannot be seen. Work inside the Docker service goes unnoticed: an image build, a container that
+# was already running, and one that ends between two looks.
 # Usage: runners-measure.sh <owner>/<repo> <whole minutes>
 #
 # Memory is what the processes hold and what was swapped out. The kernel gives file cache back when
@@ -18,7 +19,14 @@ stop() {
 
 used() {
   local shown
-  shown=$(df --output=used -B1 "$1" 2>/dev/null) && echo "${shown##*$'\n'}"
+  shown=$(df --output=used -B1 "$1" 2>/dev/null) && [[ $shown =~ [0-9]+$ ]] && echo "${BASH_REMATCH[0]}"
+}
+
+# Whether a runner keeps its jobs' files inside its own folder, on the same disk.
+holds_work() {
+  local work
+  work=$(cd "$1" && readlink -f "$(sed -n 's/.*"workFolder": *"\([^"]*\)".*/\1/p' .runner)")
+  [[ $work == "$1"/* ]] && { [ ! -e "$work" ] || [ "$(stat -c %d "$work")" = "$(stat -c %d "$1")" ]; }
 }
 
 containers() {
@@ -30,17 +38,20 @@ containers() {
 
 known=$(containers)
 for unit in $(systemctl list-units --state=running --plain --no-legend 'actions.runner.*' | cut -d' ' -f1); do
-  folder=$(systemctl show -p WorkingDirectory --value "$unit")
+  # The folder itself, since neither find nor du looks behind a link it is given.
+  folder=$(readlink -f "$(systemctl show -p WorkingDirectory --value "$unit")")
   group=$(systemctl show -p ControlGroup --value "$unit")
   [ -n "$group" ] || continue
   [ -r "$folder/.runner" ] || stop "$folder cannot be read by this account"
   grep -qiF "\"https://github.com/$repo\"" "$folder/.runner" || continue
   [ -z "$(find "$folder" -xdev ! -type l ! -readable -print -quit 2>/dev/null)" ] ||
     stop "$folder cannot be read by this account"
+  holds_work "$folder" || stop "the work folder of $folder lies outside it or on another disk"
+  start=$(used "$folder") && size=$(du -sxB1 "$folder" 2>/dev/null | cut -f1) && [ -n "$size" ] ||
+    stop "the disk use of $folder could not be read"
   groups+=("/sys/fs/cgroup$group")
   folders+=("$folder")
-  filled+=("$(used "$folder")")
-  size=$(du -sxB1 "$folder" 2>/dev/null | cut -f1)
+  filled+=("$start")
   [ "$size" -gt "$disk" ] && disk=$size
 done
 
