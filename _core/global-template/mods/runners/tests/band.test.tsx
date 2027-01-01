@@ -21,7 +21,7 @@ import {
   WEEK_MS,
 } from '../hooks/disk'
 import {
-  busyOf, clockTime, gitHubAnswer, isListed, mergeReading, pgrepPattern, pressResult, reposOf, rowText,
+  knownSumOf, clockTime, gitHubAnswer, isListed, mergeReading, pgrepPattern, pressResult, reposOf, rowText,
   sumOf,
 } from '../hooks/register'
 import type { RunnerState, RunnerView } from '../types'
@@ -74,7 +74,7 @@ test('busy runners across repos keep the known busy ones when a read failed, and
     ['the rest answered idle and one failed', [undefined, 0], undefined],
     ['every read failed', [undefined, undefined], undefined],
   ]
-  for (const [name, busy, shown] of cases) expect([name, busyOf(busy)]).toEqual([name, shown])
+  for (const [name, busy, shown] of cases) expect([name, knownSumOf(busy)]).toEqual([name, shown])
 })
 
 test('the row ends with the disk size and the data inside it, once both are read', () => {
@@ -560,7 +560,7 @@ for (const [name, before, after] of PARTIAL_READS) {
     const gh: Gh = argv => {
       if (argv[3] === 'repos/me/a/actions/runners?per_page=100') return busy[0]
       if (argv[3] === 'repos/me/b/actions/runners?per_page=100') return busy[1]
-      return argv[2]?.includes('status=queued') ? '0\n' : null
+      return argv[2]?.includes('status=queued') ? '' : null
     }
     const { runs, clock } = machine(on, () => true, { [LIST_FILE]: JSON.stringify(twoRepos) }, () => 0, gh)
     await startSession($)
@@ -599,7 +599,7 @@ for (const [name, processes, reply, isOn] of ON_CASES) {
     const gh: Gh = argv =>
       argv[3] === 'repos/me/my-game/actions/runners?per_page=100'
         ? reply
-        : argv[2]?.includes('status=queued') ? '0\n' : null
+        : argv[2]?.includes('status=queued') ? '' : null
     const { clock } = machine(on, () => false, { [LIST_FILE]: JSON.stringify(set) }, () => 0, gh)
     await startSession($)
     await clock.advance(1_000)
