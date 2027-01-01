@@ -56,6 +56,7 @@ The hotfix or release is done only when the cascade PR is merged and its branch 
 
 Review workflows triggered by a comment on a PR's conversation or by a schedule run the copy on the GitHub default branch, and the review app refuses its token to a run whose copy of the review workflow differs from that copy, so its review is never posted.
 Because `main` is the default branch, a change to `.github/workflows/` lands on `main` first as a `hotfix/<name>` PR, then cascades to `develop`. A workflow change made on a feature branch fails the review check.
-Before the first release, while `main` does not hold the code the checks work on yet, a workflow that checks it cannot pass there, so a workflow change is ordinary work into `develop`. Only the AI review workflows (`claude-code-review.yml`, `claude.yml`), which run from the default branch, go to `main` even then.
+Before the first release, while `main` does not hold the code the checks work on yet, a workflow that checks it cannot pass there, so a workflow change is ordinary work into `develop`.
+Only the AI review workflows (`claude-code-review.yml`, `claude.yml`), which run from the default branch, go to `main` even then.
 
 Issue forms and templates (`.github/ISSUE_TEMPLATE/`) follow the same path: GitHub reads them only from the default branch, so a change merged into `develop` stays invisible to everyone opening an issue until the next release. Land it as a `hotfix/<name>` PR too.
