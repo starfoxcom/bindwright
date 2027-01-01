@@ -285,20 +285,30 @@ test('the session line names the figures, each in the tone of its own level, and
   expect(said({ ...grown(1, 3), firstAt: NOW - DAY / 2 })).toEqual([
     ['1 compaction', undefined],
     ['3 MB transcript', undefined],
-    ['plenty of room', undefined],
+    ['short', undefined],
   ])
   expect(said({ ...grown(9, 250), firstAt: NOW - DAY })).toEqual([
     ['9 compactions', undefined],
     ['250 MB transcript', 'yellow'],
     ['1 day', undefined],
-    ['getting long', 'yellow'],
+    ['long', 'yellow'],
   ])
   expect(said({ ...grown(72, 789), firstAt: NOW - 4 * DAY })).toEqual([
     ['72 compactions', 'red'],
     ['789 MB transcript', 'yellow'],
     ['4 days', undefined],
-    ['very long, a fresh session helps', 'red'],
+    ['extremely long, a fresh session helps', 'red'],
   ])
+})
+
+test('the session line has a word for every length, by whichever figure is further along', () => {
+  const word = (compactions: number, mb: number) => lengthParts(grown(compactions, mb), NOW).at(-1)?.text
+  const fresh = ', a fresh session helps'
+  const calm = ['short', 'average', 'long', 'very long']
+  const words = [...calm, `extremely long${fresh}`, `massive${fresh}`, `titanic${fresh}`]
+  expect([0, 3, 10, 20, 40, 80, 160].map(compactions => word(compactions, 0))).toEqual(words)
+  expect([2, 9, 19, 39, 79, 159].map(compactions => word(compactions, 0))).toEqual(words.slice(0, -1))
+  expect([99, 100, 250, 500, 1000, 2000, 4000].map(mb => word(0, mb))).toEqual(words)
 })
 
 for (const surface of ['terminal', 'desktop'] as const) {
@@ -306,18 +316,18 @@ for (const surface of ['terminal', 'desktop'] as const) {
     const { growth, files, session } = world(on)
     await $.session.start({ cwd: 'C:/repo', surface, isInteractive: true })
     const figure = async (text: string) => (await band($, surface)).find({ type: 'Text', text })
-    expect(await figure('session 2 compactions')).toBeUndefined()
+    expect(await figure('2 compactions')).toBeUndefined()
     await $.turn.start({ turnId: 't1', prompt: 'work' } as never)
     files.set(`${DATA}/tasks/s1.json`, working)
     growth.now = grown(2, 30)
     await stop($, files)
-    expect(await figure('session 2 compactions')).toBeDefined()
+    expect(await figure('2 compactions')).toBeDefined()
     expect(await figure('30 MB transcript')).toBeDefined()
 
     // A /clear opens another session: its line waits for its own first reading.
     session.id = 's2'
     await $.session.start({ cwd: 'C:/repo', surface, isInteractive: true })
-    expect(await figure('session 2 compactions')).toBeUndefined()
+    expect(await figure('2 compactions')).toBeUndefined()
   })
 }
 
@@ -325,9 +335,9 @@ test('a reopened session shows its last saved length before any turn, in the pho
   const { files } = world(on)
   files.set(FRESH, JSON.stringify({ growth: grown(72, 789), shown: { compactions: 40, sizeMb: 500 } }))
   await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
-  expect(await (await band($, 'terminal')).find({ type: 'Text', text: 'session 72 compactions' })).toBeDefined()
+  expect(await (await band($, 'terminal')).find({ type: 'Text', text: '72 compactions' })).toBeDefined()
   const answer = (await $.command.run({ command: 'session-facts', args: 'phone' } as never)) as { text: string }
   expect(answer.text).toContain(
-    '\n🟥 session 72 compactions · 789 MB transcript · very long, a fresh session helps\n',
+    '\n🟥 72 compactions · 789 MB transcript · extremely long, a fresh session helps\n',
   )
 })

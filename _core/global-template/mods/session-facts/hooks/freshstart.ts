@@ -88,25 +88,35 @@ function daysOf(growth: Growth, now: number): number {
 /** One figure of the session's line, yellow from the first level a card is shown at and red from the third. */
 export type LengthPart = { text: string; color?: 'yellow' | 'red' }
 
-const TONES = [undefined, 'yellow', 'yellow'] as const
-const STATUS = { none: 'plenty of room', yellow: 'getting long', red: 'very long, a fresh session helps' }
+// What the session's line calls a session, one word per step passed: the card's levels, with one step below
+// the first of them and, for the size, one above the last.
+const LENGTHS = ['short', 'average', 'long', 'very long', 'extremely long', 'massive', 'titanic']
+const COMPACTION_STEPS = [3, ...COMPACTION_LEVELS]
+const SIZE_STEPS_MB = [100, ...SIZE_LEVELS_MB, 4000]
+const YELLOW_STEP = 2
+const RED_STEP = 4
 
-function toneOf(value: number, levels: number[]): LengthPart['color'] {
-  const passed = levels.filter(level => value >= level).length
-  return passed < TONES.length ? TONES[passed] : 'red'
+function stepsPassed(value: number, steps: number[]): number {
+  return steps.filter(step => value >= step).length
+}
+
+function toneOf(step: number): LengthPart['color'] {
+  if (step >= RED_STEP) return 'red'
+  return step >= YELLOW_STEP ? 'yellow' : undefined
 }
 
 /** The session's line: its compactions, its transcript's size, its age in days, and what they add up to. */
 export function lengthParts(growth: Growth, now: number): LengthPart[] {
-  const count = toneOf(growth.compactions, COMPACTION_LEVELS)
-  const size = toneOf(growth.bytes / MB, SIZE_LEVELS_MB)
-  const worst = [count, size].includes('red') ? 'red' : (count ?? size)
+  const count = stepsPassed(growth.compactions, COMPACTION_STEPS)
+  const size = stepsPassed(growth.bytes / MB, SIZE_STEPS_MB)
+  const step = Math.max(count, size)
+  const hint = step >= RED_STEP ? ', a fresh session helps' : ''
   const days = daysOf(growth, now)
   return [
-    { text: `${growth.compactions} compaction${growth.compactions === 1 ? '' : 's'}`, color: count },
-    { text: `${sizeText(growth.bytes)} transcript`, color: size },
+    { text: `${growth.compactions} compaction${growth.compactions === 1 ? '' : 's'}`, color: toneOf(count) },
+    { text: `${sizeText(growth.bytes)} transcript`, color: toneOf(size) },
     ...(days >= 1 ? [{ text: `${days} day${days === 1 ? '' : 's'}` }] : []),
-    { text: STATUS[worst ?? 'none'], color: worst },
+    { text: `${LENGTHS[step]}${hint}`, color: toneOf(step) },
   ]
 }
 

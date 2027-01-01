@@ -171,14 +171,8 @@ export function cacheChip(b: Budgets, now: number): Chip | undefined {
   return { text, color: b.cacheCheck?.miss === 'expired' ? undefined : 'yellow' }
 }
 
-/** The session's own line: how often it compacted, how big its transcript is, and what that means. */
-export function lengthChips(growth: Growth, now: number): Chip[] {
-  const [first, ...rest] = lengthParts(growth, now)
-  return first ? [{ ...first, text: `session ${first.text}` }, ...rest] : rest
-}
-
 function phoneLengthLine(growth: Growth, now: number): string {
-  const chips = lengthChips(growth, now)
+  const chips = lengthParts(growth, now)
   return `${SQUARES[chips.at(-1)?.color ?? 'green']} ${chips.map(chip => chip.text).join(' · ')}`
 }
 
@@ -330,7 +324,7 @@ export function registerBudgetsView(on: On): void {
       <ui.Box flexDirection="column">
         {inner}
         {shown ? drawChips(ui, 'row', chipsOf(shown, now)) : null}
-        {growth ? drawChips(ui, 'length', lengthChips(growth, now)) : null}
+        {growth ? drawChips(ui, 'length', lengthParts(growth, now)) : null}
         {since ? drawAway(ui, since) : null}
         {notice ? drawFreshStart(ui, notice, e.props.bodyColumns, dismiss) : null}
       </ui.Box>
