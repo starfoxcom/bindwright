@@ -108,8 +108,13 @@ jobs:
     name: Init review gate
     # Every PR gets the "Review gate" check on its head commit at once, so
     # branch protection has something to wait on, plus the gate settings for
-    # the jobs below.
-    runs-on: ubuntu-latest
+    # the jobs below. It runs before those settings are read, so its runner
+    # comes from the repository variable REVIEW_GATE_RUNNER, a JSON list of
+    # labels such as ["self-hosted", "linux"]. Set, it names the runner of
+    # every job here, and no job needs GitHub's machines, which a private repo
+    # with its Actions budget spent is refused. Only for a private repo: this
+    # job starts for anyone who can open a PR.
+    runs-on: ${{ fromJSON(vars.REVIEW_GATE_RUNNER || '["ubuntu-latest"]') }}
     permissions:
       contents: read
       checks: write
@@ -139,13 +144,33 @@ jobs:
       # or empty. The script admits only Bash(...) without quotes, `$`,
       # backslashes or brackets inside, and Read, Grep, Glob.
       allowed_tools: ${{ steps.settings.outputs.reviewer_allowed_tools != '' && format(',{0}', steps.settings.outputs.reviewer_allowed_tools) || '' }}
+    # In a folder of its own, for the reason Diff triage gives below.
+    defaults:
+      run:
+        working-directory: .review-gate
     steps:
+      # As in the routine review: a self-hosted machine keeps files and
+      # processes between jobs, and this job holds a token, so it is safe
+      # only on a fresh VM or container removed after the job. It runs from
+      # the workspace, since a job's default folder is made by a later step.
+      - name: Warn on a self-hosted runner
+        if: runner.environment == 'self-hosted'
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        run: echo "::warning title=Self-hosted review runner::Init review gate ran on a self-hosted runner. It holds the run's GitHub token, which writes the Review gate, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
+
+      # As in Diff triage: a `.review-gate` a PR left behind goes first.
+      - name: Start the gate folder fresh
+        working-directory: ${{ github.workspace }}
+        run: rm -rf .review-gate
+
       # The gate's script and settings come from the base branch (or the
       # default branch, below): a PR must not be able to change how its own
       # review is judged.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6 (v6.1.0)
         with:
           ref: ${{ github.event.pull_request.base.sha }}
+          path: .review-gate
           persist-credentials: false
           sparse-checkout: |
             .github/scripts/
@@ -167,6 +192,7 @@ jobs:
         if: steps.source.outputs.fallback == 'true'
         with:
           ref: ${{ github.event.repository.default_branch }}
+          path: .review-gate
           persist-credentials: false
           sparse-checkout: |
             .github/scripts/
@@ -176,7 +202,14 @@ jobs:
       - name: Read the gate settings
         id: settings
         run: |
-          echo "gate_sha=$(git rev-parse HEAD)" | tee -a "$GITHUB_OUTPUT"
+          # Only this folder's own clone: git also looks further up, where a
+          # reused runner's workspace can hold a PR's commit. With Git before
+          # 2.28, checkout downloads these files without a clone.
+          if ! gate_sha=$(git --git-dir=.git rev-parse --verify HEAD); then
+            echo "::error::The review gate's files came without their Git clone. The runner needs Git 2.28 or newer."
+            exit 1
+          fi
+          echo "gate_sha=$gate_sha" | tee -a "$GITHUB_OUTPUT"
           if ! out=$(python3 -I .github/scripts/review_gate.py settings); then
             echo "::error::Bad review gate settings: $out"
             exit 1
@@ -227,10 +260,10 @@ jobs:
   triage:
     name: Diff triage
     # The jobs after Init review gate run on the `runner` labels from the gate
-    # settings; Init itself reads them, so it stays on a hosted runner, and
-    # the fallback keeps Evaluate starting when Init failed.
+    # settings, unless REVIEW_GATE_RUNNER names the runner of every job. The
+    # fallback keeps Evaluate starting when Init failed.
     needs: init-gate
-    runs-on: ${{ fromJSON(needs.init-gate.outputs.runner_labels || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON(vars.REVIEW_GATE_RUNNER || needs.init-gate.outputs.runner_labels || '["ubuntu-latest"]') }}
     permissions:
       contents: read
       pull-requests: read
@@ -315,7 +348,7 @@ jobs:
     name: Project triggers
     needs: [triage, init-gate]
     if: needs.triage.outputs.run_review == 'true'
-    runs-on: ${{ fromJSON(needs.init-gate.outputs.runner_labels || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON(vars.REVIEW_GATE_RUNNER || needs.init-gate.outputs.runner_labels || '["ubuntu-latest"]') }}
     # The project's own deep-review triggers (escalate.* in the gate
     # settings), matched by the gate's own script from Init's commit (the
     # base, or the default branch's tip). This job runs none of
@@ -472,7 +505,7 @@ jobs:
     name: Project pre-screen
     needs: [triage, init-gate]
     if: needs.triage.outputs.run_review == 'true'
-    runs-on: ${{ fromJSON(needs.init-gate.outputs.runner_labels || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON(vars.REVIEW_GATE_RUNNER || needs.init-gate.outputs.runner_labels || '["ubuntu-latest"]') }}
     # The project's own pre-screen checks (prescreen.dir in the gate settings).
     # The checks come from Init's commit (the base, or the default branch's tip
     # when the base predates the gate), and they run here, in a job with no
@@ -688,7 +721,7 @@ jobs:
     name: Template check
     needs: [triage, init-gate]
     if: needs.triage.outputs.run_review == 'true'
-    runs-on: ${{ fromJSON(needs.init-gate.outputs.runner_labels || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON(vars.REVIEW_GATE_RUNNER || needs.init-gate.outputs.runner_labels || '["ubuntu-latest"]') }}
     # Bindwright's template check (bindwright_templates.py in prescreen.dir)
     # from Init's commit, alone in a job of its own. Project pre-screen runs
     # the project's checks, and one that runs the PR's code can rewrite that
@@ -840,7 +873,7 @@ jobs:
     name: Auto review
     needs: [triage, init-gate, project-triggers, project-checks, template-check]
     if: needs.triage.outputs.run_review == 'true'
-    runs-on: ${{ fromJSON(needs.init-gate.outputs.runner_labels || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON(vars.REVIEW_GATE_RUNNER || needs.init-gate.outputs.runner_labels || '["ubuntu-latest"]') }}
     # The review attempts run here, with a job token that can only read: the
     # reviewer processes never share a job whose token can write checks,
     # statuses or comments. They read the PR with that read-only token; the
@@ -2538,7 +2571,7 @@ jobs:
     # repair step still owes the label, the deep-review backstop and Claude
     # On-Demand when no attempt returned a review.
     if: always() && needs.triage.outputs.run_review == 'true' && (needs.claude-review.result == 'success' || needs.claude-review.result == 'failure')
-    runs-on: ${{ fromJSON(needs.init-gate.outputs.runner_labels || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON(vars.REVIEW_GATE_RUNNER || needs.init-gate.outputs.runner_labels || '["ubuntu-latest"]') }}
     outputs:
       done: ${{ steps.repair.outputs.done }}
     permissions:
@@ -3029,7 +3062,7 @@ jobs:
     #       3. Routine verdict comment missing or 🔴 → fail.
     #       4. Routine 🟢 → pass.
     if: always()
-    runs-on: ${{ fromJSON(needs.init-gate.outputs.runner_labels || '["ubuntu-latest"]') }}
+    runs-on: ${{ fromJSON(vars.REVIEW_GATE_RUNNER || needs.init-gate.outputs.runner_labels || '["ubuntu-latest"]') }}
     permissions:
       contents: read
       pull-requests: read
