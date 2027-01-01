@@ -21,7 +21,7 @@ import {
   WEEK_MS,
 } from '../hooks/disk'
 import {
-  busyOf, clockTime, gitHubAnswer, isListed, mergeReading, pgrepPattern, pressResult, reposOf, rowText,
+  knownSumOf, clockTime, gitHubAnswer, isListed, mergeReading, pgrepPattern, pressResult, reposOf, rowText,
   sumOf,
 } from '../hooks/register'
 import type { RunnerState, RunnerView } from '../types'
@@ -74,7 +74,7 @@ test('busy runners across repos keep the known busy ones when a read failed, and
     ['the rest answered idle and one failed', [undefined, 0], undefined],
     ['every read failed', [undefined, undefined], undefined],
   ]
-  for (const [name, busy, shown] of cases) expect([name, busyOf(busy)]).toEqual([name, shown])
+  for (const [name, busy, shown] of cases) expect([name, knownSumOf(busy)]).toEqual([name, shown])
 })
 
 test('the row ends with the disk size and the data inside it, once both are read', () => {

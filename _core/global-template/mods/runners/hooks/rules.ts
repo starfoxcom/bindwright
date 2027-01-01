@@ -20,11 +20,13 @@
 //              runner of it is offline, and again 10 minutes later at the soonest. It stops once its
 //              repos have had no such run and it has run no job for 10 minutes. Runs older than 48 hours
 //              count as none, and runs on GitHub's own machines count too. List every repo the
-//              runners serve. Stop on the row keeps the set off until Start; a script of yours that
-//              stops the set does the same by putting its label, `{"my-game": true}`, in held.json beside
-//              runners.json. Both commands must do nothing when there is nothing to do, since two
-//              sessions can run one at the same moment. Only an open Claude Code session checks, and
-//              GitHub removes a runner that has not connected for 14 days.
+//              runners serve. A set with a repo that lists no runners on GitHub, as with an organization's
+//              runners, starts by itself but does not stop, since nothing tells whether a job runs.
+//              Stop on the row keeps the set off until Start. A script of yours that stops the set does
+//              the same by writing a file named after its label beside runners.json, such as
+//              `my-game.hold`, with anything in it. Both commands must do nothing when there is nothing
+//              to do, since two sessions can run one at the same moment. Only an open Claude Code session
+//              checks, and GitHub removes a runner that has not connected for 14 days.
 //   wsl        optional: the WSL distro the runners live in, and the path of its virtual disk file
 //              (ext4.vhdx). The band then shows the disk's size against the data inside it, once when
 //              several entries name the same disk.

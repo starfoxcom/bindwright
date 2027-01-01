@@ -11,19 +11,35 @@ export const START_AGAIN_MS = 10 * 60_000
 /** A check by another session this recent counts for this one too. */
 const SHARED_CHECK_MS = 45_000
 
+/** Checks further apart than this, or than three intervals where that is longer, say nothing of the time between. */
+const IDLE_GAP_MS = 5 * 60_000
+
 /** What every session on the computer knows of one set, under its label in the mod store. */
-export type DemandRecord = { checkedAt: number; idleSince?: number; startedAt?: number }
+export type DemandRecord = {
+  checkedAt: number
+  /** The first and the last of the checks in a row that found no work. */
+  idleSince?: number
+  idleSeenAt?: number
+  /** The last start, by the mod or by the button. */
+  startedAt?: number
+}
+
+/** The last press on a set's row, which every session goes by: Stop holds the set off until Start. */
+export type HoldRecord = {
+  isHeld: boolean
+  /** When the set's hold file was last written, as the press found it: it holds the set only once written again. */
+  fileAt?: number
+}
 
 export type Demand = {
-  /** Queued and running workflow runs; undefined when a read failed. */
+  /** Queued and running workflow runs of the repos that answered; undefined when they have none and a read failed. */
   activeRuns: number | undefined
-  /** Runners with a job; undefined when a read failed. */
+  /** Runners with a job, by the same rule; a repo that lists no runners counts as a failed read. */
   busy: number | undefined
   /** Some runner of the set is offline on GitHub, or the set is off here. */
   isShort: boolean
   /** The set runs here. */
   isOn: boolean
-  /** Someone pressed Stop, and nobody Start since. */
   isHeld: boolean
 }
 
@@ -33,27 +49,9 @@ export function countActiveRuns(startTimes: string, now: number): number {
   return times.filter(time => now - time < STALE_RUN_MS).length
 }
 
-/** The labels held off, from `held.json`: `{"my-game": true}`. No text is none; undefined when it does not parse,
- * as while a script writes it. */
-export function parseHeld(text: string): string[] | undefined {
-  // A file PowerShell wrote can open with a byte order mark.
-  const json = text.replace(/^\uFEFF/, '').trim()
-  if (json === '') return []
-  try {
-    const held: unknown = JSON.parse(json)
-    if (typeof held !== 'object' || held === null || Array.isArray(held)) return undefined
-    return Object.entries(held).flatMap(([label, isHeld]) => (isHeld === true ? [label.toLowerCase()] : []))
-  } catch {
-    return undefined
-  }
-}
-
-/** `held.json` with one label held or let go, written over a file that does not parse. */
-export function withHold(text: string, label: string, isHeld: boolean): string {
-  const name = label.toLowerCase()
-  const others = (parseHeld(text) ?? []).filter(held => held !== name)
-  const held = isHeld ? [...others, name] : others
-  return `${JSON.stringify(Object.fromEntries(held.map(each => [each, true])), null, 2)}\n`
+/** Whether a set is held off: by the last press, or by a hold file written since. */
+export function isHeldOff(press: HoldRecord | undefined, fileAt: number | undefined): boolean {
+  return press?.isHeld === true || (fileAt !== undefined && fileAt !== press?.fileAt)
 }
 
 /** The newer of the shared record and this session's own, for when the shared store fails. */
@@ -68,24 +66,30 @@ export function isCheckDue(record: DemandRecord | undefined, now: number): boole
   return record === undefined || Math.abs(now - record.checkedAt) >= SHARED_CHECK_MS
 }
 
-/** What to do with a set, and the record to share. A failed read changes nothing but the time of the check. */
+/** Whether a time lies within the last `ms`. One ahead of now, as after a clock set back, does not. */
+const isWithin = (time: number | undefined, now: number, ms: number): boolean =>
+  time !== undefined && time <= now && now - time < ms
+
+/** What to do with a set, and the record to share. Work that one read shows counts whatever another read says;
+ * that there is none counts only when every read answered. */
 export function decideDemand(
   demand: Demand,
   record: DemandRecord | undefined,
   now: number,
+  checkMs: number,
 ): { action?: 'start' | 'stop'; record: DemandRecord } {
   const { activeRuns, busy, isShort, isOn, isHeld } = demand
   const kept = { ...record, checkedAt: now }
-  if (activeRuns === undefined || busy === undefined) return { record: kept }
-  if (activeRuns > 0) {
-    const isStartDue = now - (record?.startedAt ?? -Infinity) >= START_AGAIN_MS
-    const isStarting = isShort && !isHeld && isStartDue
-    const next = { ...kept, idleSince: undefined }
-    return isStarting ? { action: 'start', record: { ...next, startedAt: now } } : { record: next }
+  const notIdle = { ...kept, idleSince: undefined, idleSeenAt: undefined }
+  if (activeRuns) {
+    const isStarting = isShort && !isHeld && !isWithin(record?.startedAt, now, START_AGAIN_MS)
+    return isStarting ? { action: 'start', record: { ...notIdle, startedAt: now } } : { record: notIdle }
   }
-  if (!isOn || busy > 0) return { record: { ...kept, idleSince: undefined } }
-  const idleSince = record?.idleSince ?? now
+  if (busy || !isOn) return { record: notIdle }
+  if (activeRuns === undefined || busy === undefined) return { record: kept }
+  const isInRow = isWithin(record?.idleSeenAt, now, Math.max(IDLE_GAP_MS, 3 * checkMs))
+  const idleSince = isInRow ? (record?.idleSince ?? now) : now
   return now - idleSince >= IDLE_STOP_MS
-    ? { action: 'stop', record: { ...kept, idleSince: undefined } }
-    : { record: { ...kept, idleSince } }
+    ? { action: 'stop', record: notIdle }
+    : { record: { ...kept, idleSince, idleSeenAt: now } }
 }

@@ -1,14 +1,14 @@
 import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
-import { IDLE_STOP_MS, newerDemand, parseHeld, START_AGAIN_MS, withHold } from '../hooks/demand'
+import { IDLE_STOP_MS, START_AGAIN_MS } from '../hooks/demand'
 
 // An on-demand set against a faked machine: what the row's checks start and stop by themselves.
 const NOW = Date.UTC(2027, 0, 1, 12)
 const MINUTE_MS = 60_000
 const DATA = 'C:/Users/me/.claude/mods-data/runners'
-const HELD_FILE = `${DATA}/held.json`
 const RECORD_KEY = 'demand:my-game'
+const HOLD_KEY = 'hold:my-game'
 const SET = {
   label: 'my-game',
   processes: ['Runner.Listener'],
@@ -19,15 +19,19 @@ const SET = {
 }
 
 // What the machine and GitHub hold; a test changes it between checks. `isReadable` off fails every `gh` call.
-// `isJobLate`: a job starts once a check has finished its reading, when it saves what it decided.
-function world(on: On, entry: object = SET, files: Record<string, string> = {}) {
-  const state = { isUp: false, queued: 0, running: 0, isBusy: false, isReadable: true, startExit: 0, isJobLate: false }
+// `isJobLate`: a job starts once a check has finished its reading, when it saves what it decided. `holdFileAt`: when a
+// script wrote the hold file. `duringStart` runs while the start command does, `isListed` off is an organization's set.
+function world(on: On, entry: object = SET) {
+  const state = {
+    isUp: false, queued: 0, running: 0, isBusy: false, isReadable: true, isListed: true, startExit: 0, isJobLate: false,
+    isStoreUp: true, holdFileAt: undefined as number | undefined, duringStart: () => {},
+  }
   const store = new Map<string, unknown>()
   const runs: string[][] = []
   const clock = mock.clock(on, { now: NOW })
-  files[`${DATA}/runners.json`] = JSON.stringify([entry])
   const github = (path: string): string | null => {
     const started = new Date(NOW).toISOString()
+    if (path.includes('/actions/runners?') && !state.isListed) return ''
     if (path.includes('/actions/runners?')) return `one\t${state.isUp ? 'online' : 'offline'}\t${state.isBusy}\n`
     if (path.includes('status=queued')) return `${started}\n`.repeat(state.queued)
     if (path.includes('status=in_progress')) return `${started}\n`.repeat(state.running)
@@ -35,6 +39,7 @@ function world(on: On, entry: object = SET, files: Record<string, string> = {}) 
   }
   const answer = (argv: string[]): string | null => {
     if (argv[0] === 'gh') return state.isReadable ? github(argv.find(word => word.startsWith('repos/')) ?? '') : null
+    if (argv[0] === 'start-runners') state.duringStart()
     if (argv[0] === 'start-runners') state.isUp = state.startExit === 0
     if (argv[0] === 'start-runners' && state.startExit !== 0) return null
     if (argv[0] === 'stop-runners') state.isUp = false
@@ -43,16 +48,19 @@ function world(on: On, entry: object = SET, files: Record<string, string> = {}) 
   }
   mock.env(on, { USERPROFILE: 'C:/Users/me', OS: 'Windows_NT' })
   on('fs.read', ($, e) => {
-    const text = files[e.path.replaceAll('\\', '/')]
-    if (text === undefined) throw new Error('ENOENT')
-    return { value: text }
+    if (e.path.replaceAll('\\', '/') !== `${DATA}/runners.json`) throw new Error('ENOENT')
+    return { value: JSON.stringify([entry]) }
   })
-  on('fs.write', ($, e) => {
-    files[e.path.replaceAll('\\', '/')] = e.text
-    return { value: undefined }
+  on('fs.list', () => {
+    const hold = { name: 'My-Game.hold', kind: 'file', size: 1, mtimeMs: state.holdFileAt, isLink: false }
+    return { value: state.holdFileAt === undefined ? [] : [hold] } as never
   })
-  on('store.get', ($, e) => ({ value: store.get(e.key) }))
+  on('store.get', ($, e) => {
+    if (!state.isStoreUp) throw new Error('store unreadable')
+    return { value: store.get(e.key) }
+  })
   on('store.set', ($, e) => {
+    if (!state.isStoreUp) throw new Error('store unwritable')
     store.set(e.key, e.value)
     if (state.isJobLate) Object.assign(state, { running: 1, isBusy: true })
     return { value: undefined } as never
@@ -66,7 +74,7 @@ function world(on: On, entry: object = SET, files: Record<string, string> = {}) 
   on('command.register', ($, e) => ({ value: { command: e.name } as never }))
   on('ui.render', () => ({ type: 'Box', props: { key: 'beneath' }, children: [] }) as never)
   const count = (program: string) => runs.filter(argv => argv[0] === program).length
-  return { state, store, files, runs, clock, starts: () => count('start-runners'), stops: () => count('stop-runners') }
+  return { state, store, runs, clock, starts: () => count('start-runners'), stops: () => count('stop-runners') }
 }
 
 const begin = ($: Engine) => $.session.start({ cwd: 'C:/Repos/x', surface: 'terminal', isInteractive: true })
@@ -133,32 +141,78 @@ test('reads that fail start and stop nothing', async ($, on) => {
   expect([starts(), stops()]).toEqual([0, 0])
 })
 
-test('Stop on the row holds the set off until Start', async ($, on) => {
-  const { state, files, clock, starts, stops } = world(on)
+test('a set whose repo lists no runners starts, and is left on since a job may run', async ($, on) => {
+  const { state, clock, starts, stops } = world(on)
+  Object.assign(state, { queued: 1, isListed: false })
+  await begin($)
+  await clock.advance(MINUTE_MS)
+  state.queued = 0
+  await clock.advance(3 * IDLE_STOP_MS)
+  expect([starts(), stops()]).toEqual([1, 0])
+})
+
+test('Stop holds the set off until Start, which the next check does not run again', async ($, on) => {
+  const { state, clock, starts, stops } = world(on)
   state.isUp = true
   await begin($)
   await clock.advance(1_000)
   const ui = await mount($)
   await ui.press({ key: 'runner-stop-0' })
   expect(stops()).toBe(1)
-  expect(JSON.parse(files[HELD_FILE] ?? '{}')).toEqual({ 'my-game': true })
 
   state.queued = 1
   await clock.advance(3 * START_AGAIN_MS)
   expect(starts()).toBe(0)
 
+  // The runners take a while to come up, and GitHub lists them as offline until then.
+  state.startExit = 1
   await ui.redraw()
   await ui.press({ key: 'runner-start-0' })
+  await clock.advance(START_AGAIN_MS - MINUTE_MS)
   expect(starts()).toBe(1)
-  expect(JSON.parse(files[HELD_FILE] ?? '{}')).toEqual({})
+  await clock.advance(2 * MINUTE_MS)
+  expect(starts()).toBe(2)
 })
 
-test('a hold a script wrote counts as one from the row', async ($, on) => {
-  const { state, clock, starts } = world(on, SET, { [HELD_FILE]: '\uFEFF{ "My-Game": true }' })
-  state.queued = 1
+test('with a store that fails nothing starts by itself until Start is pressed', async ($, on) => {
+  const { state, clock, starts } = world(on)
+  Object.assign(state, { queued: 1, isStoreUp: false })
   await begin($)
   await clock.advance(START_AGAIN_MS)
   expect(starts()).toBe(0)
+  const ui = await mount($)
+  await ui.press({ key: 'runner-start-0' })
+  state.isUp = false
+  await clock.advance(START_AGAIN_MS + MINUTE_MS)
+  expect(starts()).toBe(2)
+})
+
+test('Stop pressed in another session while the start command runs leaves the set off', async ($, on) => {
+  const { state, store, clock, starts, stops } = world(on)
+  state.queued = 1
+  state.duringStart = () => void store.set(HOLD_KEY, { isHeld: true })
+  await begin($)
+  await clock.advance(3 * START_AGAIN_MS)
+  expect([starts(), stops(), state.isUp]).toEqual([1, 1, false])
+})
+
+test('a hold file keeps the set off until Start, and again once a script writes it anew', async ($, on) => {
+  const { state, clock, starts, stops } = world(on)
+  Object.assign(state, { queued: 1, holdFileAt: 5 })
+  await begin($)
+  await clock.advance(START_AGAIN_MS)
+  expect(starts()).toBe(0)
+  const ui = await mount($)
+  await ui.press({ key: 'runner-start-0' })
+  expect(starts()).toBe(1)
+
+  // A runner that goes down later comes back by itself, until the script holds the set again.
+  state.isUp = false
+  await clock.advance(START_AGAIN_MS + MINUTE_MS)
+  expect(starts()).toBe(2)
+  Object.assign(state, { isUp: false, holdFileAt: 6 })
+  await clock.advance(3 * START_AGAIN_MS)
+  expect([starts(), stops()]).toEqual([2, 0])
 })
 
 test("a session goes by another one's check of the same minute, and by its start", async ($, on) => {
@@ -179,32 +233,12 @@ const NOT_ON_DEMAND: [name: string, entry: object][] = [
 ]
 for (const [name, entry] of NOT_ON_DEMAND) {
   test(`a set starts and stops only by its buttons when it is ${name}`, async ($, on) => {
-    const { state, files, clock, starts, stops } = world(on, entry)
+    const { state, clock, starts, stops } = world(on, entry)
     state.queued = 1
     await begin($)
     await clock.advance(START_AGAIN_MS)
     Object.assign(state, { queued: 0, isUp: true })
     await clock.advance(3 * IDLE_STOP_MS)
     expect([starts(), stops()]).toEqual([0, 0])
-    expect(files[HELD_FILE]).toBeUndefined()
   })
 }
-
-test('held.json: what it holds, what one label changes, and a text that does not parse', () => {
-  expect(parseHeld('')).toEqual([])
-  expect(parseHeld('{"A": true, "b": false, "c": 1}')).toEqual(['a'])
-  expect([parseHeld('{"a": tr'), parseHeld('["a"]'), parseHeld('null')]).toEqual([undefined, undefined, undefined])
-  const both = withHold('{"a": true}', 'B', true)
-  expect(parseHeld(both)).toEqual(['a', 'b'])
-  expect(parseHeld(withHold(both, 'A', false))).toEqual(['b'])
-  expect(parseHeld(withHold('{"a": tr', 'b', true))).toEqual(['b'])
-})
-
-test("the newer of the shared record and the session's own is used", () => {
-  const own = { checkedAt: NOW }
-  expect(newerDemand(undefined, own)).toBe(own)
-  expect(newerDemand('broken', own)).toBe(own)
-  expect(newerDemand({ checkedAt: NOW - 1 }, own)).toBe(own)
-  expect(newerDemand({ checkedAt: NOW + 1, startedAt: NOW }, own)).toEqual({ checkedAt: NOW + 1, startedAt: NOW })
-  expect(newerDemand(undefined, undefined)).toBeUndefined()
-})

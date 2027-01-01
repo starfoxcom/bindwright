@@ -4,8 +4,8 @@ import type { EngineInterface as Engine, Register } from 'claude-code'
 import type { RunnerState, RunnerView } from '../types'
 import { parseAdd, withRunner } from './add'
 import { soonestRun } from './cron'
-import { countActiveRuns, decideDemand, isCheckDue, newerDemand, parseHeld, withHold } from './demand'
-import type { DemandRecord } from './demand'
+import { countActiveRuns, decideDemand, isCheckDue, isHeldOff, newerDemand } from './demand'
+import type { Demand, DemandRecord, HoldRecord } from './demand'
 import type { DiskRecord } from './disk'
 import {
   diskText,
@@ -52,6 +52,8 @@ const live = {
   disks: new Map<string, DiskRecord>(),
   /** The same for each on-demand set's record. */
   demands: new Map<string, DemandRecord>(),
+  /** Presses on an on-demand set's row that the shared store could not keep. */
+  unsavedHolds: new Map<string, HoldRecord>(),
   /** rules.ts, then the machine's own list file: read once at start. */
   runners: [...RUNNERS] as Runner[],
   isChecking: false,
@@ -60,12 +62,10 @@ const live = {
 
 // A per-machine list beside the shipped rules.ts, so a template update never overwrites it: a JSON
 // array of the same entries in mods-data/runners/runners.json. A missing or unreadable file adds none.
-const listPath = ($: Engine): Promise<string> => dataPath($, 'runners.json')
-
-async function dataPath($: Engine, file: string): Promise<string> {
+async function listPath($: Engine): Promise<string> {
   const configured = givenDir(await $.env.get('CLAUDE_CONFIG_DIR'))
   const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')) ?? '.'
-  return `${configured ?? `${home}/.claude`}/mods-data/runners/${file}`.replace(/\\/g, '/')
+  return `${configured ?? `${home}/.claude`}/mods-data/runners/runners.json`.replace(/\\/g, '/')
 }
 
 async function readList($: Engine): Promise<Runner[]> {
@@ -104,9 +104,9 @@ const projectOf = (repo: string): string => repo.slice(repo.indexOf('/') + 1)
 export const sumOf = (values: (number | undefined)[]): number | undefined =>
   values.includes(undefined) ? undefined : values.reduce<number>((a, v) => a + (v ?? 0), 0)
 
-/** Busy runners across repos, which Stop's question goes by. With a read failed, the busy runners the other
- * repos reported are still at least the true count, so they stand; only none reported leaves it unknown. */
-export function busyOf(values: (number | undefined)[]): number | undefined {
+/** A count across repos that is at least the true one: with a read failed, what the other repos reported still
+ * stands, and only none reported leaves it unknown. */
+export function knownSumOf(values: (number | undefined)[]): number | undefined {
   const known = values.reduce<number>((a, v) => a + (v ?? 0), 0)
   return known > 0 || !values.includes(undefined) ? known : undefined
 }
@@ -159,13 +159,13 @@ const busyCountOf = (list: RunnerState[] | null): number | undefined =>
 
 // Counted from the newest 100, not from the API's total, which also holds runs GitHub left in that state for
 // good. Each goes by when it last started, since a re-run keeps the day it was created.
-async function countRuns($: Engine, repos: string[], status: string, now: number): Promise<number | undefined> {
+function countRuns($: Engine, repos: string[], status: string, now: number): Promise<(number | undefined)[]> {
   const counts = repos.map(async repo => {
     const path = `repos/${repo}/actions/runs?status=${status}&per_page=100`
     const times = await run($, ['gh', 'api', path, '--jq', '.workflow_runs[] | .run_started_at // .created_at'])
     return times === null ? undefined : countActiveRuns(times, now)
   })
-  return sumOf(await Promise.all(counts))
+  return Promise.all(counts)
 }
 
 // The default branch's workflow files, read once an hour: cron runs that branch's copies. A failed
@@ -265,10 +265,10 @@ async function readRunner($: Engine, runner: Runner, isProcessUp: boolean, now: 
   const lists = await Promise.all(repos.map(repo => listRunners($, repo)))
   const readLists = lists.filter((list): list is RunnerState[] => list !== null)
   row.online = sumOf(lists.map(onlineCountOf))
-  row.busy = busyOf(lists.map(busyCountOf))
+  row.busy = knownSumOf(lists.map(busyCountOf))
   row.runners = readLists.length === repos.length ? orderRunners(readLists) : undefined
   row.gitHub = gitHubAnswer(lists)
-  row.queued = await countRuns($, repos, 'queued', now)
+  row.queued = sumOf(await countRuns($, repos, 'queued', now))
   const texts = (await Promise.all(repos.map(repo => workflowTexts($, repo, now)))).flat()
   row.nextRun = soonestRun(texts, now) ?? undefined
   return row
@@ -330,68 +330,92 @@ async function readAll($: Engine): Promise<void> {
     reading.push(diskShareOf(runners, index) === 'shared' ? { ...row, isDiskShared: true } : row)
   }
   await update($, view, shown => ({ rows: mergeReading(reading, shown?.rows, now) }))
-  for (const index of runners.keys()) await followDemand($, index, now)
+  for (const index of runners.keys()) await followDemand($, index)
 }
 
-// The label is the key in every session, so one of them a minute asks and the others go by its record.
 const isOnDemand = (runner: Runner): boolean =>
   runner.onDemand === true && Boolean(runner.start && runner.stop?.length) && reposOf(runner).length > 0
 
-// Two sessions can still act at the same moment, which is why a set's commands do nothing the second time.
-async function followDemand($: Engine, index: number, now: number): Promise<void> {
+const demandKeyOf = (runner: Runner): string => `demand:${runner.label.toLowerCase()}`
+const holdKeyOf = (runner: Runner): string => `hold:${runner.label.toLowerCase()}`
+
+// A set has one record for every session, so one of them a minute asks GitHub and the others go by its answer. Two
+// can still act at the same moment, which is why a set's commands do nothing the second time.
+async function followDemand($: Engine, index: number): Promise<void> {
   const runner = live.runners[index]
   const row = (await read($, view))?.rows[index]
-  if (!runner || !row || !isOnDemand(runner)) return
-  const key = `demand:${runner.label.toLowerCase()}`
-  const last = newerDemand(await $.store.get(key).catch(() => undefined), live.demands.get(key))
-  if (!isCheckDue(last, now)) return
-  const running = await countRuns($, reposOf(runner), 'in_progress', now)
-  // After the slow read, so a Stop pressed during it counts.
-  const held = parseHeld(await readHeld($))
-  const { action, record } = decideDemand(
-    {
-      activeRuns: held && sumOf([row.queued, running]),
-      busy: row.busy,
-      isShort: !row.isOn || row.runners?.some(each => each.state === 'offline') === true,
-      isOn: row.isOn,
-      isHeld: held?.includes(runner.label.toLowerCase()) === true,
-    },
-    last,
-    now,
-  )
-  live.demands.set(key, record)
-  await $.store.set(key, record).catch(() => undefined)
-  if (action === 'start') await runStart($, index)
-  if (action === 'stop' && (await isWithoutWork($, runner))) await runStop($, index)
+  if (!runner || row?.label !== runner.label || !isOnDemand(runner)) return
+  if (!isCheckDue(await loadDemand($, runner), await $.clock.now())) return
+  const demand = {
+    ...(await readWork($, runner)),
+    isShort: !row.isOn || row.runners?.some(each => each.state === 'offline') === true,
+    isOn: row.isOn,
+    isHeld: await isHeldNow($, runner),
+  }
+  // Read again, since Start can be pressed during the reads above.
+  const last = await loadDemand($, runner)
+  const { action, record } = decideDemand(demand, last, await $.clock.now(), live.checkMs)
+  await saveDemand($, runner, record)
+  if (action === 'start') {
+    await runStart($, index)
+    // Stop can be pressed while the command runs, in any session, and its own commands can then end first.
+    if (await isHeldNow($, runner)) await runStop($, index)
+  }
+  if (action === 'stop') {
+    // Asked again right before, since a job can have started since.
+    const { activeRuns, busy } = await readWork($, runner)
+    if (activeRuns === 0 && busy === 0) await runStop($, index)
+  }
   // The row shows the new state from a reading of its own, which check takes right after this one.
   if (action) live.isRecheck = true
 }
 
-// Asked again right before a stop, since a job can have started during the reading. A failed read is no proof.
-async function isWithoutWork($: Engine, runner: Runner): Promise<boolean> {
+// The queued runs come first: one that starts between the two reads is then in both of them, not in neither. An
+// empty runner list proves no runner idle, since a repo does not list its organization's.
+async function readWork($: Engine, runner: Runner): Promise<Pick<Demand, 'activeRuns' | 'busy'>> {
   const repos = reposOf(runner)
   const now = await $.clock.now()
-  const counts = await Promise.all([
-    countRuns($, repos, 'queued', now),
-    countRuns($, repos, 'in_progress', now),
-    readBusy($, repos),
-  ])
-  return sumOf(counts) === 0
+  const queued = await countRuns($, repos, 'queued', now)
+  const running = await countRuns($, repos, 'in_progress', now)
+  const lists = await Promise.all(repos.map(repo => listRunners($, repo)))
+  const busy = lists.map(list => (list?.length ? busyCountOf(list) : undefined))
+  return { activeRuns: knownSumOf([...queued, ...running]), busy: knownSumOf(busy) }
 }
 
-// Whoever presses Stop holds an on-demand set off until Start, in a file of its own beside the list, so a
-// script that stops the set, such as one a usage pause runs, can hold it off too.
-const readHeld = async ($: Engine): Promise<string> =>
-  $.fs.read(await dataPath($, 'held.json')).then(String, () => '')
+async function loadDemand($: Engine, runner: Runner): Promise<DemandRecord | undefined> {
+  const key = demandKeyOf(runner)
+  return newerDemand(await $.store.get(key).catch(() => undefined), live.demands.get(key))
+}
+
+async function saveDemand($: Engine, runner: Runner, record: DemandRecord): Promise<void> {
+  live.demands.set(demandKeyOf(runner), record)
+  await $.store.set(demandKeyOf(runner), record).catch(() => undefined)
+}
+
+// A store that cannot be read may hold a Stop, so the set counts as held off.
+async function isHeldNow($: Engine, runner: Runner): Promise<boolean> {
+  const fileAt = await holdFileAt($, runner)
+  const unsaved = live.unsavedHolds.get(holdKeyOf(runner))
+  if (unsaved) return isHeldOff(unsaved, fileAt)
+  return $.store.get(holdKeyOf(runner)).then(
+    press => isHeldOff(press as HoldRecord | undefined, fileAt),
+    () => true,
+  )
+}
+
+// When a script last wrote the set's hold file, `<label>.hold` beside the list; undefined without one.
+async function holdFileAt($: Engine, runner: Runner): Promise<number | undefined> {
+  const list = await listPath($)
+  const entries = await $.fs.list(list.slice(0, list.lastIndexOf('/'))).catch(() => [])
+  return entries.find(entry => entry.name.toLowerCase() === `${runner.label}.hold`.toLowerCase())?.mtimeMs
+}
 
 async function setHold($: Engine, runner: Runner, isHeld: boolean): Promise<void> {
-  if (!isOnDemand(runner)) return
-  const before = await readHeld($)
-  const isHeldNow = parseHeld(before)?.includes(runner.label.toLowerCase()) === true
-  if (isHeldNow === isHeld) return
-  const path = await dataPath($, 'held.json')
-  await run($, ['node', '-e', MKDIR_SCRIPT, path.slice(0, path.lastIndexOf('/'))])
-  await $.fs.write(path, withHold(before, runner.label, isHeld)).catch(() => undefined)
+  const press: HoldRecord = { isHeld, fileAt: await holdFileAt($, runner) }
+  await $.store.set(holdKeyOf(runner), press).then(
+    () => live.unsavedHolds.delete(holdKeyOf(runner)),
+    () => live.unsavedHolds.set(holdKeyOf(runner), press),
+  )
 }
 
 // One reading at a time: a check asked for while one runs (a slow `gh`, a button press) runs once
@@ -497,7 +521,12 @@ async function setRow($: Engine, index: number, change: Partial<RunnerView>): Pr
 async function pressStart($: Engine, index: number): Promise<void> {
   const runner = live.runners[index]
   if (!runner?.start) return
-  await setHold($, runner, false)
+  // Recorded before the command, as a start by the mod is, so no check runs it a second time beside this one.
+  if (isOnDemand(runner)) {
+    const now = await $.clock.now()
+    await setHold($, runner, false)
+    await saveDemand($, runner, { checkedAt: now, startedAt: now })
+  }
   await runStart($, index)
   await check($).catch(() => undefined)
 }
@@ -517,7 +546,7 @@ async function runStop($: Engine, index: number): Promise<void> {
 }
 
 const readBusy = async ($: Engine, repos: string[]): Promise<number | undefined> =>
-  busyOf((await Promise.all(repos.map(repo => listRunners($, repo)))).map(busyCountOf))
+  knownSumOf((await Promise.all(repos.map(repo => listRunners($, repo)))).map(busyCountOf))
 
 // A busy runner is in the middle of a job (a nightly suite can run for hours): Stop asks once more.
 // The busy count is read again at the press: the last check can be minutes old, and a job that started
@@ -530,7 +559,7 @@ async function pressStop($: Engine, index: number): Promise<void> {
   const busy = fresh ?? row?.busy
   if (row && (busy ?? 0) > 0 && !row.isConfirming) return setRow($, index, { busy, isConfirming: true })
   // Before the commands: another session's check between them and the hold would start the set again.
-  if (runner) await setHold($, runner, true)
+  if (runner && isOnDemand(runner)) await setHold($, runner, true)
   await runStop($, index)
   await check($).catch(() => undefined)
 }
