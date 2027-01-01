@@ -52,23 +52,27 @@ const ORDER_CASES: [name: string, names: string[], ordered: string[]][] = [
   ['a cut never leaves a name empty', ['box-', 'box-x'], ['box-', 'box-x']],
   ['names are sorted case-insensitively', ['Beta', 'alpha'], ['alpha', 'Beta']],
   ['the shared start ignores case', ['Dev-a', 'dev-b'], ['a', 'b']],
+  ['a name is never cut to a bare number', ['box-1', 'box-2'], ['box-1', 'box-2']],
+  ['the cut stops before a bare number', ['box-linux-1', 'box-linux-2'], ['linux-1', 'linux-2']],
   ['a dot is a separator too', ['ci.linux', 'ci.win'], ['linux', 'win']],
 ]
 
 test('runners are ordered by name, and the start all names share is left out', () => {
   for (const [name, names, ordered] of ORDER_CASES) {
-    expect([name, orderRunners(names.map(idle)).map(runner => runner.name)]).toEqual([name, ordered])
+    expect([name, orderRunners([names.map(idle)]).map(runner => runner.name)]).toEqual([name, ordered])
   }
 })
 
 test('ordering keeps each runner with its state', () => {
-  expect(
-    orderRunners([
-      { name: 'b-2', state: 'busy' },
-      { name: 'b-1', state: 'offline' },
-    ]),
-  ).toEqual([
-    { name: '1', state: 'offline' },
-    { name: '2', state: 'busy' },
-  ])
+  const runners: RunnerState[] = [
+    { name: 'b-2', state: 'busy' },
+    { name: 'b-1', state: 'offline' },
+  ]
+  expect(orderRunners([runners])).toEqual([runners[1], runners[0]])
+})
+
+test('runners of several repos stay repo by repo, and no two of them end up with one name', () => {
+  const repos = [['b-linux-2', 'b-linux-1'], ['a-linux-1', 'a-linux-2']]
+  const names = orderRunners(repos.map(repo => repo.map(idle))).map(runner => runner.name)
+  expect(names).toEqual(['b-linux-1', 'b-linux-2', 'a-linux-1', 'a-linux-2'])
 })

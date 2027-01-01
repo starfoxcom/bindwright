@@ -22,8 +22,8 @@ import { RUNNERS } from './rules'
 import type { Runner } from './rules'
 import { givenDir, applyFile, register as settings, SETTINGS_PANE } from './settings'
 
-// The machine's local CI runners in one row above the prompt: on or off, how many are online and
-// busy, queued runs and the next scheduled run, with Start and Stop. Every value is read in a timer,
+// The machine's local CI runners in one row above the prompt: on or off, each runner's state,
+// queued runs and the next scheduled run, with Start and Stop. Every value is read in a timer,
 // never while drawing; the row only shows the last reading.
 
 const HOUR_MS = 60 * 60_000
@@ -183,11 +183,11 @@ async function workflowTexts($: Engine, repo: string, now: number): Promise<stri
 
 // The figures are read when dueReads says so and kept in the mod store, which every session shares. The file
 // size comes from node, which leaves the distro stopped; df boots it, so the data inside is read only while
-// the row is on. A failed read keeps that figure's older value and time, so the next check retries it; a start
+// a set on the disk runs. A failed read keeps that figure's older value and time, so the next check retries it; a start
 // or stop is recorded only once its reads succeed, so its reads are retried too.
 async function readDisk($: Engine, runner: Runner, isOn: boolean, now: number): Promise<DiskFields> {
   if (!runner.wsl) return {}
-  const key = `disk:${runner.label}`
+  const key = `disk:${diskKeyOf(runner)}`
   const last = await loadRecord($, key)
   const due = dueReads(last, isOn, now)
   const next: DiskRecord = { ...last }
@@ -226,11 +226,6 @@ async function saveRecord($: Engine, key: string, record: DiskRecord): Promise<v
   await $.store.set(key, record).catch(() => undefined)
 }
 
-// The WSL machine runs for every project on this machine, so its process alone says nothing about a set.
-const WSL_MACHINE_PROCESS = /^vmmem(wsl)?(\.exe)?$/i
-const isWslMachineOnly = ({ processes }: Runner): boolean =>
-  processes.length > 0 && processes.every(name => WSL_MACHINE_PROCESS.test(name))
-
 // Sets naming one disk file share its row: the last of them reads and shows it, the others show no disk.
 type DiskShare = 'alone' | 'shared' | 'hidden'
 const diskKeyOf = (runner: Runner): string | undefined => runner.wsl?.disk.replace(/\\/g, '/').toLowerCase()
@@ -243,10 +238,9 @@ function diskShareOf(runners: Runner[], index: number): DiskShare {
   return keys.indexOf(key) === index ? 'alone' : 'shared'
 }
 
-async function readRunner($: Engine, runner: Runner, now: number, isDiskRead: boolean): Promise<RunnerView> {
-  const isProcessUp = await isUp($, runner)
+// The row's isOn is whether the set's processes run here; mergeReading settles it with GitHub's answer.
+async function readRunner($: Engine, runner: Runner, isProcessUp: boolean, now: number): Promise<RunnerView> {
   const row: RunnerView = { label: runner.label, isOn: isProcessUp }
-  if (isDiskRead) Object.assign(row, await readDisk($, runner, isProcessUp, now))
   const repos = reposOf(runner)
   if (repos.length === 0) return row
   row.projects = repos.map(projectOf)
@@ -254,37 +248,59 @@ async function readRunner($: Engine, runner: Runner, now: number, isDiskRead: bo
   const readLists = lists.filter((list): list is RunnerState[] => list !== null)
   row.online = sumOf(lists.map(onlineCountOf))
   row.busy = busyOf(lists.map(busyCountOf))
-  row.runners = readLists.length === repos.length ? readLists.flatMap(list => orderRunners(list)) : undefined
+  row.runners = readLists.length === repos.length ? orderRunners(readLists) : undefined
   row.queued = sumOf(await Promise.all(repos.map(async repo => (await queued($, repo)) ?? undefined)))
   const texts = (await Promise.all(repos.map(repo => workflowTexts($, repo, now)))).flat()
   row.nextRun = soonestRun(texts, now) ?? undefined
-  if (row.online !== undefined && isWslMachineOnly(runner)) row.isOn = row.online > 0
   return row
+}
+
+const isInStartGrace = ({ startedAt }: RunnerView, now: number): boolean =>
+  startedAt !== undefined && now - startedAt < START_GRACE_MS
+
+// Another project's runners can have the same process names, and GitHub lists a repo's runners on every
+// computer, so a set is on only when both agree. Its processes decide alone when GitHub gave no count, and
+// right after a Start that worked, while GitHub still reports the runners offline.
+function isSetOn(row: RunnerView, shown: RunnerView | undefined, now: number): boolean {
+  const isStarting = shown !== undefined && isInStartGrace(shown, now) && !shown.isStartFailed
+  return row.isOn && (row.online === undefined || row.online > 0 || isStarting)
 }
 
 // A reading takes seconds of `gh` calls. What the buttons set meanwhile (Start's grace, Stop's
 // question) comes from the row as it is now, not as it was when the reading began. Stop's question
 // ends with the job it asked about (busy 0), so the next job is asked about again; a failed busy read
 // (undefined) keeps it.
-export function mergeReading(reading: RunnerView[], shown: RunnerView[] | undefined): RunnerView[] {
-  return reading.map((row, i) => ({
-    ...row,
-    startedAt: shown?.[i]?.startedAt,
-    // A failed Start stands until the runners come up or Start is pressed again.
-    isStartFailed: shown?.[i]?.isStartFailed && shown[i]?.label === row.label && !row.isOn ? true : undefined,
-    isConfirming: Boolean(shown?.[i]?.isConfirming) && row.isOn && row.busy !== 0,
-  }))
+export function mergeReading(reading: RunnerView[], shown: RunnerView[] | undefined, now: number): RunnerView[] {
+  return reading.map((row, i) => {
+    const before = shown?.[i]
+    const isOn = isSetOn(row, before, now)
+    return {
+      ...row,
+      isOn,
+      startedAt: before?.startedAt,
+      // A failed Start stands until the runners come up or Start is pressed again.
+      isStartFailed: before?.isStartFailed && before.label === row.label && !isOn ? true : undefined,
+      isConfirming: Boolean(before?.isConfirming) && isOn && row.busy !== 0,
+    }
+  })
 }
 
 async function readAll($: Engine): Promise<void> {
   const now = await $.clock.now()
+  const runners = [...live.runners]
+  const areUp: boolean[] = []
+  for (const runner of runners) areUp.push(await isUp($, runner))
   const reading: RunnerView[] = []
-  for (const [index, runner] of live.runners.entries()) {
-    const share = diskShareOf(live.runners, index)
-    const row = await readRunner($, runner, now, share !== 'hidden')
+  for (const [index, runner] of runners.entries()) {
+    const row = await readRunner($, runner, areUp[index] === true, now)
+    const share = diskShareOf(runners, index)
+    if (share !== 'hidden') {
+      const isDiskInUse = runners.some((other, i) => areUp[i] && diskKeyOf(other) === diskKeyOf(runner))
+      Object.assign(row, await readDisk($, runner, isDiskInUse, now))
+    }
     reading.push(share === 'shared' ? { ...row, isDiskShared: true } : row)
   }
-  await update($, view, shown => ({ rows: mergeReading(reading, shown?.rows) }))
+  await update($, view, shown => ({ rows: mergeReading(reading, shown?.rows, now) }))
 }
 
 // One reading at a time: a check asked for while one runs (a slow `gh`, a button press) runs once
@@ -413,8 +429,8 @@ async function pressStop($: Engine, index: number): Promise<void> {
   await check($).catch(() => undefined)
 }
 
-/** What a Start press leaves on its row. A command that timed out may still have started the runners, so the
- * starting grace is kept either way. */
+/** What a Start press leaves on its row. A command that timed out may still have started the runners, so a
+ * failure stands only until one of them is online. */
 export function pressResult(isStartFailed: boolean, now: number): Pick<RunnerView, 'startedAt' | 'isStartFailed'> {
   return { startedAt: now, isStartFailed }
 }
@@ -437,7 +453,7 @@ export function rowText(row: RunnerView, now: number, zoneTime: (ms: number) => 
   const projects = row.projects?.length && !isNamedAfterLabel(row) ? ` (${row.projects.join(', ')})` : ''
   // A row already on has started, whatever its last press reported.
   const isFailed = row.isStartFailed === true && !row.isOn
-  const isStarting = row.startedAt !== undefined && now - row.startedAt < START_GRACE_MS && !isFailed
+  const isStarting = isInStartGrace(row, now) && !isFailed
   const parts = [`${row.label} ${row.isOn ? 'on' : 'off'}${projects}`, ...countParts(row, isStarting)]
   if (row.queued) parts.push(`${row.queued} queued`)
   if (row.nextRun !== undefined) parts.push(`next ${zoneTime(row.nextRun)} (scheduled)`)
@@ -551,7 +567,7 @@ async function runCommand($: Engine, args: string): Promise<string> {
   if (verb && verb !== 'phone') return HELP
   if (live.runners.length === 0)
     return (
-      'No runners listed yet. The row shows your local CI runners (on or off, online and busy, queued and ' +
+      "No runners listed yet. The row shows your local CI runners (on or off, each runner's state, queued and " +
       'scheduled runs) once you list one: /runners add <name> <program>[,<program>...] ' +
       '[owner/repo[,owner/repo...]], for ' +
       'example /runners add ci Runner.Listener me/my-game. Start and Stop commands go in ' +

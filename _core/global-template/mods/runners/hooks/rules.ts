@@ -3,9 +3,9 @@
 // ~/.claude/mods-data/runners/runners.json (read at session start, after this list). Each entry:
 //   label      what the band calls it
 //   processes  process names that all run while the runners are up (tasklist on Windows, pgrep -f
-//              elsewhere); "on" means every one of them is running. `vmmemWSL` alone shows only that
-//              WSL runs, maybe for another project, so such a set is on when GitHub reports one of
-//              its runners online
+//              elsewhere). Another project's runners can have the same names, so with a `repo` a
+//              set is on when they all run here and GitHub reports one of its runners online. Without
+//              a `repo`, or an answer from GitHub, the processes decide
 //   repo       'owner/name', or a list of them, whose runners are shown by name and state, with the
 //              queued runs and scheduled workflows summed across the list (needs `gh`); optional
 //              Schedules are read from each repo's default branch, the one cron runs.
@@ -20,19 +20,22 @@
 // List one entry per project, each with commands that reach only its own runners. `wsl --shutdown`,
 // `wsl --terminate` and a stop by program name end every other project's runners too.
 //
-// Example, a GitHub Actions self-hosted runner on Windows plus Linux runners in WSL, as services:
+// Example, two GitHub Actions self-hosted runners in WSL, as services. `svc.sh` is in each runner's folder
+// and stops that runner's service alone:
 //   {
 //     label: 'my-game',
-//     processes: ['Runner.Listener', 'vmmemWSL'],
+//     processes: ['vmmemWSL'],
 //     repo: 'me/my-game',
 //     start: ['wscript.exe', 'C:/Users/me/start-runners.vbs'],
 //     stop: [
-//       ['wsl', '-d', 'Ubuntu', '-u', 'root', '--exec', 'systemctl', 'stop', 'actions.runner.me-my-game.*'],
-//       ['powershell', '-NoProfile', '-Command',
-//         "Get-Process Runner.Listener | Where-Object Path -like 'C:\\actions-runner-1\\*' | Stop-Process -Force"],
+//       ['wsl', '-d', 'Ubuntu', '-u', 'root', '--cd', '/opt/actions-runner-1', '--exec', './svc.sh', 'stop'],
+//       ['wsl', '-d', 'Ubuntu', '-u', 'root', '--cd', '/opt/actions-runner-2', '--exec', './svc.sh', 'stop'],
 //     ],
 //     wsl: { distro: 'Ubuntu', disk: 'C:/Users/me/AppData/Local/wsl/{id}/ext4.vhdx' },
 //   },
+// A runner on Windows itself adds 'Runner.Listener' to `processes`. Installed as a service, it stops with
+// `Stop-Service` and the exact name in its folder's `.service` file, which needs an administrator's rights.
+// Ending its process with `Stop-Process` is no stop: the service starts it again.
 
 export type Runner = {
   label: string

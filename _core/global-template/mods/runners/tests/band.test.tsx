@@ -356,30 +356,33 @@ test("the newer of the stored record and the session's own is used, the own one 
 test('a reading keeps a Start or Stop pressed while it was being taken', () => {
   const reading: RunnerView[] = [{ label: 'runners', isOn: true, online: 0 }]
   const pressed: RunnerView[] = [{ label: 'runners', isOn: true, startedAt: NOW, isConfirming: true }]
-  expect(mergeReading(reading, pressed)).toEqual([{ ...reading[0], startedAt: NOW, isConfirming: true }])
+  expect(mergeReading(reading, pressed, NOW)).toEqual([{ ...reading[0], startedAt: NOW, isConfirming: true }])
   // The confirm question ends once the runner is off; nothing pressed keeps nothing.
   const off: RunnerView[] = [{ label: 'runners', isOn: false }]
-  expect(mergeReading(off, pressed)).toEqual([{ ...off[0], startedAt: NOW, isConfirming: false }])
-  expect(mergeReading(reading, undefined)).toEqual([{ ...reading[0], startedAt: undefined, isConfirming: false }])
+  expect(mergeReading(off, pressed, NOW)).toEqual([{ ...off[0], startedAt: NOW, isConfirming: false }])
+  const online: RunnerView[] = [{ label: 'runners', isOn: true, online: 1 }]
+  const untouched = { ...online[0], startedAt: undefined, isConfirming: false }
+  expect(mergeReading(online, undefined, NOW)).toEqual([untouched])
   // The job it asked about has ended: the next Stop asks again if a new one starts.
   const idle: RunnerView[] = [{ label: 'runners', isOn: true, online: 1, busy: 0 }]
-  expect(mergeReading(idle, pressed)).toEqual([{ ...idle[0], startedAt: NOW, isConfirming: false }])
-  // A failed Start stands while the runners stay off, and ends once they are up.
+  expect(mergeReading(idle, pressed, NOW)).toEqual([{ ...idle[0], startedAt: NOW, isConfirming: false }])
+  // A failed Start stands until one of the runners is online: a running process can be another project's.
   const failed: RunnerView[] = [{ label: 'runners', isOn: false, isStartFailed: true }]
-  expect(mergeReading(off, failed)[0]?.isStartFailed).toBe(true)
-  expect(mergeReading(reading, failed)[0]?.isStartFailed).toBeUndefined()
+  expect(mergeReading(off, failed, NOW)[0]?.isStartFailed).toBe(true)
+  const pressedFailed = [{ ...failed[0]!, ...pressResult(true, NOW) }]
+  expect(mergeReading(reading, pressedFailed, NOW)[0]).toMatchObject({ isOn: false, isStartFailed: true })
+  expect(mergeReading(online, pressedFailed, NOW)[0]?.isStartFailed).toBeUndefined()
   // After a reload reorders the list, another runner at that index never inherits it.
-  expect(mergeReading([{ label: 'other', isOn: false }], failed)[0]?.isStartFailed).toBeUndefined()
-  // A timed-out Start that did start the runners keeps its starting grace once the row is on.
-  const timedOut: RunnerView = { label: 'runners', isOn: true, online: 0, startedAt: NOW, isStartFailed: true }
-  // On already, so it shows as starting and never as failed.
-  expect(rowText(timedOut, NOW, hhmm)).toBe('runners on · starting')
-  expect(rowText({ ...timedOut, isOn: false }, NOW, hhmm)).toBe('runners off · 0 online · start failed')
-  // A failed press still starts the grace, since a timed-out command may have launched the runners.
-  expect(pressResult(true, NOW)).toEqual({ startedAt: NOW, isStartFailed: true })
-  expect(rowText(mergeReading([{ label: 'runners', isOn: true, online: 0 }], [timedOut])[0]!, NOW, hhmm)).toContain(
-    'starting',
-  )
+  expect(mergeReading([{ label: 'other', isOn: false }], failed, NOW)[0]?.isStartFailed).toBeUndefined()
+  const failedRow = mergeReading(reading, pressedFailed, NOW)[0]!
+  expect(rowText(failedRow, NOW, hhmm)).toBe('runners off · 0 online · start failed')
+})
+
+test('a set is on for two minutes after Start while GitHub still reports its runners offline', () => {
+  const reading: RunnerView[] = [{ label: 'runners', isOn: true, online: 0 }]
+  const started: RunnerView[] = [{ label: 'runners', isOn: false, startedAt: NOW }]
+  expect(mergeReading(reading, started, NOW + 119_999)[0]?.isOn).toBe(true)
+  expect(mergeReading(reading, started, NOW + 120_000)[0]?.isOn).toBe(false)
 })
 
 test('a process counts as running only under its own full name', () => {
@@ -451,7 +454,7 @@ function machine(
       const answer = gh([...e.argv])
       return { value: { exitCode: answer === null ? 1 : 0, stdout: answer ?? '', stderr: '' } } as never
     }
-    const listed = '"vmmemWSL.exe","2"\r\n' + (isUp() ? '"Runner.Listener.exe","1"\r\n' : '')
+    const listed = '"Explorer.exe","3"\r\n"vmmemWSL.exe","2"\r\n' + (isUp() ? '"Runner.Listener.exe","1"\r\n' : '')
     const out = e.argv[0] === 'node' ? '360\n' : e.argv[0] === 'tasklist' ? listed : ''
     const exitCode = e.argv[0] === 'start-runners' ? startExit() : 0
     return { value: { exitCode, stdout: out, stderr: '' } } as never
@@ -546,15 +549,15 @@ for (const [name, before, after] of PARTIAL_READS) {
   })
 }
 
-// A set's state follows its runners when its processes are only the WSL machine's, which runs for every project.
+// The processes of a set can run for another project, and its runners can be online on another computer.
 const OFFLINE_LINE = 'spare\toffline\tfalse\n'
-const WSL_ONLY_CASES: [name: string, processes: string[], reply: string | null, isOn: boolean][] = [
-  ['its runners are offline, while the machine runs', ['vmmemWSL'], OFFLINE_LINE, false],
+const ON_CASES: [name: string, processes: string[], reply: string | null, isOn: boolean][] = [
+  ['its runners are offline, while its processes run', ['Explorer', 'vmmemWSL'], OFFLINE_LINE, false],
   ['one of its runners is online', ['vmmemWSL.exe'], ONE_IDLE, true],
   ['its runners cannot be read, so the processes decide', ['vmmemWSL'], null, true],
-  ['it also names another process, so the processes decide', ['Runner.Listener', 'vmmemWSL'], ONE_IDLE, false],
+  ['one of its runners is online, but a process does not run here', ['Runner.Listener', 'vmmemWSL'], ONE_IDLE, false],
 ]
-for (const [name, processes, reply, isOn] of WSL_ONLY_CASES) {
+for (const [name, processes, reply, isOn] of ON_CASES) {
   test(`a set's state, when ${name}`, async ($, on) => {
     const set = [{ label: 'vm', processes, repo: 'me/my-game' }]
     const gh: Gh = argv =>
@@ -571,6 +574,7 @@ for (const [name, processes, reply, isOn] of WSL_ONLY_CASES) {
 // A WSL runner whose disk figures go through the mod store, faked as working, failing every call, or
 // readable but refusing every write. `seed` is a record already in the store.
 const WSL = { distro: 'Ubuntu', disk: 'C:/wsl/ext4.vhdx' }
+const DISK_KEY = 'disk:c:/wsl/ext4.vhdx'
 const WSL_LISTED = [{ label: 'local', processes: ['Runner.Listener'], wsl: WSL }]
 type StoreMode = 'working' | 'failing' | 'read-only'
 type Host = { isUp: boolean; isStatFailing: boolean }
@@ -578,7 +582,7 @@ type Host = { isUp: boolean; isStatFailing: boolean }
 const isStatRun = (argv: readonly string[]): boolean => argv[0] === 'node' && argv.length === 4
 function wslMachine(on: On, mode: StoreMode, seed?: DiskRecord, listed: unknown[] = WSL_LISTED) {
   const runs: string[][] = []
-  const store = new Map<string, unknown>(seed ? [['disk:local', seed]] : [])
+  const store = new Map<string, unknown>(seed ? [[DISK_KEY, seed]] : [])
   const host: Host = { isUp: true, isStatFailing: false }
   const clock = mock.clock(on, { now: NOW })
   mock.env(on, { USERPROFILE: 'C:/Users/me', OS: 'Windows_NT' })
@@ -638,7 +642,7 @@ for (const [mode, seed] of STORE_CASES) {
     expect(counts()).toEqual([1, 1])
     if (mode === 'working') {
       const saved = { diskBytes: 30 * GIB, usedBytes: 12 * GIB, isSparse: true }
-      expect(store.get('disk:local')).toEqual(expect.objectContaining(saved))
+      expect(store.get(DISK_KEY)).toEqual(expect.objectContaining(saved))
     }
     // One full check period later: df is due again, the file size only after 15 min.
     await clock.advance(60_000)
@@ -830,16 +834,16 @@ test('the check interval in the settings file applies from the start, and a new 
   expect(checks()).toBe(4)
 })
 
-test('sets naming one disk file show it once, on the last of them, as a shared disk', async ($, on) => {
+test('sets naming one disk file show it once, on the last, read while any of them runs', async ($, on) => {
   const shared = [
     { label: 'local', processes: ['Runner.Listener'], wsl: { distro: 'Ubuntu', disk: 'C:/wsl/ext4.vhdx' } },
-    { label: 'other', processes: ['Runner.Listener'], wsl: { distro: 'Ubuntu', disk: 'c:\\wsl\\EXT4.vhdx' } },
+    { label: 'other', processes: ['not-running'], wsl: { distro: 'Ubuntu', disk: 'c:\\wsl\\EXT4.vhdx' } },
   ]
   const { clock } = wslMachine(on, 'working', undefined, shared)
   await startSession($)
   await clock.advance(1_000)
   expect((await rowNow($)).split('\n')).toEqual([
     '⚙ local on',
-    '⚙ other on · shared disk 30.0 GB (12.0 used, trim)',
+    '⚙ other off · shared disk 30.0 GB (12.0 used, trim)',
   ])
 })

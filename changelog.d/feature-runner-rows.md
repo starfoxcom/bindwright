@@ -4,6 +4,6 @@
 
 ### Fixed
 
-- **Stopping one project's runners no longer stops another's.** The example in the `runners` mod and the steps of `/bindwright:local-runners` used `wsl --shutdown`, which ends the runners of every project on the computer, in the middle of their jobs. They now stop a project's own services. If your Stop command in `~/.claude/mods-data/runners/runners.json` holds `wsl --shutdown`, replace it with the one in the example.
-- **A project whose runners are off shows as off while WSL runs for another one.** A set that lists only `vmmemWSL` now goes by what GitHub reports.
-- **A WSL disk that several sets share shows once.** The last of them carries it, as `shared disk`.
+- **The example Stop commands no longer stop another project's runners.** The example in the `runners` mod ran `wsl --shutdown` and ended every `Runner.Listener` process, which stops the runners of every project on the computer, in the middle of their jobs. It now stops each runner through the `svc.sh` in that runner's own folder, and `/bindwright:local-runners` says to keep each command to the repo's own runners. If your `stop` in `~/.claude/mods-data/runners/runners.json` holds `wsl --shutdown` or `Stop-Process -Name Runner.Listener`, replace both with one `svc.sh stop` per Linux runner, as the example shows, and `Stop-Service` with the name in the `.service` file of a Windows runner's folder.
+- **A project whose runners are off shows as off while another project's run.** A set with a `repo` is now on only when its processes run on this computer and GitHub reports one of its runners online.
+- **A WSL disk that several sets share shows once.** The last of them carries it, as `shared disk`, and it is read while the runners of any of them run.

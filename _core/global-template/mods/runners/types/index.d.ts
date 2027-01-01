@@ -6,7 +6,8 @@ export type RunnerView = {
   label: string
   /** The names, without their owner, of the repos the set serves; empty when it lists none. */
   projects?: string[]
-  /** Every process the entry names is running. */
+  /** Every process the entry names runs here and, when GitHub answered, one of its runners is online. Right
+   * after Start the processes decide alone. */
   isOn: boolean
   /** Runners GitHub reports online, and how many of those are running a job. */
   online?: number

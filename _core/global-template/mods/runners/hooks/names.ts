@@ -33,17 +33,18 @@ function parseRunnerLine(line: string): RunnerState | null {
 }
 
 /**
- * The runners in row order: by name, case-insensitive, with digit runs compared as numbers. The start all names
- * share is left out, cut only right after a '-', '_' or '.', and never so far that a name would be empty.
+ * The runners of a set in row order: repo by repo, each repo's by name, case-insensitive, with digit runs
+ * compared as numbers. The start all names of the set share is left out, cut only right after a '-', '_' or '.',
+ * and never so far that a name would be empty or only a number, which would read as a count in the row.
  * A single runner keeps its whole name.
  */
-export function orderRunners(runners: RunnerState[]): RunnerState[] {
-  const sorted = [...runners].sort((a, b) => collator.compare(a.name, b.name))
+export function orderRunners(repoRunners: RunnerState[][]): RunnerState[] {
+  const sorted = repoRunners.flatMap(runners => [...runners].sort((a, b) => collator.compare(a.name, b.name)))
   const cut = sharedStartLength(sorted.map(runner => runner.name))
   return sorted.map(runner => ({ ...runner, name: runner.name.slice(cut) }))
 }
 
-/** The length of the start all names share that ends right after a separator, or 0 when there is none. */
+/** The length of the longest shared start that ends right after a separator and leaves no name a bare number, or 0. */
 function sharedStartLength(names: string[]): number {
   if (names.length < 2) return 0
   const lower = names.map(name => name.toLowerCase())
@@ -53,7 +54,8 @@ function sharedStartLength(names: string[]): number {
   let common = 0
   while (common < limit && lower.every(name => name[common] === first[common])) common++
   for (let cut = common; cut > 0; cut--) {
-    if (SEPARATORS.includes(first.charAt(cut - 1))) return cut
+    const isBareNumberLeft = lower.some(name => /^\d+$/.test(name.slice(cut)))
+    if (SEPARATORS.includes(first.charAt(cut - 1)) && !isBareNumberLeft) return cut
   }
   return 0
 }
