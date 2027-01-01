@@ -8,7 +8,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections import Counter
 
 from apply import _code_units, _safe, refuse_links
 from keep import OWNED, is_owned, kept_sections, owned_patterns, settle_kept_clashes
@@ -112,22 +111,26 @@ def _owned_old_path(path, pristine, owned, read_repo):
                  and (o in pristine["files"] or read_repo(o) is not None) and read_repo(path) is None), None)
 
 
-def _line_distance(a, b):
-    """How many lines one text has that the other lacks, both ways, whatever their order."""
-    surplus = Counter(a.split("\n"))
-    surplus.subtract(b.split("\n"))
-    return sum(abs(count) for count in surplus.values())
+def _has_landed(ours, base, held, merge):
+    """Whether the repo's copy holds every change from the base to the held text; see hasLanded in update.js."""
+    if ours == held:
+        return True
+    if ours is None or not isinstance(base, str):
+        return False
+    text, conflicts = merge(ours, base, held)
+    return not conflicts and text == ours
 
 
-def _base_for(pristine, path, ours):
-    """The base a file is decided against; see baseFor in update.js."""
+def _with_landed_bases(pristine, read_repo, owned, merge):
+    """See withLandedBases in update.js: the held text is the base of each file where it has landed."""
+    files = dict(pristine["files"])
     held = pristine.get("held")
-    held_text = held.get(path) if isinstance(held, dict) else None
-    recorded = pristine["files"].get(path)
-    if not isinstance(held_text, str) or ours is None:
-        return recorded
-    is_landed = _line_distance(ours, held_text) < _line_distance(ours, recorded or "")
-    return held_text if is_landed else recorded
+    for path, text in (held.items() if isinstance(held, dict) else ()):
+        if not isinstance(text, str) or is_owned(path, owned):
+            continue
+        if _has_landed(read_repo(path), files.get(path), text, merge):
+            files[path] = text
+    return {**{key: value for key, value in pristine.items() if key != "held"}, "files": files}
 
 
 def plan_update(rendered, pristine, read_repo, owned, merge, version):
@@ -158,7 +161,7 @@ def plan_update(rendered, pristine, read_repo, owned, merge, version):
                     result["stage"].append((STAGING + path, theirs))
             continue
         ours = read_repo(old or path)
-        base = _base_for(pristine, old or path, ours)
+        base = pristine["files"].get(old or path)
         decided = _decide(path, ours, base, theirs, merge)
         outcome = decided[0]
         result[outcome].append(path)
@@ -420,7 +423,8 @@ def _plan_repo(root, bind_with, version):
     owned = owned_patterns(read(OWNED) or "")
     bases, taken = _with_local_bases(root, recorded, repo_files(rendered))
     moved = _with_moved_bases(bases, repo_files(rendered), read, owned)
-    pristine = _with_shipped_bases(root, moved, repo_files(rendered), read, owned, version)
+    shipped = _with_shipped_bases(root, moved, repo_files(rendered), read, owned, version)
+    pristine = _with_landed_bases(shipped, read, owned, git_merge)
     plan = plan_update(rendered, pristine, read, owned, git_merge, version)
     return read, rendered, pristine, plan, taken
 
@@ -626,13 +630,6 @@ def _with_bases(pristine, bases):
     return dict(pristine, files={p: files[p] for p in sorted(files, key=_code_units)})
 
 
-def _is_unrestored(ours, written, decided):
-    """Whether the repo's copy still is what the update wrote; see isUnrestored in update.js."""
-    if ours is None or not isinstance(written, str):
-        return False
-    return _line_distance(ours, written) <= _line_distance(ours, decided or "")
-
-
 def keep_base(root, paths, state_json):
     """See keepBase in update.js: bases go back to the ones the last update used, and the text they replace is held."""
     bad = [p for p in paths if not _safe(p)]
@@ -651,7 +648,6 @@ def keep_base(root, paths, state_json):
     except UnicodeDecodeError:
         raise ValueError("%s is not UTF-8 text" % what)
     before = _record_of(text.replace("\r\n", "\n"), what)
-    read = _reader(root)
     state = _record_of(current, PRISTINE)
     held = state.get("held")
     held = dict(held) if isinstance(held, dict) else {}
@@ -660,13 +656,8 @@ def keep_base(root, paths, state_json):
         # Only the first hold counts: a repeat would read the base already put back.
         if path in state["files"] and path not in held:
             held[path] = state["files"][path]
-        # The base the last update decided against; see keepBase in update.js.
-        ours = read(path)
-        prior = _base_for(before, path, ours)
-        if _is_unrestored(ours, held.get(path), prior):
-            prior = before["files"].get(path)
-        if isinstance(prior, str) and (prior == ours or path in before["files"]):
-            state["files"][path] = prior
+        if path in before["files"]:
+            state["files"][path] = before["files"][path]
             result["kept"].append(path)
         else:
             state["files"].pop(path, None)

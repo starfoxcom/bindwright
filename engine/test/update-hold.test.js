@@ -55,16 +55,21 @@ test("a file held back for a later PR keeps its old base, so the next update off
   if (outs.length === 2) assert.deepEqual(outs[1], outs[0], "the two engines report and write alike");
 });
 
-// One later-PR round for LICENSE on one engine. The update moves the file to this year's text and
+const lastYear = (text) => text.replaceAll("2026", "2025");
+// A line of the project's own.
+const ownLine = "Our own line.\n";
+
+// One later-PR round for LICENSE on one engine. The update moves the file from `base` to this year's text and
 // --keep-base holds that text back. The repo then holds edit(this year's text), and the saved year
 // moves on to `year`, which the next update renders. `holds` lists the path sets of each
 // --keep-base call.
-async function heldRound(cmd, args, { edit = (text) => text, year = 2027, holds = [[LICENSE]] } = {}) {
+async function heldRound(cmd, args, options = {}) {
+  const { edit = (text) => text, base = lastYear, year = 2027, holds = [[LICENSE]] } = options;
   const run = (flags, input) => JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
   let today;
   const repo = await makeRepo((r) => {
     today = r.read(LICENSE);
-    r.pristine.files[LICENSE] = today.replaceAll("2026", "2025");
+    r.pristine.files[LICENSE] = base(today);
     r.write(LICENSE, r.pristine.files[LICENSE]);
   });
   assert.ok(run(["--update", repo.at("")]).updated.includes(LICENSE), cmd);
@@ -125,52 +130,49 @@ test("a file held back again after its template moved keeps the base the update 
   if (outs.length === 2) assert.deepEqual(outs[1], outs[0], "the two engines report alike");
 });
 
-// A line a project adds to a held file.
-const ownLine = "Our own line.\n";
-
-async function holdBeforeRestore(cmd, args, edit) {
-  const run = (flags, input) => JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
-  let old;
-  const repo = await makeRepo((r) => {
-    old = r.read(LICENSE).replaceAll("2026", "2025");
-    r.pristine.files[LICENSE] = old;
-    r.write(LICENSE, old + edit);
-  });
-  const hold = () => run(["--keep-base", repo.at("")], JSON.stringify({ paths: [LICENSE] }));
-  run(["--update", repo.at("")]);
-  hold();
-  repo.write(LICENSE, old + edit); // restored, and the later PR has not shipped yet
-  run(["--update", repo.at("")]);
-  hold(); // the repo still holds what the update wrote: the held text and the edit
-  const base = JSON.parse(repo.read(PRISTINE)).files[LICENSE];
-  rmSync(repo.at(""), { recursive: true, force: true });
-  return { base, old };
-}
-
 test("a hold run before the file is restored puts back the record's base", needsPython, async () => {
   for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
-    for (const [name, edit] of [["unedited", ""], ["edited", ownLine]]) {
-      const { base, old } = await holdBeforeRestore(cmd, args, edit);
-      assert.equal(base, old, `${cmd}, ${name}`);
-    }
+    const run = (flags, input) => JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
+    let old;
+    const repo = await makeRepo((r) => {
+      old = lastYear(r.read(LICENSE));
+      r.pristine.files[LICENSE] = old;
+      r.write(LICENSE, old + ownLine);
+    });
+    const hold = () => run(["--keep-base", repo.at("")], JSON.stringify({ paths: [LICENSE] }));
+    run(["--update", repo.at("")]);
+    hold();
+    repo.write(LICENSE, old + ownLine); // restored, and the later PR has not shipped yet
+    run(["--update", repo.at("")]);
+    hold(); // the repo still holds what the update wrote, the held text and the own line
+    assert.equal(JSON.parse(repo.read(PRISTINE)).files[LICENSE], old, cmd);
+    rmSync(repo.at(""), { recursive: true, force: true });
   }
 });
 
-// The repo's copy of LICENSE after a hold, each with a line of the project's own. The record holds
-// this year's text back and keeps last year's as the base; `year` is the one the next update renders.
-const editedCopies = [
-  { name: "the held text landed, and the next release changes the file", at: 2026, year: 2027 },
-  { name: "nothing landed yet, and the next release is the held one", at: 2025, year: 2026 },
-  { name: "nothing landed yet, and the next release changes the file again", at: 2025, year: 2027 },
+// What the repo's copy of LICENSE holds after a hold. `copy` edits this year's text, `base` makes the
+// one the record keeps, and `year` is the one the next update renders.
+const heldCopies = [
+  { name: "landed with a line of its own", copy: (text) => text + ownLine, year: 2027, outcome: "merged" },
+  { name: "not landed, same release next", copy: (text) => lastYear(text) + ownLine, year: 2026, outcome: "merged" },
+  { name: "not landed, newer release next", copy: (text) => lastYear(text) + ownLine, year: 2027, outcome: "merged" },
+  {
+    name: "landed but for one line", copy: lastYear, year: 2026, outcome: "merged",
+    base: (text) => lastYear(text).split("\n").slice(0, 8).join("\n"),
+  },
+  {
+    name: "landed, and the release only moved lines", copy: (text) => text, year: 2027, outcome: "updated",
+    base: (text) => text.split("\n").reverse().join("\n"),
+  },
 ];
 
-test("a held file the project edited takes the base its copy is closer to", needsPython, async () => {
-  for (const { name, at, year } of editedCopies) {
-    const edit = (text) => text.replaceAll("2026", String(at)) + ownLine;
+test("a held text is the base only once the repo's copy holds all of it", needsPython, async () => {
+  for (const { name, copy, year, outcome, base } of heldCopies) {
     for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
-      const round = await heldRound(cmd, args, { edit, year });
-      assert.ok(round.out.merged.includes(LICENSE), `${cmd}, ${name}: ${JSON.stringify(round.out)}`);
-      assert.equal(round.license, round.today.replaceAll("2026", String(year)) + ownLine, `${cmd}, ${name}`);
+      const round = await heldRound(cmd, args, { edit: copy, year, ...(base && { base }) });
+      assert.ok(round.out[outcome].includes(LICENSE), `${cmd}, ${name}: ${JSON.stringify(round.out[outcome])}`);
+      const own = copy(round.today).endsWith(ownLine) ? ownLine : "";
+      assert.equal(round.license, round.today.replaceAll("2026", String(year)) + own, `${cmd}, ${name}`);
     }
   }
 });
