@@ -106,10 +106,11 @@ env:
 jobs:
   init-gate:
     name: Init review gate
-    # Every PR gets the "Review gate" check on its head commit at once, so
-    # branch protection has something to wait on, plus the gate settings for
-    # the jobs below. It runs before those settings are read, so its runner
-    # comes from the repository variable REVIEW_GATE_RUNNER, a JSON list of
+    # Every PR gets the "Review gate" check on its head commit as soon as this
+    # job runs, so branch protection has something to wait on, plus the gate
+    # settings for the jobs below. On a runner of your own, that is once one is
+    # free. The job runs before those settings are read, so its runner comes
+    # from the repository variable REVIEW_GATE_RUNNER, a JSON list of
     # labels such as ["self-hosted", "review"], one of them a label no other
     # runner has, since a job goes to any runner that has them all. Set, it
     # names the runner of every job here, and no job needs GitHub's machines,
