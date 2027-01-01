@@ -178,6 +178,8 @@ export type Seen = {
   env: Record<string, string>
   /** The push URLs of each remote `git remote get-url --push --all` prints, by folder and remote name. */
   pushUrls?: Record<string, Record<string, string[]>>
+  /** What `git rev-list --parents` lists of the clone: the commits no gated branch holds (unset: git fails). */
+  localCommits?: string[][]
   /** The commit of each branch `git rev-parse --verify` finds, by folder and branch name. */
   cloneTips?: Record<string, Record<string, string>>
   /** The remote each folder's config names for its checked-out branch: a remote's name, an address of its own,
@@ -820,6 +822,8 @@ function pushCheckAnswer(
 ): [number, string] | undefined {
   const [verb] = words
   if (verb === 'version') return [0, `${seen.gitVersion ?? 'git version 2.56.0'}\n`]
+  const localRead = localHistoryAnswer(seen, words)
+  if (localRead !== undefined) return localRead
   if (verb === 'rev-parse' && words.includes('--verify')) {
     const branch = /^refs\/heads\/(.+)\^\{commit\}$/.exec(words.at(-1) ?? '')?.[1] ?? ''
     const tip = seen.cloneTips?.[folder]?.[branch]
@@ -839,6 +843,18 @@ function pushCheckAnswer(
   if (verb === 'diff-tree' && !words.includes('--raw')) return patchTextAnswer(seen, words)
   if (verb === 'patch-id') return patchIdAnswer(seen, words.slice(1), stdin ?? '')
   return remotesAnswer(seen, folder, words) ?? pushedFilesAnswer(seen, words)
+}
+
+// The tree of a commit in the clone, and the clone's commits above the gated branches, or undefined for another call.
+// The list fails, as in a clone that lacks a branch's tip, unless the call asks for the parents, names the branch
+// being pushed and leaves out every gated branch.
+function localHistoryAnswer(seen: Seen, words: readonly string[]): [number, string] | undefined {
+  const treeOf = /^([0-9a-f]{40})\^\{tree\}$/.exec(words.at(-1) ?? '')?.[1]
+  if (words[0] === 'rev-parse' && treeOf !== undefined) return [0, `${seen.trees?.[treeOf] ?? TREE}\n`]
+  if (words[0] !== 'rev-list') return undefined
+  const needed = ['--parents', 'refs/heads/feature/x', `^${MAIN_SHA}`, `^${DEVELOP_SHA}`]
+  if (seen.localCommits === undefined || !needed.every(word => words.includes(word))) return [128, '']
+  return [0, seen.localCommits.map(row => `${row.join(' ')}\n`).join('')]
 }
 
 // The patch between two commits: of the one file the call names, or of the PR's whole own work.

@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Watch } from '../types'
 import { gitIn, isSessionFolder, readCommits } from './branch'
 import { systemPath } from './command'
-import { ghApi, tipOf } from './nothing-new'
+import { ghApi, pushBringsNothingNew, tipOf } from './nothing-new'
 import { plainPushNames } from './plain'
 import { prRefsOf, type PrRefs } from './pr-view'
 import { pushLandsUpdate } from './update-pr'
@@ -17,8 +17,9 @@ type PlainPush = NonNullable<ReturnType<typeof plainPushNames>>
 // its head on GitHub: its diff from where it leaves its base branch, at the tip GitHub shows now, read as git's patch
 // ID of each file. Line numbers do not count, so a push that only merges the base in leaves it as it was, while
 // whitespace and the context lines keep what each change holds and where it sits; only in a file the base changed
-// too may the context lines differ. A push that pushLandsUpdate passes brings no work of its own either. Any answer
-// that is not a clean yes counts as a change.
+// too may the context lines differ. A push that leaves the PR nothing but commits of gated branches and git's own
+// merges of them (nothing-new.ts), or that pushLandsUpdate passes, brings no work of its own either. Any answer that is
+// not a clean yes counts as a change.
 
 /**
  * One ref a push would update: the remote's address, the local source and remote destination, and git's flag. A push
@@ -208,7 +209,7 @@ async function isSameWork(
 }
 
 // Whether the updates leave the PR's own work as GitHub shows it: none lands on its branch in its head repo, or each
-// one that does carries the same patch ID as its head or is one pushLandsUpdate passes. Deleting
+// one that does carries the same patch ID as its head, brings nothing new or is one pushLandsUpdate passes. Deleting
 // the branch changes it, and so does a push after a commit in the same command, whose work the branch does not hold
 // yet. A push from another folder to its head repo is read in that clone, by pushLandsUpdate alone. The base
 // branch lives in `baseRepo`.
@@ -231,6 +232,7 @@ async function leavesWork(
       const theirs = await fileWork($, baseTip, pr.head, CONTEXT)
       if (theirs === undefined) return false
       if (await isSameWork($, baseTip, pr.head, theirs, from)) continue
+      if (await pushBringsNothingNew($, baseRepo, pr.branch, from)) continue
     }
     if (!(await pushLandsUpdate($, baseRepo, refs, { prHead: pr.head, tip: from, clone }))) return false
   }
