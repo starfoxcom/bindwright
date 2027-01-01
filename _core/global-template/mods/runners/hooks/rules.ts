@@ -3,29 +3,46 @@
 // ~/.claude/mods-data/runners/runners.json (read at session start, after this list). Each entry:
 //   label      what the band calls it
 //   processes  process names that all run while the runners are up (tasklist on Windows, pgrep -f
-//              elsewhere); "on" means every one of them is running
-//   repo       'owner/name', or a list of them, whose runners, queued runs and scheduled workflows
-//              are shown, summed across the list (needs `gh`); optional. The row names each repo.
+//              elsewhere). Another project's runners can have the same names, so a set is off when
+//              GitHub lists runners for every `repo` of it and none is online, except for two minutes
+//              after a Start that worked. After a Start that failed, it stays off until one is
+//              online, unless GitHub lists no runner for any of its repos. In every other case the
+//              processes decide alone
+//   repo       'owner/name', or a list of them, whose runners are shown by name and state, with the
+//              queued runs and scheduled workflows summed across the list (needs `gh`); optional
 //              Schedules are read from each repo's default branch, the one cron runs.
 //   start      the command (argv) the Start button runs; optional, no button without it. It must
 //              launch the runners and return (a script that starts them in the background, as
 //              below): the button waits for it, up to 30 s, and a command still running then is cut off
 //   stop       the commands (argv each, run in order) the Stop button runs; optional
 //   wsl        optional: the WSL distro the runners live in, and the path of its virtual disk file
-//              (ext4.vhdx). The band then shows the disk's size against the data inside it.
+//              (ext4.vhdx). The band then shows the disk's size against the data inside it, once when
+//              several entries name the same disk.
 //
-// Example, a GitHub Actions self-hosted runner on Windows plus Linux runners in WSL:
+// List one entry per project, each with commands that reach only its own runners. `wsl --shutdown`,
+// `wsl --terminate` and a stop by program name end every other project's runners too.
+//
+// Example, two GitHub Actions self-hosted runners in WSL, as services. `svc.sh` is in each runner's folder
+// and stops that runner's service alone:
 //   {
-//     label: 'runners',
-//     processes: ['Runner.Listener', 'vmmemWSL'],
+//     label: 'my-game',
+//     processes: ['vmmemWSL'],
 //     repo: 'me/my-game',
 //     start: ['wscript.exe', 'C:/Users/me/start-runners.vbs'],
 //     stop: [
-//       ['wsl', '--shutdown'],
-//       ['powershell', '-NoProfile', '-Command', 'Stop-Process -Name Runner.Listener -Force'],
+//       ['wsl', '-d', 'Ubuntu', '-u', 'root', '--cd', '/opt/actions-runner-1', '--exec', './svc.sh', 'stop'],
+//       ['wsl', '-d', 'Ubuntu', '-u', 'root', '--cd', '/opt/actions-runner-2', '--exec', './svc.sh', 'stop'],
 //     ],
 //     wsl: { distro: 'Ubuntu', disk: 'C:/Users/me/AppData/Local/wsl/{id}/ext4.vhdx' },
 //   },
+// The start script runs `./svc.sh start` in each runner's folder: booting WSL brings a service back only
+// when WSL was off, and another project can keep it up.
+//
+// A runner on Windows itself adds 'Runner.Listener' to `processes`. Installed as a service, it stops with
+// `Stop-Service` and the exact name in its folder's `.service` file, which needs an administrator's rights,
+// and ending its process is no stop: the service starts it again. One started by a script has no service,
+// and stops by its own folder in PowerShell:
+//   Get-Process Runner.Listener | Where-Object Path -like 'C:\actions-runner\*' | Stop-Process
 
 export type Runner = {
   label: string
