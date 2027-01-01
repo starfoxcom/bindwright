@@ -3,10 +3,12 @@
 import base64
 import contextlib
 import io
+import itertools
 import json
 import os
 import re
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,6 +22,7 @@ import review_gate as gate  # noqa: E402
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import github_writes  # noqa: E402
+from temp_folder import temp_folder  # noqa: E402
 
 # The real workflow check and GitHub call, kept before the upsert tests stand in for them.
 READY_CHECK, REAL_CALL = gate._statuses_ready, gate._gh
@@ -1095,6 +1098,54 @@ class GitHubWrites(unittest.TestCase):
 
     def test_a_write_with_no_rule_is_refused(self):
         self.assertIn("no rule", github_writes.refusal("DELETE", "repos/o/r/check-runs/1", None))
+
+
+def step_script(workflow, step):
+    """The shell text of a named step's `run: |` block in a workflow file."""
+    with open(workflow, encoding="utf-8") as f:
+        body = f.read().split(f"- name: {step}\n", 1)[1].split("run: |\n", 1)[1]
+    lines = body.split("\n")
+    indent = len(lines[0]) - len(lines[0].lstrip())
+    block = itertools.takewhile(lambda line: not line or line.startswith(" " * indent), lines)
+    return "\n".join(line[indent:] for line in block)
+
+
+@unittest.skipUnless(shutil.which("bash"), "needs bash")
+class GateCommit(unittest.TestCase):
+    """The commit Init hands the later jobs, read in a gate folder inside a reused runner's workspace."""
+
+    def setUp(self):
+        self.workspace = temp_folder(self)
+        self.folder = os.path.join(self.workspace, ".review-gate")
+        os.makedirs(self.folder)
+        self.commit(self.workspace)
+
+    def commit(self, folder):
+        """Makes `folder` a repo with one commit named after it, and returns that commit."""
+        who = ["-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run(["git", "init", "-q", folder], check=True)
+        subprocess.run(["git", "-C", folder, *who, "commit", "-q", "--allow-empty", "-m", folder], check=True)
+        head = subprocess.run(["git", "-C", folder, "rev-parse", "HEAD"], check=True, capture_output=True, text=True)
+        return head.stdout.strip()
+
+    def gate_commit(self):
+        """The gate_sha the workflow's own step writes, or None when it writes none."""
+        out = os.path.join(self.workspace, "output.txt")
+        script = step_script(os.path.join(ROOT, ".github", "workflows", "claude-code-review.yml"),
+                             "Read the gate settings")
+        subprocess.run([shutil.which("bash"), "-e", "-c", script], cwd=self.folder, capture_output=True,
+                       env=dict(os.environ, GITHUB_OUTPUT=out))
+        if not os.path.exists(out):
+            return None
+        with open(out, encoding="utf-8") as f:
+            return re.search(r"^gate_sha=(.*)$", f.read(), re.M).group(1)
+
+    def test_the_folders_own_clone_is_read(self):
+        own = self.commit(self.folder)
+        self.assertEqual(self.gate_commit(), own)
+
+    def test_files_without_a_clone_never_take_the_workspaces_commit(self):
+        self.assertIsNone(self.gate_commit())
 
 
 if __name__ == "__main__":
