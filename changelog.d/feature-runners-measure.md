@@ -4,4 +4,4 @@
 
 ### Changed
 
-- **`/bindwright:local-runners` counts one repo's runners against 8 GB of RAM together,** so the runners of a second repo fit on the same computer. One runner is always allowed when the computer has room, also when its job needs more. Until your jobs are measured, a runner is budgeted 14 GB of disk instead of 20, which is what GitHub's own machines give a job. On a computer with a lot of memory it can now recommend fewer runners than before, and it says when that share is the reason. Runners you already have stay as they are.
+- **`/bindwright:local-runners` counts one repo's runners against 8 GB of RAM together,** which leaves some for a second repo's runners on a computer with enough of it. One runner is always allowed when the computer has room, also when its job needs more. Until your jobs are measured, a runner is budgeted 14 GB of disk instead of 20, which is what GitHub's own machines give a job. On a computer with a lot of memory it can now recommend fewer runners than before, and it says when that share is the reason. Runners you already have stay as they are.

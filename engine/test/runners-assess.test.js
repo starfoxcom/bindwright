@@ -239,6 +239,19 @@ test("the CLI prints one JSON line for a two-job repo, review workflows left out
   }
 });
 
+test("the CLI tells a repo never measured from one whose name it could not get", () => {
+  const temp = mkdtempSync(join(tmpdir(), "bw-runners-"));
+  try {
+    const measuredAt = () => JSON.parse(runCli([temp], temp).stdout).perRunner.measuredAt;
+    assert.equal(measuredAt(), null);
+    mkdirSync(join(temp, "mods-data", "runners"), { recursive: true });
+    writeFileSync(join(temp, "mods-data", "runners", "measured.json"), '{"o/tool":{"oneGB":7,"diskGB":4}}');
+    assert.equal(measuredAt(), "unknown");
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
 test("the CLI with no argument prints an error and exits 1", () => {
   const result = runCli([], join(tmpdir(), "bw-runners-no-config"));
   assert.equal(result.status, 1);

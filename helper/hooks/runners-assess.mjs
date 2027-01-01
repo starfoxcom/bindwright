@@ -13,13 +13,14 @@ import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { isEntry } from "./is-entry.mjs";
-import { readMeasured } from "./runners-measure.mjs";
+import { configDirOf, readMeasured } from "./runners-measure.mjs";
 
 /** What one runner is given until its jobs are measured: cores, RAM in GB and free disk in GB. The disk
  * is what GitHub's own machines give a job, so a job that runs there fits. */
 export const PER_RUNNER = Object.freeze({ cores: 2, ramGB: 4, freeDiskGB: 14 });
 
-/** The RAM in GB all runners of one repo get together, so the runners of a second repo fit beside them. */
+/** The RAM in GB all runners of one repo get together, which leaves some for a second repo's on a computer
+ * with enough of it. */
 export const REPO_RAM_GB = 8;
 
 // Room above what was measured, since the next job can need a little more than the heaviest one seen.
@@ -249,11 +250,6 @@ export function recommend({ limit, share, jobs, maxParallel }) {
   };
 }
 
-// CLAUDE_CONFIG_DIR when set, otherwise the ~/.claude folder.
-function configDirOf(env) {
-  return env.CLAUDE_CONFIG_DIR || join(os.homedir(), ".claude");
-}
-
 // Cores, RAM and free disk on the repo's drive, in whole GB where a size is given in GB.
 function hardwareOf(root) {
   const disk = statfsSync(root);
@@ -303,10 +299,19 @@ async function recentJobs(root) {
   }
 }
 
-// What runners-measure.mjs kept for the repo at `root`, or undefined.
+// What runners-measure.mjs kept for the repo at `root`: undefined when it was never measured, null when
+// that cannot be told, since the file cannot be read or GitHub did not give the repo's name.
 async function measuredOf(root, env) {
+  const kept = readMeasured(env);
+  if (kept === null || Object.keys(kept).length === 0) return kept === null ? null : undefined;
   const [name] = await ghJson(root, ["api", "repos/{owner}/{repo}", "--jq", "[.full_name]"]).catch(() => []);
-  return readMeasured(env)[String(name).toLowerCase()];
+  return typeof name === "string" ? kept[name.toLowerCase()] : null;
+}
+
+// When the budget was measured: null when it is the fixed one, "unknown" when a measurement may exist.
+function measuredAtOf(measured, perRunner) {
+  if (measured === null) return "unknown";
+  return perRunner === PER_RUNNER ? null : measured.at;
 }
 
 // The whole assessment of this computer and the repo at `root`.
@@ -326,7 +331,7 @@ async function assess(root, env) {
     sharedPc,
     runnersMod,
     ci: { workflows, jobs, selfHosted, ...stats },
-    perRunner: { ...perRunner, measuredAt: perRunner === PER_RUNNER ? null : measured.at },
+    perRunner: { ...perRunner, measuredAt: measuredAtOf(measured, perRunner) },
     limit,
     share,
     recommendation: recommend({ limit, share, jobs, maxParallel: stats.maxParallel }),

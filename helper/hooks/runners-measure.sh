@@ -38,11 +38,11 @@ containers() {
 
 known=$(containers)
 for unit in $(systemctl list-units --state=running --plain --no-legend 'actions.runner.*' | cut -d' ' -f1); do
-  # The folder itself, since neither find nor du looks behind a link it is given.
-  folder=$(readlink -f "$(systemctl show -p WorkingDirectory --value "$unit")")
+  place=$(systemctl show -p WorkingDirectory --value "$unit")
   group=$(systemctl show -p ControlGroup --value "$unit")
   [ -n "$group" ] || continue
-  [ -r "$folder/.runner" ] || stop "$folder cannot be read by this account"
+  # The folder itself, since neither find nor du looks behind a link it is given.
+  folder=$(readlink -f "$place") && [ -r "$folder/.runner" ] || stop "$place cannot be read by this account"
   grep -qiF "\"https://github.com/$repo\"" "$folder/.runner" || continue
   [ -z "$(find "$folder" -xdev ! -type l ! -readable -print -quit 2>/dev/null)" ] ||
     stop "$folder cannot be read by this account"

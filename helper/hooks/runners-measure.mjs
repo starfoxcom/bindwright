@@ -25,18 +25,23 @@ const REPO = /^[\w.-]+\/[\w.-]+$/;
 const FAILED = "error: ";
 const WATCHER = fileURLToPath(new URL("./runners-measure.sh", import.meta.url));
 
-/** The file that keeps the last measurement of each repo. */
-export function measuredPath(env) {
-  return join(env.CLAUDE_CONFIG_DIR || join(os.homedir(), ".claude"), "mods-data", "runners", "measured.json");
+/** CLAUDE_CONFIG_DIR when set, otherwise the ~/.claude folder. */
+export function configDirOf(env) {
+  return env.CLAUDE_CONFIG_DIR || join(os.homedir(), ".claude");
 }
 
-/** Every repo's last measurement by lower-case name; empty when there is none that can be read. */
+/** The file that keeps the last measurement of each repo. */
+export function measuredPath(env) {
+  return join(configDirOf(env), "mods-data", "runners", "measured.json");
+}
+
+/** Every repo's last measurement by lower-case name; null when the file is there and cannot be read. */
 export function readMeasured(env) {
   try {
     const kept = JSON.parse(readFileSync(measuredPath(env), "utf8"));
-    return kept !== null && typeof kept === "object" && !Array.isArray(kept) ? kept : {};
-  } catch {
-    return {};
+    return kept !== null && typeof kept === "object" && !Array.isArray(kept) ? kept : null;
+  } catch (error) {
+    return error.code === "ENOENT" ? {} : null;
   }
 }
 
@@ -73,6 +78,7 @@ function watch(repo, minutes, place) {
   });
 }
 
+// Adds the measurement to the kept ones. A file that cannot be read has none to keep.
 function keep(env, repo, measurement) {
   const path = measuredPath(env);
   mkdirSync(dirname(path), { recursive: true });
