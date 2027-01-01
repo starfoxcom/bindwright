@@ -79,20 +79,25 @@ export function runnerBudget(measured) {
 
 /**
  * How many runners the computer has room for: the smallest of what its cores, RAM and free
- * disk allow after the keep-back, and of what REPO_RAM_GB allows. Free disk has no keep-back.
+ * disk allow after the keep-back. Free disk has no keep-back.
  *
  * ```js
- * hardwareLimit({ cores: 8, ramGB: 16, freeDiskGB: 100, sharedPc: false }); // 2
+ * hardwareLimit({ cores: 8, ramGB: 16, freeDiskGB: 100, sharedPc: false }); // 3
  * ```
  */
 export function hardwareLimit({ cores, ramGB, freeDiskGB, sharedPc, perRunner = PER_RUNNER }) {
   const keepBack = sharedPc ? KEEP_BACK_SHARED : KEEP_BACK;
   const fits = Math.min(
     (cores - keepBack.cores) / perRunner.cores,
-    Math.min(ramGB - keepBack.ramGB, REPO_RAM_GB) / perRunner.ramGB,
+    (ramGB - keepBack.ramGB) / perRunner.ramGB,
     freeDiskGB / perRunner.freeDiskGB,
   );
   return Math.max(0, Math.floor(fits));
+}
+
+/** How many runners fit in the RAM one repo gets: at least one, also when its jobs need more than that. */
+export function shareLimit(perRunner) {
+  return Math.max(1, Math.floor(REPO_RAM_GB / perRunner.ramGB));
 }
 
 /**
@@ -225,20 +230,21 @@ function maxParallelOf(intervals) {
 /**
  * What to set up. `none` when the hardware has no room for a runner. `options` when the
  * repo has no CI jobs: the NO_CI_OPTIONS that fit, then `nothing`. Otherwise `count`, the
- * jobs that can run at once, capped at the room the hardware has. `limitedBy` names what
- * stops it, and `wanted` is the count before the cap.
+ * jobs that can run at once, capped at the room the hardware has (`limit`) and at the repo's
+ * share of it (`share`). `limitedBy` names what stops it, and `wanted` is the count before the cap.
  */
-export function recommend({ limit, jobs, maxParallel }) {
+export function recommend({ limit, share, jobs, maxParallel }) {
   if (limit === 0) return { kind: "none", limitedBy: "hardware" };
+  const room = Math.min(limit, share);
   if (jobs === 0) {
-    const options = NO_CI_OPTIONS.filter((option) => option.count <= limit);
+    const options = NO_CI_OPTIONS.filter((option) => option.count <= room);
     return { kind: "options", options: [...options, NOTHING_OPTION] };
   }
   const wanted = Math.min(jobs, Math.max(maxParallel, 1));
   return {
     kind: "count",
-    count: Math.min(wanted, limit),
-    limitedBy: wanted > limit ? "hardware" : "load",
+    count: Math.min(wanted, room),
+    limitedBy: wanted <= room ? "load" : share < limit ? "share" : "hardware",
     wanted,
   };
 }
@@ -314,6 +320,7 @@ async function assess(root, env) {
   const measured = await measuredOf(root, env);
   const perRunner = runnerBudget(measured);
   const limit = hardwareLimit({ ...hardware, sharedPc, perRunner });
+  const share = shareLimit(perRunner);
   return {
     hardware,
     sharedPc,
@@ -321,7 +328,8 @@ async function assess(root, env) {
     ci: { workflows, jobs, selfHosted, ...stats },
     perRunner: { ...perRunner, measuredAt: perRunner === PER_RUNNER ? null : measured.at },
     limit,
-    recommendation: recommend({ limit, jobs, maxParallel: stats.maxParallel }),
+    share,
+    recommendation: recommend({ limit, share, jobs, maxParallel: stats.maxParallel }),
   };
 }
 

@@ -1,11 +1,12 @@
 // Measures what this repo's local Linux runners really use while their jobs run, so
 // runners-assess.mjs can go by that instead of a guess. `node runners-measure.mjs <owner>/<repo>
-// <minutes> [<WSL distro>]` watches the services of the repo's runners, on this computer or, on
-// Windows, inside the distro, and prints one line of JSON: how many runners it watched, how many had
-// a job at once, the most memory one of them and all of them held, and the disk of the largest one's
-// folder, in GB. A watch that saw no job is an error, since an idle runner says nothing. The result
-// is kept for the repo in <Claude config>/mods-data/runners/measured.json. Node 18+, and systemd
-// where the runners are. It changes no service and no job.
+// <minutes> [<WSL distro>|sudo]` watches the running services of the repo's runners, on this computer
+// (through sudo when asked) or, on Windows, inside the distro, and prints one line of JSON: how many
+// runners it watched, how many had a job at once, the most memory one of them and all of them held, and
+// the disk of the largest one's folder with the most the disk filled up meanwhile, in GB. A watch that
+// saw no job, or could not see all of it, is an error and keeps nothing. Otherwise the result is kept
+// for the repo in <Claude config>/mods-data/runners/measured.json. Node 18+, and systemd where the
+// runners are. It changes no service and no job.
 
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -17,9 +18,11 @@ import { isEntry } from "./is-entry.mjs";
 
 const GIB = 1024 ** 3;
 const MAX_MINUTES = 240;
-const USAGE = "usage: runners-measure.mjs <owner>/<repo> <minutes> [<WSL distro>]";
+const USAGE = "usage: runners-measure.mjs <owner>/<repo> <minutes> [<WSL distro>|sudo]";
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 
+// How the watcher's line starts when it could not see everything.
+const FAILED = "error: ";
 const WATCHER = fileURLToPath(new URL("./runners-measure.sh", import.meta.url));
 
 /** The file that keeps the last measurement of each repo. */
@@ -52,11 +55,15 @@ export function parseWatch(line) {
   return { runners, busy, oneGB, allGB, diskGB };
 }
 
-// The watcher reads each runner's settings, which only root or the runner's account can, so in WSL
-// it runs as root.
-function watch(repo, minutes, distro) {
-  const shell = ["bash", "-s", "--", repo, String(minutes)];
-  const [program, ...args] = distro ? ["wsl.exe", "-d", distro, "-u", "root", "--exec", ...shell] : shell;
+// How to reach the watcher. It reads each runner's settings, which only root or the runner's account
+// can, so in WSL it runs as root.
+function reach(place) {
+  if (place === undefined) return [];
+  return place === "sudo" ? ["sudo"] : ["wsl.exe", "-d", place, "-u", "root", "--exec"];
+}
+
+function watch(repo, minutes, place) {
+  const [program, ...args] = [...reach(place), "bash", "-s", "--", repo, String(minutes)];
   return new Promise((resolve, reject) => {
     const child = spawn(program, args, { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
     let out = "";
@@ -72,11 +79,13 @@ function keep(env, repo, measurement) {
   writeFileSync(path, `${JSON.stringify({ ...readMeasured(env), [repo.toLowerCase()]: measurement }, null, 2)}\n`);
 }
 
-async function main([repo, minutesText, distro]) {
+async function main([repo, minutesText, place]) {
   const minutes = Number(minutesText);
   const minutesFit = Number.isInteger(minutes) && minutes > 0 && minutes <= MAX_MINUTES;
   if (!REPO.test(repo ?? "") || !minutesFit) throw new Error(USAGE);
-  const measurement = parseWatch(await watch(repo, minutes, distro));
+  const output = await watch(repo, minutes, place);
+  if (output.startsWith(FAILED)) throw new Error(output.slice(FAILED.length).trim());
+  const measurement = parseWatch(output);
   if (measurement === null) throw new Error("the watch gave no figures");
   if (measurement.runners === 0) throw new Error(`no running runner service of ${repo} can be read here`);
   if (measurement.busy === 0) throw new Error("no job ran on these runners while they were watched");

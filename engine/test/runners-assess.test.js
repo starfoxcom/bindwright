@@ -17,6 +17,7 @@ import {
   recommend,
   runStats,
   runnerBudget,
+  shareLimit,
 } from "../../helper/hooks/runners-assess.mjs";
 import { parseWatch } from "../../helper/hooks/runners-measure.mjs";
 
@@ -36,20 +37,17 @@ for (const [name, path, expected] of reviewRunRows) {
 
 const script = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "helper", "hooks", "runners-assess.mjs");
 
-// Jobs measured light enough for more runners than the budget without a measurement allows.
-const light = { cores: 2, ramGB: 1, freeDiskGB: 5 };
-
 // A machine with room to spare on every resource, so the row's own resource sets the limit.
 const machine = (overrides) => ({ cores: 100, ramGB: 100, freeDiskGB: 1000, sharedPc: false, ...overrides });
 
 const hardwareRows = [
-  ["cores set the limit", machine({ cores: 10, perRunner: light }), 4],
+  ["cores set the limit", machine({ cores: 10 }), 4],
   ["cores exactly two runners past the keep-back", machine({ cores: 6 }), 2],
   ["cores one short of two runners", machine({ cores: 5 }), 1],
   ["RAM sets the limit", machine({ ramGB: 14 }), 2],
   ["RAM exactly two runners past the keep-back", machine({ ramGB: 12 }), 2],
   ["RAM one short of two runners", machine({ ramGB: 11 }), 1],
-  ["free disk sets the limit", machine({ freeDiskGB: 16, perRunner: light }), 3],
+  ["free disk sets the limit", machine({ freeDiskGB: 50 }), 3],
   ["free disk exactly two runners", machine({ freeDiskGB: 28 }), 2],
   ["free disk one short of two runners", machine({ freeDiskGB: 27 }), 1],
   ["free disk is not kept back", machine({ freeDiskGB: 14 }), 1],
@@ -57,13 +55,13 @@ const hardwareRows = [
   ["a small machine has room for none", { cores: 1, ramGB: 3, freeDiskGB: 10, sharedPc: false }, 0],
   ["cores below the keep-back never go negative", machine({ cores: 1 }), 0],
   ["a shared PC keeps back 4 cores", machine({ cores: 8, sharedPc: true }), 2],
-  ["the same machine without sharing has room for three", machine({ cores: 8, perRunner: light }), 3],
-  ["a repo's runners share 8 GB however much the machine has", machine({}), 2],
-  ["the repo's 8 GB hold eight light runners", machine({ perRunner: light }), 8],
+  ["the same machine without sharing has room for three", machine({ cores: 8 }), 3],
   ["a shared PC one core short of two runners", machine({ cores: 7, sharedPc: true }), 1],
   ["a shared PC keeps back 8 GB of RAM", machine({ ramGB: 16, sharedPc: true }), 2],
   ["a shared PC one GB of RAM short of two runners", machine({ ramGB: 15, sharedPc: true }), 1],
   ["a shared PC at its keep-back has room for none", machine({ cores: 4, ramGB: 8, sharedPc: true }), 0],
+  ["a measured budget replaces the fixed one",
+    machine({ ramGB: 14, perRunner: { cores: 2, ramGB: 2, freeDiskGB: 3 } }), 5],
 ];
 
 for (const [name, input, expected] of hardwareRows) {
@@ -78,6 +76,16 @@ const budgetRows = [
 
 for (const [name, measured, expected] of budgetRows) {
   test(`runnerBudget: ${name}`, () => assert.deepEqual(runnerBudget(measured), expected));
+}
+
+const shareRows = [
+  ["the fixed budget fits twice in a repo's share", 4, 2],
+  ["a budget that just does not fit twice", 4.1, 1],
+  ["a job heavier than the whole share still gets one runner", 9.2, 1],
+];
+
+for (const [name, ramGB, expected] of shareRows) {
+  test(`shareLimit: ${name}`, () => assert.equal(shareLimit({ ramGB }), expected));
 }
 
 const GIB = 1024 ** 3;
@@ -179,10 +187,15 @@ const recommendRows = [
     { limit: 2, jobs: 2, maxParallel: 9 }, { kind: "count", count: 2, limitedBy: "load", wanted: 2 }],
   ["a parallel count past the limit is limited by hardware",
     { limit: 2, jobs: 5, maxParallel: 5 }, { kind: "count", count: 2, limitedBy: "hardware", wanted: 5 }],
+  ["a parallel count past the repo's share is limited by the share",
+    { limit: 9, share: 2, jobs: 5, maxParallel: 5 }, { kind: "count", count: 2, limitedBy: "share", wanted: 5 }],
+  ["no CI lists only the options the share has room for",
+    { limit: 9, share: 1, jobs: 0, maxParallel: 0 }, { kind: "options", options: [one, nothing] }],
 ];
 
+// A row that names no share is about the hardware, so its share is out of the way.
 for (const [name, input, expected] of recommendRows) {
-  test(`recommend: ${name}`, () => assert.deepEqual(recommend(input), expected));
+  test(`recommend: ${name}`, () => assert.deepEqual(recommend({ share: 100, ...input }), expected));
 }
 
 // Runs the script with CLAUDE_CONFIG_DIR set and PATH emptied, so gh is not found.
@@ -211,7 +224,7 @@ test("the CLI prints one JSON line for a two-job repo, review workflows left out
     assert.equal(result.status, 0);
     const out = JSON.parse(result.stdout);
     assert.deepEqual(Object.keys(out),
-      ["hardware", "sharedPc", "runnersMod", "ci", "perRunner", "limit", "recommendation"]);
+      ["hardware", "sharedPc", "runnersMod", "ci", "perRunner", "limit", "share", "recommendation"]);
     assert.equal(out.sharedPc, false);
     assert.equal(out.runnersMod, false);
     assert.deepEqual(out.ci, {
