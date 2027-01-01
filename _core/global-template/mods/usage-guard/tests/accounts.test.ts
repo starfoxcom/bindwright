@@ -119,6 +119,30 @@ test('an idle session on the old account\'s figures reads no early reset into a 
     expect([pauseOf(seen)?.status, pauseOf(seen)?.wakeAt]).toEqual(['active', WAKE])
   })
 
+test('the new account\'s figures coming in the middle of a check are no early reset of the old one', LONG,
+  async ($, on) => {
+    const seen = world(on)
+    signIn(seen, 'acct-pro', 'Pro')
+    await start($)
+    await doWork($)
+    seen.limits = HOT
+    await endTurn($)
+    signIn(seen, 'acct-ultra')
+    // They land after the check has noted whose figures it holds, when it reads the pause.
+    let isNoted = false
+    seen.duringRead = path => {
+      if (path === CONFIG) isNoted = true
+      if (path !== PAUSE_FILE || !isNoted) return
+      seen.duringRead = undefined
+      seen.limits = ROOMY
+    }
+    await seen.clock.advance(61_000)
+    expect(seen.duringRead).toBe(undefined)
+    await seen.clock.advance(61_000)
+
+    expect(pauseOf(seen)?.isAccountLift).toBe(true)
+  })
+
 test('a turn that ends on the old account\'s figures after a switch pauses on the old account', LONG,
   async ($, on) => {
     const seen = world(on)

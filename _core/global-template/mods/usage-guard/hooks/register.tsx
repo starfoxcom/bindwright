@@ -7,7 +7,7 @@ import { armPath, dropIfDisarmedByAll, followSession, readMark, restoreArm, setA
 import { switchCardText } from './account'
 import { clearSwitchCard, endIfSwitched, isLiftAsked } from './switch'
 import { armClaim, armWaitedFor, endedBy, isArmFor, isSwitchedAway, movedOntoPause, NO_WORK_REST } from './plan'
-import { raiseSwitchCard, seeLogin } from './switch'
+import { raiseSwitchCard, seeLogin, type SwitchSeen } from './switch'
 import { compactSoon, measureCompaction, scheduleOwedCompaction } from './compacting'
 import { limitName, noteRequest, type Pause, REASON_MAX } from './plan'
 import { armFor, bringForward, countOpenTasks, covers, EMPTY_ARM_NOTE, hotLimits, isResetEarly } from './plan'
@@ -408,8 +408,7 @@ async function act($: EngineInterface, pause: Pause): Promise<void> {
 
 // A plan that reset before the pause's wake (a banked reset, for one) brings the wake to now for every session:
 // an active pause resumes them, a cancelled one stays cancelled and only stops holding. A failed read is no reset.
-async function endIfResetEarly($: EngineInterface, pause: Pause, now: number): Promise<Pause> {
-  const { rateLimits } = await $.session.usage().catch(() => ({ rateLimits: [] }))
+async function endIfResetEarly($: EngineInterface, pause: Pause, { now, rateLimits }: SwitchSeen): Promise<Pause> {
   if (!isResetEarly(pause, rateLimits, live.wrapUpAt, now)) return pause
   const { value, isWritten } = await changePause($, current => bringForward(pause, current, now))
   if (!value || !isWritten) return value ?? pause
@@ -479,20 +478,20 @@ async function check($: EngineInterface): Promise<void> {
   await dropIfDisarmedByAll($)
   const now = await $.clock.now()
   const sessionId = await $.session.id()
+  // One reading for the whole check: figures read again could be another account's than `figuresOf` names.
   const login = await seeLogin($, now)
   let pause = await readPause($)
   // Another account's windows reset at their own times, which is no early reset of the paused ones.
   const isSameAccount = !pause?.account || pause.account === login.figuresOf
-  if (pause && isSameAccount) pause = await endIfResetEarly($, pause, now)
+  if (pause && isSameAccount) pause = await endIfResetEarly($, pause, login)
   if (pause) pause = await endIfSwitched($, pause, login)
   if (pause && pause.status !== 'cancelled' && pause.wakeAt <= now) await resumeEarly($, pause, now)
   if (await isLiftAsked($, pause, now)) await liftHere($)
   const isLive = pause?.status === 'active' && pause.wakeAt > now
 
   if (!isLive) {
-    const { rateLimits } = await $.session.usage()
     const fence = fenceWith(await readFence($), pause)
-    const fresh = unfenced(rateLimits, fence, login.account?.id).filter(limit => !isSwitchedAway(pause, limit))
+    const fresh = unfenced(login.rateLimits, fence, login.account?.id).filter(limit => !isSwitchedAway(pause, limit))
     const hot = hotLimits(fresh, live.wrapUpAt).filter(limit => Date.parse(limit.resetsAt ?? '') > now)
     if (hot.length === 0) return
     const onAccount = login.figuresOf ? { account: login.figuresOf } : {}

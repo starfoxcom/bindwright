@@ -19,7 +19,7 @@ export type Pause = {
   resets?: Record<string, string>
   /** Its wake was brought forward by an early reset: it covers no plan, since the fence drops stale readings. */
   isBroughtForward?: boolean
-  /** The id of the account whose figures planned it; missing when no login was on record. */
+  /** The id of the account whose figures planned it; missing when none was noted for them. */
   account?: string
   /** Brought forward by a switch to an account with room: only the arms the pause set lift with it. */
   isAccountLift?: boolean
