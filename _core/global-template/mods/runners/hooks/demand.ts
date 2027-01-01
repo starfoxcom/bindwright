@@ -27,8 +27,12 @@ export type DemandRecord = {
 /** The last press on a set's row, which every session goes by: Stop holds the set off until Start. */
 export type HoldRecord = {
   isHeld: boolean
-  /** When the set's hold file was last written, as the press found it: it holds the set only once written again. */
-  fileAt?: number
+  /** When it was pressed, since the newest counts. After a clock set back it is still later than the press before it,
+   * when that one could be read. */
+  at: number
+  /** When the set's hold file was last written, as the press found it: it holds the set only once written again.
+   * null when the press could not read that. */
+  fileAt?: number | null
 }
 
 export type Demand = {
@@ -51,7 +55,9 @@ export function countActiveRuns(startTimes: string, now: number): number {
 
 /** Whether a set is held off: by the last press, or by a hold file written since. */
 export function isHeldOff(press: HoldRecord | undefined, fileAt: number | undefined): boolean {
-  return press?.isHeld === true || (fileAt !== undefined && fileAt !== press?.fileAt)
+  if (press?.isHeld) return true
+  if (fileAt === undefined) return false
+  return press?.fileAt === null ? fileAt > press.at : fileAt !== press?.fileAt
 }
 
 /** The newer of the shared record and this session's own, for when the shared store fails. */

@@ -59,11 +59,13 @@ test('on demand: with a check every ten minutes the wait still ends', () => {
 test('a set is held off by the last press, or by a hold file written after it', () => {
   const cases: [name: string, held: boolean, expected: boolean][] = [
     ['no press and no file', isHeldOff(undefined, undefined), false],
-    ['Stop', isHeldOff({ isHeld: true }, undefined), true],
-    ['Start', isHeldOff({ isHeld: false }, undefined), false],
+    ['Stop', isHeldOff({ isHeld: true, at: 5 }, undefined), true],
+    ['Start', isHeldOff({ isHeld: false, at: 5 }, undefined), false],
     ['a file and no press', isHeldOff(undefined, 5), true],
-    ['Start with the file there', isHeldOff({ isHeld: false, fileAt: 5 }, 5), false],
-    ['the file written again after Start', isHeldOff({ isHeld: false, fileAt: 5 }, 6), true],
+    ['Start with the file there', isHeldOff({ isHeld: false, at: 9, fileAt: 5 }, 5), false],
+    ['the file written again after Start', isHeldOff({ isHeld: false, at: 9, fileAt: 5 }, 6), true],
+    ['a file from before a Start that could not see it', isHeldOff({ isHeld: false, at: 9, fileAt: null }, 5), false],
+    ['a file from after a Start that could not see it', isHeldOff({ isHeld: false, at: 9, fileAt: null }, 10), true],
   ]
   for (const [name, held, expected] of cases) expect([name, held]).toEqual([name, expected])
 })

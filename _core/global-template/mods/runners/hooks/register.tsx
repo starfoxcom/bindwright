@@ -53,7 +53,7 @@ const live = {
   /** The same for each on-demand set's record. */
   demands: new Map<string, DemandRecord>(),
   /** Presses on an on-demand set's row that the shared store could not keep. */
-  unsavedHolds: new Map<string, HoldRecord>(),
+  unsavedPresses: new Map<string, HoldRecord>(),
   /** rules.ts, then the machine's own list file: read once at start. */
   runners: [...RUNNERS] as Runner[],
   isChecking: false,
@@ -345,21 +345,22 @@ async function followDemand($: Engine, index: number): Promise<void> {
   const runner = live.runners[index]
   const row = (await read($, view))?.rows[index]
   if (!runner || row?.label !== runner.label || !isOnDemand(runner)) return
+  // At every check, so a press that could not be saved reaches the other sessions once the store works.
+  await loadPress($, runner)
   if (!isCheckDue(await loadDemand($, runner), await $.clock.now())) return
-  const demand = {
-    ...(await readWork($, runner)),
-    isShort: !row.isOn || row.runners?.some(each => each.state === 'offline') === true,
-    isOn: row.isOn,
-    isHeld: await isHeldNow($, runner),
-  }
+  const { hasOffline, ...work } = await readWork($, runner)
+  // A hold that could not be read may be there, so it counts as one.
+  const isHeld = (await readHold($, runner)) !== false
+  const demand = { ...work, isShort: !row.isOn || hasOffline, isOn: row.isOn, isHeld }
   // Read again, since Start can be pressed during the reads above.
   const last = await loadDemand($, runner)
   const { action, record } = decideDemand(demand, last, await $.clock.now(), live.checkMs)
   await saveDemand($, runner, record)
   if (action === 'start') {
     await runStart($, index)
-    // Stop can be pressed while the command runs, in any session, and its own commands can then end first.
-    if (await isHeldNow($, runner)) await runStop($, index)
+    // Stop can be pressed while the command runs, in any session, and its own commands can then end first. Only a
+    // hold that was read counts here: on a guess, the stop would cut the job of a runner that was on already.
+    if ((await readHold($, runner)) === true) await runStop($, index)
   }
   if (action === 'stop') {
     // Asked again right before, since a job can have started since.
@@ -371,15 +372,18 @@ async function followDemand($: Engine, index: number): Promise<void> {
 }
 
 // The queued runs come first: one that starts between the two reads is then in both of them, not in neither. An
-// empty runner list proves no runner idle, since a repo does not list its organization's.
-async function readWork($: Engine, runner: Runner): Promise<Pick<Demand, 'activeRuns' | 'busy'>> {
+// empty runner list proves no runner idle, since a repo does not list its organization's. A runner that one list shows
+// offline counts whatever the other lists say.
+type Work = Pick<Demand, 'activeRuns' | 'busy'> & { hasOffline: boolean }
+async function readWork($: Engine, runner: Runner): Promise<Work> {
   const repos = reposOf(runner)
   const now = await $.clock.now()
   const queued = await countRuns($, repos, 'queued', now)
   const running = await countRuns($, repos, 'in_progress', now)
   const lists = await Promise.all(repos.map(repo => listRunners($, repo)))
   const busy = lists.map(list => (list?.length ? busyCountOf(list) : undefined))
-  return { activeRuns: knownSumOf([...queued, ...running]), busy: knownSumOf(busy) }
+  const hasOffline = lists.some(list => list?.some(each => each.state === 'offline'))
+  return { activeRuns: knownSumOf([...queued, ...running]), busy: knownSumOf(busy), hasOffline }
 }
 
 async function loadDemand($: Engine, runner: Runner): Promise<DemandRecord | undefined> {
@@ -392,30 +396,67 @@ async function saveDemand($: Engine, runner: Runner, record: DemandRecord): Prom
   await $.store.set(demandKeyOf(runner), record).catch(() => undefined)
 }
 
-// A store that cannot be read may hold a Stop, so the set counts as held off.
-async function isHeldNow($: Engine, runner: Runner): Promise<boolean> {
+// Whether the set is held off; undefined when that could not be read.
+async function readHold($: Engine, runner: Runner): Promise<boolean | undefined> {
+  const press = await loadPress($, runner)
   const fileAt = await holdFileAt($, runner)
-  const unsaved = live.unsavedHolds.get(holdKeyOf(runner))
-  if (unsaved) return isHeldOff(unsaved, fileAt)
-  return $.store.get(holdKeyOf(runner)).then(
-    press => isHeldOff(press as HoldRecord | undefined, fileAt),
-    () => true,
-  )
+  if (press?.isHeld) return true
+  return press === null || fileAt === null ? undefined : isHeldOff(press, fileAt)
 }
 
-// When a script last wrote the set's hold file, `<label>.hold` beside the list; undefined without one.
-async function holdFileAt($: Engine, runner: Runner): Promise<number | undefined> {
+// The last press on the set's row, undefined when there is none. One this session could not save counts while it is the
+// newest, and is saved again here. With a store that cannot be read, only such a Stop is known to count: another
+// session's Stop can be newer than a Start. Any other answer is null then.
+async function loadPress($: Engine, runner: Runner): Promise<HoldRecord | undefined | null> {
+  const key = holdKeyOf(runner)
+  const read = await $.store.get(key).then(
+    stored => ({ stored: stored as HoldRecord | undefined }),
+    () => undefined,
+  )
+  const unsaved = live.unsavedPresses.get(key)
+  if (!read) return unsaved?.isHeld ? unsaved : null
+  if (!unsaved) return read.stored
+  if (read.stored && read.stored.at > unsaved.at) {
+    live.unsavedPresses.delete(key)
+    return read.stored
+  }
+  await savePress($, key, unsaved)
+  return unsaved
+}
+
+async function savePress($: Engine, key: string, press: HoldRecord): Promise<void> {
+  live.unsavedPresses.set(key, press)
+  const isSaved = await $.store.set(key, press).then(
+    () => true,
+    () => false,
+  )
+  if (isSaved && live.unsavedPresses.get(key) === press) live.unsavedPresses.delete(key)
+}
+
+// When a script last wrote the set's hold file, `<label>.hold` beside the list: undefined without one, null when the
+// folder is there and could not be listed.
+async function holdFileAt($: Engine, runner: Runner): Promise<number | undefined | null> {
   const list = await listPath($)
-  const entries = await $.fs.list(list.slice(0, list.lastIndexOf('/'))).catch(() => [])
+  const folder = list.slice(0, list.lastIndexOf('/'))
+  const entries = await $.fs.list(folder).catch(() => undefined)
+  if (!entries) return (await isMissing($, folder)) ? undefined : null
   return entries.find(entry => entry.name.toLowerCase() === `${runner.label}.hold`.toLowerCase())?.mtimeMs
 }
 
+// Whether a path is known not to exist: the nearest folder above it that can be listed, short of a drive's root, does
+// not hold it.
+async function isMissing($: Engine, path: string): Promise<boolean> {
+  const end = path.lastIndexOf('/')
+  if (end <= 0 || path[end - 1] === ':') return false
+  const entries = await $.fs.list(path.slice(0, end)).catch(() => undefined)
+  const name = path.slice(end + 1).toLowerCase()
+  return entries ? !entries.some(entry => entry.name.toLowerCase() === name) : isMissing($, path.slice(0, end))
+}
+
 async function setHold($: Engine, runner: Runner, isHeld: boolean): Promise<void> {
-  const press: HoldRecord = { isHeld, fileAt: await holdFileAt($, runner) }
-  await $.store.set(holdKeyOf(runner), press).then(
-    () => live.unsavedHolds.delete(holdKeyOf(runner)),
-    () => live.unsavedHolds.set(holdKeyOf(runner), press),
-  )
+  const before = await loadPress($, runner)
+  const at = Math.max(await $.clock.now(), (before?.at ?? 0) + 1)
+  await savePress($, holdKeyOf(runner), { isHeld, at, fileAt: await holdFileAt($, runner) })
 }
 
 // One reading at a time: a check asked for while one runs (a slow `gh`, a button press) runs once

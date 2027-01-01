@@ -21,16 +21,21 @@ const SET = {
 // What the machine and GitHub hold; a test changes it between checks. `isReadable` off fails every `gh` call.
 // `isJobLate`: a job starts once a check has finished its reading, when it saves what it decided. `holdFileAt`: when a
 // script wrote the hold file. `duringStart` runs while the start command does, `isListed` off is an organization's set.
+// `folder` is the data folder: one that fails to list, or none. `other` is how a second repo lists its runner,
+// and `isMineRead` off fails the first repo's list.
 function world(on: On, entry: object = SET) {
   const state = {
     isUp: false, queued: 0, running: 0, isBusy: false, isReadable: true, isListed: true, startExit: 0, isJobLate: false,
-    isStoreUp: true, holdFileAt: undefined as number | undefined, duringStart: () => {},
+    isStoreUp: true, isStoreFull: false, holdFileAt: undefined as number | undefined, duringStart: () => {},
+    folder: 'there' as 'there' | 'failing' | 'missing', other: 'offline', isMineRead: true,
   }
   const store = new Map<string, unknown>()
   const runs: string[][] = []
   const clock = mock.clock(on, { now: NOW })
   const github = (path: string): string | null => {
     const started = new Date(NOW).toISOString()
+    if (path.includes('me/other/actions/runners?')) return `two\t${state.other}\tfalse\n`
+    if (path.includes('/actions/runners?') && !state.isMineRead) return null
     if (path.includes('/actions/runners?') && !state.isListed) return ''
     if (path.includes('/actions/runners?')) return `one\t${state.isUp ? 'online' : 'offline'}\t${state.isBusy}\n`
     if (path.includes('status=queued')) return `${started}\n`.repeat(state.queued)
@@ -51,7 +56,11 @@ function world(on: On, entry: object = SET) {
     if (e.path.replaceAll('\\', '/') !== `${DATA}/runners.json`) throw new Error('ENOENT')
     return { value: JSON.stringify([entry]) }
   })
-  on('fs.list', () => {
+  on('fs.list', ($, e) => {
+    const isData = e.path.replaceAll('\\', '/') === DATA
+    if (isData && state.folder !== 'there') throw new Error('cannot list')
+    const runners = { name: 'runners', kind: 'directory', size: 0, mtimeMs: 1, isLink: false }
+    if (!isData) return { value: state.folder === 'missing' ? [] : [runners] } as never
     const hold = { name: 'My-Game.hold', kind: 'file', size: 1, mtimeMs: state.holdFileAt, isLink: false }
     return { value: state.holdFileAt === undefined ? [] : [hold] } as never
   })
@@ -60,7 +69,7 @@ function world(on: On, entry: object = SET) {
     return { value: store.get(e.key) }
   })
   on('store.set', ($, e) => {
-    if (!state.isStoreUp) throw new Error('store unwritable')
+    if (!state.isStoreUp || state.isStoreFull) throw new Error('store unwritable')
     store.set(e.key, e.value)
     if (state.isJobLate) Object.assign(state, { running: 1, isBusy: true })
     return { value: undefined } as never
@@ -174,7 +183,7 @@ test('Stop holds the set off until Start, which the next check does not run agai
   expect(starts()).toBe(2)
 })
 
-test('with a store that fails nothing starts by itself until Start is pressed', async ($, on) => {
+test('with a store that cannot be read nothing starts by itself, and a Start counts later', async ($, on) => {
   const { state, clock, starts } = world(on)
   Object.assign(state, { queued: 1, isStoreUp: false })
   await begin($)
@@ -184,13 +193,102 @@ test('with a store that fails nothing starts by itself until Start is pressed', 
   await ui.press({ key: 'runner-start-0' })
   state.isUp = false
   await clock.advance(START_AGAIN_MS + MINUTE_MS)
+  expect(starts()).toBe(1)
+  state.isStoreUp = true
+  await clock.advance(2 * MINUTE_MS)
+  expect(starts()).toBe(2)
+})
+
+test('a Stop that could not be saved holds the set here, and is saved once the store works', async ($, on) => {
+  const { state, store, clock, starts } = world(on)
+  Object.assign(state, { isUp: true, isStoreFull: true })
+  await begin($)
+  await clock.advance(1_000)
+  const ui = await mount($)
+  await ui.press({ key: 'runner-stop-0' })
+  state.queued = 1
+  await clock.advance(START_AGAIN_MS + MINUTE_MS)
+  expect([starts(), store.has(HOLD_KEY)]).toEqual([0, false])
+  state.isStoreFull = false
+  await clock.advance(MINUTE_MS)
+  expect(store.get(HOLD_KEY)).toMatchObject({ isHeld: true })
+  expect(starts()).toBe(0)
+})
+
+test("another session's Stop counts over an earlier Start that could not be saved", async ($, on) => {
+  const { state, store, clock, starts } = world(on)
+  Object.assign(state, { queued: 1, isStoreFull: true })
+  store.set(HOLD_KEY, { isHeld: true, at: NOW })
+  await begin($)
+  await clock.advance(MINUTE_MS)
+  const ui = await mount($)
+  await ui.press({ key: 'runner-start-0' })
+  expect(starts()).toBe(1)
+  store.set(HOLD_KEY, { isHeld: true, at: NOW + 2 * MINUTE_MS })
+  Object.assign(state, { isUp: false, isStoreFull: false })
+  await clock.advance(3 * START_AGAIN_MS)
+  expect(starts()).toBe(1)
+  expect(store.get(HOLD_KEY)).toEqual({ isHeld: true, at: NOW + 2 * MINUTE_MS })
+})
+
+test('a press counts over the one before it after a clock set back', async ($, on) => {
+  const { state, store, clock } = world(on)
+  store.set(HOLD_KEY, { isHeld: false, at: NOW + 5 * 3_600_000 })
+  state.isUp = true
+  await begin($)
+  await clock.advance(1_000)
+  const ui = await mount($)
+  await ui.press({ key: 'runner-stop-0' })
+  expect(store.get(HOLD_KEY)).toMatchObject({ isHeld: true, at: NOW + 5 * 3_600_000 + 1 })
+})
+
+test('a store that fails during a start cuts no job of the runner that was on', async ($, on) => {
+  const { state, clock, starts, stops } = world(on, { ...SET, repo: ['me/my-game', 'me/other'] })
+  Object.assign(state, { isUp: true, running: 1, isBusy: true })
+  state.duringStart = () => void Object.assign(state, { isStoreUp: false })
+  await begin($)
+  await clock.advance(3 * START_AGAIN_MS)
+  expect([starts(), stops()]).toEqual([1, 0])
+})
+
+test("a runner known to be offline is brought back though another repo's list fails", async ($, on) => {
+  const { state, clock, starts } = world(on, { ...SET, repo: ['me/my-game', 'me/other'] })
+  Object.assign(state, { isUp: true, queued: 1, isMineRead: false })
+  await begin($)
+  await clock.advance(1_000)
+  expect(starts()).toBe(1)
+})
+
+test('a data folder that cannot be listed may hold the set, and one that is not there does not', async ($, on) => {
+  const { state, clock, starts } = world(on)
+  Object.assign(state, { queued: 1, folder: 'failing' })
+  await begin($)
+  await clock.advance(START_AGAIN_MS)
+  expect(starts()).toBe(0)
+  state.folder = 'missing'
+  await clock.advance(MINUTE_MS)
+  expect(starts()).toBe(1)
+})
+
+test('a Start that could not see the hold file counts over the one written before it', async ($, on) => {
+  const { state, clock, starts } = world(on)
+  Object.assign(state, { queued: 1, folder: 'failing', holdFileAt: NOW - MINUTE_MS })
+  await begin($)
+  await clock.advance(MINUTE_MS)
+  const ui = await mount($)
+  await ui.press({ key: 'runner-start-0' })
+  Object.assign(state, { isUp: false, folder: 'there' })
+  await clock.advance(START_AGAIN_MS + MINUTE_MS)
+  expect(starts()).toBe(2)
+  Object.assign(state, { isUp: false, holdFileAt: NOW + START_AGAIN_MS + 2 * MINUTE_MS })
+  await clock.advance(2 * START_AGAIN_MS)
   expect(starts()).toBe(2)
 })
 
 test('Stop pressed in another session while the start command runs leaves the set off', async ($, on) => {
   const { state, store, clock, starts, stops } = world(on)
   state.queued = 1
-  state.duringStart = () => void store.set(HOLD_KEY, { isHeld: true })
+  state.duringStart = () => void store.set(HOLD_KEY, { isHeld: true, at: NOW })
   await begin($)
   await clock.advance(3 * START_AGAIN_MS)
   expect([starts(), stops(), state.isUp]).toEqual([1, 1, false])
