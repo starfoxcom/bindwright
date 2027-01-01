@@ -30,6 +30,14 @@ class PathsOfAPrivateRelease(TwoRepos):
              f"{PRIVATE_RELEASE}"),
             ("tag that opens with a variable and ends in capitals", "Bash",
              f'gh release edit "$TAG-RC1" {PRIVATE_RELEASE}'),
+            ("title with a slash that opens with such a tag", "Bash",
+             f'gh release create "$TAG-RC1" --title "$TAG-RC1 for Windows/Linux" {PRIVATE_RELEASE}'),
+            ("title whose quotes split what looks like an option", "Bash",
+             f"gh release create \"$TAG\" --title $TAG'-'R' for Windows/Linux' {PRIVATE_RELEASE}"),
+            ("file in a folder whose name ends in such a tag", "Bash",
+             f'gh release upload v1 "$NAME-RC1/app.zip" {PRIVATE_RELEASE}'),
+            ("Windows title built from values that end in text", "PowerShell",
+             f'$V = "my $N"; $T = "$env:TEMP\\$V"; gh release create v1 --title "$T" {PRIVATE_RELEASE}'),
         )
 
     def unclear_rows(self):
@@ -58,6 +66,14 @@ class PathsOfAPrivateRelease(TwoRepos):
              f"$D = 'C:\\my dir\\'; gh release create v1 --title \"$D\" {PRIVATE_RELEASE}"),
             ("label that takes in the repo behind an empty variable", "PowerShell",
              f'$E = ""; gh release create v1 "app.zip#my build\\$E" {PRIVATE_RELEASE}'),
+            ("title in a variable built from another one that takes in the repo", "PowerShell",
+             f'$D = "$env:TEMP\\my dir\\"; gh release create v1 --title "$D" {PRIVATE_RELEASE}'),
+            ("title that takes in the repo behind $null", "PowerShell",
+             f'$E = $null; gh release create v1 --title "my build\\$E" {PRIVATE_RELEASE}'),
+            ("title that takes in the repo behind two empty variables", "PowerShell",
+             f"$A = ''; $B = ''; gh release create v1 --title \"my dir\\$A$B\" {PRIVATE_RELEASE}"),
+            ("here-string that takes in the repo", "PowerShell",
+             f"gh release create v1 --notes @'\n{WORD}: in C:\\my dir\\\n'@ -R o/private-tool"),
         )
 
     def test_a_path_that_is_plain_text_in_its_shell_leaves_the_repo_clear(self):

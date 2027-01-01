@@ -28,10 +28,10 @@ HERE_STRING = re.compile(r"@'\r?\n.*\n'@", re.DOTALL)
 PLAIN_STRING = re.compile(r'"[^"$\x60]*"|\'[^\']*\'')
 NUMBER = re.compile(r"[\d.]+")
 VARIABLE = re.compile(r"\$\{?(?:\w+:)?(\w+)")
-# The variable a word ends with.
-LAST_VARIABLE = re.compile(VARIABLE.pattern + r'\}?"?\Z')
-# A text with a space that ends in an odd number of backslashes; a part built at run time may hold one.
-OPEN_ENDED = re.compile(r"(?=[^\s\0]*[\s\0]).*(?<!\\)(?:\\\\)*\\", re.DOTALL)
+# The text between the marks of a PowerShell here-string.
+HERE_TEXT = re.compile(r"@(['\"])\r?\n(?:(.*)\r?\n)?\1@", re.DOTALL)
+# A part of a PowerShell text that is built at run time, or that a backtick changes.
+FILLED_PART = re.compile(r"(\x60.|\$\{[^}]*\}|\$\([^)]*\)|\$[$^?]|\$[\w:]+|\$)", re.DOTALL)
 # A part of a word that is a variable or what a command prints, and a word made of these and plain text.
 BUILT_PART = r"\$(?:\{\w+\}|\w+(?!\w)|[@*#?])|\$\([^(){}$\\\x60]*\)"
 
@@ -338,21 +338,58 @@ def option_values(args, options):
     return found
 
 
-def takes_in_next(word, line):
-    """Whether Windows PowerShell 5.1 joins the words after this one to it: it puts quotes around a word
-    with a space, and a backslash at the end of it then makes the closing quote plain text."""
-    text, ends = shape(word), [""]
-    if line.shell == "powershell" and text.endswith("\0"):
-        name = LAST_VARIABLE.search(source(word))
-        text, ends = text[:-1], map(shape, line.values.get(name.group(1).upper(), []) if name else [])
-    return line.shell == "powershell" and any(OPEN_ENDED.fullmatch(text + end) for end in ends)
+def text_parts(word):
+    """A PowerShell word without its quotes, as plain texts with a part built at run time between each two."""
+    text = source(word)
+    if is_text(word):
+        return [text]
+    here = HERE_TEXT.fullmatch(text)
+    if here:
+        quote, text = here.group(1), here.group(2) or ""
+    elif ONE_STRING.fullmatch(text):
+        quote, text = text[0], text[1:-1]
+    elif shape(word) != "\0" or FILLED_PART.fullmatch(text):
+        quote = None
+    else:
+        # The parser shows no text of a value such as 'a' + $B.
+        return ["", "", ""]
+    return [text] if quote == "'" else FILLED_PART.split(text)
+
+
+def ending(text):
+    """A text cut down to what decides whether it takes in the next word: a space when it may hold one,
+    else an x when it holds anything else, then the last of an odd number of backslashes at its end."""
+    front = text.rstrip("\\")
+    return (" " if re.search(r"[\s\0]", text) else "x"[:len(front)]) + "\\" * ((len(text) - len(front)) % 2)
+
+
+def endings(word, values):
+    """The ending of each text a PowerShell word may be. values: the endings of each variable, by name.
+    A part whose value the line does not show counts as text that may hold a space."""
+    found = {""}
+    for index, part in enumerate(text_parts(word)):
+        name = VARIABLE.match(part) if index % 2 else None
+        ends = values.get(name.group(1).upper(), {" "}) if name else {ending("\0" if index % 2 else part)}
+        found = {ending(front + end) for front in found for end in ends}
+    return found
+
+
+def takes_in_next(args, line):
+    """Whether Windows PowerShell 5.1 joins the words after one of these to it: it puts quotes around a
+    word with a space, and a backslash at the end of it then makes the closing quote plain text."""
+    if line.shell != "powershell":
+        return False
+    values = {"NULL": {""}}
+    for name, given in line.values.items():
+        values[name] = {end for value in given for end in endings(value, values)}
+    return any(" \\" in endings(word, values) for word in args[:-1])
 
 
 def hides_option(args, options, line, known=None):
     """Whether an option may stand where a command's words do not show it: in a name built at run time,
     in braces, in a word that takes in the next ones, or in one nobody can read that is not the value of
-    an option. The word at known is left out."""
-    if any(takes_in_next(word, line) for word in args[:-1]):
+    an option. The word at known is left out of that last check alone."""
+    if takes_in_next(args, line):
         return True
     taken = option_values(args, options)
     held = {index for _, _, index in taken} | {known}

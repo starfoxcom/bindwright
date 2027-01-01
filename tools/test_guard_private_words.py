@@ -1026,6 +1026,7 @@ class WritesInDoubt(TwoRepos):
             (bash, f"gh issue develop 5 --base $B --name {WORD}", f'gh issue develop 5 --base "$B" --name {WORD}'),
             (bash, f"gh issue develop 5 -i o/private-tool --name {WORD}",
              f"gh issue develop 5 -R o/private-tool --name {WORD}"),
+            ("PowerShell", f"gh release create v1 'my dir\\' {private}", f"gh release create v1 'my dir' {private}"),
         )
 
     def test_a_write_whose_repo_is_not_clear_runs_once_written_as_the_reason_says(self):
