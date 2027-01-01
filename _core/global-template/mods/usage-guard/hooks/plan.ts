@@ -19,11 +19,8 @@ export type Pause = {
   resets?: Record<string, string>
   /** Its wake was brought forward by an early reset: it covers no plan, since the fence drops stale readings. */
   isBroughtForward?: boolean
-  /** The id of the account signed in when it was planned; missing when no login was on record. */
+  /** The id of the account whose figures planned it; missing when no login was on record. */
   account?: string
-  /** The reset of every window that account reported then, paused or not: a reading that holds one of them is still
-   * that account's. Missing in older files. */
-  accountResets?: string[]
   /** Brought forward by a switch to an account with room: only the arms the pause set lift with it. */
   isAccountLift?: boolean
   /** The reset the first pause of this run named. Kept when a later limit extends the pause, so the
@@ -319,9 +316,6 @@ export function joinPause(shared: Pause, planned: Pause): Pause {
     wakeAt: planned.wakeAt,
     kinds: [...new Set([...shared.kinds, ...planned.kinds])],
     resets: { ...shared.resets, ...planned.resets },
-    ...(shared.accountResets && {
-      accountResets: [...new Set([...shared.accountResets, ...(planned.accountResets ?? [])])],
-    }),
     percentUsed: Math.max(shared.percentUsed, planned.percentUsed),
     episode: shared.episode ?? shared.resetsAt,
   }

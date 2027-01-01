@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { ArmedWake, PauseArm, UsageCard } from '../types'
 import { parseSavedArm, quietResumePrompt, quietResumeText } from './arms'
 import { armPath, dropIfDisarmedByAll, followSession, readMark, restoreArm, setArm, writeMark } from './armstore'
-import { madeOn, switchCardText } from './account'
+import { switchCardText } from './account'
 import { clearSwitchCard, endIfSwitched, isLiftAsked } from './switch'
 import { armClaim, armWaitedFor, endedBy, isArmFor, isSwitchedAway, movedOntoPause, NO_WORK_REST } from './plan'
 import { raiseSwitchCard, seeLogin } from './switch'
@@ -495,7 +495,8 @@ async function check($: EngineInterface): Promise<void> {
     const fresh = unfenced(rateLimits, fence, login.account?.id).filter(limit => !isSwitchedAway(pause, limit))
     const hot = hotLimits(fresh, live.wrapUpAt).filter(limit => Date.parse(limit.resetsAt ?? '') > now)
     if (hot.length === 0) return
-    const planned = { ...planPause(hot, live.delayMinutes, sessionId), ...madeOn(login.account, rateLimits) }
+    const onAccount = login.figuresOf ? { account: login.figuresOf } : {}
+    const planned = { ...planPause(hot, live.delayMinutes, sessionId), ...onAccount }
     // One pause per reset: a cancelled or finished one is not re-armed by the same high reading, nor by a
     // stale one for a reset it was extended past.
     if (covers(pause, planned)) return

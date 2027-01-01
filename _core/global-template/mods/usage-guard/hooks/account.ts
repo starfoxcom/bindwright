@@ -44,25 +44,11 @@ export async function readAccount($: EngineInterface): Promise<Account | undefin
   return accountOf(String(await $.fs.read(file).catch(() => '')))
 }
 
-/** What a pause keeps of the account it is planned on: its id, and the reset of every window it reports. */
-export function madeOn(
-  account: Account | undefined, limits: readonly SessionRateLimit[],
-): Pick<Pause, 'account' | 'accountResets'> {
-  return account ? { account: account.id, accountResets: limits.flatMap(limit => limit.resetsAt ?? []) } : {}
-}
-
-// Whether a reading holds none of the windows the pause's account reported, so it is another account's. Unknown,
-// so no, for a pause an older version wrote, which lists none.
-function isOtherAccounts(pause: Pause, limits: readonly SessionRateLimit[]): boolean {
-  const known = pause.accountResets?.map(reset => Date.parse(reset))
-  return known !== undefined && !limits.some(limit => known.includes(Date.parse(limit.resetsAt ?? '')))
-}
-
 /**
  * A live pause made on another account, now that no limit the login reports is at the wrap-up line: the switch left
- * room, so the pause ends. A plan can lack a limit the pause covers (Ultra has no 5-hour window), so one missing from
- * the reading is clear once the reading is the new account's. A session with no reading yet, or one the new login has
- * not reached, which still reads the old account's windows, never lifts the pause.
+ * room, so the pause ends. A plan can lack a limit the pause covers (Ultra has no 5-hour window), so one the login
+ * does not report is clear. `limits` are the login's own: the caller first checks whose they are (`figuresOf`).
+ * A session with no reading yet never lifts the pause.
  */
 export function isLiftedBySwitch(
   pause: Pause,
@@ -74,7 +60,7 @@ export function isLiftedBySwitch(
   if (!isLive || !pause.account || !account || account.id === pause.account) return false
   const isClear = (kind: string) => {
     const limit = limits.find(item => item.kind === kind)
-    return limit === undefined ? isOtherAccounts(pause, limits) : limit.percentUsed < s.wrapUpAt
+    return limit === undefined || limit.percentUsed < s.wrapUpAt
   }
   // Room on the new account means no window of it runs hot, not only the windows the pause covered.
   const isRoomy = hotLimits(limits, s.wrapUpAt).filter(limit => Date.parse(limit.resetsAt ?? '') > s.now).length === 0
