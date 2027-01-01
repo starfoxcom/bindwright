@@ -1169,7 +1169,18 @@ jobs:
           printf '%s\n' '* !diff -text !eol !working-tree-encoding !filter !ident' > .git/info/attributes
           git rm -rq --cached --ignore-unmatch . && git reset -q --hard
 
+      # The runner's own Python serves when it is 3.11 or newer, since setup-python leaves a copy of
+      # about 300 MB on a self-hosted runner. A python3 that is missing or does not run counts as none.
+      - name: Look for Python on the runner
+        id: python
+        shell: bash
+        run: |
+          if python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+            echo "found=yes" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up Python
+        if: steps.python.outputs.found != 'yes'
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6 (v6.3.0)
         with:
           python-version: "3.11"
@@ -2604,7 +2615,17 @@ jobs:
         shell: bash
         run: echo "::warning title=Self-hosted review runner::Post review ran on a self-hosted runner. It holds the run's GitHub token and the review app's token, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
 
+      # As in the routine review: the runner's own Python when it is new enough.
+      - name: Look for Python on the runner
+        id: python
+        shell: bash
+        run: |
+          if python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+            echo "found=yes" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up Python
+        if: steps.python.outputs.found != 'yes'
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6 (v6.3.0)
         with:
           python-version: "3.11"
