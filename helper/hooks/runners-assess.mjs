@@ -28,8 +28,8 @@ export const NO_CI_OPTIONS = Object.freeze([
   Object.freeze({ count: 2, runs: "the tests and a build" }),
 ]);
 
-// The AI review workflows. Their jobs stay on GitHub's machines, which start clean for every
-// job, so they are left out of what a local runner would take.
+// The AI review workflows. Their jobs run on GitHub's machines, which start clean for every job,
+// unless the repo names a runner for them, so they are left out of what a local runner would take.
 const REVIEW_WORKFLOWS = new Set(["claude-code-review.yml", "claude.yml"]);
 
 /** Whether a workflow run's `path` (`.github/workflows/<file>`, maybe with `@<ref>`) is a review workflow's. */
