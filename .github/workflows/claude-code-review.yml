@@ -110,10 +110,11 @@ jobs:
     # branch protection has something to wait on, plus the gate settings for
     # the jobs below. It runs before those settings are read, so its runner
     # comes from the repository variable REVIEW_GATE_RUNNER, a JSON list of
-    # labels such as ["self-hosted", "linux"]. Set, it names the runner of
-    # every job here, and no job needs GitHub's machines, which a private repo
-    # with its Actions budget spent is refused. Only for a private repo: this
-    # job starts for anyone who can open a PR.
+    # labels such as ["self-hosted", "review"], one of them a label no other
+    # runner has, since a job goes to any runner that has them all. Set, it
+    # names the runner of every job here, and no job needs GitHub's machines,
+    # which a private repo with its Actions budget spent is refused. Only for a
+    # private repo: this job starts for anyone who can open a PR.
     runs-on: ${{ fromJSON(vars.REVIEW_GATE_RUNNER || '["ubuntu-latest"]') }}
     permissions:
       contents: read
