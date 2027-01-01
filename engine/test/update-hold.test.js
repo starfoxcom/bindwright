@@ -9,6 +9,11 @@ import { PRISTINE, makeRepo } from "./bound-repo.js";
 import { python } from "./python.js";
 import { RULE, OTHER, LICENSE, needsPython, engines, older } from "./update-run.js";
 
+// A call of one engine: takes its flags and standard input, and returns the report it prints.
+const runner = (cmd, args) => (flags, input) =>
+  JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
+const hold = (run, repo, paths) => run(["--keep-base", repo.at("")], JSON.stringify({ paths }));
+
 test("a file held back for a later PR keeps its old base, so the next update offers it", needsPython, async () => {
   const outs = [];
   for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
@@ -18,9 +23,8 @@ test("a file held back for a later PR keeps its old base, so the next update off
       r.pristine.files[RULE] = older(today);
       r.write(RULE, older(today));
     });
-    const run = (flags, input) =>
-      JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
-    const early = run(["--keep-base", repo.at("")], JSON.stringify({ paths: [RULE] }));
+    const run = runner(cmd, args);
+    const early = hold(run, repo, [RULE]);
     assert.match(early.error, /No record from before the last update/, cmd);
     // A record that cannot be saved stops the update before it writes anything.
     const blocker = repo.at(".git/bindwright-pristine-before.json");
@@ -37,16 +41,16 @@ test("a file held back for a later PR keeps its old base, so the next update off
     const moved = JSON.parse(repo.read(PRISTINE));
     delete moved.files[OTHER]; // as an update records a file the templates dropped
     repo.write(PRISTINE, JSON.stringify(moved));
-    const kept = run(["--keep-base", repo.at("")], JSON.stringify({ paths: [RULE, OTHER, "docs/new.md"] }));
+    const kept = hold(run, repo, [RULE, OTHER, "docs/new.md"]);
     assert.deepEqual(kept, { kept: [RULE, OTHER], dropped: ["docs/new.md"] }, cmd);
     const order = Object.keys(JSON.parse(repo.read(PRISTINE)).files);
     assert.deepEqual(order, [...order].sort(), `${cmd}: a base put back lands at its sorted place`);
     assert.ok(run(["--update", repo.at("")]).updated.includes(RULE), `${cmd}: the held-back change comes again`);
     // Names an object inherits in JavaScript are plain paths, and a record with no files is refused.
-    const inherited = run(["--keep-base", repo.at("")], JSON.stringify({ paths: ["constructor", "__proto__"] }));
+    const inherited = hold(run, repo, ["constructor", "__proto__"]);
     const afterInherited = repo.read(PRISTINE);
     repo.write(PRISTINE, "[]");
-    const broken = run(["--keep-base", repo.at("")], JSON.stringify({ paths: [] }));
+    const broken = hold(run, repo, []);
     outs.push({ early, kept, inherited, afterInherited, broken });
     rmSync(repo.at(""), { recursive: true, force: true });
   }
@@ -65,7 +69,7 @@ const ownLine = "Our own line.\n";
 // --keep-base call.
 async function heldRound(cmd, args, options = {}) {
   const { edit = (text) => text, base = lastYear, year = 2027, holds = [[LICENSE]] } = options;
-  const run = (flags, input) => JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
+  const run = runner(cmd, args);
   let today;
   const repo = await makeRepo((r) => {
     today = r.read(LICENSE);
@@ -73,7 +77,7 @@ async function heldRound(cmd, args, options = {}) {
     r.write(LICENSE, r.pristine.files[LICENSE]);
   });
   assert.ok(run(["--update", repo.at("")]).updated.includes(LICENSE), cmd);
-  for (const paths of holds) run(["--keep-base", repo.at("")], JSON.stringify({ paths }));
+  for (const paths of holds) hold(run, repo, paths);
   const kept = JSON.parse(repo.read(PRISTINE));
   repo.write(LICENSE, edit(today));
   repo.write(PRISTINE, JSON.stringify({ ...kept, year }));
@@ -101,7 +105,7 @@ test("a file held back for a later PR takes its held text as the base once the r
 test("a file held back again after its template moved keeps the base the update used", needsPython, async () => {
   const outs = [];
   for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
-    const run = (flags, input) => JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
+    const run = runner(cmd, args);
     let today;
     const repo = await makeRepo((r) => {
       today = r.read(LICENSE);
@@ -112,7 +116,7 @@ test("a file held back again after its template moved keeps the base the update 
     // Restore the repo's copy, as the skill does, then hold the file back.
     const holdBack = (text) => {
       repo.write(LICENSE, text);
-      run(["--keep-base", repo.at("")], JSON.stringify({ paths: [LICENSE] }));
+      hold(run, repo, [LICENSE]);
     };
     run(["--update", repo.at("")]);
     holdBack(at(2025));
@@ -132,19 +136,18 @@ test("a file held back again after its template moved keeps the base the update 
 
 test("a hold run before the file is restored puts back the record's base", needsPython, async () => {
   for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
-    const run = (flags, input) => JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
+    const run = runner(cmd, args);
     let old;
     const repo = await makeRepo((r) => {
       old = lastYear(r.read(LICENSE));
       r.pristine.files[LICENSE] = old;
       r.write(LICENSE, old + ownLine);
     });
-    const hold = () => run(["--keep-base", repo.at("")], JSON.stringify({ paths: [LICENSE] }));
     run(["--update", repo.at("")]);
-    hold();
+    hold(run, repo, [LICENSE]);
     repo.write(LICENSE, old + ownLine); // restored, and the later PR has not shipped yet
     run(["--update", repo.at("")]);
-    hold(); // the repo still holds what the update wrote, the held text and the own line
+    hold(run, repo, [LICENSE]); // the repo still holds what the update wrote, the held text and the own line
     assert.equal(JSON.parse(repo.read(PRISTINE)).files[LICENSE], old, cmd);
     rmSync(repo.at(""), { recursive: true, force: true });
   }
@@ -153,7 +156,7 @@ test("a hold run before the file is restored puts back the record's base", needs
 test("a file restored only after the next update is offered again", needsPython, async () => {
   for (const added of [false, true]) {
     for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
-      const run = (flags, input) => JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
+      const run = runner(cmd, args);
       let today;
       const repo = await makeRepo((r) => {
         today = r.read(LICENSE);
@@ -161,13 +164,12 @@ test("a file restored only after the next update is offered again", needsPython,
         else delete r.pristine.files[LICENSE];
       });
       const restore = () => (added ? rmSync(repo.at(LICENSE)) : repo.write(LICENSE, lastYear(today) + ownLine));
-      const hold = () => run(["--keep-base", repo.at("")], JSON.stringify({ paths: [LICENSE] }));
       restore();
       run(["--update", repo.at("")]);
-      hold(); // the repo still holds what the update wrote, and the next update runs on it
+      hold(run, repo, [LICENSE]); // the repo still holds what the update wrote, and the next update runs on it
       run(["--update", repo.at("")]);
       restore();
-      hold();
+      hold(run, repo, [LICENSE]);
       const out = run(["--update", repo.at("")]);
       const name = `${cmd}, ${added ? "added" : "edited"}`;
       assert.ok(out[added ? "added" : "merged"].includes(LICENSE), name);
@@ -191,8 +193,7 @@ test("a release that takes a shipped change back reaches the file after another 
       for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
         const name = `${cmd}, ${part}, ${own ? "with" : "without"} a line of its own`;
         const outcome = own ? "merged" : "updated";
-        const run = (flags, input) =>
-          JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
+        const run = runner(cmd, args);
         let today;
         const repo = await makeRepo((r) => {
           today = r.read(LICENSE);
@@ -202,7 +203,7 @@ test("a release that takes a shipped change back reaches the file after another 
         });
         assert.ok(run(["--update", repo.at("")])[outcome].includes(LICENSE), name);
         repo.write(LICENSE, shipped(today) + own); // restored
-        run(["--keep-base", repo.at("")], JSON.stringify({ paths: [LICENSE] }));
+        hold(run, repo, [LICENSE]);
         assert.ok(run(["--update", repo.at("")])[outcome].includes(LICENSE), `${name}: offered again`);
         assert.equal(repo.read(LICENSE), today + own, name);
         rmSync(repo.at(""), { recursive: true, force: true });
@@ -214,14 +215,14 @@ test("a release that takes a shipped change back reaches the file after another 
 test("a saved base that is not text is dropped, as if the file had none", needsPython, async () => {
   for (const base of [null, 7, {}]) {
     for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
-      const run = (flags, input) => JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
+      const run = runner(cmd, args);
       const repo = await makeRepo(() => {});
       run(["--update", repo.at("")]);
       const saved = ".git/bindwright-pristine-before.json";
       const before = JSON.parse(repo.read(saved));
       before.files[LICENSE] = base;
       repo.write(saved, JSON.stringify(before));
-      const out = run(["--keep-base", repo.at("")], JSON.stringify({ paths: [LICENSE] }));
+      const out = hold(run, repo, [LICENSE]);
       const name = `${cmd}, ${JSON.stringify(base)}`;
       assert.deepEqual(out, { kept: [], dropped: [LICENSE] }, name);
       assert.ok(!(LICENSE in JSON.parse(repo.read(PRISTINE)).files), name);
