@@ -150,6 +150,33 @@ test("a hold run before the file is restored puts back the record's base", needs
   }
 });
 
+test("a file restored only after the next update is offered again", needsPython, async () => {
+  for (const added of [false, true]) {
+    for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
+      const run = (flags, input) => JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
+      let today;
+      const repo = await makeRepo((r) => {
+        today = r.read(LICENSE);
+        if (!added) r.pristine.files[LICENSE] = lastYear(today);
+        else delete r.pristine.files[LICENSE];
+      });
+      const restore = () => (added ? rmSync(repo.at(LICENSE)) : repo.write(LICENSE, lastYear(today) + ownLine));
+      const hold = () => run(["--keep-base", repo.at("")], JSON.stringify({ paths: [LICENSE] }));
+      restore();
+      run(["--update", repo.at("")]);
+      hold(); // the repo still holds what the update wrote, and the next update runs on it
+      run(["--update", repo.at("")]);
+      restore();
+      hold();
+      const out = run(["--update", repo.at("")]);
+      const name = `${cmd}, ${added ? "added" : "edited"}`;
+      assert.ok(out[added ? "added" : "merged"].includes(LICENSE), name);
+      assert.equal(repo.read(LICENSE), added ? today : today + ownLine, name);
+      rmSync(repo.at(""), { recursive: true, force: true });
+    }
+  }
+});
+
 // What the repo's copy of LICENSE holds after a hold. `copy` edits this year's text, `base` makes the
 // one the record keeps, and `year` is the one the next update renders.
 const heldCopies = [
