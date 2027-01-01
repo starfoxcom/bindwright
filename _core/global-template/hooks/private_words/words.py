@@ -28,6 +28,10 @@ HERE_STRING = re.compile(r"@'\r?\n.*\n'@", re.DOTALL)
 PLAIN_STRING = re.compile(r'"[^"$\x60]*"|\'[^\']*\'')
 NUMBER = re.compile(r"[\d.]+")
 VARIABLE = re.compile(r"\$\{?(?:\w+:)?(\w+)")
+# The variable a word ends with.
+LAST_VARIABLE = re.compile(VARIABLE.pattern + r'\}?"?\Z')
+# A text with a space that ends in an odd number of backslashes; a part built at run time may hold one.
+OPEN_ENDED = re.compile(r"(?=[^\s\0]*[\s\0]).*(?<!\\)(?:\\\\)*\\", re.DOTALL)
 # A part of a word that is a variable or what a command prints, and a word made of these and plain text.
 BUILT_PART = r"\$(?:\{\w+\}|\w+(?!\w)|[@*#?])|\$\([^(){}$\\\x60]*\)"
 
@@ -334,10 +338,22 @@ def option_values(args, options):
     return found
 
 
+def takes_in_next(word, line):
+    """Whether Windows PowerShell 5.1 joins the words after this one to it: it puts quotes around a word
+    with a space, and a backslash at the end of it then makes the closing quote plain text."""
+    text, ends = shape(word), [""]
+    if line.shell == "powershell" and text.endswith("\0"):
+        name = LAST_VARIABLE.search(source(word))
+        text, ends = text[:-1], map(shape, line.values.get(name.group(1).upper(), []) if name else [])
+    return line.shell == "powershell" and any(OPEN_ENDED.fullmatch(text + end) for end in ends)
+
+
 def hides_option(args, options, line, known=None):
     """Whether an option may stand where a command's words do not show it: in a name built at run time,
-    in braces, or in a word nobody can read that is not the value of an option. The word at known is
-    left out."""
+    in braces, in a word that takes in the next ones, or in one nobody can read that is not the value of
+    an option. The word at known is left out."""
+    if any(takes_in_next(word, line) for word in args[:-1]):
+        return True
     taken = option_values(args, options)
     held = {index for _, _, index in taken} | {known}
     return any("\0" in name for name, _, _ in taken) or any(

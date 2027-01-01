@@ -25,6 +25,11 @@ class PathsOfAPrivateRelease(TwoRepos):
              f'gh release upload v1 "dist\\app-$V.zip#{WORD}" -R o/private-tool'),
             ("Windows file in a folder a variable names", "PowerShell",
              f'gh release create v1 "$env:TEMP\\app.zip" {PRIVATE_RELEASE}'),
+            ("Windows words with a backslash that take in nothing", "PowerShell",
+             f"$N = 'app.zip'; $S = 'C:\\out\\'; gh release create v1 dist\\ 'my dir\\\\' \"my dir\\$N\" \"$S\" "
+             f"{PRIVATE_RELEASE}"),
+            ("tag that opens with a variable and ends in capitals", "Bash",
+             f'gh release edit "$TAG-RC1" {PRIVATE_RELEASE}'),
         )
 
     def unclear_rows(self):
@@ -33,6 +38,10 @@ class PathsOfAPrivateRelease(TwoRepos):
              f"gh release create v1 $E'-'Ro/public-tool {PRIVATE_RELEASE}"),
             ("bash option split by an escape behind an empty variable", "Bash",
              f"gh release create v1 $E\\-\\Ro/public-tool {PRIVATE_RELEASE}"),
+            ("bash option split by double quotes behind an empty variable", "Bash",
+             f'gh release create v1 $E"-"Ro/public-tool {PRIVATE_RELEASE}'),
+            ("long bash option split by double quotes behind an empty variable", "Bash",
+             f'gh release create v1 $E--re"po"=o/public-tool {PRIVATE_RELEASE}'),
             ("bash option printed from an escape", "Bash",
              f"gh release create v1 $(printf '\\055Ro/public-tool') {PRIVATE_RELEASE}"),
             ("PowerShell option printed from an escape", "PowerShell",
@@ -41,6 +50,14 @@ class PathsOfAPrivateRelease(TwoRepos):
              f'gh release create v1 "$D\\" {PRIVATE_RELEASE}'),
             ("bare folder that ends in a backslash and takes in the repo", "PowerShell",
              f"gh release create v1 dist-$V\\ {PRIVATE_RELEASE}"),
+            ("folder in plain text with a space that takes in the repo", "PowerShell",
+             f"gh release create v1 'my dir\\' {PRIVATE_RELEASE}"),
+            ("title that takes in the repo behind an empty variable", "PowerShell",
+             f'$E = ""; gh release create v1 --title "my build\\$E" {PRIVATE_RELEASE}'),
+            ("title in a variable that takes in the repo", "PowerShell",
+             f"$D = 'C:\\my dir\\'; gh release create v1 --title \"$D\" {PRIVATE_RELEASE}"),
+            ("label that takes in the repo behind an empty variable", "PowerShell",
+             f'$E = ""; gh release create v1 "app.zip#my build\\$E" {PRIVATE_RELEASE}'),
         )
 
     def test_a_path_that_is_plain_text_in_its_shell_leaves_the_repo_clear(self):
