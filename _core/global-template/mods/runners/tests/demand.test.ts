@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 import { countActiveRuns, decideDemand, type Demand, type DemandRecord, newerDemand } from '../hooks/demand'
-import { type HoldRecord, IDLE_STOP_MS, isCheckDue, isHeldOff, newerPress, START_AGAIN_MS } from '../hooks/demand'
+import { IDLE_STOP_MS, isCheckDue, START_AGAIN_MS } from '../hooks/demand'
 
 const NOW = Date.UTC(2027, 0, 1, 12)
 const HOUR_MS = 3_600_000
@@ -54,44 +54,6 @@ for (const [name, work] of WORK) {
 test('on demand: with a check every ten minutes the wait still ends', () => {
   const quiet = decideDemand(IDLE, undefined, NOW, IDLE_STOP_MS).record
   expect(decideDemand(IDLE, quiet, NOW + IDLE_STOP_MS, IDLE_STOP_MS).action).toBe('stop')
-})
-
-test('a set is held off by the last press, or by a hold file written after it', () => {
-  const start = { isHeld: false, at: 9 }
-  const blind = { ...start, fileAt: null }
-  const cases: [name: string, press: HoldRecord | undefined, fileAt: number | undefined, expected: boolean][] = [
-    ['no press and no file', undefined, undefined, false],
-    ['Stop', { isHeld: true, at: 9 }, undefined, true],
-    ['Start', start, undefined, false],
-    ['a file and no press', undefined, 5, true],
-    ['Start with the file there', { ...start, fileAt: 5 }, 5, false],
-    ['the file written again after Start', { ...start, fileAt: 5 }, 6, true],
-    ['a file from before a Start that could not see it', blind, 5, false],
-    ['a file from after a Start that could not see it', blind, 10, true],
-    ['a file from before the clock was set back, and such a Start after it', blind, 50, false],
-    ['a file from after the clock was set back, and such a Start before it', { ...blind, at: 50 }, 10, true],
-  ]
-  for (const [name, press, fileAt, expected] of cases) {
-    expect([name, isHeldOff(press, fileAt, 20)]).toEqual([name, expected])
-  }
-})
-
-test('the newer press counts, Stop when both are of one moment, and one dated ahead of now is the older', () => {
-  const press = (isHeld: boolean, at: number): HoldRecord => ({ isHeld, at })
-  const cases: [name: string, stored: HoldRecord | undefined, own: HoldRecord, isOwn: boolean][] = [
-    ['none stored', undefined, press(false, 9), true],
-    ['an older one stored', press(true, 8), press(false, 9), true],
-    ['a newer one stored', press(true, 10), press(false, 9), false],
-    ['its own copy stored', press(false, 9), press(false, 9), false],
-    ['a Stop of the same moment stored', press(true, 9), press(false, 9), false],
-    ['a Start of the same moment stored', press(false, 9), press(true, 9), true],
-    ['one dated ahead stored', press(false, 50), press(true, 9), true],
-    ['its own dated ahead', press(true, 9), press(false, 50), false],
-    ['both dated ahead', press(true, 50), press(false, 60), true],
-  ]
-  for (const [name, stored, own, isOwn] of cases) {
-    expect([name, newerPress(stored, own, 20) === own]).toEqual([name, isOwn])
-  }
 })
 
 test("the newer of the shared record and the session's own is used", () => {
