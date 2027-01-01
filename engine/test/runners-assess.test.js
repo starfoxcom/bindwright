@@ -16,7 +16,9 @@ import {
   isReviewRun,
   recommend,
   runStats,
+  runnerBudget,
 } from "../../helper/hooks/runners-assess.mjs";
+import { parseWatch } from "../../helper/hooks/runners-measure.mjs";
 
 const reviewRunRows = [
   ["the deep review workflow", ".github/workflows/claude.yml", true],
@@ -34,25 +36,30 @@ for (const [name, path, expected] of reviewRunRows) {
 
 const script = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "helper", "hooks", "runners-assess.mjs");
 
+// Jobs measured light enough for more runners than the budget without a measurement allows.
+const light = { cores: 2, ramGB: 1, freeDiskGB: 5 };
+
 // A machine with room to spare on every resource, so the row's own resource sets the limit.
 const machine = (overrides) => ({ cores: 100, ramGB: 100, freeDiskGB: 1000, sharedPc: false, ...overrides });
 
 const hardwareRows = [
-  ["cores set the limit", machine({ cores: 10 }), 4],
+  ["cores set the limit", machine({ cores: 10, perRunner: light }), 4],
   ["cores exactly two runners past the keep-back", machine({ cores: 6 }), 2],
   ["cores one short of two runners", machine({ cores: 5 }), 1],
   ["RAM sets the limit", machine({ ramGB: 14 }), 2],
   ["RAM exactly two runners past the keep-back", machine({ ramGB: 12 }), 2],
   ["RAM one short of two runners", machine({ ramGB: 11 }), 1],
-  ["free disk sets the limit", machine({ freeDiskGB: 50 }), 2],
-  ["free disk exactly two runners", machine({ freeDiskGB: 40 }), 2],
-  ["free disk one short of two runners", machine({ freeDiskGB: 39 }), 1],
-  ["free disk is not kept back", machine({ freeDiskGB: 20 }), 1],
-  ["every resource exactly one runner", { cores: 4, ramGB: 8, freeDiskGB: 20, sharedPc: false }, 1],
+  ["free disk sets the limit", machine({ freeDiskGB: 16, perRunner: light }), 3],
+  ["free disk exactly two runners", machine({ freeDiskGB: 28 }), 2],
+  ["free disk one short of two runners", machine({ freeDiskGB: 27 }), 1],
+  ["free disk is not kept back", machine({ freeDiskGB: 14 }), 1],
+  ["every resource exactly one runner", { cores: 4, ramGB: 8, freeDiskGB: 14, sharedPc: false }, 1],
   ["a small machine has room for none", { cores: 1, ramGB: 3, freeDiskGB: 10, sharedPc: false }, 0],
   ["cores below the keep-back never go negative", machine({ cores: 1 }), 0],
   ["a shared PC keeps back 4 cores", machine({ cores: 8, sharedPc: true }), 2],
-  ["the same machine without sharing has room for three", machine({ cores: 8 }), 3],
+  ["the same machine without sharing has room for three", machine({ cores: 8, perRunner: light }), 3],
+  ["a repo's runners share 8 GB however much the machine has", machine({}), 2],
+  ["the repo's 8 GB hold eight light runners", machine({ perRunner: light }), 8],
   ["a shared PC one core short of two runners", machine({ cores: 7, sharedPc: true }), 1],
   ["a shared PC keeps back 8 GB of RAM", machine({ ramGB: 16, sharedPc: true }), 2],
   ["a shared PC one GB of RAM short of two runners", machine({ ramGB: 15, sharedPc: true }), 1],
@@ -61,6 +68,29 @@ const hardwareRows = [
 
 for (const [name, input, expected] of hardwareRows) {
   test(`hardwareLimit: ${name}`, () => assert.equal(hardwareLimit(input), expected));
+}
+
+const budgetRows = [
+  ["no measurement keeps the fixed budget", undefined, { cores: 2, ramGB: 4, freeDiskGB: 14 }],
+  ["a kept value of another shape does too", { oneGB: "2" }, { cores: 2, ramGB: 4, freeDiskGB: 14 }],
+  ["a measurement gets some room", { oneGB: 2, diskGB: 4 }, { cores: 2, ramGB: 2.3, freeDiskGB: 4.6 }],
+];
+
+for (const [name, measured, expected] of budgetRows) {
+  test(`runnerBudget: ${name}`, () => assert.deepEqual(runnerBudget(measured), expected));
+}
+
+const GIB = 1024 ** 3;
+const watchRows = [
+  ["the watcher's line, in GB", `2 1 ${GIB} ${2 * GIB} ${3 * GIB}\n`,
+    { runners: 2, busy: 1, oneGB: 1, allGB: 2, diskGB: 3 }],
+  ["no output", "", null],
+  ["a missing figure", "2 1 1 1", null],
+  ["an error instead of figures", "bash: systemctl: command not found", null],
+];
+
+for (const [name, line, expected] of watchRows) {
+  test(`parseWatch: ${name}`, () => assert.deepEqual(parseWatch(line), expected));
 }
 
 const countRows = [
@@ -180,7 +210,8 @@ test("the CLI prints one JSON line for a two-job repo, review workflows left out
     const result = runCli([repo], configDir);
     assert.equal(result.status, 0);
     const out = JSON.parse(result.stdout);
-    assert.deepEqual(Object.keys(out), ["hardware", "sharedPc", "runnersMod", "ci", "limit", "recommendation"]);
+    assert.deepEqual(Object.keys(out),
+      ["hardware", "sharedPc", "runnersMod", "ci", "perRunner", "limit", "recommendation"]);
     assert.equal(out.sharedPc, false);
     assert.equal(out.runnersMod, false);
     assert.deepEqual(out.ci, {

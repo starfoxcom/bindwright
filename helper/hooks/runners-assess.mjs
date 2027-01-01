@@ -1,8 +1,9 @@
 // Assesses this computer and a repo for local GitHub Actions runners and recommends how
 // many to set up. `node runners-assess.mjs <repo root>` prints one line of JSON: the
 // hardware, whether the shared-PC and runners mods are installed, the repo's workflow
-// jobs, how long the jobs of recent runs waited for a runner and how many ran at once, and
-// the recommended count. Node 18.15+ (for statfsSync), no dependencies. When gh cannot
+// jobs, how long the jobs of recent runs waited for a runner and how many ran at once, what a
+// runner is budgeted, and the recommended count. The budget is what runners-measure.mjs saw this
+// repo's jobs use, once it has run. Node 18.15+ (for statfsSync), no dependencies. When gh cannot
 // list the runs, the job figures are empty and the rest still answers.
 
 import { execFile } from "node:child_process";
@@ -12,9 +13,17 @@ import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { isEntry } from "./is-entry.mjs";
+import { readMeasured } from "./runners-measure.mjs";
 
-/** What one runner needs: cores, RAM in GB and free disk in GB. */
-export const PER_RUNNER = Object.freeze({ cores: 2, ramGB: 4, freeDiskGB: 20 });
+/** What one runner is given until its jobs are measured: cores, RAM in GB and free disk in GB. The disk
+ * is what GitHub's own machines give a job, so a job that runs there fits. */
+export const PER_RUNNER = Object.freeze({ cores: 2, ramGB: 4, freeDiskGB: 14 });
+
+/** The RAM in GB all runners of one repo get together, so the runners of a second repo fit beside them. */
+export const REPO_RAM_GB = 8;
+
+// Room above what was measured, since the next job can need a little more than the heaviest one seen.
+const MEASURED_MARGIN = 1.15;
 
 /** What stays free for the user on a computer that only runs their own work. */
 export const KEEP_BACK = Object.freeze({ cores: 2, ramGB: 4 });
@@ -55,19 +64,33 @@ const SELF_HOSTED = /self-hosted/;
 const execFileAsync = promisify(execFile);
 
 /**
- * How many runners the computer has room for: the smallest of what its cores, RAM and free
- * disk allow after the keep-back. Free disk has no keep-back.
+ * What one runner is budgeted: what a measurement saw its jobs use and some room above it, or
+ * PER_RUNNER without one.
  *
  * ```js
- * hardwareLimit({ cores: 8, ramGB: 16, freeDiskGB: 100, sharedPc: false }); // 3
+ * runnerBudget({ oneGB: 2, diskGB: 4 }); // { cores: 2, ramGB: 2.3, freeDiskGB: 4.6 }
  * ```
  */
-export function hardwareLimit({ cores, ramGB, freeDiskGB, sharedPc }) {
+export function runnerBudget(measured) {
+  if (!(measured?.oneGB > 0 && measured.diskGB > 0)) return PER_RUNNER;
+  const withRoom = (size) => Math.ceil(size * MEASURED_MARGIN * 10) / 10;
+  return { cores: PER_RUNNER.cores, ramGB: withRoom(measured.oneGB), freeDiskGB: withRoom(measured.diskGB) };
+}
+
+/**
+ * How many runners the computer has room for: the smallest of what its cores, RAM and free
+ * disk allow after the keep-back, and of what REPO_RAM_GB allows. Free disk has no keep-back.
+ *
+ * ```js
+ * hardwareLimit({ cores: 8, ramGB: 16, freeDiskGB: 100, sharedPc: false }); // 2
+ * ```
+ */
+export function hardwareLimit({ cores, ramGB, freeDiskGB, sharedPc, perRunner = PER_RUNNER }) {
   const keepBack = sharedPc ? KEEP_BACK_SHARED : KEEP_BACK;
   const fits = Math.min(
-    (cores - keepBack.cores) / PER_RUNNER.cores,
-    (ramGB - keepBack.ramGB) / PER_RUNNER.ramGB,
-    freeDiskGB / PER_RUNNER.freeDiskGB,
+    (cores - keepBack.cores) / perRunner.cores,
+    Math.min(ramGB - keepBack.ramGB, REPO_RAM_GB) / perRunner.ramGB,
+    freeDiskGB / perRunner.freeDiskGB,
   );
   return Math.max(0, Math.floor(fits));
 }
@@ -274,6 +297,12 @@ async function recentJobs(root) {
   }
 }
 
+// What runners-measure.mjs kept for the repo at `root`, or undefined.
+async function measuredOf(root, env) {
+  const [name] = await ghJson(root, ["api", "repos/{owner}/{repo}", "--jq", "[.full_name]"]).catch(() => []);
+  return readMeasured(env)[String(name).toLowerCase()];
+}
+
 // The whole assessment of this computer and the repo at `root`.
 async function assess(root, env) {
   const hardware = hardwareOf(root);
@@ -282,12 +311,15 @@ async function assess(root, env) {
   const runnersMod = existsSync(join(configDir, "mods", "runners"));
   const { workflows, jobs, selfHosted } = workflowsOf(root);
   const stats = runStats(await recentJobs(root));
-  const limit = hardwareLimit({ ...hardware, sharedPc });
+  const measured = await measuredOf(root, env);
+  const perRunner = runnerBudget(measured);
+  const limit = hardwareLimit({ ...hardware, sharedPc, perRunner });
   return {
     hardware,
     sharedPc,
     runnersMod,
     ci: { workflows, jobs, selfHosted, ...stats },
+    perRunner: { ...perRunner, measuredAt: perRunner === PER_RUNNER ? null : measured.at },
     limit,
     recommendation: recommend({ limit, jobs, maxParallel: stats.maxParallel }),
   };
