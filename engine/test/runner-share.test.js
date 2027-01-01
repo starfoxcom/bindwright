@@ -16,16 +16,19 @@ const script = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "helper
 const linux = { skip: process.platform !== "linux" && "systemd's runners are on Linux" };
 const unitOf = (name) => `actions.runner.me-game.${name}.service`;
 
-// Every property is a file, systemd/<unit>/<property>, and each start or stop a line in systemd/calls. A command or
-// property it does not know fails, as the real one does.
+// Every property is a file, systemd/<unit>/<property>, and each start or stop a line in systemd/calls. It answers as
+// systemd 255 does: a property without a value is an empty line and no failure, and a unit that does not run is exit
+// code 3. A question that never reaches systemd, here one with a file <property>.unasked, prints nothing and fails.
 const SYSTEMCTL = `#!/bin/bash
 cd "$FAKE/systemd" 2>/dev/null || exit 1
 exec 2>/dev/null
 case "$1" in
   list-unit-files) for u in actions.runner.*; do echo "$u enabled enabled"; done ;;
-  show) [ "$2 $4" = "-p --value" ] && cat "$5/$3" ;;
-  is-active) if [ "$2" = --quiet ]; then shift; else cat "$2/ActiveState"; fi
-    grep -qx active "$2/ActiveState" ;;
+  show) [ "$2 $4" = "-p --value" ] && [ ! -e "$5/$3.unasked" ] && { cat "$5/$3" || echo; } ;;
+  is-active) [ "$2" != --quiet ] || { shift; exec > /dev/null; }
+    [ ! -e "$2/ActiveState.unasked" ] || exit 1
+    cat "$2/ActiveState"
+    grep -qx active "$2/ActiveState" || exit 3 ;;
   try-restart) [ -d "$2" ] && echo "restart $2" >> calls ;;
   daemon-reload) [ ! -e fails ] ;;
   enable) [ "$*" = "enable --now --quiet ci-runner-update.timer" ] && echo timer >> calls ;;
@@ -59,6 +62,7 @@ function onComputer(check) {
     const state = { MainPID: pid, ActiveState: pid ? "active" : "inactive", ControlGroup: pid ? `/${name}` : "" };
     const facts = { WorkingDirectory: folder, User: "gh-runner", ...state };
     for (const [key, value] of Object.entries(facts)) put(join(fake, "systemd", unitOf(name), key), `${value}\n`);
+    if (!pid) return folder;
     put(join(root, "proc", `${pid}`, "mountinfo"), `1 2 8:1 /opt/ci-runner/${version}/bin ${folder}/bin ro - ext4\n`);
     const pids = processes.map((_, i) => `${pid}${i}`);
     processes.forEach((comm, i) => put(join(root, "proc", pids[i], "comm"), `${comm}\n`));
@@ -141,17 +145,34 @@ test("an update starts an idle runner again, leaves a busy one, and keeps the co
 test("a runner systemd gives no answer about is left alone, and so is the copy it uses", linux, () => {
   onComputer(({ fake, store, units, put, runner, share, calls }) => {
     put(join(store, "9.0.0", "bin", "Runner.Listener"), "9.0.0");
-    const silent = { "no process": ["MainPID"], "no group": ["ControlGroup"], neither: ["MainPID", "ControlGroup"] };
-    // Without a group, the list asked for would be the whole computer's, where no job shows.
-    put(join(fake, "root", "sys", "fs", "cgroup", "cgroup.procs"), "1\n");
-    Object.entries(silent).forEach(([why, missing], i) => {
-      const name = why.replace(" ", "-");
-      runner(name, { pid: 10 * (i + 1), version: "9.0.0", processes: ["Runner.Listener", "Runner.Worker"] });
-      for (const property of missing) rmSync(join(fake, "systemd", unitOf(name), property));
+    const groups = join(fake, "root", "sys", "fs", "cgroup");
+    const answer = (name, property, value) => put(join(fake, "systemd", unitOf(name), property), `${value}\n`);
+    const answers = {
+      "process-unasked": (name) => answer(name, "MainPID.unasked", ""),
+      "process-empty": (name) => answer(name, "MainPID", ""),
+      "process-ended": (name) => answer(name, "MainPID", "0"),
+      "mounts-empty": (name, pid) => put(join(fake, "root", "proc", `${pid}`, "mountinfo"), ""),
+      "group-unasked": (name) => answer(name, "ControlGroup.unasked", ""),
+      "group-empty": (name) => answer(name, "ControlGroup", ""),
+      "list-missing": (name) => rmSync(join(groups, name, "cgroup.procs")),
+      "list-empty": (name) => put(join(groups, name, "cgroup.procs"), ""),
+    };
+    // Without a runner's group, the list read would be the root group's, which holds none of its processes.
+    put(join(groups, "cgroup.procs"), "1\n");
+    Object.entries(answers).forEach(([name, change], i) => {
+      const pid = 10 * (i + 1);
+      // The first four are idle, or the job they have would keep them from a restart too.
+      const job = i < 4 ? [] : ["Runner.Worker"];
+      runner(name, { pid, version: "9.0.0", processes: ["Runner.Listener", ...job] });
+      change(name, pid);
       put(join(units, `${unitOf(name)}.d`, "shared-program.conf"), "");
     });
     isOk(share("update"));
     assert.deepEqual(calls(), []);
+    assert.ok(existsSync(join(store, "9.0.0")));
+
+    rmSync(join(fake, "root", "proc"), { recursive: true });
+    assert.match(share("update").stderr, /could not read what is mounted/);
     assert.ok(existsSync(join(store, "9.0.0")));
   });
 });
@@ -234,7 +255,7 @@ test("a runner keeps its program until systemd has the shared one for it", linux
 test("nothing changes for a runner that runs, a folder with no service, or a bad limit", linux, () => {
   onComputer(({ fake, units, put, runner, share }) => {
     const [off, on, silent] = [runner("off"), runner("on", { pid: 10 }), runner("silent", { pid: 20 })];
-    rmSync(join(fake, "systemd", unitOf("silent"), "ActiveState"));
+    put(join(fake, "systemd", unitOf("silent"), "ActiveState.unasked"), "");
     const stranger = dirname(put(join(off, "..", "stranger", "bin", "file"), "own"));
     const attach = (limit, ...folders) => share("attach", "me/game", limit, ...folders);
     assert.equal(attach("6000", off).status, 1, "with no shared program yet");

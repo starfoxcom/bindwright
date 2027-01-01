@@ -70,7 +70,7 @@ newest_release() {
 # Succeeds only when the mounts on standard input were read and this version of the copy is not among them, so a
 # failure never passes for a copy that is free.
 is_unmounted() {
-  awk -v at="/$1/bin" 'substr($4, length($4) - length(at) + 1) == at { found = 1 } END { exit found }'
+  awk -v at="/$1/bin" 'substr($4, length($4) - length(at) + 1) == at { found = 1 } END { exit found || !NR }'
 }
 
 # Whether a runner's service is known to run without this version of the copy.
@@ -81,7 +81,8 @@ runs_without() {
 }
 
 # One whose processes cannot be listed may have a job. bash goes on after a failure in here, since this is asked
-# as a condition, so each answer is checked: without its group, the list would be the whole computer's.
+# as a condition, so each answer is checked. Without its group, the list read would be the root group's, which
+# holds none of the runner's processes, so a busy runner would look idle.
 has_job() {
   local group pids pid
   group=$(systemctl show -p ControlGroup --value "$1") && [ -n "$group" ] || return 0
