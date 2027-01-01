@@ -135,23 +135,26 @@ function besideKept(ours, base, theirs) {
 // rest, and so is a line of bullets alone: `- - -` draws a rule.
 const ITEM = /^[-*+] (?![-*+ \t\r]*$)[^ \t\r]/;
 
-// Whether the item above line `at` runs on there, right below it or after blank lines, so it is longer than a line.
+// Whether the item above line `at` may run on there, right below it or after blank lines, so it is longer than a
+// line. Another clash may hold the rest of it.
 function runsOn(lines, at) {
-  const next = lines.findIndex((line, i) => i >= at && !/^[ \t\r]*$/.test(line));
-  return next >= 0 && !ITEM.test(lines[next]) && (next === at || /^[ \t]/.test(lines[next]));
+  const next = lines.findIndex((line, i) => i >= at && !BLANK.test(line));
+  return next >= 0 && !ITEM.test(lines[next]) && (next === at || /^(?:[ \t]|<{7} )/.test(lines[next]));
 }
 
 // `reworded` with the items `added` has beyond `base` put in at their places, null unless `added` holds every item of
-// `base` as it was, in order, and more. Null too when one of those items already stands in `other`, the whole text of
-// the side that reworded, since it would then be there twice.
-function withAdded(reworded, base, added, other) {
+// `base` as it was, in order, and more. Null too when an item one side changed or added already stands in the other
+// side's whole text, `rewordedText` or `addedText`, since the merge would then hold it twice.
+function withAdded(reworded, base, added, rewordedText, addedText) {
   const out = [];
   let at = 0;
   for (const item of added) {
     if (at < base.length && item === base[at]) out.push(reworded[at++]);
-    else if (other.split("\n").includes(item)) return null;
+    else if (rewordedText.split("\n").includes(item)) return null;
     else out.push(item);
   }
+  const addedLines = addedText.split("\n");
+  if (reworded.some((item, i) => item !== base[i] && addedLines.includes(item))) return null;
   return at === base.length && added.length > base.length ? out : null;
 }
 
@@ -160,8 +163,8 @@ function withAdded(reworded, base, added, other) {
 // the added ones stay beside it. Null for anything else, as when both sides changed the same item.
 function besideReworded([ours, base, theirs], texts) {
   if (base.length === 0 || ![...ours, ...base, ...theirs].every((line) => ITEM.test(line))) return null;
-  if (ours.length === base.length) return withAdded(ours, base, theirs, texts[0]);
-  return theirs.length === base.length ? withAdded(theirs, base, ours, texts[2]) : null;
+  if (ours.length === base.length) return withAdded(ours, base, theirs, texts[0], texts[2]);
+  return theirs.length === base.length ? withAdded(theirs, base, ours, texts[2], texts[0]) : null;
 }
 
 // A line of a text that reads as one git writes around a clash.

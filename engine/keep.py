@@ -154,28 +154,32 @@ _ITEM = re.compile(r"[-*+] (?![-*+ \t\r]*$)[^ \t\r]")
 
 
 def _runs_on(lines, at):
-    """Whether the item above line `at` runs on there, right below it or after blank lines, so it is longer
-    than a line."""
+    """Whether the item above line `at` may run on there, right below it or after blank lines, so it is
+    longer than a line. Another clash may hold the rest of it."""
     found = next((i for i in range(at, len(lines)) if lines[i].strip(" \t\r")), None)
     if found is None or _ITEM.match(lines[found]):
         return False
-    return found == at or lines[found][0] in " \t"
+    return found == at or lines[found].startswith((" ", "\t", "<" * 7 + " "))
 
 
-def _with_added(reworded, base, added, other):
+def _with_added(reworded, base, added, reworded_text, added_text):
     """`reworded` with the items `added` has beyond `base` put in at their places, None unless `added` holds
-    every item of `base` as it was, in order, and more. None too when one of those items already
-    stands in `other`, the whole text of the side that reworded, since it would then be there twice."""
+    every item of `base` as it was, in order, and more. None too when an item one side changed or
+    added already stands in the other side's whole text, `reworded_text` or `added_text`, since the
+    merge would then hold it twice."""
     out = []
     at = 0
     for item in added:
         if at < len(base) and item == base[at]:
             out.append(reworded[at])
             at += 1
-        elif item in other.split("\n"):
+        elif item in reworded_text.split("\n"):
             return None
         else:
             out.append(item)
+    added_lines = added_text.split("\n")
+    if any(item != old and item in added_lines for item, old in zip(reworded, base)):
+        return None
     return out if at == len(base) and len(added) > len(base) else None
 
 
@@ -185,8 +189,8 @@ def _beside_reworded(ours, base, theirs, texts):
     if not base or not all(_ITEM.match(line) for line in [*ours, *base, *theirs]):
         return None
     if len(ours) == len(base):
-        return _with_added(ours, base, theirs, texts[0])
-    return _with_added(theirs, base, ours, texts[2]) if len(theirs) == len(base) else None
+        return _with_added(ours, base, theirs, texts[0], texts[2])
+    return _with_added(theirs, base, ours, texts[2], texts[0]) if len(theirs) == len(base) else None
 
 
 def _line_index(lines, mark, start):
