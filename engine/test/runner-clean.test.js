@@ -48,6 +48,24 @@ function onRunner(check) {
   }
 }
 
+test("a shared program mounted in the runner's folder does not count against its limit", unix, () => {
+  onRunner(({ root, runner, put, tool, clean }) => {
+    for (const part of ["bin", "externals"]) put(join(runner, part, "program"), { mb: 4 });
+    const version = tool("node/22.0.0", 3, 1);
+    // Answers as the real one does on a runner that runner-share.sh attached.
+    const mountpoint = put(join(root, "path", "mountpoint"));
+    const mounted = `"-q ${runner}/bin" | "-q ${runner}/externals"`;
+    writeFileSync(mountpoint, `#!/bin/sh\ncase "$*" in ${mounted}) ;; *) exit 1 ;; esac\n`);
+    chmodSync(mountpoint, 0o755);
+    const shared = clean({ PATH: `${dirname(mountpoint)}:${process.env.PATH}`, RUNNER_DISK_MB: "5" });
+    assert.deepEqual([shared.status, shared.stdout, existsSync(version)], [0, "", true]);
+
+    const own = clean({ RUNNER_DISK_MB: "5" });
+    assert.match(own.stdout, /holds 8 MB after the clean-up/);
+    assert.ok(!existsSync(version));
+  });
+});
+
 test("what no later job opens goes, and the rest stays", unix, () => {
   onRunner(({ runner, work, sessions, put, tool, clean }) => {
     const own = join(sessions, `${work.replace(/[^A-Za-z0-9]/g, "-")}-repo`);
