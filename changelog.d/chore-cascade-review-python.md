@@ -1,0 +1,4 @@
+### Fixed
+
+- **A pull request can no longer pick the Python that a review runs on your own runner.** When `python3` there belongs to a version manager such as pyenv, asdf or mise, files in the current folder decide which program it starts, and in a review that folder can hold the pull request's files. Each job of both review workflows now finds the runner's real `python3` outside that folder first and uses it throughout, and a job stops with a message when `python3` does not run there. The jobs that need Python 3.11 already did this. On GitHub's own machines nothing changes (#2401).
+- **The comment on the first job of the routine review is true on your own runner.** It said that the `Review gate` check appears on a new commit at once. With `REVIEW_GATE_RUNNER` set, the check appears only when a runner picks the job up, so a busy or stopped runner delays it (#2409).
