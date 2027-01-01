@@ -17,7 +17,7 @@ import { safe, refuseLinks } from "./apply.js";
 import { expandAnswers } from "./model.js";
 import { parsePlainObject } from "./propose.js";
 import { missingReport, staleReport, unlinkedReport } from "./missing.js";
-import { shippedBases } from "./shipped.js";
+import { shippedBases, textAt } from "./shipped.js";
 
 // The file in git's folder that holds the bases the last update decided against: the record it
 // replaced, with this clone's own base for a git-ignored file it took one for, develop's for a file
@@ -699,17 +699,18 @@ function sortedObject(map) {
 }
 
 // The base to put back for one path, or undefined when it had none or one that is not text: the
-// landed text the last update decided against while the repo's copy still holds it, otherwise the
-// record's older one. A copy that also holds every change from there to `wrote`, the text that
-// update recorded, is not restored yet, so what it will hold is not known, and it takes the older base.
-function baseToKeep(before, path, { ours, wrote }) {
+// landed text the last update decided against when the last commit's copy, which the file goes back
+// to, holds it, otherwise the record's older one. The copy on disk may not be restored yet, so it
+// cannot tell.
+function baseToKeep(root, before, path) {
   const ownText = (texts) => {
     const text = isObject(texts) && Object.hasOwn(texts, path) ? texts[path] : undefined;
     return typeof text === "string" ? text : undefined;
   };
   const [base, landed] = [before.files, before.held].map(ownText);
-  const holds = (from, text) => typeof text === "string" && hasLanded(ours, { base: from, held: text }, gitMerge);
-  return holds(base, landed) && !holds(landed, wrote) ? landed : base;
+  if (landed === undefined) return base;
+  const committed = textAt(root, "HEAD", path)?.replace(/\r\n/g, "\n") ?? null;
+  return hasLanded(committed, { base, held: landed }, gitMerge) ? landed : base;
 }
 
 // Puts each path's base back to the one the last update decided it against, for files it changed that
@@ -727,7 +728,6 @@ export function keepBase(root, paths) {
   const previous = saved === null ? null : readState(saved, what);
   if (previous === null) throw new Error("No record from before the last update: run /bindwright:update first");
   const before = recordOf(decode(previous, what).replace(/\r\n/g, "\n"), what);
-  const read = reader(root);
   const state = recordOf(current, PRISTINE);
   const result = { kept: [], dropped: [] };
   const files = new Map(Object.entries(state.files));
@@ -735,7 +735,7 @@ export function keepBase(root, paths) {
   for (const path of paths) {
     // Only the first hold counts: a repeat would read the base already put back.
     if (files.has(path) && !held.has(path)) held.set(path, files.get(path));
-    const base = baseToKeep(before, path, { ours: read(path), wrote: held.get(path) });
+    const base = baseToKeep(root, before, path);
     if (base !== undefined) {
       files.set(path, base);
       result.kept.push(path);

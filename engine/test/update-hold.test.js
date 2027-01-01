@@ -5,13 +5,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { PRISTINE, makeRepo } from "./bound-repo.js";
+import { PRISTINE, STAGING, makeRepo } from "./bound-repo.js";
 import { python } from "./python.js";
 import { RULE, OTHER, LICENSE, needsPython, engines, older } from "./update-run.js";
 
 // A call of one engine: takes its flags and standard input, and returns the report it prints.
 const runner = (cmd, args) => (flags, input) =>
   JSON.parse(spawnSync(cmd, [...args, ...flags], { encoding: "utf8", input }).stdout);
+// Commits what the repo's copies hold, so a file put back later holds that again.
+const commit = (repo) => {
+  for (const args of [["add", "--all"], ["commit", "-q", "--no-verify", "-m", "state"]]) {
+    const identity = ["-c", "user.name=test", "-c", "user.email=test@example.com"];
+    assert.equal(spawnSync("git", ["-C", repo.at(""), ...identity, ...args]).status, 0, args[0]);
+  }
+};
 const hold = (run, repo, paths) => run(["--keep-base", repo.at("")], JSON.stringify({ paths }));
 
 test("a file held back for a later PR keeps its old base, so the next update offers it", needsPython, async () => {
@@ -121,6 +128,7 @@ test("a file held back again after its template moved keeps the base the update 
     run(["--update", repo.at("")]);
     holdBack(at(2025));
     repo.write(LICENSE, at(2026)); // the later PR ships the held-back text
+    commit(repo);
     repo.write(PRISTINE, JSON.stringify({ ...JSON.parse(repo.read(PRISTINE)), year: 2027 }));
     assert.ok(run(["--update", repo.at("")]).updated.includes(LICENSE), cmd);
     holdBack(at(2026));
@@ -143,6 +151,7 @@ test("a hold run before the file is restored puts back the record's base", needs
       r.pristine.files[LICENSE] = old;
       r.write(LICENSE, old + ownLine);
     });
+    commit(repo);
     run(["--update", repo.at("")]);
     hold(run, repo, [LICENSE]);
     repo.write(LICENSE, old + ownLine); // restored, and the later PR has not shipped yet
@@ -165,6 +174,7 @@ test("a file restored only after the next update is offered again", needsPython,
       });
       const restore = () => (added ? rmSync(repo.at(LICENSE)) : repo.write(LICENSE, lastYear(today) + ownLine));
       restore();
+      commit(repo);
       run(["--update", repo.at("")]);
       hold(run, repo, [LICENSE]); // the repo still holds what the update wrote, and the next update runs on it
       run(["--update", repo.at("")]);
@@ -201,6 +211,7 @@ test("a release that takes a shipped change back reaches the file after another 
           r.pristine.held = { [LICENSE]: shipped(today) };
           r.write(LICENSE, shipped(today) + own);
         });
+        commit(repo);
         assert.ok(run(["--update", repo.at("")])[outcome].includes(LICENSE), name);
         repo.write(LICENSE, shipped(today) + own); // restored
         hold(run, repo, [LICENSE]);
@@ -209,6 +220,32 @@ test("a release that takes a shipped change back reaches the file after another 
         rmSync(repo.at(""), { recursive: true, force: true });
       }
     }
+  }
+});
+
+test("a hold run before the file is restored keeps the older base after a clash too", needsPython, async () => {
+  for (const [cmd, args] of python ? engines : engines.slice(0, 1)) {
+    const run = runner(cmd, args);
+    const withLine = (text, line) => text.split("\n").with(10, line).join("\n");
+    let texts;
+    const repo = await makeRepo((r) => {
+      const today = r.read(LICENSE);
+      const heldBack = withLine(today, "A line the next release changes.");
+      texts = { today, old: lastYear(heldBack), copy: withLine(lastYear(today), "A line of the project's own.") };
+      r.pristine.files[LICENSE] = texts.old;
+      r.pristine.held = { [LICENSE]: heldBack };
+      r.write(LICENSE, texts.copy);
+    });
+    commit(repo);
+    repo.write(LICENSE, withLine(texts.today, "A line of the project's own.")); // as the first update left it
+    assert.ok(run(["--update", repo.at("")]).conflict.includes(LICENSE), cmd);
+    rmSync(repo.at(STAGING + LICENSE)); // settled by keeping the project's line
+    hold(run, repo, [LICENSE]);
+    assert.equal(JSON.parse(repo.read(PRISTINE)).files[LICENSE], texts.old, cmd);
+    repo.write(LICENSE, texts.copy); // restored
+    run(["--update", repo.at("")]);
+    assert.ok(!repo.read(STAGING + LICENSE).includes("2025"), `${cmd}: the held-back change is offered again`);
+    rmSync(repo.at(""), { recursive: true, force: true });
   }
 });
 

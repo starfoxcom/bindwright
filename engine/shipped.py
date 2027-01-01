@@ -9,23 +9,33 @@ from setupcode import MAX_DEPTH, _depth, _not_json
 
 UPDATED_BRANCH = "refs/remotes/origin/develop"
 RECORD = ".bindwright/pristine.json"
-MAX_RECORD_BYTES = 64 * 1024 * 1024
+MAX_BYTES = 64 * 1024 * 1024
+
+
+def text_at(root, rev, path):
+    """See textAt in shipped.js: the text of a file in the commit `rev` names, or None."""
+    try:
+        # cat-file prints the blob as stored: no filter or text conversion of the repo's runs.
+        run = subprocess.run(["git", "-C", root, "cat-file", "blob", "%s:./%s" % (rev, path)],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if run.returncode != 0 or len(run.stdout) > MAX_BYTES:
+            return None
+        return run.stdout.decode("utf-8")
+    except (OSError, ValueError):
+        return None
 
 
 def _branch_record(root):
     """See branchRecord in shipped.js: the bind record on that branch, or None."""
+    text = text_at(root, UPDATED_BRANCH, RECORD)
+    if text is None:
+        return None
     try:
-        # cat-file prints the blob as stored: no filter or text conversion of the repo's runs.
-        run = subprocess.run(["git", "-C", root, "cat-file", "blob", "%s:./%s" % (UPDATED_BRANCH, RECORD)],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        if run.returncode != 0 or len(run.stdout) > MAX_RECORD_BYTES:
-            return None
-        text = run.stdout.decode("utf-8")
         if _depth(text) > MAX_DEPTH:
             return None
         # parse_int=float reads a number of any length, as JSON.parse does.
         record = json.loads(text, parse_constant=_not_json, parse_int=float)
-    except (OSError, ValueError):
+    except ValueError:
         return None
     return record if isinstance(record, dict) and isinstance(record.get("files"), dict) else None
 

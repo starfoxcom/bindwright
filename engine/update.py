@@ -15,7 +15,7 @@ from missing import missing_report, stale_report, unlinked_report
 from model import expand_answers
 from moved import settle_moved_clashes
 from propose import parse_plain_object
-from shipped import shipped_bases
+from shipped import shipped_bases, text_at
 
 STAGING = ".bindwright/incoming/"
 ANSWERS = ".bindwright/project.json"
@@ -633,18 +633,19 @@ def _with_bases(pristine, bases):
     return dict(pristine, files={p: files[p] for p in sorted(files, key=_code_units)})
 
 
-def _base_to_keep(before, path, ours, wrote):
-    """See baseToKeep in update.js: the landed text while the copy still holds it, else the older base."""
+def _base_to_keep(root, before, path):
+    """See baseToKeep in update.js: the landed text when the last commit's copy holds it, else the older base."""
     def own_text(texts):
         text = texts.get(path) if isinstance(texts, dict) else None
         return text if isinstance(text, str) else None
 
     base, landed = own_text(before["files"]), own_text(before.get("held"))
-
-    def holds(start, text):
-        return isinstance(text, str) and _has_landed(ours, start, text, git_merge)
-
-    return landed if holds(base, landed) and not holds(landed, wrote) else base
+    if landed is None:
+        return base
+    committed = text_at(root, "HEAD", path)
+    if committed is not None:
+        committed = committed.replace("\r\n", "\n")
+    return landed if _has_landed(committed, base, landed, git_merge) else base
 
 
 def keep_base(root, paths, state_json):
@@ -668,13 +669,12 @@ def keep_base(root, paths, state_json):
     state = _record_of(current, PRISTINE)
     held = state.get("held")
     held = dict(held) if isinstance(held, dict) else {}
-    read = _reader(root)
     result = {"kept": [], "dropped": []}
     for path in paths:
         # Only the first hold counts: a repeat would read the base already put back.
         if path in state["files"] and path not in held:
             held[path] = state["files"][path]
-        base = _base_to_keep(before, path, read(path), held.get(path))
+        base = _base_to_keep(root, before, path)
         if base is not None:
             state["files"][path] = base
             result["kept"].append(path)
