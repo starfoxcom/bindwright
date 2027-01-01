@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections import Counter
 
 from apply import _code_units, _safe, refuse_links
 from keep import OWNED, is_owned, kept_sections, owned_patterns, settle_kept_clashes
@@ -111,13 +112,22 @@ def _owned_old_path(path, pristine, owned, read_repo):
                  and (o in pristine["files"] or read_repo(o) is not None) and read_repo(path) is None), None)
 
 
+def _line_distance(a, b):
+    """How many lines one text has that the other lacks, both ways, whatever their order."""
+    surplus = Counter(a.split("\n"))
+    surplus.subtract(b.split("\n"))
+    return sum(abs(count) for count in surplus.values())
+
+
 def _base_for(pristine, path, ours):
     """The base a file is decided against; see baseFor in update.js."""
     held = pristine.get("held")
     held_text = held.get(path) if isinstance(held, dict) else None
-    if isinstance(held_text, str) and held_text == ours:
-        return held_text
-    return pristine["files"].get(path)
+    recorded = pristine["files"].get(path)
+    if not isinstance(held_text, str) or ours is None:
+        return recorded
+    is_landed = _line_distance(ours, held_text) < _line_distance(ours, recorded or "")
+    return held_text if is_landed else recorded
 
 
 def plan_update(rendered, pristine, read_repo, owned, merge, version):
@@ -616,6 +626,13 @@ def _with_bases(pristine, bases):
     return dict(pristine, files={p: files[p] for p in sorted(files, key=_code_units)})
 
 
+def _is_unrestored(ours, written, decided):
+    """Whether the repo's copy still is what the update wrote; see isUnrestored in update.js."""
+    if ours is None or not isinstance(written, str):
+        return False
+    return _line_distance(ours, written) <= _line_distance(ours, decided or "")
+
+
 def keep_base(root, paths, state_json):
     """See keepBase in update.js: bases go back to the ones the last update used, and the text they replace is held."""
     bad = [p for p in paths if not _safe(p)]
@@ -645,10 +662,9 @@ def keep_base(root, paths, state_json):
             held[path] = state["files"][path]
         # The base the last update decided against; see keepBase in update.js.
         ours = read(path)
-        if ours == held.get(path):
+        prior = _base_for(before, path, ours)
+        if _is_unrestored(ours, held.get(path), prior):
             prior = before["files"].get(path)
-        else:
-            prior = _base_for(before, path, ours)
         if isinstance(prior, str) and (prior == ours or path in before["files"]):
             state["files"][path] = prior
             result["kept"].append(path)
