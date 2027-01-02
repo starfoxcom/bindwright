@@ -167,6 +167,8 @@ const budgets = atom({ plugin: 'session-facts', key: 'budgets' } as const, null)
 // Apart from the budgets, so the away row follows its file while the usage cannot be read.
 const awayState = atom({ plugin: 'session-facts', key: 'away' } as const, null)
 const growthState = atom({ plugin: 'session-facts', key: 'growth' } as const, null)
+// Shared by every copy of this module a hot reload leaves running, unlike `live`.
+const lastReply = atom({ plugin: 'session-facts', key: 'lastReply' } as const, null)
 // The other mods' own state, read never written: undefined while that mod is not loaded.
 const usageGuardWake = { plugin: 'usage-guard', key: 'wake' } as const
 const tasksCompactLine = { plugin: 'tasks', key: 'compactLine' } as const
@@ -366,12 +368,17 @@ async function idleCompact($: EngineInterface): Promise<void> {
   // after the wake starts the count over.
   const wakeAt = await readPausedUntil($)
   if (wakeAt !== undefined && wakeAt > (live.lastResponseAt ?? 0)) return
-  // A hot reload leaves this module's timer running beside the new one's: go on only while the session's
-  // memory file still holds this reply, which every newer reply rewrites.
+  // A hot reload leaves this module's timer running beside the new one's: go on only while the memory file of
+  // the reply's session still holds this reply, which every newer reply in that session rewrites, and while no
+  // copy of the module has recorded a later reply in another session.
   const saved = memoryFile ? parseMemory(String(await $.fs.read(memoryFile).catch(() => ''))) : undefined
   if (saved?.lastResponseAt !== live.lastResponseAt) return
+  const last = await read($, lastReply)
+  if (last?.at !== live.lastResponseAt) return
   // A compaction any module started since the reply, and one this module started during the reads above.
   if ((await compactionStartedAt($)) >= (live.lastResponseAt ?? 0)) return
+  // The compaction acts on the session open now, so the last read makes sure the reply was in that one.
+  if ((await $.session.id()) !== last?.sessionId) return
   if (live.idleTriedFor === live.lastResponseAt) return
   live.idleTriedFor = live.lastResponseAt
   await $.session.compact().catch(() => undefined)
@@ -455,7 +462,8 @@ async function compactionStartedAt($: EngineInterface): Promise<number> {
   }
 }
 
-// The mod's data folder and this session's cache memory in it; unknown until the folder is ready.
+// The mod's data folder, and in it the cache memory of the session that got the last reply; unknown until the
+// folder is ready.
 let dataDir: string | undefined
 let memoryFile: string | undefined
 
@@ -598,9 +606,16 @@ function registerTurns(on: Parameters<Register>[0]): void {
     const result = await next(e)
     // A subagent's turn end is not a reply of main's: main's cache still runs from main's last reply.
     if (e.agentId !== undefined) return result
+    // Both read before either is set, so a save that runs meanwhile never puts this reply in the last one's file.
+    const at = await $.clock.now()
+    const sessionId = await $.session.id().catch(() => undefined)
     live.isWindowFresh = false
     live.hasReplied = true
-    live.lastResponseAt = await $.clock.now()
+    live.lastResponseAt = at
+    // A /clear moves the session's id without setting the mod up again, so each reply names its own file.
+    memoryFile = dataDir && sessionId ? `${dataDir}/${sessionId}.json` : undefined
+    // With the id unread there is no file and no record, so the idle compaction stays out until the next reply.
+    await update($, lastReply, () => (sessionId ? { sessionId, at } : null)).catch(() => undefined)
     // A reading from before this reply holds an older expiry: the countdown runs from the reply until a new one.
     live.reportedCache = undefined
     live.sharedPlan = undefined
