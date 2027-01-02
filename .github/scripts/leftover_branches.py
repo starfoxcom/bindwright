@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lists the remote branches left by closed pull requests, with a delete command for each safe one.
+"""Lists the branches of pull requests closed unmerged, with a delete command for each safe one.
 
 The tool only reads GitHub. It deletes nothing itself and never runs `git push`: a project's
 permission rules see only the commands a session runs itself, so the session runs each printed
@@ -25,8 +25,9 @@ BRANCHES = """query($owner: String!, $name: String!, $cursor: String) {
     defaultBranchRef { name }
     refs(refPrefix: "refs/heads/", first: 50, after: $cursor) {
       pageInfo { hasNextPage endCursor }
-      nodes { name target { oid } branchProtectionRule { id }
-        rules(first: 50) { nodes { type } }
+      nodes { name target { oid } branchProtectionRule { id } refUpdateRule { pattern }
+        rules(first: 50) { nodes { type
+          repositoryRuleset { conditions { refName { include } } } } }
         associatedPullRequests(first: 20, orderBy: {field: CREATED_AT, direction: DESC}) {
           totalCount nodes { number state headRefOid author { login } } } } } } }"""
 BASE_PULLS = """query($owner: String!, $name: String!, $branch: String!) {
@@ -34,9 +35,13 @@ BASE_PULLS = """query($owner: String!, $name: String!, $branch: String!) {
     pullRequests(baseRefName: $branch, first: 1,
                  orderBy: {field: CREATED_AT, direction: DESC}) {
       totalCount nodes { number } } } }"""
-# A name a shell would need quoting for is never printed: the printed command must stay literal.
-SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/+-]*")
-UNSAFE_NAME = "a branch whose name needs quoting"
+# A name with any other character is never printed: the command must stay literal in every shell.
+SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
+UNSAFE_NAME = "a branch with an unusual name"
+# Names that branches kept for good usually have.
+LONG_LIVED_NAME = re.compile(
+    r"(main|master|trunk|dev|develop|development|stage|staging|test|testing|qa|uat|preprod"
+    r"|prod|production|gh-pages|(release|releases|stable|support|maintenance)([/-].+)?)", re.I)
 GUARDED_RULES = ("DELETION", "PULL_REQUEST")
 
 
@@ -48,7 +53,7 @@ class Repo(NamedTuple):
 
 
 class Verdict(NamedTuple):
-    """A branch left over from a closed pull request. `reason` is None when it is safe to delete."""
+    """A branch whose pull requests were closed unmerged. `reason` is None when it is safe to delete."""
 
     branch: str
     tip: str
@@ -109,24 +114,39 @@ def newest_base_pull(repo: Repo, branch: str) -> Optional[int]:
     return pulls["nodes"][0]["number"] if pulls["totalCount"] else None
 
 
+def covers_every_branch(rule: dict) -> bool:
+    conditions = (rule.get("repositoryRuleset") or {}).get("conditions") or {}
+    return "~ALL" in ((conditions.get("refName") or {}).get("include") or [])
+
+
 def is_protected(branch: dict) -> bool:
+    """True when a rule is aimed at the branch, or one for every branch guards it from a delete.
+
+    GitHub shows `branchProtectionRule` to admins only, and `refUpdateRule` to everyone it binds.
+    """
     rules = (branch.get("rules") or {}).get("nodes") or []
-    return bool(branch.get("branchProtectionRule")) or any(
-        rule["type"] in GUARDED_RULES for rule in rules)
+    return bool(branch.get("branchProtectionRule") or branch.get("refUpdateRule")) or any(
+        rule["type"] in GUARDED_RULES or not covers_every_branch(rule) for rule in rules)
 
 
 def judge(branch: dict, repo: Repo) -> Optional[Verdict]:
-    """A Verdict when the branch is left over from a closed pull request, None when it is not."""
+    """A Verdict when every pull request from the branch was closed unmerged, otherwise None.
+
+    One merge is enough to leave a branch out: a branch that is promoted through pull requests, such
+    as `staging`, sits at its merged pull request's head, and GitHub itself can delete the others.
+    """
     name, tip = branch["name"], branch["target"]["oid"]
     pulls = branch["associatedPullRequests"]
     nodes = pulls["nodes"]
-    if not nodes or any(pull["state"] == "OPEN" for pull in nodes):
+    if name == repo.default or not nodes or any(pull["state"] != "CLOSED" for pull in nodes):
         return None
-    if name == repo.default or is_protected(branch):
-        return None
+    if is_protected(branch):
+        return Verdict(name, tip, nodes[0], "a branch rule covers it")
     if pulls["totalCount"] > len(nodes):
         reason = "more than 20 pull requests came from it, so it looks long-lived"
         return Verdict(name, tip, nodes[0], reason)
+    if LONG_LIVED_NAME.fullmatch(name):
+        return Verdict(name, tip, nodes[0], "its name is one that long-lived branches have")
     matching = [pull for pull in nodes if pull["headRefOid"] == tip]
     if not matching:
         return Verdict(name, tip, nodes[0], "it moved after the pull request closed")
@@ -134,7 +154,7 @@ def judge(branch: dict, repo: Repo) -> Optional[Verdict]:
     if (pull["author"] or {}).get("login") != repo.viewer:
         return Verdict(name, tip, pull, "the signed-in account did not open the pull request")
     if not SAFE_NAME.fullmatch(name):
-        return Verdict(name, tip, pull, "its name needs quoting in a shell")
+        return Verdict(name, tip, pull, "its name holds more than letters, digits and . _ / -")
     base = newest_base_pull(repo, name)
     if base is not None:
         reason = f"pull request #{base} targeted it, so it may be long-lived"
@@ -153,15 +173,15 @@ def shown(branch: str) -> str:
 
 
 def pull_label(pull: dict) -> str:
-    return f"PR #{pull['number']} ({pull['state'].lower()})"
+    return f"PR #{pull['number']}"
 
 
 def leftover_lines(leftovers: list[Verdict]) -> list[str]:
     if len(leftovers) == 1:
-        lines = ["1 branch is left over from a closed pull request and safe to delete. "
+        lines = ["1 branch is left over from a pull request closed unmerged and safe to delete. "
                  "Run each command in a call of its own:"]
     else:
-        lines = [f"{len(leftovers)} branches are left over from closed pull requests and "
+        lines = [f"{len(leftovers)} branches are left over from pull requests closed unmerged and "
                  "safe to delete. Run each command in a call of its own:"]
     for verdict in leftovers:
         lines.append(f"  {pull_label(verdict.pull)}: {shown(verdict.branch)}")
@@ -185,7 +205,7 @@ def describe(verdicts: list[Verdict]) -> str:
     stays = [verdict for verdict in verdicts if verdict.reason is not None]
     lines = (leftover_lines(leftovers) if leftovers else []) + (stay_lines(stays) if stays else [])
     if not lines:
-        return "No branches are left over from closed pull requests."
+        return "No branches are left over from pull requests closed unmerged."
     return "\n".join(lines)
 
 

@@ -88,8 +88,9 @@ export function roundsText(pr: string, stored: PrRounds | undefined): string {
 }
 
 const REBUILD =
-  'close it without merging (`gh pr close <n>` with a comment that says why) and, when its branch lives in ' +
-  'this repo rather than a fork, delete that branch on the remote only (`git push origin --delete <branch>`, ' +
+  'close it without merging (`gh pr close <n>` with a comment that says why) and, when its branch is a work ' +
+  "branch of this repo, never a long-lived one or a fork's, delete that branch on the remote only " +
+  '(`git push origin --delete <branch>`, ' +
   'which keeps the local branch and any unpushed work), then rebuild the change from its ' +
   "base branch in a new PR, with this round's findings fixed in the rebuild and a `Rebuilds #<old number>` " +
   'line in its body; the new PR starts its own count.'

@@ -81,12 +81,14 @@ function pull(number, state, { head = TIP, author = VIEWER } = {}) {
   return { number, state, headRefOid: head, author: author === null ? null : { login: author } };
 }
 
-function ref(name, pulls = [], { tip = TIP, total, protection = null, rules = [] } = {}) {
+function ref(name, pulls = [], { tip = TIP, total, protection = null, binding = null, rules = [] } = {}) {
   return {
     name,
     target: { oid: tip },
     branchProtectionRule: protection,
-    rules: { nodes: rules.map((type) => ({ type })) },
+    refUpdateRule: binding,
+    rules: { nodes: rules.map(([type, include]) => (
+      { type, repositoryRuleset: { conditions: { refName: { include: [include] } } } })) },
     associatedPullRequests: { totalCount: total ?? pulls.length, nodes: pulls },
   };
 }
@@ -107,8 +109,10 @@ function runTool(state) {
   return { status: out.status, stdout: out.stdout.replace(/\r\n/g, "\n"), stderr: out.stderr };
 }
 
-const safeLines = (number, state, name) => [
-  `  PR #${number} (${state}): ${name}`,
+const EVERY_BRANCH = "~ALL";
+
+const safeLines = (number, name) => [
+  `  PR #${number}: ${name}`,
   `    git push --force-with-lease=${name}:${TIP} origin --delete ${name}`,
 ];
 
@@ -116,10 +120,20 @@ const safeLines = (number, state, name) => [
 const ROWS = [
   { name: "a closed pull request's branch is safe to delete",
     branches: [ref("feature/closed", [pull(754, "CLOSED")])],
-    lines: safeLines(754, "closed", "feature/closed") },
-  { name: "a merged pull request's branch is safe to delete",
-    branches: [ref("feature/merged", [pull(760, "MERGED")])],
-    lines: safeLines(760, "merged", "feature/merged") },
+    lines: safeLines(754, "feature/closed") },
+  { name: "a branch promoted through a merged pull request is not listed",
+    branches: [ref("preview", [pull(760, "MERGED")])],
+    absent: ["preview"] },
+  { name: "a branch with an older merge than its closed pull request is not listed",
+    branches: [ref("preview", [pull(762, "CLOSED"), pull(761, "MERGED", { head: OLD_TIP })])],
+    absent: ["preview"] },
+  { name: "a branch with a name long-lived branches have stays",
+    branches: [ref("staging", [pull(763, "CLOSED")]), ref("release/2.x", [pull(764, "CLOSED")])],
+    lines: ["  PR #763: staging: its name is one that long-lived branches have",
+      "  PR #764: release/2.x: its name is one that long-lived branches have"] },
+  { name: "a work branch whose name only starts like a long-lived one is safe to delete",
+    branches: [ref("test-login", [pull(765, "CLOSED")])],
+    lines: safeLines(765, "test-login") },
   { name: "a branch with an open pull request beside a closed one is not listed",
     branches: [ref("feature/reopened", [pull(771, "OPEN"), pull(770, "CLOSED")])],
     absent: ["feature/reopened"] },
@@ -127,54 +141,65 @@ const ROWS = [
     branches: [ref("feature/never-pr")],
     absent: ["feature/never-pr"] },
   { name: "a branch that moved after its pull request closed stays",
-    branches: [ref("feature/moved", [pull(780, "MERGED", { head: OLD_TIP })])],
-    lines: ["  PR #780 (merged): feature/moved: it moved after the pull request closed"] },
+    branches: [ref("feature/moved", [pull(780, "CLOSED", { head: OLD_TIP })])],
+    lines: ["  PR #780: feature/moved: it moved after the pull request closed"] },
   { name: "a branch whose pull request someone else opened stays",
     branches: [ref("feature/theirs", [pull(790, "CLOSED", { author: "bob" })])],
-    lines: ["  PR #790 (closed): feature/theirs: the signed-in account did not open the pull request"] },
+    lines: ["  PR #790: feature/theirs: the signed-in account did not open the pull request"] },
   { name: "a branch whose author's account was deleted stays",
     branches: [ref("feature/ghost", [pull(791, "CLOSED", { author: null })])],
-    lines: ["  PR #791 (closed): feature/ghost: the signed-in account did not open the pull request"] },
+    lines: ["  PR #791: feature/ghost: the signed-in account did not open the pull request"] },
   { name: "the base of another pull request stays",
     branches: [ref("feature/base", [pull(800, "CLOSED")])],
     based: { "feature/base": [805] },
-    lines: ["  PR #800 (closed): feature/base: "
+    lines: ["  PR #800: feature/base: "
       + "pull request #805 targeted it, so it may be long-lived"] },
-  { name: "a branch with classic branch protection is not listed",
-    branches: [ref("release/1.0", [pull(810, "MERGED")], { protection: { id: "rule-1" } })],
-    absent: ["release/1.0"] },
-  { name: "a branch under a ruleset's DELETION rule is not listed",
-    branches: [ref("feature/ruled", [pull(811, "CLOSED")], { rules: ["DELETION"] })],
-    absent: ["feature/ruled"] },
-  { name: "a branch under a ruleset's PULL_REQUEST rule is not listed",
-    branches: [ref("feature/gated", [pull(813, "CLOSED")], { rules: ["PULL_REQUEST"] })],
-    absent: ["feature/gated"] },
+  ...[
+    ["classic branch protection", 810, { protection: { id: "rule-1" } }],
+    ["classic branch protection as a teammate who is no admin sees it", 811,
+      { binding: { pattern: "kept" } }],
+    ["a rule against deletes on every branch", 813, { rules: [["DELETION", EVERY_BRANCH]] }],
+    ["a pull request rule on every branch", 814, { rules: [["PULL_REQUEST", EVERY_BRANCH]] }],
+    ["any other rule aimed at it", 815,
+      { rules: [["REQUIRED_STATUS_CHECKS", "refs/heads/kept"]] }],
+  ].map(([rule, number, options]) => ({
+    name: `a branch under ${rule} stays`,
+    branches: [ref("kept", [pull(number, "CLOSED")], options)],
+    lines: [`  PR #${number}: kept: a branch rule covers it`],
+  })),
+  { name: "a rule on every branch that guards no delete leaves a branch safe to delete",
+    branches: [ref("feature/reviewed", [pull(816, "CLOSED")],
+      { rules: [["COPILOT_CODE_REVIEW", EVERY_BRANCH]] })],
+    lines: safeLines(816, "feature/reviewed") },
   { name: "the default branch is not listed",
     branches: [ref("trunk-default", [pull(812, "CLOSED")])],
     default: "trunk-default",
     absent: ["trunk-default"] },
   { name: "a name holding a semicolon is never printed raw",
     branches: [ref("feature/a;b", [pull(820, "CLOSED")])],
-    lines: ["  PR #820 (closed): a branch whose name needs quoting: "
-      + "its name needs quoting in a shell"],
+    lines: ["  PR #820: a branch with an unusual name: "
+      + "its name holds more than letters, digits and . _ / -"],
     absent: ["feature/a;b"] },
+  { name: "a name holding a plus sign, which the ci-watch mod cannot read in a push, is never printed raw",
+    branches: [ref("feature/a+b", [pull(823, "CLOSED")])],
+    absent: ["feature/a+b"] },
   { name: "a name holding a command substitution is never printed raw",
     branches: [ref("feature/$(touch x)", [pull(821, "CLOSED")])],
-    lines: ["  PR #821 (closed): a branch whose name needs quoting: "
-      + "its name needs quoting in a shell"],
+    lines: ["  PR #821: a branch with an unusual name: "
+      + "its name holds more than letters, digits and . _ / -"],
     absent: ["$(touch x)", "touch"] },
   { name: "an unsafe name that moved is hidden like any other unsafe name",
     branches: [ref("feature/q$(id)", [pull(822, "CLOSED", { head: OLD_TIP })])],
-    lines: ["  PR #822 (closed): a branch whose name needs quoting: "
+    lines: ["  PR #822: a branch with an unusual name: "
       + "it moved after the pull request closed"],
     absent: ["$(id)"] },
   { name: "a branch named 123 is safe to delete",
     branches: [ref("123", [pull(830, "CLOSED")])],
-    lines: safeLines(830, "closed", "123") },
+    lines: safeLines(830, "123") },
   { name: "a branch with more than 20 pull requests stays",
     branches: [ref("feature/busy", Array.from({ length: 20 }, (_, i) => pull(900 - i, "CLOSED")),
       { total: 21 })],
-    lines: ["  PR #900 (closed): feature/busy: "
+    lines: ["  PR #900: feature/busy: "
       + "more than 20 pull requests came from it, so it looks long-lived"] },
 ];
 
@@ -195,7 +220,7 @@ test("a reused name is safe when its newest closed pull request matches the tip"
     pull(840, "CLOSED", { head: OLD_TIP }),
   ])] });
   assert.equal(out.status, 0, out.stderr);
-  assert.ok(out.stdout.split("\n").includes(safeLines(841, "closed", "feature/reused")[0]));
+  assert.ok(out.stdout.split("\n").includes(safeLines(841, "feature/reused")[0]));
 });
 
 test("every branch is judged across several pages of refs", { skip }, () => {
@@ -206,7 +231,7 @@ test("every branch is judged across several pages of refs", { skip }, () => {
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /^5 branches are left over/);
   for (const [i, name] of names.entries()) {
-    assert.ok(out.stdout.includes(`  PR #${950 + i} (closed): ${name}`), out.stdout);
+    assert.ok(out.stdout.includes(`  PR #${950 + i}: ${name}`), out.stdout);
   }
   assert.ok(!out.stdout.includes("feature/p-open"), out.stdout);
 });
@@ -214,7 +239,7 @@ test("every branch is judged across several pages of refs", { skip }, () => {
 test("no leftover branches says so and exits 0", { skip }, () => {
   const out = runTool({ branches: [ref("feature/open", [pull(850, "OPEN")])] });
   assert.equal(out.status, 0, out.stderr);
-  assert.equal(out.stdout, "No branches are left over from closed pull requests.\n");
+  assert.equal(out.stdout, "No branches are left over from pull requests closed unmerged.\n");
 });
 
 test("a failing gh call exits 1 with one line and no traceback", { skip }, () => {
