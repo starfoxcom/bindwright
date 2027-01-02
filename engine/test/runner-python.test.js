@@ -67,7 +67,8 @@ test("a job that takes the runner's Python keeps its virtual environment, not th
   const made = spawnSync("/usr/bin/python3", ["-m", "venv", "--without-pip", env], { encoding: "utf8" });
   assert.equal(made.status, 0, made.stderr);
   // A version manager that runs what the current folder names, and its global version elsewhere.
-  const shim = `#!/bin/bash\n[ ! -f .tool-versions ] || exec echo from the pull request\nexec "${env}/bin/python3" "$@"\n`;
+  const shim = `#!/bin/bash\n[ ! -f .tool-versions ] || exec echo from the pull request\n` +
+    `exec "${env}/bin/python3" "$@"\n`;
   writeFileSync(join(dir, "shims", "python3"), shim, { mode: 0o755 });
   writeFileSync(join(dir, ".tool-versions"), "");
 
