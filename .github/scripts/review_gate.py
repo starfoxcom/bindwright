@@ -36,15 +36,15 @@ that harmless:
   - Each tier's facts carry the --order of the step that wrote them,
     RUN.ATTEMPT.STEP (routine_by for triage and routine, deep_by for deep),
     compared as numbers, field by field. RUN is whatever makes the run that
-    counts the newest within its tier: the routine workflow uses its run id,
-    and the deep workflow uses moments in nanoseconds: its hold, the moment the
-    hold job read the PR's head, and its verdict, the moment its review job
-    joined the review group, since the run that joined last cancels the one in
-    flight, raised above its own hold and the gate's stored deep_by so that
-    another runner's clock cannot rank an earlier hold above it. The two tiers'
-    stamps are never compared with each other. A write from an older run never
-    replaces a newer run's facts, so a cancelled deep run cannot undo the run
-    that replaced it.
+    counts the newest within its tier: the run id for routine, and for deep a
+    moment in nanoseconds. A hold uses when its job read the PR's head. A
+    verdict uses when its review job joined the review group, since the last to
+    join cancels the one in flight, raised above its own hold and the stored
+    deep_by, so no other runner's clock ranks an earlier hold above it. A run
+    that failed before it named the head uses the request's time, raised above
+    the stored deep_by, so it replaces an earlier pass. The two tiers' stamps
+    are never compared. A write from an older run never replaces a newer run's
+    facts, so a cancelled deep run cannot undo the run that replaced it.
   - After writing, upsert reads the check back twice, a few seconds apart, and
     writes again when its own facts are gone.
 

@@ -137,6 +137,12 @@ const PUSH_ROWS: PushRow[] = [
     refused: false,
   },
   {
+    name: 'a delete of another branch that names the commit it expects goes on',
+    state: { ...NEW_WORK, dryRun: dryRunOf('-\t:refs/heads/feature/old\t[deleted]') },
+    call: { command: `git push --force-with-lease=feature/old:${'a'.repeat(40)} origin --delete feature/old` },
+    refused: false,
+  },
+  {
     name: 'an amend force-pushed to another branch goes on',
     state: { dryRun: dryRunOf(FORCED.replace(/feature\/x/g, 'feature/y')) },
     call: { command: 'git commit --amend --no-edit && git push --force-with-lease origin feature/y' },

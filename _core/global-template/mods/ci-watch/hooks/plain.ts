@@ -1,5 +1,5 @@
 // A Bash commit or push read word by word under a grammar small enough that the shell reads it the same
-// way: bare words of path characters, whole quoted words holding plain ASCII with nothing that expands
+// way: bare words of path characters and `@`, whole quoted words holding plain ASCII with nothing that expands
 // or escapes, and steps joined by `&&`, `;` or newlines, each a `git commit` or `git push`, a git step
 // that moves to no other folder or branch, with no folder of its own, or an `echo`; only a push may name
 // one, with `git -C <absolute folder> push`. A step may merge its errors into its output with `2>&1` and
@@ -23,12 +23,12 @@ const MERGED_ERRORS = new RegExp(String.raw`[ \t]*2>&1${WORD_END}`, 'y')
 // the shell keeps as it stands, one not before `$`, the backtick, `"`, `\` or a newline (a Windows path).
 const SINGLE_QUOTED = String.raw`'([\x20-\x26\x28-\x7e]*)'`
 const DOUBLE_QUOTED = String.raw`"((?:[\x20\x21\x23\x25-\x5b\x5d-\x5f\x61-\x7e]|\\(?![$\x60"\\\n]))*)"`
-const WORD = new RegExp(String.raw`[ \t]*(?:${SINGLE_QUOTED}|${DOUBLE_QUOTED}|([\w./:=-]+))${WORD_END}`, 'y')
+const WORD = new RegExp(String.raw`[ \t]*(?:${SINGLE_QUOTED}|${DOUBLE_QUOTED}|([\w./:=@-]+))${WORD_END}`, 'y')
 
 const PUSH_OPTION = /^(?:-[quv]+|--(?:quiet|verbose|set-upstream))$/
 // Options that let a push replace a branch's commits, as after an amend or a rebase. Without one, git's dry run reports
 // such an update as rejected, so the dry run takes them too.
-const FORCE_OPTION = /^(?:-f|--force|--force-with-lease|--force-if-includes)$/
+const FORCE_OPTION = /^(?:-f|--force|--force-with-lease(?:=[\w./-]+:[0-9a-f]{40})?|--force-if-includes)$/
 // The option that makes a push delete the remote branches it names, which git's dry run reports as deletions.
 const DELETE_OPTION = /^(?:-d|--delete)$/
 const PUSH_NAME = /^\w[\w./-]*$/

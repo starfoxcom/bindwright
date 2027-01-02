@@ -81,9 +81,51 @@ function sizeText(bytes: number): string {
   return mb >= 1000 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`
 }
 
+function daysOf(growth: Growth, now: number): number {
+  return growth.firstAt === undefined ? 0 : Math.floor((now - growth.firstAt) / DAY_MS)
+}
+
+/** One figure of the session's line, yellow from the word "long" and red from "extremely long". */
+export type LengthPart = { text: string; color?: 'yellow' | 'red' }
+
+// What the session's line calls a session, one word per step passed: the card's compaction levels with one
+// step below them. A long session's transcript grows by about 10 MB per compaction (7 to 11 measured past
+// 30 compactions), so the size steps follow from the counts and both figures reach a word at about the same
+// time. The card's own size levels stay apart: they mark what opening the file costs.
+const LENGTHS = ['short', 'average', 'long', 'very long', 'extremely long', 'massive', 'titanic']
+const COMPACTION_STEPS = [3, ...COMPACTION_LEVELS]
+const MB_PER_COMPACTION = 10
+const SIZE_STEPS_MB = COMPACTION_STEPS.map(count => count * MB_PER_COMPACTION)
+const YELLOW_STEP = 2
+const RED_STEP = 4
+
+function stepsPassed(value: number, steps: number[]): number {
+  return steps.filter(step => value >= step).length
+}
+
+function toneOf(step: number): LengthPart['color'] {
+  if (step >= RED_STEP) return 'red'
+  return step >= YELLOW_STEP ? 'yellow' : undefined
+}
+
+/** The session's line: its compactions, its transcript's size, its age in days, and what they add up to. */
+export function lengthParts(growth: Growth, now: number): LengthPart[] {
+  const count = stepsPassed(growth.compactions, COMPACTION_STEPS)
+  const size = stepsPassed(growth.bytes / MB, SIZE_STEPS_MB)
+  const step = Math.max(count, size)
+  const hint = step >= RED_STEP ? ', a fresh session helps' : ''
+  const days = daysOf(growth, now)
+  return [
+    { text: `${growth.compactions} compaction${growth.compactions === 1 ? '' : 's'}`, color: toneOf(count) },
+    { text: `${sizeText(growth.bytes)} transcript`, color: toneOf(size) },
+    ...(days >= 1 ? [{ text: `${days} day${days === 1 ? '' : 's'}` }] : []),
+    { text: `${LENGTHS[step]}${hint}`, color: toneOf(step) },
+  ]
+}
+
 /** The card's words, with the figures measured now. */
 export function noticeText(growth: Growth, now: number): string {
-  const days = growth.firstAt === undefined ? 0 : Math.floor((now - growth.firstAt) / DAY_MS)
+  const days = daysOf(growth, now)
   const span = days >= 1 ? ` over ${days} day${days === 1 ? '' : 's'}` : ''
   const times = growth.compactions === 1 ? 'once' : `${growth.compactions} times`
   return (

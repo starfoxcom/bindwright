@@ -57,6 +57,88 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
   <section id="releases" aria-labelledby="releases-title">
     <h2 id="releases-title" class="visually-hidden" data-t="changelog.releases">Releases</h2>
     <!-- changelog:releases -->
+    <article class="release" id="v9.0.0">
+      <div class="release-head">
+        <h3><a href="#v9.0.0">v9.0.0</a></h3>
+        <p class="release-date"><time datetime="2027-01-02">2027-01-02</time></p>
+        <p class="release-counts">1 <span data-t="changelog.count.breaking.one">breaking change</span>, 2 <span data-t="changelog.count.added.other">new features</span>, 1 <span data-t="changelog.count.changed.one">change</span>, 11 <span data-t="changelog.count.fixed.other">fixes</span></p>
+      </div>
+      <div class="release-body">
+        <p class="release-summary" lang="en">Closing a session now cleans up the branches that closed pull requests left on GitHub, a line above the prompt shows how long your session has become, and a self-hosted review runner needs its programs on its own PATH.</p>
+        <h4 data-t="changelog.section.breaking">Breaking</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>A self-hosted runner needs the review's programs on its own PATH.</strong></summary>
+            <p>The review workflows now empty <code>BASH_ENV</code> for their steps, since a file it names could put a version manager back in front at every step and let a pull request's own files pick the Python. A runner that finds <code>python3</code>, <code>gh</code>, <code>jq</code> or another program only through such a file therefore stops reviewing after the update. Before you update, put the programs that <code>.github/review-gate.yml</code> lists on the PATH the runner starts with, for example with a <code>PATH=</code> line in the <code>.env</code> file in the runner's folder, and restart the runner. GitHub's own machines need nothing. Own docs to check: <code>install each on a self-hosted one</code>.</p>
+          </details></li>
+        </ul>
+        <h4 data-t="changelog.section.added">Added</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>Closing a session finds the branches that pull requests closed unmerged left on GitHub</strong> (<code>skill-check</code> 1.4.0 checks the step ran).</summary>
+            <p>GitHub deletes a branch by itself only when its pull request merges, so the branch of one closed without merging stayed until someone removed it by hand. <code>/close-session</code> now runs <code>.github/scripts/leftover_branches.py</code>, which prints a delete command for a branch only when your account opened every pull request from it, each was closed unmerged, and nothing was pushed to it since. It names a branch it is not sure about, such as one that looks long-lived, with the reason it stays. The command deletes the branch only while it still sits at the commit that was checked, and the session runs it itself, so your own deny rules still hold. <code>/bindwright:update</code> names a rule or workflow of the project's own that does this job and leaves it in place, so you can take it out once the new step has deleted a branch there.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>A line that shows how long your session has become.</strong></summary>
+            <p>The <code>session-facts</code> mod (1.11.0) now keeps the session's compactions, its transcript's size and its age in days above the prompt, with a word on what they add up to, from short, average and long to massive and titanic. A figure turns yellow at 10 compactions or 100 MB and red at 40 compactions or 400 MB, since a long session's transcript grows by about 10 MB per compaction. Until now only the card that suggests a fresh session told you, each time one of its levels was crossed; its levels stay as they were. <code>/session-facts phone</code> shows the line too (#2416).</p>
+          </details></li>
+        </ul>
+        <h4 data-t="changelog.section.changed">Changed</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>Every project on GitHub is told to delete the work branch of a pull request it closes unmerged.</strong></summary>
+            <p>The step lived only in <code>review-tiers.md</code>, which a project without AI reviews never gets. It is now in <code>git.md</code> too, which also says never to delete a long-lived branch that way. <code>review-tiers.md</code> and the <code>ci-watch</code> message at the 10th red round now say so as well. Own docs to check: <code>lives in this repo rather than a fork</code>.</p>
+          </details></li>
+        </ul>
+        <h4 data-t="changelog.section.fixed">Fixed</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>A pull request has fewer ways to pick the review's Python on a self-hosted runner.</strong></summary>
+            <p>A temp folder mounted <code>noexec</code> made bash skip the script that starts the chosen Python, so the pull request's own files could choose again. The step now tries that script first, and stops with a message that names the folder when a version manager sits in between. Two rare setups stay open: such a folder together with an empty entry at the front of PATH, and a <code>python3</code> wrapper that starts Python under its own name (#2446).</p>
+          </details></li>
+          <li><details>
+            <summary><strong>Fewer deep reviews that fail before they start leave an earlier pass standing.</strong></summary>
+            <p>When the run failed before it named the pull request's commit, as on a runner without Python, the <code>Review gate</code> kept the last result and the pull request could merge. The last job now finds the commit itself and fails the gate, with a commit status alone when Python does not run there. The earlier pass still stands when the asker's access cannot be looked up or GitHub does not answer the last job, and it counts again when only that status was written and a routine review of the commit finishes later. A later request that had already finished has to be asked for again.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The gate no longer blames a missing <code>python3</code> when Python runs but could not be set up.</strong></summary>
+            <p>With a full disk, say, it now names the failed setup and points to the step's log.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The changelog page's group headings are easier to spot.</strong></summary>
+            <p>&quot;Added&quot;, &quot;Changed&quot;, &quot;Fixed&quot; and the rest are now larger than the entries under them. They are no longer set in small grey capitals, a style the other pages had already dropped.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>A pull request that needs no research opens with <code>--assignee @me</code> too</strong> (<code>ci-watch</code> 1.16.11).</summary>
+            <p>The <code>@</code> made the mod unable to read the command, so a cascade, a docs-only PR or a step of a Bindwright update was asked for five web lookups until the flag was dropped.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>A branch delete that names the commit it expects is not held while a pull request waits for research</strong> (<code>ci-watch</code> 1.16.12).</summary>
+            <p>The mod could not read <code>git push --force-with-lease=&lt;branch&gt;:&lt;commit&gt; origin --delete &lt;branch&gt;</code>, so it counted it as new work on the pull request.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>A screen reader can tell the old way from the new one on the landing page.</strong></summary>
+            <p>Each crossed-out line under &quot;What changes&quot; now starts with &quot;Before:&quot;, or &quot;Antes:&quot; in Spanish, which only a screen reader says, since most of them skip the line drawn through the text. The page looks the same.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The prompt cache's countdown survives a reload after a <code>/clear</code></strong> (<code>session-facts</code> 1.11.1).</summary>
+            <p>The mod kept saving the last reply's time under the session that had ended, so a reload in the new session lost the countdown, and the old session's file held another session's time. The compaction of a big conversation left idle now also runs only while the session that got the last reply is the open one.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>Settling a clash in an update no longer leaves a comment half old and half new.</strong></summary>
+            <p>When an update clashed with part of a comment or paragraph the project had changed, only the clashing lines were settled, and the project's other lines around them could contradict the new text. <code>/bindwright:update</code> now reads the whole comment, paragraph or function around a clash and settles what no longer fits along with it.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>An update on Windows no longer stops on a <code>helper.json</code> with no real change.</strong></summary>
+            <p>Copying the file over one that already said the same changed only its line endings, which git could show as a change and then refuse to switch branches. The update now copies it only when the content differs.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The release rule no longer names a review check in projects that have none.</strong></summary>
+            <p>It said that any workflow change made on a feature branch fails the review check, which is not so, and projects without the AI review read it too. Now only a project whose AI review runs in CI reads what a changed review workflow does to its review, and a project that runs no GitHub Actions no longer gets the part about workflow files at all, in the release rule or the Git rule. Own docs to check: <code>fails the review check</code>, <code>will fail that check</code>.</p>
+          </details></li>
+        </ul>
+      </div>
+    </article>
     <article class="release" id="v8.35.1">
       <div class="release-head">
         <h3><a href="#v8.35.1">v8.35.1</a></h3>
@@ -5632,7 +5714,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
 <footer>
   <p data-t="footer.note">Bindwright works with Claude Code. It is not made by, endorsed by or
     affiliated with Anthropic.</p>
-  <p class="version"><span data-t="footer.version">Version</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.35.1" data-version>8.35.1</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Send feedback</a></p>
+  <p class="version"><span data-t="footer.version">Version</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v9.0.0" data-version>9.0.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Send feedback</a></p>
 </footer>
 </body>
 </html>

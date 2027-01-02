@@ -3,7 +3,7 @@ import type { EngineInterface, Register, SessionPromptCache, TurnUsage } from 'c
 
 import type { Budgets, CacheCheck } from '../types'
 import { type Account, accountText, nextAccount, readAccount } from './account'
-import { compactedMark, contextText, phoneText, registerBudgetsView, shortLocal } from './budgets'
+import { compactedMark, contextText, growthOnScreen, phoneText, registerBudgetsView, shortLocal } from './budgets'
 import {
   checkCache,
   IDLE_COMPACT_MIN_TOKENS,
@@ -166,6 +166,9 @@ const DEFAULT_WRAP_UP_AT = 95
 const budgets = atom({ plugin: 'session-facts', key: 'budgets' } as const, null)
 // Apart from the budgets, so the away row follows its file while the usage cannot be read.
 const awayState = atom({ plugin: 'session-facts', key: 'away' } as const, null)
+const growthState = atom({ plugin: 'session-facts', key: 'growth' } as const, null)
+// Shared by every copy of this module a hot reload leaves running, unlike `live`.
+const lastReply = atom({ plugin: 'session-facts', key: 'lastReply' } as const, null)
 // The other mods' own state, read never written: undefined while that mod is not loaded.
 const usageGuardWake = { plugin: 'usage-guard', key: 'wake' } as const
 const tasksCompactLine = { plugin: 'tasks', key: 'compactLine' } as const
@@ -290,8 +293,18 @@ function noteReportedCache(cache: SessionPromptCache | undefined): void {
   live.isLifetimeRead = true
 }
 
+// Puts the last saved length of the session on screen on its line. Its id can move with no session.start (a
+// /clear, a resume inside the process), so every refresh of the rows asks again, and reads once per session.
+async function restoreGrowth($: EngineInterface): Promise<void> {
+  const id = await $.session.id()
+  if (!dataDir || (await read($, growthState))?.sessionId === id) return
+  const text = await $.fs.read(`${dataDir}/${id}.fresh.json`).catch(() => '')
+  const reading = parseFreshStart(String(text))?.growth ?? null
+  await update($, growthState, held => (held?.sessionId === id ? held : { sessionId: id, reading }))
+}
+
 async function refreshRows($: EngineInterface): Promise<void> {
-  await Promise.all([refreshAway($), refreshBudgets($)])
+  await Promise.all([refreshAway($), refreshBudgets($), restoreGrowth($).catch(() => undefined)])
 }
 
 async function refreshAway($: EngineInterface): Promise<void> {
@@ -355,12 +368,17 @@ async function idleCompact($: EngineInterface): Promise<void> {
   // after the wake starts the count over.
   const wakeAt = await readPausedUntil($)
   if (wakeAt !== undefined && wakeAt > (live.lastResponseAt ?? 0)) return
-  // A hot reload leaves this module's timer running beside the new one's: go on only while the session's
-  // memory file still holds this reply, which every newer reply rewrites.
+  // A hot reload leaves this module's timer running beside the new one's: go on only while the memory file of
+  // the reply's session still holds this reply, which every newer reply in that session rewrites, and while no
+  // copy of the module has recorded a later reply in another session.
   const saved = memoryFile ? parseMemory(String(await $.fs.read(memoryFile).catch(() => ''))) : undefined
   if (saved?.lastResponseAt !== live.lastResponseAt) return
+  const last = await read($, lastReply)
+  if (last?.at !== live.lastResponseAt) return
   // A compaction any module started since the reply, and one this module started during the reads above.
   if ((await compactionStartedAt($)) >= (live.lastResponseAt ?? 0)) return
+  // The compaction acts on the session open now, so the last read makes sure the reply was in that one.
+  if ((await $.session.id()) !== last?.sessionId) return
   if (live.idleTriedFor === live.lastResponseAt) return
   live.idleTriedFor = live.lastResponseAt
   await $.session.compact().catch(() => undefined)
@@ -444,7 +462,8 @@ async function compactionStartedAt($: EngineInterface): Promise<number> {
   }
 }
 
-// The mod's data folder and this session's cache memory in it; unknown until the folder is ready.
+// The mod's data folder, and in it the cache memory of the session that got the last reply; unknown until the
+// folder is ready.
 let dataDir: string | undefined
 let memoryFile: string | undefined
 
@@ -523,7 +542,9 @@ async function checkFreshStart($: EngineInterface, transcript: string): Promise<
     )
   // A session that ended while the reader ran (a /clear) is not the one on screen: its card waits, still
   // due, for that session's next break.
-  const isShowing = isAtBreak && endedSession !== id && (await $.session.id()) === id
+  const isOnScreen = endedSession !== id && (await $.session.id()) === id
+  if (isOnScreen) await update($, growthState, () => ({ sessionId: id, reading: growth }))
+  const isShowing = isAtBreak && isOnScreen
   if (isShowing) {
     const text = noticeText(growth, await $.clock.now())
     await update($, freshStart, () => text)
@@ -585,9 +606,16 @@ function registerTurns(on: Parameters<Register>[0]): void {
     const result = await next(e)
     // A subagent's turn end is not a reply of main's: main's cache still runs from main's last reply.
     if (e.agentId !== undefined) return result
+    // Both read before either is set, so a save that runs meanwhile never puts this reply in the last one's file.
+    const at = await $.clock.now()
+    const sessionId = await $.session.id().catch(() => undefined)
     live.isWindowFresh = false
     live.hasReplied = true
-    live.lastResponseAt = await $.clock.now()
+    live.lastResponseAt = at
+    // A /clear moves the session's id without setting the mod up again, so each reply names its own file.
+    memoryFile = dataDir && sessionId ? `${dataDir}/${sessionId}.json` : undefined
+    // With the id unread there is no file and no record, so the idle compaction stays out until the next reply.
+    await update($, lastReply, () => (sessionId ? { sessionId, at } : null)).catch(() => undefined)
     // A reading from before this reply holds an older expiry: the countdown runs from the reply until a new one.
     live.reportedCache = undefined
     live.sharedPlan = undefined
@@ -634,8 +662,12 @@ export const register: Register = (on, options) => {
     const verb = e.args.trim() || (e.origin?.kind === 'bridge' ? 'phone' : '')
     if (verb === 'phone') {
       await refreshRows($)
-      const [shown, since] = await Promise.all([read($, budgets), read($, awayState)])
-      const text = phoneText(shown, await $.clock.now(), since)
+      const [shown, since, growth] = await Promise.all([
+        read($, budgets),
+        read($, awayState),
+        growthOnScreen($),
+      ])
+      const text = phoneText(shown, await $.clock.now(), since, growth)
       return { text: `${text}\n/session-facts help for more` }
     }
     if (verb !== 'settings') return { text: HELP }

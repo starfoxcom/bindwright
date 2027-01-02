@@ -201,7 +201,8 @@ test("a step without an id lines up by its label wherever it sits", { skip }, ()
     assert.equal(r.out.case, "merged");
     const close = r.out.steps["close-session"];
     // The flag reaches the commit step alone; the untouched git status step follows its removal.
-    assert.deepEqual(close.map((step) => [step.step, step.orCleanTree]), [["a commit", true]]);
+    assert.deepEqual(close.map((step) => [step.id, step.orCleanTree]),
+      [["commit", true], ["leftover-branches", undefined]]);
   });
 });
 

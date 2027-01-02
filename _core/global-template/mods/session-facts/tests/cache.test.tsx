@@ -107,7 +107,8 @@ function world(on: On, env: Record<string, string> = {}) {
   // The data folder, keyed with forward slashes; usage-guard's pause file only when a test puts it there.
   // The engine's global config, which it writes at first start.
   const files = new Map<string, string>([['C:/Users/me/.claude.json', '{}']])
-  on('session.id', () => ({ value: 's1' }))
+  const session = { id: 's1' }
+  on('session.id', () => ({ value: session.id }))
   on('fs.read', ($, e) => {
     const path = e.path.replaceAll('\\', '/')
     // The mod's manifest, wherever the plugin root is, under the key `plugin.json`.
@@ -139,7 +140,7 @@ function world(on: On, env: Record<string, string> = {}) {
   on('turn.complete', () => ({ text: '' }))
   on('classic.Stop', () => ({}) as never)
   on('ui.render', () => ({ type: 'Box', children: [] }) as never)
-  return { clock, reply, transcript, files, compactions, hold, usage, settings, runs }
+  return { session, clock, reply, transcript, files, compactions, hold, usage, settings, runs }
 }
 
 // A streaming event runs only as it is read.
@@ -344,6 +345,20 @@ test('each reply is remembered in the data folder', async ($, on) => {
   expect(parseMemory(files.get(MEMORY) ?? '')).toEqual(
     expect.objectContaining({ lastResponseAt: NOW, lifetimeMs: HOUR, lastModel: 'claude-opus-5-5' }),
   )
+})
+
+test('a reply after a /clear is remembered under the new session, not the ended one', async ($, on) => {
+  const { files, session } = world(on)
+  await start($)
+  await turn($)
+  const ended = files.get(MEMORY)
+  // A /clear moves the id in the same process, with no second session.start.
+  session.id = 's2'
+  files.delete(MEMORY)
+  await turn($)
+  expect(ended).toBeDefined()
+  expect(files.has(MEMORY)).toBe(false)
+  expect(parseMemory(files.get(MEMORY.replace('s1', 's2')) ?? '')?.lastResponseAt).toBe(NOW)
 })
 
 test('the cache lifetime saved in the settings file starts the countdown', async ($, on) => {
@@ -655,6 +670,43 @@ test('a module left running by a hot reload never compacts past a newer reply', 
   await clock.advance(55 * MINUTE + 30_000)
   expect(compactions).toEqual([])
 })
+
+test('a session the last reply was not in is never compacted on idle', async ($, on) => {
+  const { clock, compactions, files, session } = world(on)
+  await start($)
+  await turn($)
+  const remembered = files.get(MEMORY)
+  // A /clear or an in-process resume, with no reply in the new session yet.
+  session.id = 's2'
+  await clock.advance(55 * MINUTE + 30_000)
+  expect(files.get(MEMORY)).toBe(remembered)
+  expect(compactions).toEqual([])
+})
+
+// A module left running by a hot reload, once the newer one handled a reply in another session.
+const AFTER_A_REPLY_ELSEWHERE: [string, string][] = [
+  ['the session that got it stays open', 's2'],
+  ['the earlier session is opened again', 's1'],
+]
+for (const [name, openId] of AFTER_A_REPLY_ELSEWHERE) {
+  test(`after a reply in another session, ${name}: no compaction on idle`, async ($, on) => {
+    const { clock, compactions, files, session } = world(on)
+    // What the newer module records for its own replies.
+    let newer: { sessionId: string; at: number } | undefined
+    on('state.get', { plugin: 'session-facts', key: 'lastReply' }, ($, e, next) =>
+      newer ? ({ value: { value: newer, version: 2 } } as never) : next(e))
+    await start($)
+    await turn($)
+    const remembered = files.get(MEMORY)
+    session.id = 's2'
+    await clock.advance(30 * MINUTE)
+    newer = { sessionId: 's2', at: NOW + 30 * MINUTE }
+    session.id = openId
+    await clock.advance(25 * MINUTE + 30_000)
+    expect(files.get(MEMORY)).toBe(remembered)
+    expect(compactions).toEqual([])
+  })
+}
 
 test('a compaction another module started since the reply keeps this one out', async ($, on) => {
   const { clock, files, compactions } = world(on)

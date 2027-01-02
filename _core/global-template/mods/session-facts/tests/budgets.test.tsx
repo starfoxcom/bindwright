@@ -292,7 +292,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     const props = async (key: string) =>
       ((await ui.find({ key })) as never as { props: Record<string, unknown> } | undefined)?.props
     expect((await props('session-facts-row'))?.flexWrap).toBe('wrap')
-    for (const key of ['session-facts-chip-0', 'session-facts-chip-1', 'session-facts-chip-2'])
+    for (const key of ['session-facts-row-chip-0', 'session-facts-row-chip-1', 'session-facts-row-chip-2'])
       expect(await props(key)).toEqual(expect.objectContaining({ flexShrink: 1, minWidth: 0 }))
     const week = (await ui.find({ type: 'Text', text: /week 20%/ })) as never as { props: Record<string, unknown> }
     expect(week.props.wrap).toBe('truncate-end')

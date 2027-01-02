@@ -35,6 +35,17 @@ test("the sitemap on disk is the one the generator writes", () => {
   assert.equal(readFileSync(join(page, "..", "sitemap.xml"), "utf8").replace(/\r\n/g, "\n"), sitemap());
 });
 
+// Most screen readers do not announce the line drawn through the old way, so a hidden label says it.
+test("each item of What changes says in text which part is the old way, in every language", () => {
+  const label = /^<span class="visually-hidden"[^>]*>([^<]+)<\/span>\s*<span class="was"/;
+  for (const { code, folder } of LANGUAGES) {
+    const list = read(`${folder}index.html`).match(/<section class="changes"[\s\S]*?<\/section>/)[0];
+    const items = list.split(/<li\b[^>]*>/).slice(1);
+    assert.ok(items.length > 0, code);
+    for (const item of items) assert.match(item, label, code);
+  }
+});
+
 for (const { code, folder } of translated) {
   const words = DICTIONARIES[code];
 

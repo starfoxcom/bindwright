@@ -8,6 +8,37 @@ Earlier conversational `v17` and `v18` mentions never shipped as standalone arti
 
 New entries go in `changelog.d/`, one file per pull request; the release folds them in here.
 
+## [v9.0.0] — 2027-01-02
+
+Closing a session now cleans up the branches that closed pull requests left on GitHub, a line above the prompt shows how long your session has become, and a self-hosted review runner needs its programs on its own PATH.
+
+### Breaking
+
+- **A self-hosted runner needs the review's programs on its own PATH.** The review workflows now empty `BASH_ENV` for their steps, since a file it names could put a version manager back in front at every step and let a pull request's own files pick the Python. A runner that finds `python3`, `gh`, `jq` or another program only through such a file therefore stops reviewing after the update. Before you update, put the programs that `.github/review-gate.yml` lists on the PATH the runner starts with, for example with a `PATH=` line in the `.env` file in the runner's folder, and restart the runner. GitHub's own machines need nothing. Own docs to check: `install each on a self-hosted one`.
+
+### Added
+
+- **Closing a session finds the branches that pull requests closed unmerged left on GitHub** (`skill-check` 1.4.0 checks the step ran). GitHub deletes a branch by itself only when its pull request merges, so the branch of one closed without merging stayed until someone removed it by hand. `/close-session` now runs `.github/scripts/leftover_branches.py`, which prints a delete command for a branch only when your account opened every pull request from it, each was closed unmerged, and nothing was pushed to it since. It names a branch it is not sure about, such as one that looks long-lived, with the reason it stays. The command deletes the branch only while it still sits at the commit that was checked, and the session runs it itself, so your own deny rules still hold. `/bindwright:update` names a rule or workflow of the project's own that does this job and leaves it in place, so you can take it out once the new step has deleted a branch there.
+- **A line that shows how long your session has become.** The `session-facts` mod (1.11.0) now keeps the session's compactions, its transcript's size and its age in days above the prompt, with a word on what they add up to, from short, average and long to massive and titanic. A figure turns yellow at 10 compactions or 100 MB and red at 40 compactions or 400 MB, since a long session's transcript grows by about 10 MB per compaction. Until now only the card that suggests a fresh session told you, each time one of its levels was crossed; its levels stay as they were. `/session-facts phone` shows the line too (#2416).
+
+### Changed
+
+- **Every project on GitHub is told to delete the work branch of a pull request it closes unmerged.** The step lived only in `review-tiers.md`, which a project without AI reviews never gets. It is now in `git.md` too, which also says never to delete a long-lived branch that way. `review-tiers.md` and the `ci-watch` message at the 10th red round now say so as well. Own docs to check: `lives in this repo rather than a fork`.
+
+### Fixed
+
+- **A pull request has fewer ways to pick the review's Python on a self-hosted runner.** A temp folder mounted `noexec` made bash skip the script that starts the chosen Python, so the pull request's own files could choose again. The step now tries that script first, and stops with a message that names the folder when a version manager sits in between. Two rare setups stay open: such a folder together with an empty entry at the front of PATH, and a `python3` wrapper that starts Python under its own name (#2446).
+- **Fewer deep reviews that fail before they start leave an earlier pass standing.** When the run failed before it named the pull request's commit, as on a runner without Python, the `Review gate` kept the last result and the pull request could merge. The last job now finds the commit itself and fails the gate, with a commit status alone when Python does not run there. The earlier pass still stands when the asker's access cannot be looked up or GitHub does not answer the last job, and it counts again when only that status was written and a routine review of the commit finishes later. A later request that had already finished has to be asked for again.
+- **The gate no longer blames a missing `python3` when Python runs but could not be set up.** With a full disk, say, it now names the failed setup and points to the step's log.
+- **The changelog page's group headings are easier to spot.** "Added", "Changed", "Fixed" and the rest are now larger than the entries under them. They are no longer set in small grey capitals, a style the other pages had already dropped.
+- **A pull request that needs no research opens with `--assignee @me` too** (`ci-watch` 1.16.11). The `@` made the mod unable to read the command, so a cascade, a docs-only PR or a step of a Bindwright update was asked for five web lookups until the flag was dropped.
+- **A branch delete that names the commit it expects is not held while a pull request waits for research** (`ci-watch` 1.16.12). The mod could not read `git push --force-with-lease=<branch>:<commit> origin --delete <branch>`, so it counted it as new work on the pull request.
+- **A screen reader can tell the old way from the new one on the landing page.** Each crossed-out line under "What changes" now starts with "Before:", or "Antes:" in Spanish, which only a screen reader says, since most of them skip the line drawn through the text. The page looks the same.
+- **The prompt cache's countdown survives a reload after a `/clear`** (`session-facts` 1.11.1). The mod kept saving the last reply's time under the session that had ended, so a reload in the new session lost the countdown, and the old session's file held another session's time. The compaction of a big conversation left idle now also runs only while the session that got the last reply is the open one.
+- **Settling a clash in an update no longer leaves a comment half old and half new.** When an update clashed with part of a comment or paragraph the project had changed, only the clashing lines were settled, and the project's other lines around them could contradict the new text. `/bindwright:update` now reads the whole comment, paragraph or function around a clash and settles what no longer fits along with it.
+- **An update on Windows no longer stops on a `helper.json` with no real change.** Copying the file over one that already said the same changed only its line endings, which git could show as a change and then refuse to switch branches. The update now copies it only when the content differs.
+- **The release rule no longer names a review check in projects that have none.** It said that any workflow change made on a feature branch fails the review check, which is not so, and projects without the AI review read it too. Now only a project whose AI review runs in CI reads what a changed review workflow does to its review, and a project that runs no GitHub Actions no longer gets the part about workflow files at all, in the release rule or the Git rule. Own docs to check: `fails the review check`, `will fail that check`.
+
 ## [v8.35.1] — 2027-01-01
 
 On a self-hosted runner, a pull request can no longer pick the Python its review runs, and an update says where each workflow file lands and raises fewer clashes over text a file already has.
