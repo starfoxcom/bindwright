@@ -40,7 +40,7 @@ test("each item of What changes says in text which part is the old way, in every
   const label = /^<span class="visually-hidden"[^>]*>([^<]+)<\/span>\s*<span class="was"/;
   for (const { code, folder } of LANGUAGES) {
     const list = read(`${folder}index.html`).match(/<section class="changes"[\s\S]*?<\/section>/)[0];
-    const items = list.split("<li>").slice(1);
+    const items = list.split(/<li\b[^>]*>/).slice(1);
     assert.ok(items.length > 0, code);
     for (const item of items) assert.match(item, label, code);
   }
