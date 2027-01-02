@@ -161,6 +161,8 @@ jobs:
       # folder with a script that starts it goes first on PATH, so each later step of the job runs
       # that one. A link in its place would leave the virtual environment the program may be in.
       # Bash skips a script it may not run and takes the next python3, so the script is tried first.
+      # Where it does not run, as in a temp folder mounted noexec, the job goes on only when the
+      # python3 on PATH is that program itself, with no version manager in between.
       - name: Pin the runner's Python
         id: runner-python
         working-directory: /
@@ -176,6 +178,9 @@ jobs:
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
           if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
             echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
             exit 1
           fi
@@ -325,6 +330,9 @@ jobs:
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
           if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
             echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
             exit 1
           fi
@@ -431,6 +439,9 @@ jobs:
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
           if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
             echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
             exit 1
           fi
@@ -617,6 +628,9 @@ jobs:
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
           if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
             echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
             exit 1
           fi
@@ -849,6 +863,9 @@ jobs:
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
           if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
             echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
             exit 1
           fi
@@ -3250,6 +3267,9 @@ jobs:
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
           if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
             echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
             exit 1
           fi
