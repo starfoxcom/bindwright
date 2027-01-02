@@ -145,10 +145,13 @@ const ROWS = [
     lines: ["  PR #780: feature/moved: it moved after the pull request closed"] },
   { name: "a branch whose pull request someone else opened stays",
     branches: [ref("feature/theirs", [pull(790, "CLOSED", { author: "bob" })])],
-    lines: ["  PR #790: feature/theirs: the signed-in account did not open the pull request"] },
+    lines: ["  PR #790: feature/theirs: another account opened a pull request from it"] },
   { name: "a branch whose author's account was deleted stays",
     branches: [ref("feature/ghost", [pull(791, "CLOSED", { author: null })])],
-    lines: ["  PR #791: feature/ghost: the signed-in account did not open the pull request"] },
+    lines: ["  PR #791: feature/ghost: another account opened a pull request from it"] },
+  { name: "a branch that someone else opened an earlier pull request from stays",
+    branches: [ref("feature/shared", [pull(793, "CLOSED"), pull(792, "CLOSED", { author: "bob" })])],
+    lines: ["  PR #793: feature/shared: another account opened a pull request from it"] },
   { name: "the base of another pull request stays",
     branches: [ref("feature/base", [pull(800, "CLOSED")])],
     based: { "feature/base": [805] },
@@ -196,11 +199,10 @@ const ROWS = [
   { name: "a branch named 123 is safe to delete",
     branches: [ref("123", [pull(830, "CLOSED")])],
     lines: safeLines(830, "123") },
-  { name: "a branch with more than 20 pull requests stays",
+  { name: "a branch with more pull requests than one query reads is not listed",
     branches: [ref("feature/busy", Array.from({ length: 20 }, (_, i) => pull(900 - i, "CLOSED")),
       { total: 21 })],
-    lines: ["  PR #900: feature/busy: "
-      + "more than 20 pull requests came from it, so it looks long-lived"] },
+    absent: ["feature/busy"] },
 ];
 
 for (const row of ROWS) {
@@ -239,7 +241,7 @@ test("every branch is judged across several pages of refs", { skip }, () => {
 test("no leftover branches says so and exits 0", { skip }, () => {
   const out = runTool({ branches: [ref("feature/open", [pull(850, "OPEN")])] });
   assert.equal(out.status, 0, out.stderr);
-  assert.equal(out.stdout, "No branches are left over from pull requests closed unmerged.\n");
+  assert.equal(out.stdout, "Found no branches left over from pull requests closed unmerged.\n");
 });
 
 test("a failing gh call exits 1 with one line and no traceback", { skip }, () => {

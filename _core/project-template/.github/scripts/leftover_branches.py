@@ -132,27 +132,27 @@ def is_protected(branch: dict) -> bool:
 def judge(branch: dict, repo: Repo) -> Optional[Verdict]:
     """A Verdict when every pull request from the branch was closed unmerged, otherwise None.
 
+    A branch with more pull requests than one query reads gets None too, since an unread one may have merged.
     One merge is enough to leave a branch out: a branch that is promoted through pull requests, such
     as `staging`, sits at its merged pull request's head, and GitHub itself can delete the others.
     """
     name, tip = branch["name"], branch["target"]["oid"]
     pulls = branch["associatedPullRequests"]
     nodes = pulls["nodes"]
-    if name == repo.default or not nodes or any(pull["state"] != "CLOSED" for pull in nodes):
+    if name == repo.default or not nodes or pulls["totalCount"] > len(nodes):
+        return None
+    if any(pull["state"] != "CLOSED" for pull in nodes):
         return None
     if is_protected(branch):
         return Verdict(name, tip, nodes[0], "a branch rule covers it")
-    if pulls["totalCount"] > len(nodes):
-        reason = "more than 20 pull requests came from it, so it looks long-lived"
-        return Verdict(name, tip, nodes[0], reason)
     if LONG_LIVED_NAME.fullmatch(name):
         return Verdict(name, tip, nodes[0], "its name is one that long-lived branches have")
+    if any((pull["author"] or {}).get("login") != repo.viewer for pull in nodes):
+        return Verdict(name, tip, nodes[0], "another account opened a pull request from it")
     matching = [pull for pull in nodes if pull["headRefOid"] == tip]
     if not matching:
         return Verdict(name, tip, nodes[0], "it moved after the pull request closed")
     pull = matching[0]
-    if (pull["author"] or {}).get("login") != repo.viewer:
-        return Verdict(name, tip, pull, "the signed-in account did not open the pull request")
     if not SAFE_NAME.fullmatch(name):
         return Verdict(name, tip, pull, "its name holds more than letters, digits and . _ / -")
     base = newest_base_pull(repo, name)
@@ -205,7 +205,7 @@ def describe(verdicts: list[Verdict]) -> str:
     stays = [verdict for verdict in verdicts if verdict.reason is not None]
     lines = (leftover_lines(leftovers) if leftovers else []) + (stay_lines(stays) if stays else [])
     if not lines:
-        return "No branches are left over from pull requests closed unmerged."
+        return "Found no branches left over from pull requests closed unmerged."
     return "\n".join(lines)
 
 
