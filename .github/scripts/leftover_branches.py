@@ -35,8 +35,8 @@ BASE_PULLS = """query($owner: String!, $name: String!, $branch: String!) {
     pullRequests(baseRefName: $branch, first: 1,
                  orderBy: {field: CREATED_AT, direction: DESC}) {
       totalCount nodes { number } } } }"""
-# A name with any other character is never printed: the command must stay literal in every shell.
-SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
+# A name that does not match is never printed: the command must stay literal in every shell.
+SAFE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]*")
 UNSAFE_NAME = "a branch with an unusual name"
 # Names that branches kept for good usually have.
 LONG_LIVED_NAME = re.compile(
@@ -53,7 +53,7 @@ class Repo(NamedTuple):
 
 
 class Verdict(NamedTuple):
-    """A branch whose pull requests were closed unmerged. `reason` is None when it is safe to delete."""
+    """A branch whose pull requests were closed unmerged, safe to delete when `reason` is None."""
 
     branch: str
     tip: str
@@ -120,7 +120,7 @@ def covers_every_branch(rule: dict) -> bool:
 
 
 def is_protected(branch: dict) -> bool:
-    """True when a rule is aimed at the branch, or one for every branch guards it from a delete.
+    """True under classic protection, a ruleset not set to all branches, or a rule in GUARDED_RULES.
 
     GitHub shows `branchProtectionRule` to admins only, and `refUpdateRule` to everyone it binds.
     """
@@ -132,7 +132,7 @@ def is_protected(branch: dict) -> bool:
 def judge(branch: dict, repo: Repo) -> Optional[Verdict]:
     """A Verdict when every pull request from the branch was closed unmerged, otherwise None.
 
-    A branch with more pull requests than one query reads gets None too, since an unread one may have merged.
+    More pull requests than one query reads give None too, since an unread one may have merged.
     One merge is enough to leave a branch out: a branch that is promoted through pull requests, such
     as `staging`, sits at its merged pull request's head, and GitHub itself can delete the others.
     """
@@ -143,23 +143,22 @@ def judge(branch: dict, repo: Repo) -> Optional[Verdict]:
         return None
     if any(pull["state"] != "CLOSED" for pull in nodes):
         return None
+    newest = nodes[0]
     if is_protected(branch):
-        return Verdict(name, tip, nodes[0], "a branch rule covers it")
+        return Verdict(name, tip, newest, "a branch rule covers it")
     if LONG_LIVED_NAME.fullmatch(name):
-        return Verdict(name, tip, nodes[0], "its name is one that long-lived branches have")
+        return Verdict(name, tip, newest, "its name is one that long-lived branches have")
     if any((pull["author"] or {}).get("login") != repo.viewer for pull in nodes):
-        return Verdict(name, tip, nodes[0], "another account opened a pull request from it")
-    matching = [pull for pull in nodes if pull["headRefOid"] == tip]
-    if not matching:
-        return Verdict(name, tip, nodes[0], "it moved after the pull request closed")
-    pull = matching[0]
+        return Verdict(name, tip, newest, "another account opened a pull request from it")
+    if newest["headRefOid"] != tip:
+        return Verdict(name, tip, newest, "it moved after the pull request closed")
     if not SAFE_NAME.fullmatch(name):
-        return Verdict(name, tip, pull, "its name holds more than letters, digits and . _ / -")
+        return Verdict(name, tip, newest, "its name is not safe to print in a command")
     base = newest_base_pull(repo, name)
     if base is not None:
         reason = f"pull request #{base} targeted it, so it may be long-lived"
-        return Verdict(name, tip, pull, reason)
-    return Verdict(name, tip, pull, None)
+        return Verdict(name, tip, newest, reason)
+    return Verdict(name, tip, newest, None)
 
 
 def find_verdicts(repo: Repo, branches: list[dict]) -> list[Verdict]:
