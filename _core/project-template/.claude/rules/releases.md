@@ -66,12 +66,21 @@ The hotfix or release is done only when the cascade PR is merged and its branch 
 
 ## Workflow file changes
 
-Review workflows triggered by a comment on a PR's conversation or by a schedule run the copy on the GitHub default branch, and the review app refuses its token to a run whose copy of the review workflow differs from that copy, so its review is never posted.
+GitHub runs a workflow started by a schedule or by a comment on a PR's conversation from the copy on its default branch, so a change to one does nothing until it is there.
+<!-- TOGGLE:github_actions_routine_review START -->
+The review app also refuses its token to a run whose copy of `claude-code-review.yml` differs from that branch's copy, so its review is never posted.
+<!-- TOGGLE:github_actions_routine_review END -->
 <!-- TOGGLE:default_branch_is_dev START -->
-Because `{{DEV_BRANCH}}` is the default branch, workflow changes are ordinary work PRs into `{{DEV_BRANCH}}`. They reach `{{MAIN_BRANCH}}` with the next release. A hotfix cut while `{{DEV_BRANCH}}` holds unreleased workflow changes will fail that check; release first, then cut the hotfix.
+Because `{{DEV_BRANCH}}` is the default branch, workflow changes are ordinary work PRs into `{{DEV_BRANCH}}`. They reach `{{MAIN_BRANCH}}` with the next release.
+<!-- TOGGLE:github_actions_routine_review START -->
+A hotfix cut while `{{DEV_BRANCH}}` holds an unreleased change to `claude-code-review.yml` fails its review; release first, then cut the hotfix.
+<!-- TOGGLE:github_actions_routine_review END -->
 <!-- TOGGLE:default_branch_is_dev END -->
 <!-- TOGGLE:default_branch_is_dev:off START -->
-Because `{{MAIN_BRANCH}}` is the default branch, a change to `.github/workflows/` lands on `{{MAIN_BRANCH}}` first as a `hotfix/<name>` PR, then cascades to `{{DEV_BRANCH}}`. A workflow change made on a feature branch fails the review check.
+Because `{{MAIN_BRANCH}}` is the default branch, a change to `.github/workflows/` lands on `{{MAIN_BRANCH}}` first as a `hotfix/<name>` PR, then cascades to `{{DEV_BRANCH}}`.
+<!-- TOGGLE:github_actions_routine_review START -->
+A change to `claude-code-review.yml` made on a feature branch fails its review.
+<!-- TOGGLE:github_actions_routine_review END -->
 Before the first release, while `{{MAIN_BRANCH}}` does not hold the code the checks work on yet, a workflow that checks it cannot pass there, so a workflow change is ordinary work into `{{DEV_BRANCH}}`. A workflow that GitHub starts only from the default branch's copy, as with a schedule or a comment on a PR's conversation, never starts from there, so it goes to `{{MAIN_BRANCH}}` even then.
 <!-- TOGGLE:github_actions_routine_review START -->
 So do both AI review workflows: `claude.yml` starts on such a comment, and the review app compares `claude-code-review.yml` with the default branch's copy.
