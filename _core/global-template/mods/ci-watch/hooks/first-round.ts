@@ -146,7 +146,7 @@ const NOT_PLAIN =
   ' This command was not checked for any exemption. They are checked only for a command on the Bash tool ' +
   'that starts with `gh pr create`, or with only a `cd <absolute path> &&` into the folder the shell is in ' +
   'already before it, and holds nothing but words, each either bare, of ASCII letters, digits and ' +
-  '`_ . / : = -`, or one whole quoted word of printable ASCII, with no `$`, no backtick and no backslash ' +
+  '`_ . / : = @ -`, or one whole quoted word of printable ASCII, with no `$`, no backtick and no backslash ' +
   'before `$`, a backtick, `"` or `\\` inside double quotes.'
 
 // One entry per main-session push the check found changing a PR's own work, its command, until that push's run is

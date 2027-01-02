@@ -864,6 +864,13 @@ const OPENING_ROWS: OpeningRow[] = [
     command: 'gh pr create --repo o/r --head feature/x --title "t`git switch -q x`"',
     refused: true,
   },
+  { name: 'a cascade assigned to @me opens', state: CASCADE, command: `${OPEN} --assignee @me`, refused: false },
+  {
+    name: 'an assignee the shell would expand is refused',
+    state: CASCADE,
+    command: `${OPEN} --assignee @$USER`,
+    refused: true,
+  },
   {
     name: 'the PowerShell tool is refused',
     state: CASCADE,
