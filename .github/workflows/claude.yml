@@ -178,6 +178,8 @@ jobs:
       # folder with a script that starts it goes first on PATH, so each later step of the job runs
       # that one. A link in its place would leave the virtual environment the program may be in.
       # Bash skips a script it may not run and takes the next python3, so the script is tried first.
+      # Where it does not run, as in a temp folder mounted noexec, the job goes on only when the
+      # python3 on PATH is that program itself, with no version manager in between.
       - name: Pin the runner's Python
         id: runner-python
         working-directory: /
@@ -193,6 +195,9 @@ jobs:
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
           if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
             echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
             exit 1
           fi
@@ -280,6 +285,9 @@ jobs:
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
           if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
             echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
             exit 1
           fi
@@ -583,6 +591,9 @@ jobs:
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
           if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
             echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
             exit 1
           fi
@@ -2022,6 +2033,9 @@ jobs:
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
           if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
             echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
             exit 1
           fi
@@ -2186,10 +2200,11 @@ jobs:
       checks: write
       statuses: write
     steps:
-      # The order stamp is the time of the request, in nanoseconds: it outranks
-      # every result from before the request, and no run asked for after it. A
-      # re-run was asked for after every result stored by now, its own first
-      # attempt's included, so its stamp is raised just above the stored one.
+      # The order stamp is the time of the request, in nanoseconds, raised just
+      # above the one stored on the gate: a run asked for earlier can have joined
+      # the review group after this request, or on a machine whose clock is ahead,
+      # and a re-run follows its own first attempt. So a later request that has
+      # finished by now has to be asked for again, and no older pass stays.
       - name: Find the commit when the hold job did not
         id: pr-head
         if: needs.hold.outputs.head_sha == ''
@@ -2205,14 +2220,12 @@ jobs:
             read -r head base < <(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '"\(.head.sha) \(.base.sha)"') || true
             [[ $head =~ ^[0-9a-f]{40}$ && $base =~ ^[0-9a-f]{40}$ ]] || continue
             stamp=$(date -d "$ASKED_AT" +%s)000000000
-            if [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then
-              state=$(gh api "repos/$REPO/commits/$head/check-runs?check_name=Review%20gate&per_page=100" \
-                --jq '[.check_runs[] | select(.name == "Review gate")] | max_by(.id) | .external_id // ""') || continue
-              stored=$(printf '%s' "$state" | sed -n 's/.*deep_by=\([0-9]*\)\..*/\1/p')
-              # At most 19 digits, the first below 9, so bash's 64-bit sum holds.
-              if [[ $stored =~ ^[0-8]?[0-9]{1,18}$ ]] && (( stamp <= 10#$stored )); then
-                stamp=$((10#$stored + 1))
-              fi
+            state=$(gh api "repos/$REPO/commits/$head/check-runs?check_name=Review%20gate&per_page=100" \
+              --jq '[.check_runs[] | select(.name == "Review gate")] | max_by(.id) | .external_id // ""') || continue
+            stored=$(printf '%s' "$state" | sed -n 's/.*deep_by=\([0-9]*\)\..*/\1/p')
+            # At most 19 digits, the first below 9, so bash's 64-bit sum holds.
+            if [[ $stored =~ ^[0-8]?[0-9]{1,18}$ ]] && (( stamp <= 10#$stored )); then
+              stamp=$((10#$stored + 1))
             fi
             printf '%s\n' "head_sha=$head" "base_sha=$base" "stamp=$stamp" >> "$GITHUB_OUTPUT"
             exit 0
@@ -2236,6 +2249,9 @@ jobs:
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
           if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
             echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
             exit 1
           fi
@@ -2254,6 +2270,8 @@ jobs:
       # sets a failed commit status of its name: a required name passes only when
       # its check and its newest status both do. It leaves the check and the facts
       # stored there to the gate script, whose next write sets the status again.
+      # Only this status blocks the merge here, so it is tried three times, which
+      # is safe since a second one says the same.
       - name: Fail the gate when its script cannot run
         if: ${{ !cancelled() && steps.runner-python.outcome == 'failure' }}
         shell: bash
@@ -2265,14 +2283,28 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           summary="The deep review's verdict could not be read or written. See the step \"Pin the runner's Python\" in the run's log, fix the runner, then ask again with a comment starting with \`@claude review this PR\`."
-          gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" -f state=failure -f context="Review gate" \
-            -f "description=$REASON, so the deep review did not count" -f "target_url=$RUN_URL" > /dev/null
+          failed=no
+          for delay in 0 5 10; do
+            sleep "$delay"
+            if gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" -f state=failure -f context="Review gate" \
+                -f "description=$REASON, so the deep review did not count" -f "target_url=$RUN_URL" > /dev/null; then
+              failed=yes
+              break
+            fi
+          done
           # Only a project with `checks: two` has this older check.
-          older=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=Claude%20On-Demand&per_page=100" \
-            --jq '[.check_runs[] | select(.name == "Claude On-Demand")] | first | .id // empty')
-          if [ -n "$older" ]; then
+          fail_older() {
+            local older
+            older=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=Claude%20On-Demand&per_page=100" \
+              --jq '[.check_runs[] | select(.name == "Claude On-Demand")] | first | .id // empty') || return 1
+            [ -n "$older" ] || return 0
             gh api -X PATCH "repos/$REPO/check-runs/$older" -f status=completed -f conclusion=failure \
               -f "output[title]=🔴 $REASON" -f "output[summary]=$summary" > /dev/null
+          }
+          fail_older || echo "::warning::Could not read or fail the check Claude On-Demand, so an earlier result there stands"
+          if [ "$failed" = no ]; then
+            echo "::error::$REASON, and the failed Review gate status could not be written, so an earlier result there stands although the deep review did not count. $summary"
+            exit 1
           fi
           echo "::error::$REASON, so the Review gate was failed without a verdict. $summary"
 
