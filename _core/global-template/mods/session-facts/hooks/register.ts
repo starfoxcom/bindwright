@@ -179,6 +179,8 @@ const live: {
   // The set-up this load ran or is running, which every caller waits for.
   setUp?: Promise<void>
   lastResponseAt?: number
+  // The session this process's last reply came in: a /clear or an in-process resume moves the id after it.
+  repliedIn?: string
   // A response came in this process (the remembered `lastResponseAt` may be from before it).
   hasReplied: boolean
   // The main conversation's last compaction.
@@ -366,12 +368,14 @@ async function idleCompact($: EngineInterface): Promise<void> {
   // after the wake starts the count over.
   const wakeAt = await readPausedUntil($)
   if (wakeAt !== undefined && wakeAt > (live.lastResponseAt ?? 0)) return
-  // A hot reload leaves this module's timer running beside the new one's: go on only while the session's
-  // memory file still holds this reply, which every newer reply rewrites.
+  // A hot reload leaves this module's timer running beside the new one's: go on only while the memory file of
+  // the reply's session still holds this reply, which every newer reply in that session rewrites.
   const saved = memoryFile ? parseMemory(String(await $.fs.read(memoryFile).catch(() => ''))) : undefined
   if (saved?.lastResponseAt !== live.lastResponseAt) return
   // A compaction any module started since the reply, and one this module started during the reads above.
   if ((await compactionStartedAt($)) >= (live.lastResponseAt ?? 0)) return
+  // The compaction acts on the session open now, so the last read makes sure the reply was in that one.
+  if ((await $.session.id()) !== live.repliedIn) return
   if (live.idleTriedFor === live.lastResponseAt) return
   live.idleTriedFor = live.lastResponseAt
   await $.session.compact().catch(() => undefined)
@@ -603,7 +607,8 @@ function registerTurns(on: Parameters<Register>[0]): void {
     live.hasReplied = true
     live.lastResponseAt = await $.clock.now()
     // A /clear moves the session's id without setting the mod up again, so each reply names its own file.
-    if (dataDir) memoryFile = `${dataDir}/${await $.session.id()}.json`
+    live.repliedIn = await $.session.id()
+    if (dataDir) memoryFile = `${dataDir}/${live.repliedIn}.json`
     // A reading from before this reply holds an older expiry: the countdown runs from the reply until a new one.
     live.reportedCache = undefined
     live.sharedPlan = undefined

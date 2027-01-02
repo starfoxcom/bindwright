@@ -671,6 +671,18 @@ test('a module left running by a hot reload never compacts past a newer reply', 
   expect(compactions).toEqual([])
 })
 
+test('a session the last reply was not in is never compacted on idle', async ($, on) => {
+  const { clock, compactions, files, session } = world(on)
+  await start($)
+  await turn($)
+  const remembered = files.get(MEMORY)
+  // A /clear or an in-process resume: the newer module's replies go to the new session's file.
+  session.id = 's2'
+  await clock.advance(55 * MINUTE + 30_000)
+  expect(files.get(MEMORY)).toBe(remembered)
+  expect(compactions).toEqual([])
+})
+
 test('a compaction another module started since the reply keeps this one out', async ($, on) => {
   const { clock, files, compactions } = world(on)
   await start($)
