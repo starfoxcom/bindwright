@@ -676,30 +676,37 @@ test('a session the last reply was not in is never compacted on idle', async ($,
   await start($)
   await turn($)
   const remembered = files.get(MEMORY)
-  // A /clear or an in-process resume: the newer module's replies go to the new session's file.
+  // A /clear or an in-process resume, with no reply in the new session yet.
   session.id = 's2'
   await clock.advance(55 * MINUTE + 30_000)
   expect(files.get(MEMORY)).toBe(remembered)
   expect(compactions).toEqual([])
 })
 
-test('a session opened again after a reply in another one is not compacted on idle', async ($, on) => {
-  const { clock, compactions, files, session } = world(on)
-  // What the newer module of a hot reload records for its own replies.
-  let newer: { sessionId: string; at: number } | undefined
-  on('state.get', { plugin: 'session-facts', key: 'lastReply' }, ($, e, next) =>
-    newer ? ({ value: { value: newer, version: 2 } } as never) : next(e))
-  await start($)
-  await turn($)
-  const remembered = files.get(MEMORY)
-  session.id = 's2'
-  await clock.advance(30 * MINUTE)
-  newer = { sessionId: 's2', at: NOW + 30 * MINUTE }
-  session.id = 's1'
-  await clock.advance(25 * MINUTE + 30_000)
-  expect(files.get(MEMORY)).toBe(remembered)
-  expect(compactions).toEqual([])
-})
+// A module left running by a hot reload, once the newer one handled a reply in another session.
+const AFTER_A_REPLY_ELSEWHERE: [string, string][] = [
+  ['the session that got it stays open', 's2'],
+  ['the earlier session is opened again', 's1'],
+]
+for (const [name, openId] of AFTER_A_REPLY_ELSEWHERE) {
+  test(`after a reply in another session, ${name}: no compaction on idle`, async ($, on) => {
+    const { clock, compactions, files, session } = world(on)
+    // What the newer module records for its own replies.
+    let newer: { sessionId: string; at: number } | undefined
+    on('state.get', { plugin: 'session-facts', key: 'lastReply' }, ($, e, next) =>
+      newer ? ({ value: { value: newer, version: 2 } } as never) : next(e))
+    await start($)
+    await turn($)
+    const remembered = files.get(MEMORY)
+    session.id = 's2'
+    await clock.advance(30 * MINUTE)
+    newer = { sessionId: 's2', at: NOW + 30 * MINUTE }
+    session.id = openId
+    await clock.advance(25 * MINUTE + 30_000)
+    expect(files.get(MEMORY)).toBe(remembered)
+    expect(compactions).toEqual([])
+  })
+}
 
 test('a compaction another module started since the reply keeps this one out', async ($, on) => {
   const { clock, files, compactions } = world(on)
