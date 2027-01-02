@@ -287,15 +287,15 @@ test('the session line names the figures, each in the tone of its own level, and
     ['3 MB transcript', undefined],
     ['short', undefined],
   ])
-  expect(said({ ...grown(9, 250), firstAt: NOW - DAY })).toEqual([
+  expect(said({ ...grown(9, 100), firstAt: NOW - DAY })).toEqual([
     ['9 compactions', undefined],
-    ['250 MB transcript', 'yellow'],
+    ['100 MB transcript', 'yellow'],
     ['1 day', undefined],
     ['long', 'yellow'],
   ])
   expect(said({ ...grown(72, 789), firstAt: NOW - 4 * DAY })).toEqual([
     ['72 compactions', 'red'],
-    ['789 MB transcript', 'yellow'],
+    ['789 MB transcript', 'red'],
     ['4 days', undefined],
     ['extremely long, a fresh session helps', 'red'],
   ])
@@ -308,7 +308,7 @@ test('the session line has a word for every length, by whichever figure is furth
   const words = [...calm, `extremely long${fresh}`, `massive${fresh}`, `titanic${fresh}`]
   expect([0, 3, 10, 20, 40, 80, 160].map(compactions => word(compactions, 0))).toEqual(words)
   expect([2, 9, 19, 39, 79, 159].map(compactions => word(compactions, 0))).toEqual(words.slice(0, -1))
-  expect([99, 100, 250, 500, 1000, 2000, 4000].map(mb => word(0, mb))).toEqual(words)
+  expect([29, 30, 100, 200, 400, 800, 1600].map(mb => word(0, mb))).toEqual(words)
 })
 
 for (const surface of ['terminal', 'desktop'] as const) {

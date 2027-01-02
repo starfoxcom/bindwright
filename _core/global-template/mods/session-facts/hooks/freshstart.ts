@@ -85,14 +85,17 @@ function daysOf(growth: Growth, now: number): number {
   return growth.firstAt === undefined ? 0 : Math.floor((now - growth.firstAt) / DAY_MS)
 }
 
-/** One figure of the session's line, yellow from the first level a card is shown at and red from the third. */
+/** One figure of the session's line, yellow from the word "long" and red from "extremely long". */
 export type LengthPart = { text: string; color?: 'yellow' | 'red' }
 
-// What the session's line calls a session, one word per step passed: the card's levels, with one step below
-// the first of them and, for the size, one above the last.
+// What the session's line calls a session, one word per step passed: the card's compaction levels with one
+// step below them. A long session's transcript grows by about 10 MB per compaction (7 to 11 measured past
+// 30 compactions), so the size steps follow from the counts and both figures reach a word at about the same
+// time. The card's own size levels stay apart: they mark what opening the file costs.
 const LENGTHS = ['short', 'average', 'long', 'very long', 'extremely long', 'massive', 'titanic']
 const COMPACTION_STEPS = [3, ...COMPACTION_LEVELS]
-const SIZE_STEPS_MB = [100, ...SIZE_LEVELS_MB, 4000]
+const MB_PER_COMPACTION = 10
+const SIZE_STEPS_MB = COMPACTION_STEPS.map(count => count * MB_PER_COMPACTION)
 const YELLOW_STEP = 2
 const RED_STEP = 4
 
