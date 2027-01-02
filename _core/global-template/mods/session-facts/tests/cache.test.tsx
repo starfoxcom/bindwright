@@ -107,7 +107,8 @@ function world(on: On, env: Record<string, string> = {}) {
   // The data folder, keyed with forward slashes; usage-guard's pause file only when a test puts it there.
   // The engine's global config, which it writes at first start.
   const files = new Map<string, string>([['C:/Users/me/.claude.json', '{}']])
-  on('session.id', () => ({ value: 's1' }))
+  const session = { id: 's1' }
+  on('session.id', () => ({ value: session.id }))
   on('fs.read', ($, e) => {
     const path = e.path.replaceAll('\\', '/')
     // The mod's manifest, wherever the plugin root is, under the key `plugin.json`.
@@ -139,7 +140,7 @@ function world(on: On, env: Record<string, string> = {}) {
   on('turn.complete', () => ({ text: '' }))
   on('classic.Stop', () => ({}) as never)
   on('ui.render', () => ({ type: 'Box', children: [] }) as never)
-  return { clock, reply, transcript, files, compactions, hold, usage, settings, runs }
+  return { session, clock, reply, transcript, files, compactions, hold, usage, settings, runs }
 }
 
 // A streaming event runs only as it is read.
@@ -344,6 +345,20 @@ test('each reply is remembered in the data folder', async ($, on) => {
   expect(parseMemory(files.get(MEMORY) ?? '')).toEqual(
     expect.objectContaining({ lastResponseAt: NOW, lifetimeMs: HOUR, lastModel: 'claude-opus-5-5' }),
   )
+})
+
+test('a reply after a /clear is remembered under the new session, not the ended one', async ($, on) => {
+  const { files, session } = world(on)
+  await start($)
+  await turn($)
+  const ended = files.get(MEMORY)
+  // A /clear moves the id in the same process, with no second session.start.
+  session.id = 's2'
+  files.delete(MEMORY)
+  await turn($)
+  expect(ended).toBeDefined()
+  expect(files.has(MEMORY)).toBe(false)
+  expect(parseMemory(files.get(MEMORY.replace('s1', 's2')) ?? '')?.lastResponseAt).toBe(NOW)
 })
 
 test('the cache lifetime saved in the settings file starts the countdown', async ($, on) => {

@@ -455,7 +455,8 @@ async function compactionStartedAt($: EngineInterface): Promise<number> {
   }
 }
 
-// The mod's data folder and this session's cache memory in it; unknown until the folder is ready.
+// The mod's data folder, and in it the cache memory of the session that got the last reply; unknown until the
+// folder is ready.
 let dataDir: string | undefined
 let memoryFile: string | undefined
 
@@ -601,6 +602,8 @@ function registerTurns(on: Parameters<Register>[0]): void {
     live.isWindowFresh = false
     live.hasReplied = true
     live.lastResponseAt = await $.clock.now()
+    // A /clear moves the session's id without setting the mod up again, so each reply names its own file.
+    if (dataDir) memoryFile = `${dataDir}/${await $.session.id()}.json`
     // A reading from before this reply holds an older expiry: the countdown runs from the reply until a new one.
     live.reportedCache = undefined
     live.sharedPlan = undefined
