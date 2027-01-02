@@ -21,7 +21,8 @@ import { shippedBases } from "./shipped.js";
 
 // The file in git's folder that holds the bases the last update decided against: the record it
 // replaced, with this clone's own base for a git-ignored file it took one for, develop's for a file
-// its branch got ahead of its record, and the base of a file already moved under its new name.
+// its branch got ahead of its record, and the base of a file already moved under its new name. Every
+// text under `held` stays in it, landed or not, since a hold judges each anew.
 const BEFORE = "bindwright-pristine-before.json";
 // The one holding the record the last update wrote, which the live-check hook reads on any branch.
 const AFTER = "bindwright-pristine-after.json";
@@ -131,12 +132,26 @@ function decide(path, { ours, base, theirs }, merge) {
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
-// The base a file is decided against: the text keepBase held back, when the repo holds exactly
-// that text, else the record's base. Only own keys of `held` count.
-function baseFor(pristine, path, ours) {
-  const held = isObject(pristine.held) ? pristine.held : {};
-  const heldText = Object.hasOwn(held, path) ? held[path] : undefined;
-  return typeof heldText === "string" && heldText === ours ? heldText : pristine.files[path];
+// Whether the repo's copy holds every change from the base to the held text: merging them in leaves
+// it as it was. Without a base, or where the project's own lines touch the changed ones, only an
+// equal copy shows it.
+function hasLanded(ours, { base, held }, merge) {
+  if (ours === held) return true;
+  if (ours === null || typeof base !== "string") return false;
+  const { text, conflicts } = merge(ours, base, held);
+  return !conflicts && text === ours;
+}
+
+// The record with the text keepBase held back as the base of each file where that text has landed.
+// Every other held file keeps its older base, so what has not landed is offered again.
+function withLandedBases({ held, ...pristine }, { readRepo, owned, merge }) {
+  const landed = [];
+  for (const [path, text] of Object.entries(isObject(held) ? held : {})) {
+    if (typeof text !== "string" || isOwned(path, owned)) continue;
+    const base = Object.hasOwn(pristine.files, path) ? pristine.files[path] : undefined;
+    if (hasLanded(readRepo(path), { base, held: text }, merge)) landed.push([path, text]);
+  }
+  return { ...pristine, files: { ...pristine.files, ...Object.fromEntries(landed) } };
 }
 
 // Decides every file. `rendered` is the new bind's Map, `pristine` the parsed
@@ -146,8 +161,6 @@ function baseFor(pristine, path, ours) {
 // stage, and the new pristine render. A conflicted file is staged as the
 // merge left it, markers and all, and its base still moves on, so once the
 // user settles it the next update does not raise the same clash again.
-// A repo copy equal to the text in `pristine.held` is decided against that
-// text as its base.
 export function planUpdate(rendered, pristine, { readRepo, owned, merge, version }) {
   const theirsAll = repoFiles(rendered);
   const paths = [...new Set([...Object.keys(pristine.files), ...theirsAll.keys()])].sort();
@@ -178,7 +191,7 @@ export function planUpdate(rendered, pristine, { readRepo, owned, merge, version
       continue;
     }
     const ours = readRepo(from ?? path);
-    const base = baseFor(pristine, from ?? path, ours);
+    const base = pristine.files[from ?? path];
     const [outcome, text] = decide(path, { ours, base, theirs }, merge);
     result[outcome].push(path);
     if (outcome === "updated" || outcome === "merged" || outcome === "added") {
@@ -407,7 +420,7 @@ function entry(root, path) {
 // left from before, which stay as they were; and `missing`, `unlinked` and `stale`: the broken
 // pointers the update leaves behind (missing.js).
 export async function runUpdate(root, { bindWith, version }) {
-  const { read, rendered, pristine, plan, taken } = await planRepo(root, { bindWith, version });
+  const { read, rendered, pristine, before, plan, taken } = await planRepo(root, { bindWith, version });
   // Every check before the first write, so a refusal leaves the repo as it was.
   // A staged copy that already exists is skipped, not written, so it is not checked.
   const { fresh, skipped } = stagedCopies(root, plan.stage);
@@ -422,14 +435,13 @@ export async function runUpdate(root, { bindWith, version }) {
   }
   // Both records are saved first, so a failure to save one stops the update before any repo write,
   // and the done mark goes before them, so AFTER is never read as the files' base before they hold it.
-  // BEFORE holds the bases this update decided against, wherever each came from.
   const record = stateJson(plan.pristine);
   const settled = settledFiles(root, plan, taken, read);
   forgetLocalRecord(root);
-  const before = gitFile(root, BEFORE);
-  if (before !== null) writeFileSync(before, stateJson(pristine));
-  const after = gitFile(root, AFTER);
-  if (after !== null) writeFileSync(after, record);
+  for (const [name, text] of [[BEFORE, stateJson(before)], [AFTER, record]]) {
+    const path = gitFile(root, name);
+    if (path !== null) writeFileSync(path, text);
+  }
   carryOut(root, plan, skipped);
   putRecord(root, record);
   markLocalRecordDone(root, settled);
@@ -453,15 +465,17 @@ async function planRepo(root, { bindWith, version }) {
     throw new Error(`${ANSWERS} or ${PRISTINE} is missing: this repo was not set up with /bindwright:setup`);
   }
   const recorded = JSON.parse(saved);
-  const bad = Object.keys(recorded.files).filter((p) => !safe(p));
+  const held = isObject(recorded.held) ? Object.keys(recorded.held) : [];
+  const bad = [...new Set([...Object.keys(recorded.files), ...held])].filter((p) => !safe(p));
   if (bad.length) throw new Error(`Refusing paths outside the repo in ${PRISTINE}: ${bad.join(", ")}`);
   const rendered = await bindWith(expandAnswers(JSON.parse(answers)), { year: recorded.year, version });
   const owned = ownedPatterns(read(OWNED) ?? "");
   const { bases, taken } = withLocalBases(root, recorded, repoFiles(rendered));
   const moved = withMovedBases(bases, repoFiles(rendered), { readRepo: read, owned });
-  const pristine = withShippedBases(root, moved, repoFiles(rendered), { read, owned, version });
+  const before = withShippedBases(root, moved, repoFiles(rendered), { read, owned, version });
+  const pristine = withLandedBases(before, { readRepo: read, owned, merge: gitMerge });
   const plan = planUpdate(rendered, pristine, { readRepo: read, owned, merge: gitMerge, version });
-  return { read, rendered, pristine, plan, taken };
+  return { read, rendered, pristine, before, plan, taken };
 }
 
 // A plan's writes, staged copies and removals; a staged copy already there, in `skipped`, stays.
@@ -681,12 +695,25 @@ function sortedObject(map) {
   return object;
 }
 
-// Puts each path's base back to the one the last update decided it against (that update's base,
-// or the text its record held when the repo still holds it), for files it changed that
-// ship in a later PR: a base older than the file reads as unchanged on the next
-// update and moves on, while a base newer than the file would hide the change for good. A path
-// that record lacks loses its base, so the next update adds it again. The text each path had is
-// also kept under `held`, which planUpdate uses as the base once the repo holds exactly that text.
+// The text an object holds for a path, or undefined when it has none or one that is not text.
+function textFor(texts, path) {
+  const text = isObject(texts) && Object.hasOwn(texts, path) ? texts[path] : undefined;
+  return typeof text === "string" ? text : undefined;
+}
+
+// The base to put back for one path, or undefined when it had none: the held text of the record
+// before the last update when the copy is exactly that text, otherwise that record's older base. A
+// copy still at the text the update wrote, `today`, is not put back yet, so it takes the older one.
+function baseToKeep(root, before, { path, today }) {
+  const [base, held] = [before.files, before.held].map((texts) => textFor(texts, path));
+  return held !== undefined && held !== today && reader(root)(path) === held ? held : base;
+}
+
+// Puts each path's base back to the one baseToKeep picks, for files the last update changed that
+// ship in a later PR: a base older than the file reads as unchanged on the next update and moves
+// on, while a base newer than the file would hide the change for good. A path that has none loses
+// its base, so the next update adds it again. The text each path had is also kept under `held`,
+// which the next update takes as the base once it has landed.
 export function keepBase(root, paths) {
   const bad = paths.filter((p) => !safe(p));
   if (bad.length) throw new Error(`Refusing paths outside the repo: ${bad.join(", ")}`);
@@ -697,7 +724,6 @@ export function keepBase(root, paths) {
   const previous = saved === null ? null : readState(saved, what);
   if (previous === null) throw new Error("No record from before the last update: run /bindwright:update first");
   const before = recordOf(decode(previous, what).replace(/\r\n/g, "\n"), what);
-  const read = reader(root);
   const state = recordOf(current, PRISTINE);
   const result = { kept: [], dropped: [] };
   const files = new Map(Object.entries(state.files));
@@ -705,13 +731,9 @@ export function keepBase(root, paths) {
   for (const path of paths) {
     // Only the first hold counts: a repeat would read the base already put back.
     if (files.has(path) && !held.has(path)) held.set(path, files.get(path));
-    // The base the last update decided against: that record's held text when the repo still
-    // holds it, since a file shipped after an earlier hold has moved past the record's base. A
-    // copy still at the text the update wrote (now held) is not restored yet, so it takes the record's.
-    const ours = read(path);
-    const prior = ours === held.get(path) ? before.files[path] : baseFor(before, path, ours);
-    if (typeof prior === "string" && (prior === ours || Object.hasOwn(before.files, path))) {
-      files.set(path, prior);
+    const base = baseToKeep(root, before, { path, today: held.get(path) });
+    if (base !== undefined) {
+      files.set(path, base);
       result.kept.push(path);
     } else {
       files.delete(path);

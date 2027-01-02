@@ -24,7 +24,7 @@
 #   python engine/bind.py --local-exclude DIR < answers.json [--undo] -> the bind's files kept out of git (exclude.py)
 #   python engine/bind.py --review-models DIR -> the CI review models and why (review_status.py)
 #   python engine/bind.py --releases-since DIR -> the plugin's releases since DIR's bound version (releases.py)
-#   python engine/bind.py --keep-base DIR < {"paths": [...]} -> their bases put back to the ones the last update used
+#   python engine/bind.py --keep-base DIR < {"paths": [...]} -> their bases put back to fit the repo's copies
 # A failed bind gives {"error": message} and, alone, exit status 1.
 
 import json
@@ -392,7 +392,7 @@ def _update_only(argv, read_file, core_files):
 
 
 def _keep_base(argv):
-    """--keep-base DIR: the bases of the {"paths"} on stdin put back to the ones the last update used."""
+    """--keep-base DIR: the bases of the {"paths"} on stdin put back to the ones keep_base picks."""
     try:
         folder = _option(argv, "--keep-base")
         return keep_base(folder, _paths_from_stdin("--keep-base"), _state_json)

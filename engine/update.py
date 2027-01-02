@@ -20,7 +20,7 @@ from shipped import shipped_bases
 STAGING = ".bindwright/incoming/"
 ANSWERS = ".bindwright/project.json"
 PRISTINE = ".bindwright/pristine.json"
-BEFORE = "bindwright-pristine-before.json"  # in git's folder: the bases the last update decided against
+BEFORE = "bindwright-pristine-before.json"  # in git's folder: the last update's bases; see update.js
 AFTER = "bindwright-pristine-after.json"  # and the one it wrote, which the live-check hook reads
 DONE = "bindwright-pristine-after.done"  # the ignored paths AFTER describes; see update.js
 SETTLED = ["added", "updated", "merged"]
@@ -111,13 +111,27 @@ def _owned_old_path(path, pristine, owned, read_repo):
                  and (o in pristine["files"] or read_repo(o) is not None) and read_repo(path) is None), None)
 
 
-def _base_for(pristine, path, ours):
-    """The base a file is decided against; see baseFor in update.js."""
+def _has_landed(ours, base, held, merge):
+    """Whether the repo's copy holds every change from the base to the held text; see hasLanded in update.js."""
+    if ours == held:
+        return True
+    if ours is None or not isinstance(base, str):
+        return False
+    text, conflicts = merge(ours, base, held)
+    return not conflicts and text == ours
+
+
+def _with_landed_bases(pristine, read_repo, owned, merge):
+    """See withLandedBases in update.js: the record with landed texts as bases."""
+    landed = {}
     held = pristine.get("held")
-    held_text = held.get(path) if isinstance(held, dict) else None
-    if isinstance(held_text, str) and held_text == ours:
-        return held_text
-    return pristine["files"].get(path)
+    for path, text in (held.items() if isinstance(held, dict) else ()):
+        if not isinstance(text, str) or is_owned(path, owned):
+            continue
+        if _has_landed(read_repo(path), pristine["files"].get(path), text, merge):
+            landed[path] = text
+    record = {key: value for key, value in pristine.items() if key != "held"}
+    return {**record, "files": {**pristine["files"], **landed}}
 
 
 def plan_update(rendered, pristine, read_repo, owned, merge, version):
@@ -148,7 +162,7 @@ def plan_update(rendered, pristine, read_repo, owned, merge, version):
                     result["stage"].append((STAGING + path, theirs))
             continue
         ours = read_repo(old or path)
-        base = _base_for(pristine, old or path, ours)
+        base = pristine["files"].get(old or path)
         decided = _decide(path, ours, base, theirs, merge)
         outcome = decided[0]
         result[outcome].append(path)
@@ -359,7 +373,7 @@ def _remove_moved(target):
 
 def run_update(root, bind_with, version, state_json):
     """See runUpdate in update.js. `bind_with(answers, year)` returns a bind."""
-    read, rendered, pristine, plan, taken = _plan_repo(root, bind_with, version)
+    read, rendered, pristine, before, plan, taken = _plan_repo(root, bind_with, version)
     # Every check before the first write, so a refusal leaves the repo as it was.
     # A staged copy that already exists is skipped, not written, so it is not checked.
     fresh, skipped = _staged_copies(root, plan["stage"])
@@ -376,11 +390,10 @@ def run_update(root, bind_with, version, state_json):
             files.pop(path, None)
     # Both records are saved first, so a failure to save one stops the update before any repo write,
     # and the done mark goes before them, so AFTER is never read as the files' base before they hold it.
-    # BEFORE holds the bases this update decided against, wherever each came from.
     record = state_json(plan["pristine"])
     settled = _settled_files(root, plan, taken, read)
     forget_local_record(root)
-    for name, text in ((BEFORE, state_json(pristine)), (AFTER, record)):
+    for name, text in ((BEFORE, state_json(before)), (AFTER, record)):
         path = _git_file(root, name)
         if path is not None:
             with open(path, "w", encoding="utf-8", newline="") as fh:
@@ -403,16 +416,19 @@ def _plan_repo(root, bind_with, version):
     if answers is None or saved is None:
         raise ValueError("%s or %s is missing: this repo was not set up with /bindwright:setup" % (ANSWERS, PRISTINE))
     recorded = json.loads(saved)
-    bad = [p for p in recorded["files"] if not _safe(p)]
+    held = recorded.get("held")
+    saved_paths = {**recorded["files"], **(held if isinstance(held, dict) else {})}
+    bad = [p for p in saved_paths if not _safe(p)]
     if bad:
         raise ValueError("Refusing paths outside the repo in %s: %s" % (PRISTINE, ", ".join(bad)))
     rendered = bind_with(expand_answers(json.loads(answers)), recorded["year"])
     owned = owned_patterns(read(OWNED) or "")
     bases, taken = _with_local_bases(root, recorded, repo_files(rendered))
     moved = _with_moved_bases(bases, repo_files(rendered), read, owned)
-    pristine = _with_shipped_bases(root, moved, repo_files(rendered), read, owned, version)
+    before = _with_shipped_bases(root, moved, repo_files(rendered), read, owned, version)
+    pristine = _with_landed_bases(before, read, owned, git_merge)
     plan = plan_update(rendered, pristine, read, owned, git_merge, version)
-    return read, rendered, pristine, plan, taken
+    return read, rendered, pristine, before, plan, taken
 
 
 def _repo_path(root, path):
@@ -442,7 +458,7 @@ def run_update_only(root, paths, bind_with, version):
     """See runUpdateOnly in update.js: only the named files are decided and written, as run_update decides them."""
     if not paths:
         raise ValueError("No paths given: name the files to update")
-    _, _, _, plan, _ = _plan_repo(root, bind_with, version)
+    _, _, _, _, plan, _ = _plan_repo(root, bind_with, version)
     chosen = _named_plan(plan, _named_files(plan, paths))
     fresh, skipped = _staged_copies(root, chosen["stage"])
     refuse_links(root, [path for path, _ in chosen["write"]] + fresh + chosen["remove"])
@@ -616,8 +632,20 @@ def _with_bases(pristine, bases):
     return dict(pristine, files={p: files[p] for p in sorted(files, key=_code_units)})
 
 
+def _text_for(texts, path):
+    """See textFor in update.js: the text a dict holds for a path, or None."""
+    text = texts.get(path) if isinstance(texts, dict) else None
+    return text if isinstance(text, str) else None
+
+
+def _base_to_keep(root, before, path, today):
+    """See baseToKeep in update.js: the held text when the copy is exactly that text, else the older base."""
+    base, held = _text_for(before["files"], path), _text_for(before.get("held"), path)
+    return held if held is not None and held != today and _reader(root)(path) == held else base
+
+
 def keep_base(root, paths, state_json):
-    """See keepBase in update.js: bases go back to the ones the last update used, and the text they replace is held."""
+    """See keepBase in update.js: bases go back to the ones _base_to_keep picks, and the text they replace is held."""
     bad = [p for p in paths if not _safe(p)]
     if bad:
         raise ValueError("Refusing paths outside the repo: %s" % ", ".join(bad))
@@ -634,7 +662,6 @@ def keep_base(root, paths, state_json):
     except UnicodeDecodeError:
         raise ValueError("%s is not UTF-8 text" % what)
     before = _record_of(text.replace("\r\n", "\n"), what)
-    read = _reader(root)
     state = _record_of(current, PRISTINE)
     held = state.get("held")
     held = dict(held) if isinstance(held, dict) else {}
@@ -643,14 +670,9 @@ def keep_base(root, paths, state_json):
         # Only the first hold counts: a repeat would read the base already put back.
         if path in state["files"] and path not in held:
             held[path] = state["files"][path]
-        # The base the last update decided against; see keepBase in update.js.
-        ours = read(path)
-        if ours == held.get(path):
-            prior = before["files"].get(path)
-        else:
-            prior = _base_for(before, path, ours)
-        if isinstance(prior, str) and (prior == ours or path in before["files"]):
-            state["files"][path] = prior
+        base = _base_to_keep(root, before, path, held.get(path))
+        if base is not None:
+            state["files"][path] = base
             result["kept"].append(path)
         else:
             state["files"].pop(path, None)

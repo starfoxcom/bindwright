@@ -72,6 +72,10 @@ Because `{{DEV_BRANCH}}` is the default branch, workflow changes are ordinary wo
 <!-- TOGGLE:default_branch_is_dev END -->
 <!-- TOGGLE:default_branch_is_dev:off START -->
 Because `{{MAIN_BRANCH}}` is the default branch, a change to `.github/workflows/` lands on `{{MAIN_BRANCH}}` first as a `hotfix/<name>` PR, then cascades to `{{DEV_BRANCH}}`. A workflow change made on a feature branch fails the review check.
+Before the first release, while `{{MAIN_BRANCH}}` does not hold the code the checks work on yet, a workflow that checks it cannot pass there, so a workflow change is ordinary work into `{{DEV_BRANCH}}`. A workflow that GitHub starts only from the default branch's copy, as with a schedule or a comment on a PR's conversation, never starts from there, so it goes to `{{MAIN_BRANCH}}` even then.
+<!-- TOGGLE:github_actions_routine_review START -->
+So do both AI review workflows: `claude.yml` starts on such a comment, and the review app compares `claude-code-review.yml` with the default branch's copy.
+<!-- TOGGLE:github_actions_routine_review END -->
 <!-- TOGGLE:code_host_github START -->
 
 Issue forms and templates (`.github/ISSUE_TEMPLATE/`) follow the same path: GitHub reads them only from the default branch, so a change merged into `{{DEV_BRANCH}}` stays invisible to everyone opening an issue until the next release. Land it as a `hotfix/<name>` PR too.
