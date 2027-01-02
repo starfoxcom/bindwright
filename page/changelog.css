@@ -20,10 +20,7 @@
 .release-title { font-weight: 650; }
 .release-summary { font-size: var(--type-l); line-height: 1.5; }
 .release-title + .release-summary { margin-top: 6px; }
-.release h4 {
-  margin-top: 28px; color: var(--text-2);
-  font-size: var(--type-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
-}
+.release h4 { margin-top: 32px; font-size: var(--type-l); font-weight: 650; }
 
 .entries { list-style: none; margin: 10px 0 0; padding: 0; }
 .entries > li { padding: 12px 0; border-top: 1px solid var(--rule); font-size: var(--type-m); }
