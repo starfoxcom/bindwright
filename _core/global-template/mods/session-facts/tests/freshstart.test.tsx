@@ -256,7 +256,10 @@ for (const [name, isIdMoved] of [['the session ended', false], ['the id moved on
       if (isIdMoved) session.id = 's2'
     }
     await stop($, files)
-    expect(await (await band($, 'terminal')).find({ key: 'session-facts-fresh-dismiss' })).toBeUndefined()
+    session.id = 's2'
+    const shown = await band($, 'terminal')
+    expect(await shown.find({ key: 'session-facts-fresh-dismiss' })).toBeUndefined()
+    expect(await shown.find({ type: 'Text', text: '11 compactions' })).toBeUndefined()
     expect(parseFreshStart(files.get(FRESH) ?? '')?.shown).toEqual(NOTHING_SHOWN)
   })
 }
@@ -314,6 +317,7 @@ test('the session line has a word for every length, by whichever figure is furth
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`${surface}: the session line shows from the first reading and goes with the session`, async ($, on) => {
     const { growth, files, session } = world(on)
+    on('session.end', ($, e) => ({ sessionId: e.sessionId }) as never)
     await $.session.start({ cwd: 'C:/repo', surface, isInteractive: true })
     const figure = async (text: string) => (await band($, surface)).find({ type: 'Text', text })
     expect(await figure('2 compactions')).toBeUndefined()
@@ -324,12 +328,27 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(await figure('2 compactions')).toBeDefined()
     expect(await figure('30 MB transcript')).toBeDefined()
 
-    // A /clear opens another session: its line waits for its own first reading.
+    // A /clear ends the session, then moves the id, with no session.start: the new session's line waits for
+    // its own first reading.
+    await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
     session.id = 's2'
-    await $.session.start({ cwd: 'C:/repo', surface, isInteractive: true })
+    expect(await figure('2 compactions')).toBeUndefined()
+    await $.prompt.submit({ text: 'new work' } as never)
     expect(await figure('2 compactions')).toBeUndefined()
   })
 }
+
+test('a resume that moves the id after the start shows the resumed session\'s saved length', async ($, on) => {
+  const { clock, files, session } = world(on)
+  files.set(FRESH, JSON.stringify({ growth: grown(72, 789), shown: { compactions: 40, sizeMb: 500 } }))
+  session.id = 'fresh'
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  const figure = async () => (await band($, 'terminal')).find({ type: 'Text', text: '72 compactions' })
+  expect(await figure()).toBeUndefined()
+  session.id = 's1'
+  await clock.advance(60_000)
+  expect(await figure()).toBeDefined()
+})
 
 test('a reopened session shows its last saved length before any turn, in the phone text too', async ($, on) => {
   const { files } = world(on)

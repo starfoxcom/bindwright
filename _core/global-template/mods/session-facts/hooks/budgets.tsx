@@ -15,6 +15,12 @@ const growthState = atom({ plugin: 'session-facts', key: 'growth' } as const, nu
 
 type Ui = ReturnType<EngineInterface['ui']['resolve']>
 
+/** The length kept for the session on screen, or null: one kept for another session is never shown. */
+export async function growthOnScreen($: EngineInterface): Promise<Growth | null> {
+  const held = await read($, growthState)
+  return held && held.sessionId === (await $.session.id()) ? held.reading : null
+}
+
 export type Tone = 'red' | 'yellow' | 'green'
 /** A piece of a chip drawn in its own color; one without takes the chip's. */
 export type Part = { text: string; color?: Tone | 'gray' }
@@ -314,7 +320,7 @@ export function registerBudgetsView(on: On): void {
     if (e.props.hasSurvey) return inner
     const shown = await read($, budgets)
     const since = await read($, awayState)
-    const growth = await read($, growthState)
+    const growth = await growthOnScreen($)
     const notice = (await hasBandList($)) ? null : await read($, freshStart)
     if (!shown && !since && !growth && !notice) return inner
     const ui = $.ui.resolve(e)

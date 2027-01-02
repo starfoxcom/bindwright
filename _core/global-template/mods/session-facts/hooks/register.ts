@@ -3,7 +3,7 @@ import type { EngineInterface, Register, SessionPromptCache, TurnUsage } from 'c
 
 import type { Budgets, CacheCheck } from '../types'
 import { type Account, accountText, nextAccount, readAccount } from './account'
-import { compactedMark, contextText, phoneText, registerBudgetsView, shortLocal } from './budgets'
+import { compactedMark, contextText, growthOnScreen, phoneText, registerBudgetsView, shortLocal } from './budgets'
 import {
   checkCache,
   IDLE_COMPACT_MIN_TOKENS,
@@ -291,8 +291,18 @@ function noteReportedCache(cache: SessionPromptCache | undefined): void {
   live.isLifetimeRead = true
 }
 
+// Puts the last saved length of the session on screen on its line. Its id can move with no session.start (a
+// /clear, a resume inside the process), so every refresh of the rows asks again, and reads once per session.
+async function restoreGrowth($: EngineInterface): Promise<void> {
+  const id = await $.session.id()
+  if (!dataDir || (await read($, growthState))?.sessionId === id) return
+  const text = await $.fs.read(`${dataDir}/${id}.fresh.json`).catch(() => '')
+  const reading = parseFreshStart(String(text))?.growth ?? null
+  await update($, growthState, held => (held?.sessionId === id ? held : { sessionId: id, reading }))
+}
+
 async function refreshRows($: EngineInterface): Promise<void> {
-  await Promise.all([refreshAway($), refreshBudgets($)])
+  await Promise.all([refreshAway($), refreshBudgets($), restoreGrowth($).catch(() => undefined)])
 }
 
 async function refreshAway($: EngineInterface): Promise<void> {
@@ -525,19 +535,13 @@ async function checkFreshStart($: EngineInterface, transcript: string): Promise<
   // A session that ended while the reader ran (a /clear) is not the one on screen: its card waits, still
   // due, for that session's next break.
   const isOnScreen = endedSession !== id && (await $.session.id()) === id
-  if (isOnScreen) await update($, growthState, () => growth)
+  if (isOnScreen) await update($, growthState, () => ({ sessionId: id, reading: growth }))
   const isShowing = isAtBreak && isOnScreen
   if (isShowing) {
     const text = noticeText(growth, await $.clock.now())
     await update($, freshStart, () => text)
   }
   await $.fs.write(file, JSON.stringify({ growth, shown: isShowing ? due : shown })).catch(() => undefined)
-}
-
-/** Puts the session's last saved length on its line, or takes the line down for a session with none yet. */
-async function restoreGrowth($: EngineInterface): Promise<void> {
-  const text = dataDir ? await $.fs.read(`${dataDir}/${await $.session.id()}.fresh.json`).catch(() => '') : ''
-  await update($, growthState, () => parseFreshStart(String(text))?.growth ?? null).catch(() => undefined)
 }
 
 // A hot reload starts the module over without a new session.start, so the
@@ -552,7 +556,6 @@ async function setUp($: EngineInterface): Promise<void> {
   live.idleCompactMinTokens = idleCompactMin(idleMin)
   await prepareMemory($)
   await restoreMemory($)
-  await restoreGrowth($)
   await refreshRows($)
   $.clock.every(HOUR_MS, () => {
     void readZone($).then(read => {
@@ -626,7 +629,6 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     endedSession = e.sessionId
     await update($, freshStart, () => null)
-    await update($, growthState, () => null)
     return next(e)
   })
 
@@ -648,7 +650,7 @@ export const register: Register = (on, options) => {
       const [shown, since, growth] = await Promise.all([
         read($, budgets),
         read($, awayState),
-        read($, growthState),
+        growthOnScreen($),
       ])
       const text = phoneText(shown, await $.clock.now(), since, growth)
       return { text: `${text}\n/session-facts help for more` }
