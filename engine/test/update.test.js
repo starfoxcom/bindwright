@@ -329,12 +329,14 @@ test("a state file that is a folder is refused with the same words in both engin
 });
 
 test("a saved path outside the repo is refused before anything is written", needsPython, async () => {
-  const { out, status, repo } = await update((r) => {
-    r.pristine.files["../escape.md"] = "x\n";
-  });
-  assert.equal(status, 1);
-  assert.match(out.error, /Refusing paths outside the repo/);
-  assert.equal(JSON.parse(repo.read(PRISTINE)).version, "0.0.1");
+  for (const place of ["files", "held"]) {
+    const { out, status, repo } = await update((r) => {
+      r.pristine[place] = { ...r.pristine[place], "../escape.md": "x\n" };
+    });
+    assert.equal(status, 1, place);
+    assert.match(out.error, /Refusing paths outside the repo.*: \.\.\/escape\.md$/, place);
+    assert.equal(JSON.parse(repo.read(PRISTINE)).version, "0.0.1", place);
+  }
 });
 
 test("answers saved before a key was added still update cleanly", needsPython, async () => {

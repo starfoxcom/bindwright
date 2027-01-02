@@ -20,7 +20,7 @@
 //   node engine/cli.js --local-exclude DIR < answers.json [--undo] -> the bind's files kept out of git (exclude.js)
 //   node engine/cli.js --releases-since DIR -> the plugin's releases since DIR's bound version (releases.js)
 //   node engine/cli.js --review-models DIR -> the CI review models and why (review-status.js)
-//   node engine/cli.js --keep-base DIR < {"paths": [...]} -> their bases put back to the last update's (update.js)
+//   node engine/cli.js --keep-base DIR < {"paths": [...]} -> their bases put back to fit the repo's copies (update.js)
 // A failure gives {"error": message} and exit status 1.
 
 import { readFileSync } from "node:fs";
