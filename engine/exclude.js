@@ -24,7 +24,7 @@ export const ALWAYS_FILES = ["ROADMAP.md", "docs/comment-audit.md", "docs/docs-a
 export const LOCAL_FILES = [
   "CLAUDE.md", "docs/ci-watching.md",
   "docs/security-posture.md", ".github/scripts/size_check.py", ".github/workflows/size-check.yml",
-  ".github/scripts/version_check.py",
+  ".github/scripts/version_check.py", ".github/scripts/leftover_branches.py",
 ];
 
 const BEGIN = "# Bindwright: the assistant's files, kept on this computer";

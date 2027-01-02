@@ -58,6 +58,7 @@
   ".github/review-gate.yml.template",
   ".github/review-guide.md.template",
   ".github/scripts/changelog_compile.py",
+  ".github/scripts/leftover_branches.py",
   ".github/scripts/pick_account.py",
   ".github/scripts/pin_check.py",
   ".github/scripts/public_roadmap.py",

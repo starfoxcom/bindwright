@@ -28,7 +28,7 @@ const WORD = new RegExp(String.raw`[ \t]*(?:${SINGLE_QUOTED}|${DOUBLE_QUOTED}|([
 const PUSH_OPTION = /^(?:-[quv]+|--(?:quiet|verbose|set-upstream))$/
 // Options that let a push replace a branch's commits, as after an amend or a rebase. Without one, git's dry run reports
 // such an update as rejected, so the dry run takes them too.
-const FORCE_OPTION = /^(?:-f|--force|--force-with-lease|--force-if-includes)$/
+const FORCE_OPTION = /^(?:-f|--force|--force-with-lease(?:=[\w./-]+:[0-9a-f]{40})?|--force-if-includes)$/
 // The option that makes a push delete the remote branches it names, which git's dry run reports as deletions.
 const DELETE_OPTION = /^(?:-d|--delete)$/
 const PUSH_NAME = /^\w[\w./-]*$/
