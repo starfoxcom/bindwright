@@ -18,6 +18,7 @@ export default {
   "hero.go": "Instalar Bindwright",
   "hero.source": "Ver en GitHub",
   "changes.title": "Qué cambia",
+  "changes.before": "Antes:",
   "changes.1.was": "Claude olvida cómo trabajas en cada sesión",
   "changes.1.title": "Claude deja de repetir errores",
   "changes.1.text": "Lee tus reglas al inicio de cada sesión, y los hooks sostienen las que no se pueden "
