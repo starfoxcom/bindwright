@@ -57,6 +57,7 @@ declare module 'claude-code' {
      * `growth`: how long the session `sessionId` has become, as its last turn's end read it; its `reading` is
      * null before the first one. It is shown only while that session is the one on screen.
      * `away`: the day and local time away mode began, null while it is off.
+     * `lastReply`: the main conversation's last reply, whichever copy of the module a hot reload left handled it.
      */
     'session-facts': {
       budgets: Budgets | null
@@ -67,6 +68,7 @@ declare module 'claude-code' {
         reading: { bytes: number; offset: number; compactions: number; firstAt?: number } | null
       } | null
       away: string | null
+      lastReply: { sessionId: string; at: number } | null
     }
     'usage-guard': { wake: UsageGuardWake | null }
     tasks: { compactLine: number | null }
