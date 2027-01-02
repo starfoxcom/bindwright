@@ -59,7 +59,11 @@ on:
 # alone, so keep such keys, and on Git 2.54 any hook, out of a self-hosted runner's config.
 # A GIT_CONFIG variable in the runner's environment stops the checkout, so keep it out too.
 # The jobs are written for Linux runners.
+# Bash reads the file BASH_ENV names before each script, and one that sets up a version
+# manager would put its python3 back in front of the one each job picks. Empty, it names none,
+# so the programs the jobs call have to be on the runner's own PATH.
 env:
+  BASH_ENV: ""
   GIT_CONFIG_COUNT: "14"
   GIT_CONFIG_KEY_0: core.hooksPath
   GIT_CONFIG_VALUE_0: /dev/null
@@ -143,22 +147,60 @@ jobs:
       run:
         working-directory: .review-gate
     steps:
+      # First, so a later step that fails still leaves the answer: the last job
+      # then fails the gate for a request that counts. It needs no Python, and
+      # runs in / since the job's default folder is made by a later step.
+      - name: Check the asker's access
+        id: asker
+        working-directory: /
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASKER: ${{ github.actor }}
+        run: |
+          if [ "$ASKER" = "claude[bot]" ]; then
+            echo "allowed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A failed lookup fails this job: it must not read as "no access"
+          # and silently drop a maintainer's request.
+          PERM=$(gh api "repos/${{ github.repository }}/collaborators/$ASKER/permission" --jq .permission)
+          case "$PERM" in
+            admin|maintain|write)
+              echo "allowed=true" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "::notice::$ASKER has no write access (permission: $PERM), so no deep review runs" ;;
+          esac
+
       # A version manager's python3 picks what it runs from files in the current folder, and on a
       # self-hosted runner that folder can hold a PR's files, even an earlier job's. This
       # step runs in /, where no PR writes, so python3 names the real program behind it there. A
       # folder with a script that starts it goes first on PATH, so each later step of the job runs
       # that one. A link in its place would leave the virtual environment the program may be in.
+      # Bash skips a script it may not run and takes the next python3, so the script is tried first.
+      # Where it does not run, as in a temp folder mounted noexec, the job goes on only when the
+      # python3 on PATH is that program itself, with no version manager in between.
       - name: Pin the runner's Python
+        id: runner-python
         working-directory: /
         shell: bash
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "found=no" >> "$GITHUB_OUTPUT"
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
+          echo "path=$python" >> "$GITHUB_OUTPUT"
           bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
+          if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
+            echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
+            exit 1
+          fi
           echo "$bin" >> "$GITHUB_PATH"
 
       # As in the review job: a self-hosted machine keeps files and processes
@@ -201,26 +243,6 @@ jobs:
           labels=$(python3 -I .github/scripts/review_gate.py settings 2>/dev/null | sed -n 's/^runner_labels=//p')
           echo "labels=${labels:-[\"ubuntu-latest\"]}" >> "$GITHUB_OUTPUT"
 
-      - name: Check the asker's access
-        id: asker
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ASKER: ${{ github.actor }}
-        run: |
-          if [ "$ASKER" = "claude[bot]" ]; then
-            echo "allowed=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # A failed lookup fails this job: it must not read as "no access"
-          # and silently drop a maintainer's request.
-          PERM=$(gh api "repos/${{ github.repository }}/collaborators/$ASKER/permission" --jq .permission)
-          case "$PERM" in
-            admin|maintain|write)
-              echo "allowed=true" >> "$GITHUB_OUTPUT" ;;
-            *)
-              echo "::notice::$ASKER has no write access (permission: $PERM), so no deep review runs" ;;
-          esac
-
   # The Review gate's writes, which set its commit status, run in jobs of
   # their own: this one before the review and "Evaluate the deep verdict"
   # after it, and so do the Claude On-Demand marks. The job that runs the
@@ -249,16 +271,26 @@ jobs:
     steps:
       # Why: see this step in the `authorize` job.
       - name: Pin the runner's Python
+        id: runner-python
         working-directory: /
         shell: bash
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "found=no" >> "$GITHUB_OUTPUT"
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
+          echo "path=$python" >> "$GITHUB_OUTPUT"
           bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
+          if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
+            echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
+            exit 1
+          fi
           echo "$bin" >> "$GITHUB_PATH"
 
       # As in the review job: a self-hosted machine keeps files and processes
@@ -494,6 +526,10 @@ jobs:
       # check and the gate reader it calls were written before the attempts,
       # so one could have rewritten them before the kill, and the sweep fails
       # when either no longer matches the hash taken when it was written.
+      # Both start from the Python program's own path, which the runner has kept
+      # since before the attempts, and not from the script first on PATH, which
+      # sits in a folder this job can write. That holds for Python alone: the
+      # answer check's bash and jq are still looked up on PATH.
       DEEP_ATTEMPT_ID: deep-${{ github.run_id }}-${{ github.run_attempt }}
       DEEP_SWEEP: |
         import hashlib, os, signal, sys, time
@@ -541,16 +577,26 @@ jobs:
     steps:
       # Why: see this step in the `authorize` job.
       - name: Pin the runner's Python
+        id: runner-python
         working-directory: /
         shell: bash
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "found=no" >> "$GITHUB_OUTPUT"
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
+          echo "path=$python" >> "$GITHUB_OUTPUT"
           bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
+          if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
+            echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
+            exit 1
+          fi
           echo "$bin" >> "$GITHUB_PATH"
 
       # GitHub sets runner.environment to self-hosted on any self-hosted
@@ -1229,7 +1275,7 @@ jobs:
           # `## Deep review` heading when it lacks one, with this run attempt's
           # mark under that heading. It counts only when Evaluate's own reader
           # (the gate script from the base commit) reads it as 🟢 or 🔴. Needs
-          # ANSWER_FROM, STAGE, WHO and GATE; writes $RUNNER_TEMP/<stage>-deep-review.md,
+          # ANSWER_FROM, STAGE, WHO, GATE and PYTHON; writes $RUNNER_TEMP/<stage>-deep-review.md,
           # and the SHA-256 of the text it wrote, taken from memory, as the
           # calling step's `digest` output. The calling step runs DEEP_SWEEP
           # first, so no process an attempt left running is there to write the
@@ -1241,7 +1287,7 @@ jobs:
           review="$RUNNER_TEMP/$STAGE-deep-review.md"
           as_comment="$RUNNER_TEMP/$STAGE-deep-as-comment.json"
           rm -f "$review"
-          if [ -z "${ANSWER_FROM:-}" ] || [ -z "${GATE:-}" ] || ! python3 -I - "$ANSWER_FROM" "$review" "$as_comment" <<'PYEOF'
+          if [ -z "${ANSWER_FROM:-}" ] || [ -z "${GATE:-}" ] || ! "$PYTHON" -I - "$ANSWER_FROM" "$review" "$as_comment" <<'PYEOF'
           import hashlib, json, os, sys
           src, review_path, comment_path = sys.argv[1:4]
           try:
@@ -1279,7 +1325,7 @@ jobs:
             rm -f "$review"
             exit 1
           fi
-          verdict=$(python3 -I "$GATE" verdict --since 1970-01-01T00:00:00Z --tier deep < "$as_comment" | jq -r .verdict) || verdict=""
+          verdict=$("$PYTHON" -I "$GATE" verdict --since 1970-01-01T00:00:00Z --tier deep < "$as_comment" | jq -r .verdict) || verdict=""
           case "$verdict" in
             pass|block) echo "::notice::The $WHO returned a review the gate reads as $verdict" ;;
             *) echo "::warning::The $WHO returned a review the gate cannot read (no verdict line): the next attempt runs"
@@ -1513,6 +1559,7 @@ jobs:
           GATE: ${{ steps.gate.outputs.script }}
           GATE_SUM: ${{ steps.gate.outputs.script_sum }}
           ANSWER_SUM: ${{ steps.brief.outputs.answer_sum }}
+          PYTHON: ${{ steps.runner-python.outputs.path }}
           MODEL: ${{ steps.gate.outputs.deep_model }}
           EFFORT: ${{ steps.gate.outputs.deep_effort }}
           MAX_TURNS: ${{ steps.gate.outputs.deep_max_turns }}
@@ -1614,9 +1661,9 @@ jobs:
             --disallowedTools "Agent,Task,ScheduleWakeup,SendMessage,ListAgents,Edit,Write,MultiEdit,NotebookEdit,Bash(git add*),Bash(git commit*),Bash(git push*),Bash(git rm*),Bash(/*)" \
             --max-turns "$MAX_TURNS" --model "$MODEL" --effort "$EFFORT" \
             --json-schema "$DEEP_SCHEMA" --output-format json) > "$out" || status=$?
-          python3 -I -c "$DEEP_SWEEP" "$DEEP_ATTEMPT_ID" "$GATE=$GATE_SUM" "$RUNNER_TEMP/deep-answer.sh=$ANSWER_SUM"
+          "$PYTHON" -I -c "$DEEP_SWEEP" "$DEEP_ATTEMPT_ID" "$GATE=$GATE_SUM" "$RUNNER_TEMP/deep-answer.sh=$ANSWER_SUM"
           # Only fields the CLI writes are printed (see the routine tier).
-          python3 -I - "$out" "$status" <<'PYEOF' || true
+          "$PYTHON" -I - "$out" "$status" <<'PYEOF' || true
           import json, sys
           path, status = sys.argv[1], int(sys.argv[2])
           try:
@@ -1732,11 +1779,12 @@ jobs:
           GATE: ${{ steps.gate.outputs.script }}
           GATE_SUM: ${{ steps.gate.outputs.script_sum }}
           ANSWER_SUM: ${{ steps.brief.outputs.answer_sum }}
+          PYTHON: ${{ steps.runner-python.outputs.path }}
           STAGE: first
           WHO: first attempt
           ANSWER_FROM: ${{ steps.claude_attempt_1.outputs.execution_file }}
         run: |
-          if python3 -I -c "$DEEP_SWEEP" "$DEEP_ATTEMPT_ID" "$GATE=$GATE_SUM" "$RUNNER_TEMP/deep-answer.sh=$ANSWER_SUM" \
+          if "$PYTHON" -I -c "$DEEP_SWEEP" "$DEEP_ATTEMPT_ID" "$GATE=$GATE_SUM" "$RUNNER_TEMP/deep-answer.sh=$ANSWER_SUM" \
               && bash "$RUNNER_TEMP/deep-answer.sh"; then
             echo "posted=yes" >> "$GITHUB_OUTPUT"
           else
@@ -1829,11 +1877,12 @@ jobs:
           GATE: ${{ steps.gate.outputs.script }}
           GATE_SUM: ${{ steps.gate.outputs.script_sum }}
           ANSWER_SUM: ${{ steps.brief.outputs.answer_sum }}
+          PYTHON: ${{ steps.runner-python.outputs.path }}
           STAGE: retry
           WHO: retry
           ANSWER_FROM: ${{ steps.claude_retry.outputs.execution_file }}
         run: |
-          if python3 -I -c "$DEEP_SWEEP" "$DEEP_ATTEMPT_ID" "$GATE=$GATE_SUM" "$RUNNER_TEMP/deep-answer.sh=$ANSWER_SUM" \
+          if "$PYTHON" -I -c "$DEEP_SWEEP" "$DEEP_ATTEMPT_ID" "$GATE=$GATE_SUM" "$RUNNER_TEMP/deep-answer.sh=$ANSWER_SUM" \
               && bash "$RUNNER_TEMP/deep-answer.sh"; then
             echo "posted=yes" >> "$GITHUB_OUTPUT"
           else
@@ -1901,11 +1950,12 @@ jobs:
           GATE: ${{ steps.gate.outputs.script }}
           GATE_SUM: ${{ steps.gate.outputs.script_sum }}
           ANSWER_SUM: ${{ steps.brief.outputs.answer_sum }}
+          PYTHON: ${{ steps.runner-python.outputs.path }}
           STAGE: fallback
           WHO: fallback
           ANSWER_FROM: ${{ steps.claude_fallback.outputs.execution_file }}
         run: |
-          if python3 -I -c "$DEEP_SWEEP" "$DEEP_ATTEMPT_ID" "$GATE=$GATE_SUM" "$RUNNER_TEMP/deep-answer.sh=$ANSWER_SUM" \
+          if "$PYTHON" -I -c "$DEEP_SWEEP" "$DEEP_ATTEMPT_ID" "$GATE=$GATE_SUM" "$RUNNER_TEMP/deep-answer.sh=$ANSWER_SUM" \
               && bash "$RUNNER_TEMP/deep-answer.sh"; then
             echo "posted=yes" >> "$GITHUB_OUTPUT"
           else
@@ -1969,16 +2019,26 @@ jobs:
     steps:
       # Why: see this step in the `authorize` job.
       - name: Pin the runner's Python
+        id: runner-python
         working-directory: /
         shell: bash
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "found=no" >> "$GITHUB_OUTPUT"
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
+          echo "path=$python" >> "$GITHUB_OUTPUT"
           bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
+          if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
+            echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
+            exit 1
+          fi
           echo "$bin" >> "$GITHUB_PATH"
 
       # As in the review job: a self-hosted machine keeps files and processes
@@ -2124,7 +2184,14 @@ jobs:
   verdict:
     name: Evaluate the deep verdict
     needs: [authorize, hold, claude, post]
-    if: always() && needs.hold.outputs.head_sha != '' && needs.claude.result != 'cancelled' && needs.post.result != 'cancelled'
+    # Also when the hold job, or the one before it, failed before it named the
+    # commit: nothing then shows that the review asked for never ran.
+    if: |
+      always() && needs.claude.result != 'cancelled' && needs.post.result != 'cancelled' &&
+      (needs.hold.outputs.head_sha != '' ||
+        (needs.authorize.outputs.allowed == 'true' && needs.authorize.result != 'cancelled' &&
+          (needs.hold.result == 'failure' || needs.hold.result == 'skipped') &&
+          (github.event_name != 'issue_comment' || github.event.issue.pull_request != null)))
     runs-on: ${{ fromJSON(vars.REVIEW_GATE_RUNNER || needs.authorize.outputs.runner_labels || '["ubuntu-latest"]') }}
     permissions:
       contents: read
@@ -2133,18 +2200,61 @@ jobs:
       checks: write
       statuses: write
     steps:
+      # The order stamp is the time of the request, in nanoseconds, raised just
+      # above the one stored on the gate: a run asked for earlier can have joined
+      # the review group after this request, or on a machine whose clock is ahead,
+      # and a re-run follows its own first attempt. So a later request that has
+      # finished by now has to be asked for again, and no older pass stays.
+      - name: Find the commit when the hold job did not
+        id: pr-head
+        if: needs.hold.outputs.head_sha == ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          ASKED_AT: ${{ github.event.comment.created_at || github.event.review.submitted_at }}
+        run: |
+          for delay in 0 5 10; do
+            sleep "$delay"
+            read -r head base < <(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '"\(.head.sha) \(.base.sha)"') || true
+            [[ $head =~ ^[0-9a-f]{40}$ && $base =~ ^[0-9a-f]{40}$ ]] || continue
+            stamp=$(date -d "$ASKED_AT" +%s)000000000
+            state=$(gh api "repos/$REPO/commits/$head/check-runs?check_name=Review%20gate&per_page=100" \
+              --jq '[.check_runs[] | select(.name == "Review gate")] | max_by(.id) | .external_id // ""') || continue
+            stored=$(printf '%s' "$state" | sed -n 's/.*deep_by=\([0-9]*\)\..*/\1/p')
+            # At most 19 digits, the first below 9, so bash's 64-bit sum holds.
+            if [[ $stored =~ ^[0-8]?[0-9]{1,18}$ ]] && (( stamp <= 10#$stored )); then
+              stamp=$((10#$stored + 1))
+            fi
+            printf '%s\n' "head_sha=$head" "base_sha=$base" "stamp=$stamp" >> "$GITHUB_OUTPUT"
+            exit 0
+          done
+          echo "::error::Could not read the head commit of PR $PR_NUMBER or its Review gate, so an earlier result there stands although this deep review did not run"
+          exit 1
+
       # Why: see this step in the `authorize` job.
       - name: Pin the runner's Python
+        id: runner-python
         working-directory: /
         shell: bash
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "found=no" >> "$GITHUB_OUTPUT"
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
+          echo "path=$python" >> "$GITHUB_OUTPUT"
           bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
+          if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
+            echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
+            exit 1
+          fi
           echo "$bin" >> "$GITHUB_PATH"
 
       # As in the review job: a self-hosted machine keeps files and processes
@@ -2156,21 +2266,72 @@ jobs:
         shell: bash
         run: echo "::warning title=Self-hosted review runner::Evaluate the deep verdict ran on a self-hosted runner. It holds the run's GitHub token, which writes the Review gate, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
 
+      # Without a Python that runs, no later step can write the gate, so this one
+      # sets a failed commit status of its name: a required name passes only when
+      # its check and its newest status both do. It leaves the check and the facts
+      # stored there to the gate script, whose next write sets the status again.
+      # Only this status blocks the merge here, so it is tried three times, which
+      # is safe since a second one says the same.
+      - name: Fail the gate when its script cannot run
+        if: ${{ !cancelled() && steps.runner-python.outcome == 'failure' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ needs.claude.outputs.head_sha || needs.hold.outputs.head_sha || steps.pr-head.outputs.head_sha }}
+          REASON: ${{ steps.runner-python.outputs.found == 'no' && 'python3 does not run on the runner' || 'The runner''s Python could not be set up' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          summary="The deep review's verdict could not be read or written. See the step \"Pin the runner's Python\" in the run's log, fix the runner, then ask again with a comment starting with \`@claude review this PR\`."
+          failed=no
+          for delay in 0 5 10; do
+            sleep "$delay"
+            if gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" -f state=failure -f context="Review gate" \
+                -f "description=$REASON, so the deep review did not count" -f "target_url=$RUN_URL" > /dev/null; then
+              failed=yes
+              break
+            fi
+          done
+          # Only a project with `checks: two` has this older check.
+          fail_older() {
+            local older
+            older=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=Claude%20On-Demand&per_page=100" \
+              --jq '[.check_runs[] | select(.name == "Claude On-Demand")] | first | .id // empty') || return 1
+            [ -n "$older" ] || return 0
+            gh api -X PATCH "repos/$REPO/check-runs/$older" -f status=completed -f conclusion=failure \
+              -f "output[title]=🔴 $REASON" -f "output[summary]=$summary" > /dev/null
+          }
+          fail_older || echo "::warning::Could not read or fail the check Claude On-Demand, so an earlier result there stands"
+          if [ "$failed" = no ]; then
+            echo "::error::$REASON, and the failed Review gate status could not be written, so an earlier result there stands although the deep review did not count. $summary"
+            exit 1
+          fi
+          echo "::error::$REASON, so the Review gate was failed without a verdict. $summary"
+
       # The gate's commit the hold job picked, read through the API so this
-      # job checks nothing out.
+      # job checks nothing out. When it picked none, no review ran, and any
+      # trusted copy can fail the gate: the base commit's, or the default
+      # branch's when the base has no gate yet.
       - name: Fetch the gate script
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           GATE_SHA: ${{ needs.hold.outputs.gate_sha }}
+          BASE_SHA: ${{ needs.hold.outputs.base_sha || steps.pr-head.outputs.base_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -o pipefail
           mkdir -p "$RUNNER_TEMP/gate"
-          if [ -n "$GATE_SHA" ] && gh api "repos/$REPO/contents/.github/scripts/review_gate.py?ref=$GATE_SHA" \
-              --jq .content | base64 -d > "$RUNNER_TEMP/gate/review_gate.py"; then
-            echo "script=$RUNNER_TEMP/gate/review_gate.py" >> "$GITHUB_OUTPUT"
-          fi
+          refs=("$GATE_SHA")
+          [ -n "$GATE_SHA" ] || refs=("$BASE_SHA" "$DEFAULT_BRANCH")
+          for ref in "${refs[@]}"; do
+            if gh api "repos/$REPO/contents/.github/scripts/review_gate.py?ref=$ref" \
+                --jq .content | base64 -d > "$RUNNER_TEMP/gate/review_gate.py"; then
+              echo "script=$RUNNER_TEMP/gate/review_gate.py" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
 
       - name: Evaluate deep-tier verdict
         # Reads this run's deep verdict and writes it into the Review gate on
@@ -2191,9 +2352,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.hold.outputs.pr_number }}
           # The review job's commit and stamp; the hold's when that job did
-          # not get as far, whose stamp a later join always outranks.
-          HEAD_SHA: ${{ needs.claude.outputs.head_sha || needs.hold.outputs.head_sha }}
-          STAMP: ${{ needs.claude.outputs.stamp || needs.hold.outputs.stamp }}
+          # not get as far, whose stamp a later join always outranks; this
+          # job's own when the hold did not either.
+          HEAD_SHA: ${{ needs.claude.outputs.head_sha || needs.hold.outputs.head_sha || steps.pr-head.outputs.head_sha }}
+          STAMP: ${{ needs.claude.outputs.stamp || needs.hold.outputs.stamp || steps.pr-head.outputs.stamp }}
           GATE: ${{ steps.gate.outputs.script }}
           REPO_NAME: ${{ github.repository }}
           CHECKS: ${{ needs.claude.outputs.checks || needs.hold.outputs.checks }}

@@ -75,7 +75,8 @@ test("a job that takes the runner's Python keeps its virtual environment, not th
   const added = join(dir, "added-path");
   const PATH = `${join(dir, "shims")}:${process.env.PATH}`;
   const bash = (script, cwd, path) => spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script],
-    { cwd, env: { ...process.env, PATH: path, RUNNER_TEMP: dir, GITHUB_PATH: added }, encoding: "utf8" });
+    { cwd, encoding: "utf8",
+      env: { ...process.env, PATH: path, RUNNER_TEMP: dir, GITHUB_PATH: added, GITHUB_OUTPUT: join(dir, "output") } });
   const prefix = "python3 -I -c 'import sys; print(sys.prefix)'";
   assert.equal(bash(prefix, dir, PATH).stdout.trim(), "from the pull request");
   const run = bash(pin, "/", PATH);

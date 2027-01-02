@@ -169,14 +169,12 @@ A PR that changes what users get puts its changelog entry in a file of its own u
 <!-- TOGGLE:code_host_local:off START -->
 <!-- TOGGLE:branching_model_gitflow START -->
 It also holds the cascade: after a release or hotfix merges into `{{MAIN_BRANCH}}`, a cascade PR carries it back into `{{DEV_BRANCH}}`, and the work is done only when that PR merges. Read it before cutting a hotfix too.
-<!-- TOGGLE:github_no_actions:off START -->
+<!-- TOGGLE:github_actions START -->
 <!-- TOGGLE:default_branch_is_dev:off START -->
 A change to `.github/workflows/` starts on a `hotfix/<name>` branch from `{{MAIN_BRANCH}}`, never from `{{DEV_BRANCH}}`; `releases.md` says why, and names the one exception before a first release.
-<!-- TOGGLE:code_host_github START -->
 So does a change to the issue forms in `.github/ISSUE_TEMPLATE/`.
-<!-- TOGGLE:code_host_github END -->
 <!-- TOGGLE:default_branch_is_dev:off END -->
-<!-- TOGGLE:github_no_actions:off END -->
+<!-- TOGGLE:github_actions END -->
 <!-- TOGGLE:branching_model_gitflow END -->
 <!-- TOGGLE:code_host_local:off END -->
 
