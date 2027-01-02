@@ -168,7 +168,7 @@ jobs:
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
             echo "found=no" >> "$GITHUB_OUTPUT"
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
           echo "path=$python" >> "$GITHUB_OUTPUT"
@@ -317,7 +317,7 @@ jobs:
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
             echo "found=no" >> "$GITHUB_OUTPUT"
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
           echo "path=$python" >> "$GITHUB_OUTPUT"
@@ -423,7 +423,7 @@ jobs:
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
             echo "found=no" >> "$GITHUB_OUTPUT"
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
           echo "path=$python" >> "$GITHUB_OUTPUT"
@@ -609,7 +609,7 @@ jobs:
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
             echo "found=no" >> "$GITHUB_OUTPUT"
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
           echo "path=$python" >> "$GITHUB_OUTPUT"
@@ -841,7 +841,7 @@ jobs:
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
             echo "found=no" >> "$GITHUB_OUTPUT"
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
           echo "path=$python" >> "$GITHUB_OUTPUT"
@@ -3242,7 +3242,7 @@ jobs:
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
             echo "found=no" >> "$GITHUB_OUTPUT"
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
           echo "path=$python" >> "$GITHUB_OUTPUT"
@@ -3295,7 +3295,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           ORDER: ${{ github.run_id }}.${{ github.run_attempt }}.1
           REASON: ${{ steps.runner-python.outputs.found == 'no' && 'python3 does not run on the runner' || steps.runner-python.outcome == 'failure' && 'The runner''s Python could not be set up' || 'The review gate''s files could not be checked out' }}
-          REMEDY: ${{ steps.runner-python.outputs.found == 'no' && 'Install python3 there, or set your version manager''s global version, then re-run the workflow.' || steps.runner-python.outcome == 'failure' && 'The log of the step "Pin the runner''s Python" says why, as on a full disk or a temp folder that runs no scripts. Fix the runner, then re-run the workflow.' || 'Re-run the workflow.' }}
+          REMEDY: ${{ steps.runner-python.outputs.found == 'no' && 'Install python3 there, or set your version manager''s global version, and have it on the runner''s own PATH, since these jobs do not read the file BASH_ENV names. Then re-run the workflow.' || steps.runner-python.outcome == 'failure' && 'The log of the step "Pin the runner''s Python" says why, as on a full disk or a temp folder that runs no scripts. Fix the runner, then re-run the workflow.' || 'Re-run the workflow.' }}
         run: |
           echo "::error::$REASON, so the routine verdict cannot be read or written: failing closed. $REMEDY"
           # A commit status of the gate's name, once the gate script has set one
