@@ -3,7 +3,7 @@ import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { Growth, Shown } from '../hooks/freshstart'
-import { dueLevels, isBreak, NOTHING_SHOWN, noticeText, parseFreshStart } from '../hooks/freshstart'
+import { dueLevels, isBreak, lengthParts, NOTHING_SHOWN, noticeText, parseFreshStart } from '../hooks/freshstart'
 
 const MB = 1024 * 1024
 const DAY = 24 * 60 * 60 * 1000
@@ -256,7 +256,10 @@ for (const [name, isIdMoved] of [['the session ended', false], ['the id moved on
       if (isIdMoved) session.id = 's2'
     }
     await stop($, files)
-    expect(await (await band($, 'terminal')).find({ key: 'session-facts-fresh-dismiss' })).toBeUndefined()
+    session.id = 's2'
+    const shown = await band($, 'terminal')
+    expect(await shown.find({ key: 'session-facts-fresh-dismiss' })).toBeUndefined()
+    expect(await shown.find({ type: 'Text', text: '11 compactions' })).toBeUndefined()
     expect(parseFreshStart(files.get(FRESH) ?? '')?.shown).toEqual(NOTHING_SHOWN)
   })
 }
@@ -277,4 +280,83 @@ test('a prompt queued mid-turn leaves the turn start: a task done the turn befor
   await stop($, files)
   const ui = await band($, 'terminal')
   expect(await ui.find({ key: 'session-facts-fresh-dismiss' })).toBeUndefined()
+})
+
+const said = (growth: Growth) => lengthParts(growth, NOW).map(part => [part.text, part.color])
+
+test('the session line names the figures, each in the tone of its own level, and what they add up to', () => {
+  expect(said({ ...grown(1, 3), firstAt: NOW - DAY / 2 })).toEqual([
+    ['1 compaction', undefined],
+    ['3 MB transcript', undefined],
+    ['short', undefined],
+  ])
+  expect(said({ ...grown(9, 100), firstAt: NOW - DAY })).toEqual([
+    ['9 compactions', undefined],
+    ['100 MB transcript', 'yellow'],
+    ['1 day', undefined],
+    ['long', 'yellow'],
+  ])
+  expect(said({ ...grown(72, 789), firstAt: NOW - 4 * DAY })).toEqual([
+    ['72 compactions', 'red'],
+    ['789 MB transcript', 'red'],
+    ['4 days', undefined],
+    ['extremely long, a fresh session helps', 'red'],
+  ])
+})
+
+test('the session line has a word for every length, by whichever figure is further along', () => {
+  const word = (compactions: number, mb: number) => lengthParts(grown(compactions, mb), NOW).at(-1)?.text
+  const fresh = ', a fresh session helps'
+  const calm = ['short', 'average', 'long', 'very long']
+  const words = [...calm, `extremely long${fresh}`, `massive${fresh}`, `titanic${fresh}`]
+  expect([0, 3, 10, 20, 40, 80, 160].map(compactions => word(compactions, 0))).toEqual(words)
+  expect([2, 9, 19, 39, 79, 159].map(compactions => word(compactions, 0))).toEqual(words.slice(0, -1))
+  expect([29, 30, 100, 200, 400, 800, 1600].map(mb => word(0, mb))).toEqual(words)
+})
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`${surface}: the session line shows from the first reading and goes with the session`, async ($, on) => {
+    const { growth, files, session } = world(on)
+    on('session.end', ($, e) => ({ sessionId: e.sessionId }) as never)
+    await $.session.start({ cwd: 'C:/repo', surface, isInteractive: true })
+    const figure = async (text: string) => (await band($, surface)).find({ type: 'Text', text })
+    expect(await figure('2 compactions')).toBeUndefined()
+    await $.turn.start({ turnId: 't1', prompt: 'work' } as never)
+    files.set(`${DATA}/tasks/s1.json`, working)
+    growth.now = grown(2, 30)
+    await stop($, files)
+    expect(await figure('2 compactions')).toBeDefined()
+    expect(await figure('30 MB transcript')).toBeDefined()
+
+    // A /clear ends the session, then moves the id, with no session.start: the new session's line waits for
+    // its own first reading.
+    await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
+    session.id = 's2'
+    expect(await figure('2 compactions')).toBeUndefined()
+    await $.prompt.submit({ text: 'new work' } as never)
+    expect(await figure('2 compactions')).toBeUndefined()
+  })
+}
+
+test('a resume that moves the id after the start shows the resumed session\'s saved length', async ($, on) => {
+  const { clock, files, session } = world(on)
+  files.set(FRESH, JSON.stringify({ growth: grown(72, 789), shown: { compactions: 40, sizeMb: 500 } }))
+  session.id = 'fresh'
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  const figure = async () => (await band($, 'terminal')).find({ type: 'Text', text: '72 compactions' })
+  expect(await figure()).toBeUndefined()
+  session.id = 's1'
+  await clock.advance(60_000)
+  expect(await figure()).toBeDefined()
+})
+
+test('a reopened session shows its last saved length before any turn, in the phone text too', async ($, on) => {
+  const { files } = world(on)
+  files.set(FRESH, JSON.stringify({ growth: grown(72, 789), shown: { compactions: 40, sizeMb: 500 } }))
+  await $.session.start({ cwd: 'C:/repo', surface: 'terminal', isInteractive: true })
+  expect(await (await band($, 'terminal')).find({ type: 'Text', text: '72 compactions' })).toBeDefined()
+  const answer = (await $.command.run({ command: 'session-facts', args: 'phone' } as never)) as { text: string }
+  expect(answer.text).toContain(
+    '\n🟥 72 compactions · 789 MB transcript · extremely long, a fresh session helps\n',
+  )
 })

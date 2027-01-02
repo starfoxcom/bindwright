@@ -54,12 +54,18 @@ declare module 'claude-code' {
   interface PluginState {
     /**
      * `freshStart`: the words of the card suggesting a fresh session, until the person dismisses it.
+     * `growth`: how long the session `sessionId` has become, as its last turn's end read it; its `reading` is
+     * null before the first one. It is shown only while that session is the one on screen.
      * `away`: the day and local time away mode began, null while it is off.
      */
     'session-facts': {
       budgets: Budgets | null
       settings: SettingsView | null
       freshStart: string | null
+      growth: {
+        sessionId: string
+        reading: { bytes: number; offset: number; compactions: number; firstAt?: number } | null
+      } | null
       away: string | null
     }
     'usage-guard': { wake: UsageGuardWake | null }

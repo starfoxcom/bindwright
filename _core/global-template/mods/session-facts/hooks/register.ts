@@ -3,7 +3,7 @@ import type { EngineInterface, Register, SessionPromptCache, TurnUsage } from 'c
 
 import type { Budgets, CacheCheck } from '../types'
 import { type Account, accountText, nextAccount, readAccount } from './account'
-import { compactedMark, contextText, phoneText, registerBudgetsView, shortLocal } from './budgets'
+import { compactedMark, contextText, growthOnScreen, phoneText, registerBudgetsView, shortLocal } from './budgets'
 import {
   checkCache,
   IDLE_COMPACT_MIN_TOKENS,
@@ -166,6 +166,7 @@ const DEFAULT_WRAP_UP_AT = 95
 const budgets = atom({ plugin: 'session-facts', key: 'budgets' } as const, null)
 // Apart from the budgets, so the away row follows its file while the usage cannot be read.
 const awayState = atom({ plugin: 'session-facts', key: 'away' } as const, null)
+const growthState = atom({ plugin: 'session-facts', key: 'growth' } as const, null)
 // The other mods' own state, read never written: undefined while that mod is not loaded.
 const usageGuardWake = { plugin: 'usage-guard', key: 'wake' } as const
 const tasksCompactLine = { plugin: 'tasks', key: 'compactLine' } as const
@@ -290,8 +291,18 @@ function noteReportedCache(cache: SessionPromptCache | undefined): void {
   live.isLifetimeRead = true
 }
 
+// Puts the last saved length of the session on screen on its line. Its id can move with no session.start (a
+// /clear, a resume inside the process), so every refresh of the rows asks again, and reads once per session.
+async function restoreGrowth($: EngineInterface): Promise<void> {
+  const id = await $.session.id()
+  if (!dataDir || (await read($, growthState))?.sessionId === id) return
+  const text = await $.fs.read(`${dataDir}/${id}.fresh.json`).catch(() => '')
+  const reading = parseFreshStart(String(text))?.growth ?? null
+  await update($, growthState, held => (held?.sessionId === id ? held : { sessionId: id, reading }))
+}
+
 async function refreshRows($: EngineInterface): Promise<void> {
-  await Promise.all([refreshAway($), refreshBudgets($)])
+  await Promise.all([refreshAway($), refreshBudgets($), restoreGrowth($).catch(() => undefined)])
 }
 
 async function refreshAway($: EngineInterface): Promise<void> {
@@ -523,7 +534,9 @@ async function checkFreshStart($: EngineInterface, transcript: string): Promise<
     )
   // A session that ended while the reader ran (a /clear) is not the one on screen: its card waits, still
   // due, for that session's next break.
-  const isShowing = isAtBreak && endedSession !== id && (await $.session.id()) === id
+  const isOnScreen = endedSession !== id && (await $.session.id()) === id
+  if (isOnScreen) await update($, growthState, () => ({ sessionId: id, reading: growth }))
+  const isShowing = isAtBreak && isOnScreen
   if (isShowing) {
     const text = noticeText(growth, await $.clock.now())
     await update($, freshStart, () => text)
@@ -634,8 +647,12 @@ export const register: Register = (on, options) => {
     const verb = e.args.trim() || (e.origin?.kind === 'bridge' ? 'phone' : '')
     if (verb === 'phone') {
       await refreshRows($)
-      const [shown, since] = await Promise.all([read($, budgets), read($, awayState)])
-      const text = phoneText(shown, await $.clock.now(), since)
+      const [shown, since, growth] = await Promise.all([
+        read($, budgets),
+        read($, awayState),
+        growthOnScreen($),
+      ])
+      const text = phoneText(shown, await $.clock.now(), since, growth)
       return { text: `${text}\n/session-facts help for more` }
     }
     if (verb !== 'settings') return { text: HELP }

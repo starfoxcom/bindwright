@@ -1,0 +1,3 @@
+### Added
+
+- **A line that shows how long your session has become.** The `session-facts` mod (1.11.0) now keeps the session's compactions, its transcript's size and its age in days above the prompt, with a word on what they add up to, from short, average and long to massive and titanic. A figure turns yellow at 10 compactions or 100 MB and red at 40 compactions or 400 MB, since a long session's transcript grows by about 10 MB per compaction. Until now only the card that suggests a fresh session told you, each time one of its levels was crossed; its levels stay as they were. `/session-facts phone` shows the line too (#2416).
