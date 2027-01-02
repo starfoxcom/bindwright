@@ -520,7 +520,8 @@ jobs:
       # when either no longer matches the hash taken when it was written.
       # Both start from the Python program's own path, which the runner has kept
       # since before the attempts, and not from the script first on PATH, which
-      # sits in a folder this job can write.
+      # sits in a folder this job can write. That holds for Python alone: the
+      # answer check's bash and jq are still looked up on PATH.
       DEEP_ATTEMPT_ID: deep-${{ github.run_id }}-${{ github.run_attempt }}
       DEEP_SWEEP: |
         import hashlib, os, signal, sys, time
@@ -2186,7 +2187,9 @@ jobs:
       statuses: write
     steps:
       # The order stamp is the time of the request, in nanoseconds: it outranks
-      # every result from before the request, and no run asked for after it.
+      # every result from before the request, and no run asked for after it. A
+      # re-run was asked for after every result stored by now, its own first
+      # attempt's included, so its stamp is raised just above the stored one.
       - name: Find the commit when the hold job did not
         id: pr-head
         if: needs.hold.outputs.head_sha == ''
@@ -2200,13 +2203,21 @@ jobs:
           for delay in 0 5 10; do
             sleep "$delay"
             read -r head base < <(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '"\(.head.sha) \(.base.sha)"') || true
-            if [[ $head =~ ^[0-9a-f]{40}$ && $base =~ ^[0-9a-f]{40}$ ]]; then
-              stamp=$(date -d "$ASKED_AT" +%s)
-              printf '%s\n' "head_sha=$head" "base_sha=$base" "stamp=${stamp}000000000" >> "$GITHUB_OUTPUT"
-              exit 0
+            [[ $head =~ ^[0-9a-f]{40}$ && $base =~ ^[0-9a-f]{40}$ ]] || continue
+            stamp=$(date -d "$ASKED_AT" +%s)000000000
+            if [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then
+              state=$(gh api "repos/$REPO/commits/$head/check-runs?check_name=Review%20gate&per_page=100" \
+                --jq '[.check_runs[] | select(.name == "Review gate")] | max_by(.id) | .external_id // ""') || continue
+              stored=$(printf '%s' "$state" | sed -n 's/.*deep_by=\([0-9]*\)\..*/\1/p')
+              # At most 19 digits, the first below 9, so bash's 64-bit sum holds.
+              if [[ $stored =~ ^[0-8]?[0-9]{1,18}$ ]] && (( stamp <= 10#$stored )); then
+                stamp=$((10#$stored + 1))
+              fi
             fi
+            printf '%s\n' "head_sha=$head" "base_sha=$base" "stamp=$stamp" >> "$GITHUB_OUTPUT"
+            exit 0
           done
-          echo "::error::Could not find the head commit of PR $PR_NUMBER, so an earlier result on it stands although this deep review did not run"
+          echo "::error::Could not read the head commit of PR $PR_NUMBER or its Review gate, so an earlier result there stands although this deep review did not run"
           exit 1
 
       # Why: see this step in the `authorize` job.
@@ -2240,8 +2251,9 @@ jobs:
         run: echo "::warning title=Self-hosted review runner::Evaluate the deep verdict ran on a self-hosted runner. It holds the run's GitHub token, which writes the Review gate, so the runner must be a fresh VM or container removed after each job; see runner in .github/review-gate.yml."
 
       # Without a Python that runs, no later step can write the gate, so this one
-      # fails it with gh and jq alone. It writes the deep result the way the gate
-      # script stores it, so a later routine result keeps the gate failed too.
+      # sets a failed commit status of its name: a required name passes only when
+      # its check and its newest status both do. It leaves the check and the facts
+      # stored there to the gate script, whose next write sets the status again.
       - name: Fail the gate when its script cannot run
         if: ${{ !cancelled() && steps.runner-python.outcome == 'failure' }}
         shell: bash
@@ -2249,62 +2261,45 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ needs.claude.outputs.head_sha || needs.hold.outputs.head_sha || steps.pr-head.outputs.head_sha }}
-          STAMP: ${{ needs.claude.outputs.stamp || needs.hold.outputs.stamp || steps.pr-head.outputs.stamp }}
           REASON: ${{ steps.runner-python.outputs.found == 'no' && 'python3 does not run on the runner' || 'The runner''s Python could not be set up' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          set -o pipefail
-          order="$STAMP.${{ github.run_attempt }}.1"
           summary="The deep review's verdict could not be read or written. See the step \"Pin the runner's Python\" in the run's log, fix the runner, then ask again with a comment starting with \`@claude review this PR\`."
-          newest() {
-            gh api --paginate "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=$1&per_page=100" \
-              --jq '.check_runs[] | [.id, (.external_id // "")] | @tsv' | sort -n | tail -n 1
-          }
-          fail_check() {
-            gh api -X PATCH "repos/$REPO/check-runs/$1" -f status=completed -f conclusion=failure \
-              ${2:+-f "external_id=$2"} -f "output[title]=🔴 $REASON" -f "output[summary]=$summary" > /dev/null
-          }
-          row=$(newest Review%20gate)
-          if [ -z "$row" ]; then
-            echo "::error::$REASON. The commit has no Review gate check yet, which blocks the merge too."
-            exit 1
-          fi
-          state=$(jq -rn --arg stored "${row#*$'\t'}" --arg order "$order" '
-            def nums: split(".") | map(tonumber);
-            {triage: "reviewable", routine: "pending", escalated: "no", deep: "none", routine_by: "0.0.0", deep_by: "0.0.0"}
-            + ([$stored | split(";")[] | select(length > 0) | split("=") | {(.[0]): .[1]}] | add // {})
-            | if (.deep_by | nums) > ($order | nums) then "newer"
-              else .escalated = "yes" | .deep = "error" | .deep_by = $order
-              | "triage=\(.triage);routine=\(.routine);escalated=\(.escalated);deep=\(.deep);routine_by=\(.routine_by);deep_by=\(.deep_by)" end')
-          if [ "$state" = newer ]; then
-            echo "::error::$REASON. A deep review asked for later owns the gate, so it is left as it is."
-            exit 1
-          fi
-          fail_check "${row%%$'\t'*}" "$state"
-          # A commit status of the gate's name counts beside the check where the
-          # gate script has set one, so it fails too.
-          if gh api --paginate "repos/$REPO/commits/$HEAD_SHA/statuses?per_page=100" --jq '.[].context' | grep -qx 'Review gate'; then
-            gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" -f state=failure -f context="Review gate" -f "description=$REASON" > /dev/null
-          fi
+          gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" -f state=failure -f context="Review gate" \
+            -f "description=$REASON, so the deep review did not count" -f "target_url=$RUN_URL" > /dev/null
           # Only a project with `checks: two` has this older check.
-          older=$(newest Claude%20On-Demand)
-          [ -z "$older" ] || fail_check "${older%%$'\t'*}"
-          echo "::error::$REASON, so the Review gate was failed without a verdict."
+          older=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=Claude%20On-Demand&per_page=100" \
+            --jq '[.check_runs[] | select(.name == "Claude On-Demand")] | first | .id // empty')
+          if [ -n "$older" ]; then
+            gh api -X PATCH "repos/$REPO/check-runs/$older" -f status=completed -f conclusion=failure \
+              -f "output[title]=🔴 $REASON" -f "output[summary]=$summary" > /dev/null
+          fi
+          echo "::error::$REASON, so the Review gate was failed without a verdict. $summary"
 
       # The gate's commit the hold job picked, read through the API so this
-      # job checks nothing out.
+      # job checks nothing out. When it picked none, no review ran, and any
+      # trusted copy can fail the gate: the base commit's, or the default
+      # branch's when the base has no gate yet.
       - name: Fetch the gate script
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          GATE_SHA: ${{ needs.hold.outputs.gate_sha || steps.pr-head.outputs.base_sha }}
+          GATE_SHA: ${{ needs.hold.outputs.gate_sha }}
+          BASE_SHA: ${{ needs.hold.outputs.base_sha || steps.pr-head.outputs.base_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -o pipefail
           mkdir -p "$RUNNER_TEMP/gate"
-          if [ -n "$GATE_SHA" ] && gh api "repos/$REPO/contents/.github/scripts/review_gate.py?ref=$GATE_SHA" \
-              --jq .content | base64 -d > "$RUNNER_TEMP/gate/review_gate.py"; then
-            echo "script=$RUNNER_TEMP/gate/review_gate.py" >> "$GITHUB_OUTPUT"
-          fi
+          refs=("$GATE_SHA")
+          [ -n "$GATE_SHA" ] || refs=("$BASE_SHA" "$DEFAULT_BRANCH")
+          for ref in "${refs[@]}"; do
+            if gh api "repos/$REPO/contents/.github/scripts/review_gate.py?ref=$ref" \
+                --jq .content | base64 -d > "$RUNNER_TEMP/gate/review_gate.py"; then
+              echo "script=$RUNNER_TEMP/gate/review_gate.py" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
 
       - name: Evaluate deep-tier verdict
         # Reads this run's deep verdict and writes it into the Review gate on
