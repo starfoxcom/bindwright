@@ -57,6 +57,43 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
   <section id="releases" aria-labelledby="releases-title">
     <h2 id="releases-title" class="visually-hidden" data-t="changelog.releases">Versiones</h2>
     <!-- changelog:releases -->
+    <article class="release" id="v8.35.1">
+      <div class="release-head">
+        <h3><a href="#v8.35.1">v8.35.1</a></h3>
+        <p class="release-date"><time datetime="2027-01-01">2027-01-01</time></p>
+        <p class="release-counts">6 <span data-t="changelog.count.fixed.other">correcciones</span></p>
+      </div>
+      <div class="release-body">
+        <p class="release-summary" lang="en">On a self-hosted runner, a pull request can no longer pick the Python its review runs, and an update says where each workflow file lands and raises fewer clashes over text a file already has.</p>
+        <h4 data-t="changelog.section.fixed">Correcciones</h4>
+        <ul class="entries" lang="en">
+          <li><details>
+            <summary><strong>A pull request can no longer pick the Python that a review runs on your own runner.</strong></summary>
+            <p>When <code>python3</code> there belongs to a version manager such as pyenv, asdf or mise, files in the current folder decide which program it starts, and in a review that folder can hold the pull request's files. Every job of both review workflows that uses the runner's own <code>python3</code> now finds it outside that folder first and keeps to it, with its virtual environment when it has one, and stops with a message when <code>python3</code> does not run there. The two jobs that write and post the routine review do not use it, so nothing changes in them: they need Python 3.11, and take <code>/usr/bin/python3</code> when it is new enough or set one up. On GitHub's own machines nothing changes either (#2401).</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The comment on the first job of the routine review is true on your own runner.</strong></summary>
+            <p>It said that the <code>Review gate</code> check appears on a new commit at once. With <code>REVIEW_GATE_RUNNER</code> set, the check appears only when a runner picks the job up, so a busy or stopped runner delays it. Own docs to check: <code>check on its head commit at once</code> (#2409).</p>
+          </details></li>
+          <li><details>
+            <summary><strong>Fewer clashes over text your workflow files already have.</strong></summary>
+            <p>A file that ships in a later PR, such as a review workflow, can land with a line of your own in it. The next update then compared it with a base one or more releases too old, so it reported clashes over lines that were already there. It now takes the text that landed as the base once merging that text into your copy changes nothing. A copy that holds only part of it keeps the older base, so the rest is still offered. One case stays as it was: when an update holds a file with lines of your own back for a later PR once more, the file returns to the older base. So that PR can still raise those clashes, and it can miss a change the release took back (#2405).</p>
+          </details></li>
+          <li><details>
+            <summary><strong>A gitflow project can take a workflow update before its first release.</strong></summary>
+            <p>Workflow changes go to <code>main</code> first, but before a first release <code>main</code> may not hold the code their checks work on, so the PR could not pass there and every update offered the same file again. The rules and the update now send such a change to <code>develop</code> with the rest of the work, all but the AI review workflows and any GitHub starts only from the default branch, such as the weekly <code>pin-check.yml</code>. Those go to <code>main</code> even then: the first time in a PR that also brings the helper pin, later in PRs of their own, and the update's last step says how to build each (#2407). Own docs to check: <code>starts on a `hotfix/&lt;name&gt;` branch from</code>, <code>a change to `.github/workflows/` lands on</code>.</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The update's last step says where every workflow file goes.</strong></summary>
+            <p><code>size-check.yml</code> and other changed workflows now have a place in the order of its PRs, the commit type comes from your project's own <code>git.md</code>, and when a release changes the review workflow together with a comment in <code>.github/review-gate.yml</code> about both reviews, a project that owns or edited that file is told to merge the workflow first. The search for unfilled placeholders no longer stops at GitHub's own <code>${{ ... }}</code> (#2406).</p>
+          </details></li>
+          <li><details>
+            <summary><strong>The note on <code>REVIEW_GATE_RUNNER</code> is true in every project.</strong></summary>
+            <p>The comment in <code>.github/review-gate.yml</code> said the variable moves the size check, which holds only for the one Bindwright ships, and it did not say how to move every review job to GitHub's machines when <code>runner</code> names a machine that is down. It now covers both, and says that your other CI workflows never follow the variable (#2408). Own docs to check: <code>moves that job, every other review job and the size check to a runner</code>.</p>
+          </details></li>
+        </ul>
+      </div>
+    </article>
     <article class="release" id="v8.35.0">
       <div class="release-head">
         <h3><a href="#v8.35.0">v8.35.0</a></h3>
@@ -5594,7 +5631,7 @@ href="https://fonts.googleapis.com/css2?family=Hubot+Sans:wdth,wght@75..125,200.
 </main>
 <footer>
   <p data-t="footer.note">Bindwright funciona con Claude Code. No está hecho ni respaldado por Anthropic, ni afiliado a ella.</p>
-  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.35.0" data-version>8.35.0</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
+  <p class="version"><span data-t="footer.version">Versión</span> <a href="https://github.com/starfoxcom/bindwright/releases/tag/v8.35.1" data-version>8.35.1</a> <span aria-hidden="true">&middot;</span> <a href="https://github.com/starfoxcom/bindwright/issues/new/choose" data-t="footer.feedback">Enviar comentarios</a></p>
 </footer>
 </body>
 </html>
