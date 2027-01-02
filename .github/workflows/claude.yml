@@ -185,7 +185,7 @@ jobs:
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
             echo "found=no" >> "$GITHUB_OUTPUT"
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
           echo "path=$python" >> "$GITHUB_OUTPUT"
@@ -272,7 +272,7 @@ jobs:
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
             echo "found=no" >> "$GITHUB_OUTPUT"
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
           echo "path=$python" >> "$GITHUB_OUTPUT"
@@ -575,7 +575,7 @@ jobs:
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
             echo "found=no" >> "$GITHUB_OUTPUT"
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
           echo "path=$python" >> "$GITHUB_OUTPUT"
@@ -2014,7 +2014,7 @@ jobs:
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
             echo "found=no" >> "$GITHUB_OUTPUT"
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
           echo "path=$python" >> "$GITHUB_OUTPUT"
@@ -2228,7 +2228,7 @@ jobs:
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
             echo "found=no" >> "$GITHUB_OUTPUT"
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
           echo "path=$python" >> "$GITHUB_OUTPUT"
