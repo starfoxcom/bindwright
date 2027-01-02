@@ -180,6 +180,12 @@ Commit and PR format, `--body-file`, merge style and branch cleanup are in `git.
 Commit and PR format, `--body-file`, merge style and branch cleanup are in `git.md`. Run each post-merge command as its own call.
 <!-- TOGGLE:ci_checks:off END -->
 <!-- TOGGLE:code_host_local:off END -->
+<!-- TOGGLE:code_host_github START -->
+## Leftover branches
+
+Run `python3 .github/scripts/leftover_branches.py` (`python` on Windows). It lists the branches that closed pull requests left on GitHub, and deletes nothing itself. Run each delete command it prints, word for word and in a call of its own, so the project's permission rules and hooks see it. When a rule, a hook or git refuses one, leave that branch where it is and never delete it another way. Name in the last message each branch deleted, each one refused with what refused it, and each one the script says stays, with its reason. When the script cannot read GitHub, say so and go on.
+
+<!-- TOGGLE:code_host_github END -->
 <!-- TOGGLE:code_host_local START -->
 ## Save point
 

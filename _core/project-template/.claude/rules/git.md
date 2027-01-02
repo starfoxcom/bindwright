@@ -109,6 +109,9 @@ Run `git branch --show-current` before editing. Switch or branch first, then edi
 - Release PRs (`{{DEV_BRANCH}}` into `{{MAIN_BRANCH}}`), hotfix PRs (into `{{MAIN_BRANCH}}`) and cascade PRs (`{{MAIN_BRANCH}}` into `{{DEV_BRANCH}}`) always use `--merge`. Squashing them makes the two branches diverge and turns the next release into a conflict.
 <!-- TOGGLE:branching_model_gitflow END -->
 - After merging: `--delete-branch` removes the remote branch, but the local one only when it is checked out. Run `git branch -D <name>` if it remains, then confirm with `git branch`.
+<!-- TOGGLE:code_host_github START -->
+- A PR closed unmerged for good loses its branch on GitHub too, since GitHub deletes one by itself only on a merge: `gh pr close <n> --repo <owner>/<repo> --delete-branch`. Keep the `--repo`: without it the command also deletes the local branch, along with any work not pushed yet. It leaves a fork's branch alone, and the closed PR's Restore branch button brings a deleted one back. When an open PR targets that branch, leave out `--delete-branch`, since GitHub closes a PR whose base branch is deleted. `/close-session` finds the branches an earlier close left behind.
+<!-- TOGGLE:code_host_github END -->
 - Then, when Bindwright's helper is installed (`~/.bindwright/helper/node_modules/bindwright`, which setup installs), run `node "$HOME/.bindwright/helper/node_modules/bindwright/hooks/counts.mjs" send <repo root>` in the background. It sends nothing unless this computer turned on the anonymous review counts, and at most once in 24 hours, so a merge never waits on it.
 <!-- TOGGLE:ci_checks START -->
 - Re-run a failed CI workflow as a whole (or push again). Re-running only the failed job can leave a required check stuck.
