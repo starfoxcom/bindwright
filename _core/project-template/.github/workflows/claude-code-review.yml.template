@@ -77,7 +77,11 @@ concurrency:
 # alone, so keep such keys, and on Git 2.54 any hook, out of a self-hosted runner's config.
 # A GIT_CONFIG variable in the runner's environment stops the checkout, so keep it out too.
 # The jobs are written for Linux runners.
+# Bash reads the file BASH_ENV names before each script, and one that sets up a version
+# manager would put its python3 back in front of the one each job picks. Empty, it names none,
+# so the programs the jobs call have to be on the runner's own PATH.
 env:
+  BASH_ENV: ""
   GIT_CONFIG_COUNT: "14"
   GIT_CONFIG_KEY_0: core.hooksPath
   GIT_CONFIG_VALUE_0: /dev/null
@@ -161,17 +165,30 @@ jobs:
       # step runs in /, where no PR writes, so python3 names the real program behind it there. A
       # folder with a script that starts it goes first on PATH, so each later step of the job runs
       # that one. A link in its place would leave the virtual environment the program may be in.
+      # Bash skips a script it may not run and takes the next python3, so the script is tried first.
+      # Where it does not run, as in a temp folder mounted noexec, the job goes on only when the
+      # python3 on PATH is that program itself, with no version manager in between.
       - name: Pin the runner's Python
+        id: runner-python
         working-directory: /
         shell: bash
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "found=no" >> "$GITHUB_OUTPUT"
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
+          echo "path=$python" >> "$GITHUB_OUTPUT"
           bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
+          if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
+            echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
+            exit 1
+          fi
           echo "$bin" >> "$GITHUB_PATH"
 
       # As in the routine review: a self-hosted machine keeps files and
@@ -304,16 +321,26 @@ jobs:
     steps:
       # Why: see this step in the `init-gate` job.
       - name: Pin the runner's Python
+        id: runner-python
         working-directory: /
         shell: bash
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "found=no" >> "$GITHUB_OUTPUT"
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
+          echo "path=$python" >> "$GITHUB_OUTPUT"
           bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
+          if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
+            echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
+            exit 1
+          fi
           echo "$bin" >> "$GITHUB_PATH"
 
       # As in the routine review: a self-hosted machine keeps files and
@@ -403,16 +430,26 @@ jobs:
     steps:
       # Why: see this step in the `init-gate` job.
       - name: Pin the runner's Python
+        id: runner-python
         working-directory: /
         shell: bash
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "found=no" >> "$GITHUB_OUTPUT"
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
+          echo "path=$python" >> "$GITHUB_OUTPUT"
           bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
+          if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
+            echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
+            exit 1
+          fi
           echo "$bin" >> "$GITHUB_PATH"
 
       # As in the routine review: a self-hosted machine keeps files and
@@ -582,16 +619,26 @@ jobs:
     steps:
       # Why: see this step in the `init-gate` job.
       - name: Pin the runner's Python
+        id: runner-python
         working-directory: /
         shell: bash
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "found=no" >> "$GITHUB_OUTPUT"
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
+          echo "path=$python" >> "$GITHUB_OUTPUT"
           bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
+          if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
+            echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
+            exit 1
+          fi
           echo "$bin" >> "$GITHUB_PATH"
 
       # As in the routine review: a self-hosted machine keeps files and
@@ -807,16 +854,26 @@ jobs:
     steps:
       # Why: see this step in the `init-gate` job.
       - name: Pin the runner's Python
+        id: runner-python
         working-directory: /
         shell: bash
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "found=no" >> "$GITHUB_OUTPUT"
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
+          echo "path=$python" >> "$GITHUB_OUTPUT"
           bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
+          if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
+            echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
+            exit 1
+          fi
           echo "$bin" >> "$GITHUB_PATH"
 
       # As in the routine review: a self-hosted machine keeps files and
@@ -3206,12 +3263,21 @@ jobs:
         shell: bash
         run: |
           if ! python=$(python3 -I -c 'import sys; print(sys.executable)') || [ ! -x "$python" ]; then
-            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version."
+            echo "found=no" >> "$GITHUB_OUTPUT"
+            echo "::error::python3 does not run from / on this runner. Install it, or set your version manager's global version, and have it on the runner's own PATH: these jobs do not read the file BASH_ENV names."
             exit 1
           fi
+          echo "path=$python" >> "$GITHUB_OUTPUT"
           bin=$(mktemp -d "$RUNNER_TEMP/python-XXXXXXXX")
           printf '#!%s\nexec %q "$@"\n' "$BASH" "$python" > "$bin/python3"
           chmod +x "$bin/python3"
+          if ! "$bin/python3" -I -c ''; then
+            if [ "$(type -P python3)" -ef "$python" ]; then
+              exit 0
+            fi
+            echo "::error::A script in the runner's temp folder ($RUNNER_TEMP) does not run, so the review's Python cannot be set. If that folder is mounted noexec, remove that option or move the runner's work folder."
+            exit 1
+          fi
           echo "$bin" >> "$GITHUB_PATH"
 
       # As in the routine review: a self-hosted machine keeps files and
@@ -3253,8 +3319,8 @@ jobs:
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           ORDER: ${{ github.run_id }}.${{ github.run_attempt }}.1
-          REASON: ${{ steps.runner-python.outcome == 'failure' && 'python3 does not run on the runner' || 'The review gate''s files could not be checked out' }}
-          REMEDY: ${{ steps.runner-python.outcome == 'failure' && 'Install python3 there, or set your version manager''s global version, then re-run the workflow.' || 'Re-run the workflow.' }}
+          REASON: ${{ steps.runner-python.outputs.found == 'no' && 'python3 does not run on the runner' || steps.runner-python.outcome == 'failure' && 'The runner''s Python could not be set up' || 'The review gate''s files could not be checked out' }}
+          REMEDY: ${{ steps.runner-python.outputs.found == 'no' && 'Install python3 there, or set your version manager''s global version, and have it on the runner''s own PATH, since these jobs do not read the file BASH_ENV names. Then re-run the workflow.' || steps.runner-python.outcome == 'failure' && 'The log of the step "Pin the runner''s Python" says why, as on a full disk or a temp folder that runs no scripts. Fix the runner, then re-run the workflow.' || 'Re-run the workflow.' }}
         run: |
           echo "::error::$REASON, so the routine verdict cannot be read or written: failing closed. $REMEDY"
           # A commit status of the gate's name, once the gate script has set one
